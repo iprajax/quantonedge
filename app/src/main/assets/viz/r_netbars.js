@@ -13,10 +13,18 @@ R.netbars = function (d, h) {
   const lo = Math.min(0, d3.min(items, i => i.value)), hi = Math.max(0, d3.max(items, i => i.value)), span = (hi - lo) || 1;
 
   if (d.horizontal) {
-    const top = 16, bot = 36, Rg = 66, L = Math.min(118, 14 + 6.3 * d3.max(items, i => String(i.label).length)), bh = (h - top - bot) / items.length;
+    // measure the real label and value widths: capitals are wider than a per-letter guess
+    const meas = (cls, list) => { const t = s.append("g").style("visibility", "hidden"); let m = 0;
+      list.forEach(v => { const n = t.append("text").attr("class", cls).text(v).node(); m = Math.max(m, n.getComputedTextLength ? n.getComputedTextLength() : String(v).length * 6.5); }); t.remove(); return m; };
+    const top = 16, bot = 36, Rg = Math.min(96, meas("val", items.map(i => full(i.value))) + 8), L = Math.min(W() * 0.38, meas("lbl", items.map(i => i.label)) + 10), bh = (h - top - bot) / items.length;
     const x = d3.scaleLinear().domain([lo, hi || 1]).nice().range([L, W() - Rg]);
-    const gx = s.append("g").attr("transform", `translate(0,${h - bot})`).call(d3.axisBottom(x).ticks(W() < 420 ? 3 : 4).tickFormat(tick).tickSize(-(h - top - bot)));
-    gx.select(".domain").remove(); gx.selectAll("line").attr("stroke", C.line).attr("stroke-opacity", .55).attr("stroke-dasharray", "2 3"); gx.selectAll("text").attr("class", "lbl").attr("dy", 10);
+    const whole = items.every(i => Number.isInteger(i.value));
+    // as many ticks as fit side by side, whole numbers when every value is a whole number
+    let tv = x.ticks(4).filter(v => !whole || Number.isInteger(v));
+    const tw = meas("lbl", tv.map(tick)) + 10;
+    while (tv.length > 2 && tv.length * tw > (W() - Rg - L)) tv = tv.filter((v, k) => k % 2 === 0);
+    const gx = s.append("g").attr("transform", `translate(0,${h - bot})`).call(d3.axisBottom(x).tickValues(tv).tickFormat(tick).tickSize(-(h - top - bot)));
+    gx.select(".domain").remove(); gx.selectAll("line").attr("stroke", C.line).attr("stroke-opacity", .55).attr("stroke-dasharray", "2 3"); gx.selectAll("text").attr("class", "lbl").attr("dy", 10); declutter(gx);
     s.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", top).attr("y2", h - bot).attr("stroke", C.muted).attr("stroke-opacity", .7);
     s.append("text").attr("class", "axl").attr("x", 2).attr("y", 9).text(d.yLabel || "Name");
     s.append("text").attr("class", "axl").attr("x", W() - 2).attr("y", h - 4).attr("text-anchor", "end").text(d.xLabel || (unit ? `Value (${unit})` : "Value"));

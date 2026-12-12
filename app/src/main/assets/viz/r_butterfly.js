@@ -39,6 +39,6 @@ R.butterfly = function (d, h) {
       .attr("stroke", C.text).attr("stroke-width", 1).attr("stroke-dasharray", "3 3").style("pointer-events", "none").attr("opacity", 0).transition().duration(400).delay(T).attr("opacity", .9));
     const lab = "Spot " + (+d.spot).toLocaleString("en-IN", { maximumFractionDigits: 2 }), ty = y < top + 14 ? y + 11 : y - 4;
     const t = s.append("text").attr("class", "tag").attr("fill", C.text).attr("x", w - pad).attr("y", ty).attr("text-anchor", "end").text(lab);
-    const b = t.node().getBBox(); s.insert("rect", () => t.node()).attr("x", b.x - 3).attr("y", b.y - 1).attr("width", b.width + 6).attr("height", b.height + 2).attr("rx", 3).attr("fill", "#1E2A38").attr("opacity", .85).style("pointer-events", "none");
+    const b = t.node().getBBox(); s.insert("rect", () => t.node()).attr("x", b.x - 3).attr("y", b.y - 1).attr("width", b.width + 6).attr("height", b.height + 2).attr("rx", 3).attr("fill", C.bg).attr("opacity", .85).style("pointer-events", "none");
   }
 };

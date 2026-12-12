@@ -96,7 +96,7 @@ object Alerts {
         if (android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel("alerts", "Price alerts", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Your price alerts, checked on the phone" })
-        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, com.khayali.pulao.ai.ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, com.khayali.pulao.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         hits.forEachIndexed { i, h ->
             nm.notify(9100 + (h.rule.id % 900).toInt(), android.app.Notification.Builder(ctx, "alerts")
                 .setSmallIcon(com.khayali.pulao.R.drawable.bubble_icon).setContentTitle("🔔 ${h.rule.symbol}").setContentText(h.text)

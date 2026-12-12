@@ -32,7 +32,21 @@ object Mood {
             for (s in u) { val r = p.ret[s][t]; if (!r.isNaN()) { sum += r; n++ } }
             ew[t] = if (n == 0) 0.0 else sum / n; lvl *= 1 + ew[t]; idx[t] = lvl
         }
-        fun sd(a: Int, b: Int): Double { val xs = (a..b).map { ew[it] }; val m = xs.average(); return sqrt(xs.sumOf { (it - m) * (it - m) } / (xs.size - 1)) * sqrt(252.0) }
+        // Precompute 20-day annualised volatility and daily advancer % once (eliminates O(history * 252) recomputation).
+        val vol20 = DoubleArray(p.days)
+        val scale252 = sqrt(252.0)
+        for (t in 19..last) {
+            var sum = 0.0; for (i in t - 19..t) sum += ew[i]
+            val m = sum / 20.0
+            var sq = 0.0; for (i in t - 19..t) { val diff = ew[i] - m; sq += diff * diff }
+            vol20[t] = sqrt(sq / 19.0) * scale252
+        }
+        val advDay = DoubleArray(p.days)
+        for (t in max(0, first - 4)..last) {
+            var up = 0; var dn = 0
+            for (s in u) { val r = p.ret[s][t]; if (r > 0f) up++ else if (r < 0f) dn++ }
+            advDay[t] = if (up + dn == 0) 50.0 else up * 100.0 / (up + dn)
+        }
         // rolling 52-week highs/lows per stock, only for the days we report
         val highs = IntArray(p.days); val lows = IntArray(p.days)
         for (s in u) {
@@ -46,14 +60,19 @@ object Mood {
             }
         }
         return (first..last).map { d ->
-            val above = u.count { s -> Market.sma(p, s, d, 50)?.let { p.adj[s][d] > it } == true }; val known = u.count { s -> Market.sma(p, s, d, 50) != null }
+            var above = 0; var known = 0
+            for (s in u) { Market.sma(p, s, d, 50)?.let { known++; if (p.adj[s][d] > it) above++ } }
             val breadth = if (known == 0) 50.0 else above * 100.0 / known
-            val avg125 = (d - 124..d).map { idx[it] }.average(); val trendX = idx[d] / avg125 - 1
+            var sum125 = 0.0; for (i in d - 124..d) sum125 += idx[i]
+            val trendX = idx[d] / (sum125 / 125.0) - 1
             val mom = idx[d] / idx[d - 21] - 1
             val hl = highs[d] + lows[d]; val highsS = if (hl == 0) 50.0 else highs[d] * 100.0 / hl
-            val volNow = sd(d - 19, d); val past = (max(40, d - 251)..d).map { sd(it - 19, it) }
-            val calm = 100 - past.count { it <= volNow } * 100.0 / past.size
-            val adv = (d - 4..d).map { t -> val up = u.count { p.ret[it][t] > 0 }; val dn = u.count { p.ret[it][t] < 0 }; if (up + dn == 0) 50.0 else up * 100.0 / (up + dn) }.average()
+            val volNow = vol20[d]
+            val pFrom = max(40, d - 251); var le = 0; val pCount = d - pFrom + 1
+            for (t in pFrom..d) if (vol20[t] <= volNow) le++
+            val calm = 100 - le * 100.0 / pCount
+            var advSum = 0.0; for (t in d - 4..d) advSum += advDay[t]
+            val adv = advSum / 5.0
             val parts = listOf(
                 Part("Breadth", breadth, "${breadth.toInt()}% of ${u.size} liquid stocks above their 50-day average"),
                 Part("Trend", scale(trendX, -0.08, 0.08), "market ${"%+.1f".format(trendX * 100)}% vs its 125-day average"),

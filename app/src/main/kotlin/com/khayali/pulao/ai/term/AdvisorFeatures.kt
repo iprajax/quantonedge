@@ -20,6 +20,23 @@ private object Local {
     /** "+12.3% a year" or, for tests under a year, "+4.1% over 5 months". */
     fun rate(v: Double, b: Market.Backtest) = p(v) + if (b.annualised) " a year" else " over ${b.months} months"
     fun tests(p: Panel): List<Pair<Market.Strategy, Market.Backtest>> = Market.backtestAll(p)
+
+    /**
+     * Share (%) of the latest day's liquid stocks above their 50- and 200-day averages on each of the last [n] sessions,
+     * as a multiline chart's data. Its last point is the regime's own reading for that day.
+     */
+    fun breadthHistory(p: Panel, n: Int = 190): Map<String, Any>? {
+        val last = p.days - 1; val u = Market.liquid(p, last)
+        val days = (maxOf(199, last - n + 1)..last).toList()
+        if (u.isEmpty() || days.size < 20) return null
+        fun share(d: Int, len: Int): Double? { var hit = 0; var tot = 0
+            for (s in u) { val px = p.adj[s][d]; if (px.isNaN()) continue; Market.sma(p, s, d, len)?.let { tot++; if (px > it) hit++ } }
+            return if (tot == 0) null else Math.round(hit * 1000.0 / tot) / 10.0 }
+        return mapOf("t" to days.map { p.dates[it].toString() }, "base" to 50, "yLabel" to "% of liquid stocks", "xLabel" to "Date", "series" to listOf(
+            mapOf("name" to "Above 50-day", "color" to "blue", "v" to days.map { share(it, 50) }),
+            mapOf("name" to "Above 200-day", "color" to "saffron", "v" to days.map { share(it, 200) })))
+    }
+    const val BREADTH_CAPTION = "Share of today's liquid stocks trading above their 50-day (blue) and 200-day (saffron) average, each session. Dashed line: 50%, half the market."
 }
 
 /** /brief — the action brief: what is happening, what changed, what is unusual, how your holdings look, what each rule flags, and what to review. */
@@ -32,6 +49,14 @@ object BriefFeature : Feature {
     override val group = Group.MARKET
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)^(what should i (do|look at)( today)?|how (can|do) i make (money|profit)|what to do (today|now)|give me (a|my|the) (brief|briefing|plan)|morning brief|daily brief|action plan)\??$"""))
+    override val visuals = listOf(
+        Visual("multiline", "Market breadth over nine months", ArtifactCatalog.Family.BREADTH,
+            "See whether more or fewer stocks are in uptrends than in recent months", "Whether the market's trend is broadening or fading",
+            keywords = listOf("breadth", "regime", "market trend", "brief")),
+        Visual("divbars", "Sectors this week", ArtifactCatalog.Family.SECTORS,
+            "See which official NSE sector indices led and lagged over the last week", "Which sector to look into first this week",
+            keywords = listOf("sectors", "rotation", "weekly", "leaders", "laggards")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val p = f.market(Local.HISTORY) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
@@ -66,6 +91,7 @@ object BriefFeature : Feature {
                 Card.Kpi("VOLATILITY", r.volNow?.let { "%.0f%%".format(it * 100) } ?: "—", null, r.volPercentile?.let { "higher than ${it.toInt()}% of the year" } ?: ""),
                 Card.Kpi("ADV / DEC", "${r.advances} / ${r.declines}", null, "today")))
             .breadth("Breadth today · liquid stocks", r.advances, r.declines, (r.stocks - r.advances - r.declines).coerceAtLeast(0))
+        Local.breadthHistory(p)?.let { card.viz("multiline", 220, it, Local.BREADTH_CAPTION) }
         if (week.size >= 6) card.bars("This week · biggest moves", (week.take(4) + week.takeLast(4)).map { Card.Bar(it.first, it.second * 100) })
         card.movers("Hidden patterns today", anomalies.map { Card.Mover(it.symbol, "${it.kind} · ${it.detail}", null, it.move * 100) })
         if (health.isNotEmpty()) card.movers("Your holdings · 1 month", health.map { (h, _) ->
@@ -73,9 +99,13 @@ object BriefFeature : Feature {
         // sectors this week, from NSE's official indices: leaders and laggards, each opens its own view
         val secRows = sectors?.let { com.khayali.pulao.ai.data.Sectors.board(it.series, it.meta) }.orEmpty()
             .filter { it.changes[com.khayali.pulao.ai.data.Sectors.Period.W1] != null }.sortedByDescending { it.changes[com.khayali.pulao.ai.data.Sectors.Period.W1] }
-        if (secRows.size >= 4) card.rows("Sectors this week · official NSE indices", (secRows.take(3) + secRows.takeLast(3)).map { r ->
-            val w = r.changes[com.khayali.pulao.ai.data.Sectors.Period.W1]!!
-            Card.Row(r.sector.short, "1D ${Local.p(r.changes[com.khayali.pulao.ai.data.Sectors.Period.D1], 2)} · 1M ${Local.p(r.changes[com.khayali.pulao.ai.data.Sectors.Period.M1])}", Local.p(w, 2), N.tone(w), action = "/sector ${r.sector.short} 1w") })
+        if (secRows.size >= 4) {
+            val shown = if (secRows.size > 12) secRows.take(6) + secRows.takeLast(6) else secRows
+            card.viz("divbars", (56 + shown.size * 20).coerceIn(160, 320), mapOf("unit" to "%", "digits" to 1, "xLabel" to "Change over 1 week, %", "yLabel" to "Sector index",
+                "items" to shown.map { r -> mapOf("label" to r.sector.short, "value" to Math.round(r.changes[com.khayali.pulao.ai.data.Sectors.Period.W1]!! * 1000) / 10.0,
+                    "note" to "1D ${Local.p(r.changes[com.khayali.pulao.ai.data.Sectors.Period.D1], 2)} · 1M ${Local.p(r.changes[com.khayali.pulao.ai.data.Sectors.Period.M1])}") }),
+                "Sectors this week, from NSE's official sector indices: each bar is the index's change over the last week (%)" + (if (secRows.size > 12) ", the 6 strongest and 6 weakest of ${secRows.size}." else "."))
+        }
         card.section("What each strategy flags now")
         card.rows(null, tests.sortedByDescending { it.second.rate - it.second.benchRate }.map { (st, b) ->
             val fit = when { cautious && st.id == "lowvol" -> " · fits your low-risk note"; longHorizon && (st.id == "momentum" || st.id == "trend") -> " · long-horizon rule"; else -> "" }
@@ -113,18 +143,26 @@ object BriefFeature : Feature {
 }
 
 object RegimeFeature : Feature {
-    override val method = "Share of liquid stocks above their 50- and 200-day simple averages; labels: Broad uptrend (≥60% above 200-day and ≥55% above 50-day), Broad downtrend (≤40% and ≤45%), Recovering/Weakening when the 50-day share leads or lags by 10 points. New highs/lows over 252 sessions; volatility = 20-day standard deviation of the equal-weight market, annualised, ranked against the past year. Universe: liquid NSE stocks — median daily traded value of at least ₹5 crore over the last 60 sessions (ETFs and fund units excluded). Prices are chained from NSE's adjusted previous close, so splits and bonuses don't look like crashes."
+    override val method = "Share of liquid stocks above their 50- and 200-day simple averages, today and on each of the last 190 sessions (the chart uses today's liquid stocks throughout); labels: Broad uptrend (≥60% above 200-day and ≥55% above 50-day), Broad downtrend (≤40% and ≤45%), Recovering/Weakening when the 50-day share leads or lags by 10 points. New highs/lows over 252 sessions; volatility = 20-day standard deviation of the equal-weight market, annualised, ranked against the past year. Universe: liquid NSE stocks — median daily traded value of at least ₹5 crore over the last 60 sessions (ETFs and fund units excluded). Prices are chained from NSE's adjusted previous close, so splits and bonuses don't look like crashes."
     override val requires = "market"
     override val id = "regime"; override val usage = "/regime"; override val group = Group.MARKET; override val needsWeb = false
     override val help = "Market regime from your own data: breadth, trend, new highs and lows, volatility"
     override val triggers = listOf(Regex("""(?i)^(market regime|is the market (in an? )?(up|down)trend|market (health|trend))\??$"""))
+    override val visuals = listOf(
+        Visual("multiline", "Breadth: stocks above their averages", ArtifactCatalog.Family.BREADTH,
+            "See how the share of stocks above their 50- and 200-day averages has moved over nine months", "Whether the market is in a broad uptrend, a downtrend or turning",
+            keywords = listOf("regime", "breadth", "200 day", "50 day", "market trend")),
+        Visual("block:breadth", "Advances and declines today", ArtifactCatalog.Family.BREADTH,
+            "See how many liquid stocks rose and fell on the latest day", "Whether today's move was broad or narrow",
+            keywords = listOf("advance decline", "breadth", "today")),
+    )
     override suspend fun run(arg: String, f: Fetch): String {
-        val p = f.market(300) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
+        val p = f.market(450) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
         val r = Market.regime(p)
-        return Card("Market regime · ${r.date}", if (r.above50 >= 50) "green" else "saffron")
-            .headline(r.label, "${r.stocks} liquid stocks · market ${Local.p(r.market1m)} this month", if (r.above50 >= 50) "up" else "down")
-            .bars("Share of liquid stocks above their average", listOf(Card.Bar("Above 50-day", r.above50 - 50, "${r.above50.toInt()}% (50% = neutral)"), Card.Bar("Above 200-day", r.above200 - 50, "${r.above200.toInt()}%")), "pts")
-            .breadth("Advances and declines today", r.advances, r.declines, (r.stocks - r.advances - r.declines).coerceAtLeast(0))
+        val c = Card("Market regime · ${r.date}", if (r.above50 >= 50) "green" else "saffron")
+            .headline(r.label, "${r.above50.toInt()}% of ${r.stocks} liquid stocks above their 50-day average, ${r.above200.toInt()}% above their 200-day · market ${Local.p(r.market1m)} this month", if (r.above50 >= 50) "up" else "down")
+        Local.breadthHistory(p)?.let { c.viz("multiline", 230, it, Local.BREADTH_CAPTION) }
+        return c.breadth("Advances and declines today", r.advances, r.declines, (r.stocks - r.advances - r.declines).coerceAtLeast(0))
             .kpis(listOf(Card.Kpi("NEW 52-WK HIGHS", "${r.newHighs}"), Card.Kpi("NEW 52-WK LOWS", "${r.newLows}"), Card.Kpi("VOLATILITY", r.volNow?.let { "%.0f%%".format(it * 100) } ?: "—", null, r.volPercentile?.let { "percentile ${it.toInt()}" } ?: "")))
             .note("Regime is read from participation: how many stocks are above their 50- and 200-day averages. " + Local.NOT_ADVICE)
             .sources("NSE (your copy)").put("span", Local.span(p)).put("asOf", p.dates.last().toString()).pills("/brief", "/anomalies", "/strategies")
@@ -138,15 +176,32 @@ object AnomaliesFeature : Feature {
     override val id = "anomalies"; override val usage = "/anomalies"; override val group = Group.MARKET; override val needsWeb = false
     override val help = "Hidden patterns today: volume spikes, outsized moves, streaks, breakouts vs each stock's history"
     override val triggers = listOf(Regex("""(?i)^((any |show )?(hidden patterns?|anomal(y|ies)|unusual (moves|activity|stocks)|what('s| is) unusual( today)?))\??$"""))
+    override val visuals = listOf(
+        Visual("scatter", "Unusual stocks: move vs volume", ArtifactCatalog.Family.MICRO,
+            "See today's unusual stocks by how far they moved and how heavy their volume was against normal", "Which unusual move had real volume behind it",
+            keywords = listOf("anomalies", "unusual", "volume spike", "hidden patterns")),
+        Visual("block:movers", "Today's hidden patterns", ArtifactCatalog.Family.MICRO,
+            "List every stock doing something unusual for itself today, strongest signal first", "Which unusual stock to check the news for",
+            keywords = listOf("anomalies", "streak", "breakout", "outsized move")),
+    )
     override suspend fun run(arg: String, f: Fetch): String {
         val p = f.market(300) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
-        val a = Market.anomalies(p, p.days - 1, 15)
+        val last = p.days - 1
+        val a = Market.anomalies(p, last, 15)
         if (a.isEmpty()) return Card.error("Nothing unusual among liquid stocks on ${p.dates.last()}.")
         val mine = f.holdings.map { it.name.uppercase() }.toSet() + f.watched
         val kinds = a.groupingBy { it.kind }.eachCount()
-        return Card("Hidden patterns · ${p.dates.last()}", "violet")
+        val points = a.mapNotNull { x -> val s = p.of(x.symbol) ?: return@mapNotNull null
+            val usual = (maxOf(0, last - 20) until last).map { p.volume[s][it] }.filter { !it.isNaN() }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
+            val v = p.volume[s][last]
+            if (usual <= 0f || v.isNaN()) null else mapOf("label" to x.symbol, "x" to Math.round(v / usual * 10.0) / 10.0, "y" to Math.round(x.move * 1000) / 10.0,
+                "color" to if (x.move >= 0) "green" else "red", "note" to "${x.kind} · ${x.detail}") }
+        val c = Card("Hidden patterns · ${p.dates.last()}", "violet")
             .headline("${a.size} unusual stocks", kinds.entries.joinToString(" · ") { "${it.value} ${it.key.lowercase()}" })
-            .movers(null, a.map { Card.Mover(it.symbol, "${it.kind} · ${it.detail}", null, it.move * 100, emptyList(), null, it.symbol in mine) })
+        if (points.isNotEmpty()) c.viz("scatter", 260, mapOf("xLabel" to "Volume × its 20-day median", "yLabel" to "Move today (%)", "xShort" to "volume", "yShort" to "move", "xUnit" to "×", "yUnit" to "%",
+            "legend" to listOf(listOf("Rose", "green"), listOf("Fell", "red")), "points" to points),
+            "Each dot: one unusual stock. Across: today's volume against its own 20-day median (1× = a normal day). Up: today's move (%). Tap a dot for the pattern.")
+        return c.movers(null, a.map { Card.Mover(it.symbol, "${it.kind} · ${it.detail}", null, it.move * 100, emptyList(), null, it.symbol in mine) })
             .note("Each pattern is measured against that stock's own recent history (volume vs its 20-day median; moves vs its 60-day volatility). Unusual activity often follows news — check what happened before reading anything into it.")
             .sources("NSE (your copy)").put("span", Local.span(p)).put("asOf", p.dates.last().toString()).pills("/brief", "/news ${a.first().symbol}", "/health ${a.first().symbol}")
             .json("${a.size} unusual liquid stocks on ${p.dates.last()}: " + a.take(4).joinToString("; ") { "${it.symbol} ${it.kind.lowercase()} (${it.detail}, ${Local.p(it.move)})" } + ". Source: NSE daily data on this phone.")
@@ -159,6 +214,14 @@ object StrategiesFeature : Feature {
     override val id = "strategies"; override val usage = "/strategies"; override val group = Group.STOCK; override val needsWeb = false
     override val help = "Every strategy in the playbook backtested on your data, with what each flags today"
     override val triggers = listOf(Regex("""(?i)^((which|what) strateg(y|ies)( work(s|ed)?| is best)?|compare strategies|all strategies|strategy (list|playbook))\??$"""))
+    override val visuals = listOf(
+        Visual("multiline", "Strategy backtests: value of ₹100", ArtifactCatalog.Family.SCREENER,
+            "See how ₹100 grew in the best price rules against the equal-weight market, month by month", "Which rule's path you would have been comfortable holding",
+            keywords = listOf("backtest", "strategies", "equity curve", "momentum")),
+        Visual("divbars", "Every rule against the market", ArtifactCatalog.Family.SCREENER,
+            "Compare every playbook rule's return with the market's over the same months", "Which rules are worth a closer look on your data",
+            keywords = listOf("strategies", "backtest", "excess return", "compare rules")),
+    )
     override suspend fun run(arg: String, f: Fetch): String {
         val p = f.market(Local.HISTORY) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
         val tests = Local.tests(p)
@@ -166,9 +229,14 @@ object StrategiesFeature : Feature {
         val b0 = tests.first().second
         val c = Card("Strategy playbook · ${b0.from} to ${b0.to}", "blue")
             .headline("${tests.count { it.second.rate > it.second.benchRate }} of ${tests.size} beat the market", "Equal-weight liquid market: ${Local.rate(b0.benchRate, b0)}, same period")
-            .viz("multiline", 220, mapOf("t" to b0.curve.map { it.first.toString() }, "base" to 100, "yLabel" to "Value of ₹100", "xLabel" to "Month",
-                "series" to (tests.mapIndexed { i, (st, b) -> mapOf("name" to st.name, "color" to listOf("blue", "green", "saffron", "violet", "pink", "teal", "red", "yellow")[i % 8], "v" to b.curve.map { it.second * 100 }) } +
-                    listOf(mapOf("name" to "Market", "color" to "muted", "v" to b0.bench.map { it.second * 100 })))), "Value of ₹100 in each strategy, rebalanced monthly, vs the equal-weight market.")
+            .viz("multiline", 240, mapOf("t" to b0.curve.map { it.first.toString() }, "base" to 100, "yLabel" to "Value of ₹100", "xLabel" to "Month",
+                "series" to (tests.sortedByDescending { it.second.rate }.take(4).mapIndexed { i, (st, b) -> mapOf("name" to st.name, "color" to listOf("blue", "green", "saffron", "pink")[i], "v" to b.curve.map { it.second * 100 }) } +
+                    listOf(mapOf("name" to "Market", "color" to "muted", "v" to b0.bench.map { it.second * 100 })))),
+                "Value of ₹100 in the ${minOf(4, tests.size)} best rules, rebalanced monthly, against the equal-weight market (grey). Every rule is in the bars below.")
+            .viz("divbars", (56 + tests.size * 20).coerceIn(160, 340), mapOf("unit" to "%", "digits" to 1, "xLabel" to "Return minus the market's, % pts" + if (b0.annualised) " a year" else "", "yLabel" to "Rule",
+                "legend" to listOf("Beat the market", "Lagged it"), "items" to tests.sortedByDescending { it.second.rate - it.second.benchRate }.map { (st, b) ->
+                    mapOf("label" to st.name, "value" to Math.round((b.rate - b.benchRate) * 1000) / 10.0, "note" to "${Local.rate(b.rate, b)} · worst fall ${Local.p(b.maxDrawdown)}") }),
+                "Each bar: one rule's return minus the equal-weight market's over the same ${b0.months} months, in percentage points. Right of zero = beat the market.")
             .rows("Results · vs the market's ${Local.rate(b0.benchRate, b0)}", tests.sortedByDescending { it.second.rate }.map { (st, b) -> Card.Row(st.name, Local.verdict(b) + " · worst fall ${Local.p(b.maxDrawdown)}", Local.rate(b.rate, b), N.tone(b.rate), action = "/screen ${st.id}") })
         val skipped = Market.STRATEGIES.filter { st -> tests.none { it.first == st } }
         if (skipped.isNotEmpty()) c.rows("Need more history", skipped.map { Card.Row(it.name, "needs ${it.need} trading days of warm-up plus 3 months to test; you have ${p.days}", "/data 3y", "warn") })
@@ -187,8 +255,19 @@ object ScreenFeature : Feature {
     override val requires = "market"
     override val id = "screen"; override val usage = "/screen momentum"; override val group = Group.STOCK; override val needsWeb = false
     override val help = "Run one strategy today (momentum, breakout, lowvol, rsi, … see /strategies): its picks and backtest"
+    override val visuals = listOf(
+        Visual("multiline", "One rule's backtest vs the market", ArtifactCatalog.Family.SCREENER,
+            "See how ₹100 grew in one rule, rebalanced monthly, against the equal-weight market", "Whether this rule has earned its place on your data",
+            "momentum", listOf("backtest", "screen", "strategy", "momentum")),
+        Visual("block:movers", "Today's picks for the rule", ArtifactCatalog.Family.SCREENER,
+            "List the stocks one rule picks today with their 1-month and 1-year moves", "Which picks to research further",
+            "momentum", listOf("screen", "picks", "strategy")),
+    )
+    private val SCREEN_ALIASES = mapOf("quality" to "sharpe", "value" to "reversal", "meanrev" to "reversal", "mean-reversion" to "reversal", "defensive" to "lowvol", "compounders" to "sharpe")
     override suspend fun run(arg: String, f: Fetch): String {
-        val st = Market.strategy(arg.trim().ifBlank { "momentum" }) ?: Playbook.search(arg).firstOrNull()?.first?.let { Market.strategy(it.id) }
+        val raw = arg.trim().ifBlank { "momentum" }
+        val key = SCREEN_ALIASES[raw.lowercase()] ?: raw
+        val st = Market.strategy(key) ?: Playbook.search(raw, k = 8).firstNotNullOfOrNull { Market.strategy(it.first.id) }
             ?: return Card.error("Pick a strategy: ${Market.STRATEGIES.joinToString(", ") { it.id }}.")
         val p = f.market(Local.HISTORY) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
         val last = p.days - 1
@@ -212,8 +291,16 @@ object HealthFeature : Feature {
     override val requires = "market"
     override val id = "health"; override val usage = "/health INFY"; override val group = Group.PORTFOLIO; override val needsWeb = false
     override val help = "One stock's health from your data: trend vs its averages, distance from its high, volatility, anything unusual"
+    override val visuals = listOf(
+        Visual("overlay", "Price against its 50- and 200-day averages", ArtifactCatalog.Family.TECHNICAL,
+            "See a stock's last nine months of closes with its 50- and 200-day averages and its 52-week high", "Whether the stock's trend is intact or broken",
+            "INFY", listOf("health", "trend", "moving average", "200 day", "52 week high")),
+        Visual("block:kpis", "Stock health tiles", ArtifactCatalog.Family.TECHNICAL,
+            "Read a stock's returns, distance from its averages and high, and volatility at a glance", "Whether anything about the stock needs a closer look",
+            "INFY", listOf("health", "returns", "volatility")),
+    )
     override suspend fun run(arg: String, f: Fetch): String {
-        val p = f.market(300) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
+        val p = f.market(460) ?: return Card.error(Local.NEED, "/data 1y", "/data 3y", "/data 5y")
         val syms = if (arg.isBlank()) f.holdings.map { it.name } else listOf(arg.trim().removePrefix("@"))
         if (syms.isEmpty()) return Card.error("Which stock? Try /health INFY.")
         val hs = syms.mapNotNull { Market.health(p, it) }
@@ -221,8 +308,31 @@ object HealthFeature : Feature {
         val c = Card(if (hs.size == 1) "${hs[0].symbol} · health · ${p.dates.last()}" else "Your holdings · health", "blue")
             .headline(if (hs.size == 1) (if (hs[0].flags.isEmpty()) "Nothing flagged" else "${hs[0].flags.size} thing(s) to look at") else "${hs.count { it.flags.isNotEmpty() }} of ${hs.size} flagged",
                 if (hs.size == 1) hs[0].flags.joinToString("; ").ifBlank { "above its averages, near its high" } else "trend, distance from high and volatility for each")
-        hs.forEach { h -> c.kpis(listOf(Card.Kpi("${h.symbol} · 1 WEEK", Local.p(h.r1w), h.r1w?.times(100)), Card.Kpi("1 MONTH", Local.p(h.r1m), h.r1m?.times(100)), Card.Kpi("1 YEAR", Local.p(h.r1y), h.r1y?.times(100)),
-            Card.Kpi("VS 200-DAY", Local.p(h.vs200), h.vs200?.times(100)), Card.Kpi("FROM 52W HIGH", Local.p(h.fromHigh), h.fromHigh?.times(100)), Card.Kpi("VOLATILITY", h.vol?.let { "%.0f%%".format(it * 100) } ?: "—"))) }
+        if (hs.size == 1) {
+            val h = hs[0]; val s = p.of(h.symbol)!!; val last = p.days - 1
+            c.kpis(listOf(Card.Kpi("1 WEEK", Local.p(h.r1w), h.r1w?.times(100)), Card.Kpi("1 MONTH", Local.p(h.r1m), h.r1m?.times(100)), Card.Kpi("1 YEAR", Local.p(h.r1y), h.r1y?.times(100)),
+                Card.Kpi("VS 200-DAY", Local.p(h.vs200), h.vs200?.times(100)), Card.Kpi("FROM 52W HIGH", Local.p(h.fromHigh), h.fromHigh?.times(100)), Card.Kpi("VOLATILITY", h.vol?.let { "%.0f%%".format(it * 100) } ?: "—")))
+            val days = (maxOf(0, last - 189)..last).filter { !p.adj[s][it].isNaN() }
+            fun r(v: Double?) = v?.let { Math.round(it * 100) / 100.0 }
+            if (days.size >= 20) {
+                val high = (maxOf(0, last - 252)..last).map { p.adj[s][it].toDouble() }.filter { !it.isNaN() }.max()
+                c.viz("overlay", 260, mapOf("t" to days.map { p.dates[it].toString() }, "price" to days.map { r(p.adj[s][it].toDouble()) }, "name" to h.symbol, "unit" to "₹",
+                    "yLabel" to "Adjusted close (₹)", "xLabel" to "Date", "lines" to listOf(
+                        mapOf("name" to "50-day avg", "color" to "blue", "v" to days.map { r(Market.sma(p, s, it, 50)) }),
+                        mapOf("name" to "200-day avg", "color" to "saffron", "v" to days.map { r(Market.sma(p, s, it, 200)) })),
+                    "levels" to listOf(mapOf("label" to "52-week high", "short" to "High", "value" to r(high), "color" to "green"))),
+                    "${h.symbol}'s adjusted daily close over the last ${days.size} sessions (white) with its 50-day (blue) and 200-day (saffron) simple averages. Dashed green: its 52-week closing high.")
+            }
+        } else {
+            val shown = hs.filter { it.vs200 != null }.sortedByDescending { it.vs200 }.let { if (it.size > 14) it.take(7) + it.takeLast(7) else it }
+            if (shown.isNotEmpty()) c.viz("divbars", (56 + shown.size * 22).coerceIn(160, 340), mapOf("unit" to "%", "digits" to 1, "xLabel" to "Price vs its 200-day average, %", "yLabel" to "Holding",
+                "legend" to listOf("Above", "Below"), "items" to shown.map { h -> mapOf("label" to h.symbol, "value" to Math.round(h.vs200!! * 1000) / 10.0,
+                    "note" to "1 month ${Local.p(h.r1m)} · ${Local.p(h.fromHigh)} from 52-week high") }),
+                "Each bar: how far a holding's close sits above (right) or below (left) its own 200-day average." + if (hs.size > shown.size) " ${hs.size - shown.size} without a 200-day average or in the middle are in the table." else "")
+            c.table("Each holding", listOf("Holding", "1M", "1Y", "From high", "Flags"), hs.sortedByDescending { it.flags.size }.map { h ->
+                Card.TableRow(listOf(h.symbol, Local.p(h.r1m), Local.p(h.r1y), Local.p(h.fromHigh), if (h.flags.isEmpty()) "—" else "${h.flags.size}"),
+                    listOf("", N.tone(h.r1m ?: 0.0), N.tone(h.r1y ?: 0.0), "", if (h.flags.isEmpty()) "" else "warn"), "/health ${h.symbol}") })
+        }
         return c.note(Local.NOT_ADVICE).sources("NSE (your copy)").put("span", Local.span(p)).put("asOf", p.dates.last().toString()).pills("/chart ${hs[0].symbol} 1y", "/events ${hs[0].symbol}", "/brief")
             .json(hs.joinToString(" ") { h -> "${h.symbol}: 1 month ${Local.p(h.r1m)}, 1 year ${Local.p(h.r1y)}, ${Local.p(h.vs200)} vs its 200-day average, ${Local.p(h.fromHigh)} from its 52-week high" + (if (h.flags.isEmpty()) "." else "; " + h.flags.joinToString(", ") + ".") } + " Source: NSE daily data on this phone.")
     }

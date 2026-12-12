@@ -26,6 +26,15 @@ class OnDeviceOnlyTest {
         assertEquals(listOf("android.permission.INTERNET", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"), requested.map { Regex("""android:name="([^"]+)"""").find(it)!!.groupValues[1] })
     }
 
+    @Test fun noAccessibilityService() {
+        assertFalse("manifest must not declare an AccessibilityService", manifest.contains("BIND_ACCESSIBILITY_SERVICE") || manifest.contains("AccessibilityService"))
+        assertFalse("manifest must not query Kite package", manifest.contains("com.zerodha.kite3"))
+        assertFalse("accessibility_config.xml must not exist", File(main, "res/xml/accessibility_config.xml").exists())
+        sources.forEach { f ->
+            assertFalse("${f.name} must not import android.accessibilityservice", f.readText().contains("android.accessibilityservice"))
+        }
+    }
+
     @Test fun backupAndTransferOff() {
         assertTrue(manifest.contains("""android:allowBackup="false""""))
         assertTrue(manifest.contains("""android:dataExtractionRules="@xml/data_extraction_rules""""))

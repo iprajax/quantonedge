@@ -45,7 +45,7 @@ R.sankey = function (d, h) {
       const lx = n.x + nw + 5, maxChars = Math.max(4, Math.floor(room / CW)), name = n.label.length > maxChars ? n.label.slice(0, maxChars - 1) + "…" : n.label;
       const g = s.append("g").style("pointer-events", "none");
       const val = fmt(n.v, compact);
-      g.append("rect").attr("x", lx - 2).attr("y", y + 1).attr("width", Math.min(room, Math.max(textW(name), textW(val))) + 4).attr("height", LH - 2).attr("rx", 4).attr("fill", "#1E2A38").attr("opacity", c === lastCol ? 0 : 0.72);
+      g.append("rect").attr("x", lx - 2).attr("y", y + 1).attr("width", Math.min(room, Math.max(textW(name), textW(val))) + 4).attr("height", LH - 2).attr("rx", 4).attr("fill", C.bg).attr("opacity", c === lastCol ? 0 : 0.72);
       g.append("text").attr("class", "val").attr("x", lx).attr("y", y + 11).style("font-size", compact ? "10px" : null).text(name);
       g.append("text").attr("class", "lbl").attr("x", lx).attr("y", y + 23).style("font-size", compact ? "10px" : null).text(val);
       // a thin leader when the label had to move away from its node

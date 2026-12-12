@@ -25,8 +25,10 @@ interface Fetch {
     suspend fun chart(symbol: String, range: String, interval: String): String
     /** Plain GET from an allow-listed host (see Hosts). Throws for any other host. */
     suspend fun get(url: String): String
-    /** Web search results (DuckDuckGo). */
+    /** Web search results (DuckDuckGo + live Yahoo news fusion). */
     suspend fun search(query: String): List<WebData.Result>
+    /** Live dated financial news items for a company/symbol/topic (Yahoo Finance JSON news). */
+    suspend fun newsItems(query: String): List<com.khayali.pulao.ai.data.News.Item> = emptyList()
     /** "infosys" / "@infy" / "Tata Motors" → NSE symbol, or null. */
     suspend fun symbol(query: String): String?
     /** Symbols the user has looked at in chat (most recent first), kept on the phone. Never put them in a search query. */
@@ -40,12 +42,22 @@ interface Fetch {
     suspend fun market(days: Int = 300): com.khayali.pulao.ai.data.Panel? = null
     /** Official NSE sector index history, valuations and members, from the phone's own store (null if not downloaded). */
     suspend fun sectors(): com.khayali.pulao.ai.data.MarketPack.SectorBook? = null
+    /**
+     * Daily history of NSE's own indices from the phone's store — about 170 of them (broad, sector, thematic, strategy),
+     * up to 3 years: close and, where NSE publishes them, P/E, P/B and dividend yield. All indices when [names] is
+     * empty; keys are NSE's names ("Nifty 50", "Nifty IT", "Nifty Midcap 150"). Local — no network. Empty if not downloaded.
+     */
+    suspend fun indexHistory(names: Collection<String> = emptyList()): Map<String, List<com.khayali.pulao.ai.data.Sectors.IndexDay>> = emptyMap()
     /** The user's price alerts, kept on the phone (null in tests without it). */
     val alerts: com.khayali.pulao.ai.data.Alerts.Store? get() = null
     /** The user's web switch. Features that work offline must check it before any lookup. */
     val webOn: Boolean get() = false
     /** symbol → company name (Nifty 500) from the phone's store, for linking news to stocks. */
     suspend fun names(): Map<String, String> = emptyMap()
+    /** One status line returned by [syncAll] when syncing every local pack, ontology & cache. */
+    data class SyncItem(val name: String, val status: String, val detail: String, val tone: String = "")
+    /** Checks freshness of every local data pack, ontology, Kite cache & model and triggers missing/stale updates. */
+    suspend fun syncAll(): List<SyncItem> = emptyList()
 
     /**
      * A stock from how people say it: an NSE symbol ("INFY"), or a company name ("Infosys", "tata motors") matched on
@@ -56,6 +68,15 @@ interface Fetch {
         if (q.isEmpty()) return null
         val names = names()
         q.uppercase().takeIf { !it.contains(' ') && it in names }?.let { return it }
+        // Check StockOntology first (handles aliases/renames like "Tata Motors" -> TMPV, "Zomato" -> ETERNAL, "HDFC Bank" -> HDFCBANK)
+        com.khayali.pulao.ai.StockOntology.resolve(q)?.let { ent ->
+            if (ent.type == com.khayali.pulao.ai.StockOntology.EntityType.STOCK && ent.symbol != null) {
+                if (names.isEmpty() || ent.symbol in names) return ent.symbol
+            }
+            // Don't waste a network lookup trying to turn a known unlisted/IPO company (Atomberg) or index into an NSE symbol
+            if (ent.type == com.khayali.pulao.ai.StockOntology.EntityType.IPO || ent.type == com.khayali.pulao.ai.StockOntology.EntityType.COMPANY ||
+                ent.type == com.khayali.pulao.ai.StockOntology.EntityType.INDEX || ent.type == com.khayali.pulao.ai.StockOntology.EntityType.SECTOR) return null
+        }
         val want = q.lowercase().replace(Regex("""\b(ltd|limited|the)\b\.?"""), "").replace(Regex("""\s+"""), " ").trim()
         if (want.length >= 3) names.entries
             .filter { (_, n) -> n.lowercase().replace(Regex("""\b(ltd|limited|the)\b\.?"""), "").replace(Regex("""\s+"""), " ").trim().let { it == want || it.startsWith("$want ") } }
@@ -79,9 +100,30 @@ enum class Group(val title: String) {
     MARKET("Market"), STOCK("Stock"), PORTFOLIO("Portfolio"), DERIVATIVES("Derivatives"), FUNDS("Funds & gold"), MACRO("Global & macro"), TOOLS("Tools")
 }
 
+/**
+ * One real-data visual a feature draws. The artifact catalog is built from these declarations and nothing else, and
+ * each is proven twice: by a test against recorded real data and by the on-phone audit that runs the command live.
+ * Declare a visual only if `run("$arg")` really emits that block with data in it.
+ *
+ * [renderer]: the D3 type passed to [Card.viz] ("quadrant", "sankey"…), or a native block: table, verdict, kpis,
+ * movers, rows, stats, gauge, bars, breadth, tape.
+ * [arg]: an example argument that draws it ("INFY", "INFY TCS", "" for market-wide).
+ */
+data class Visual(
+    val renderer: String,
+    val name: String,
+    val family: ArtifactCatalog.Family,
+    val whenToUse: String,
+    val decision: String,
+    val arg: String = "",
+    val keywords: List<String> = emptyList(),
+)
+
 interface Feature {
     /** Command name without the slash, lower-case, e.g. "heatmap". */
     val id: String
+    /** Every real-data visual this command draws (see [Visual]). Empty for utilities with nothing to chart. */
+    val visuals: List<Visual> get() = emptyList()
     /** How to type it, e.g. "/heatmap NIFTY BANK". */
     val usage: String
     /** One line for the command list. */
@@ -101,8 +143,17 @@ interface Feature {
 
 /** Builder for the one JSON shape every feature returns. Keep cards short: a headline, 1–3 charts, a few rows. */
 class Card(private val kicker: String, private val accent: String = "blue") {
-    /** [action]: a command the row runs when tapped (a value that is itself a command counts too). */
-    data class Row(val title: String, val sub: String = "", val value: String = "", val tone: String = "", val action: String = "")
+    /** [action]: command or URL run on tap. [badge]/[badgeTone]: clean editorial tag pill (replaces ugly `[TAG]` prefixes). [pinned]: highlights user's own holding/watchlist. */
+    data class Row(
+        val title: String,
+        val sub: String = "",
+        val value: String = "",
+        val tone: String = "",
+        val action: String = "",
+        val badge: String = "",
+        val badgeTone: String = "",
+        val pinned: Boolean = false,
+    )
 
     private var headline: String? = null
     private var sub: String? = null
@@ -118,8 +169,13 @@ class Card(private val kicker: String, private val accent: String = "blue") {
     fun viz(type: String, height: Int, data: Any, caption: String? = null) = apply { blocks += mapOf("type" to "viz", "viz" to type, "height" to height, "data" to data, "caption" to caption) }
     /** Up to ~6 labelled figures in a grid. */
     fun stats(vararg items: Pair<String, String>) = apply { if (items.isNotEmpty()) blocks += mapOf("type" to "stats", "items" to items.map { mapOf("label" to it.first, "value" to it.second) }) }
-    /** A short list (keep to ≤ 10 rows). Row.tone = "up" | "down" | "warn" | "" colours the value. */
-    fun rows(title: String?, rows: List<Row>) = apply { if (rows.isNotEmpty()) blocks += mapOf("type" to "rows", "title" to title, "rows" to rows.map { mapOf("title" to it.title, "sub" to it.sub, "value" to it.value, "tone" to it.tone, "action" to it.action) }) }
+    /** A short list (keep to ≤ 12 rows). Row.tone = "up" | "down" | "warn" | "" colours the value. */
+    fun rows(title: String?, rows: List<Row>) = apply {
+        if (rows.isNotEmpty()) blocks += mapOf("type" to "rows", "title" to title, "rows" to rows.map {
+            mapOf("title" to it.title, "sub" to it.sub, "value" to it.value, "tone" to it.tone, "action" to it.action,
+                "badge" to it.badge, "badgeTone" to it.badgeTone, "pinned" to it.pinned)
+        })
+    }
     fun note(text: String) = apply { blocks += mapOf("type" to "note", "text" to text) }
 
     // ---- native blocks: drawn by the app itself (crisp text, colour-coded), not by a web chart ----
@@ -127,6 +183,25 @@ class Card(private val kicker: String, private val accent: String = "blue") {
     data class Mover(val symbol: String, val sub: String = "", val price: Double? = null, val change: Double? = null, val spark: List<Double> = emptyList(), val base: Double? = null, val mine: Boolean = false)
     data class Bar(val label: String, val value: Double, val sub: String = "")
     data class Kpi(val label: String, val value: String, val change: Double? = null, val sub: String = "")
+    /** One row of an institutional multi-column decision/comparison table. [tones]: per-cell "up"|"down"|"warn"|"blue"|"". */
+    data class TableRow(val cells: List<String>, val tones: List<String> = emptyList(), val action: String = "", val highlight: Boolean = false)
+    /** One factor chip in a visual Decision Verdict block. */
+    data class VerdictItem(val label: String, val detail: String, val tone: String = "")
+
+    /** A crisp multi-column comparison / data table (e.g. Metric | INFY | TCS | Edge). */
+    fun table(title: String?, headers: List<String>, rows: List<TableRow>) = apply {
+        if (headers.isNotEmpty() && rows.isNotEmpty()) blocks += mapOf(
+            "type" to "table", "title" to title, "headers" to headers,
+            "rows" to rows.map { mapOf("cells" to it.cells, "tones" to it.tones, "action" to it.action, "highlight" to it.highlight) }
+        )
+    }
+    /** A high-scannability Decision Verdict box with conviction badge + compact 2-column visual factor chips. */
+    fun verdict(title: String, badge: String, tone: String = "blue", summary: String = "", items: List<VerdictItem> = emptyList()) = apply {
+        blocks += mapOf(
+            "type" to "verdict", "title" to title, "badge" to badge, "tone" to tone, "summary" to summary,
+            "items" to items.map { mapOf("label" to it.label, "detail" to it.detail, "tone" to it.tone) }
+        )
+    }
 
     /** A scrolling ticker tape of labels, values and colour-coded changes. */
     fun tape(items: List<Tick>) = apply { if (items.isNotEmpty()) blocks += mapOf("type" to "tape", "items" to items.map { mapOf("label" to it.label, "value" to it.value, "change" to it.change) }) }

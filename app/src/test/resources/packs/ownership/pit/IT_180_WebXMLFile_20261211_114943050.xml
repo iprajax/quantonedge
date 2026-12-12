@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--PIT V2.0 (30-04-2026)-->
+<xbrli:xbrl xmlns:in-bse-co="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co" xmlns:in-bse-co-roles="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co-roles" xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:nonnum="http://www.xbrl.org/dtr/type/non-numeric" xmlns:in-bse-co-type="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co-types" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:net="http://www.xbrl.org/2009/role/net" xmlns:num="http://www.xbrl.org/dtr/type/numeric" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:negated="http://www.xbrl.org/2009/role/negated" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xl="http://www.xbrl.org/2003/XLink">
+<in-bse-co:Symbol contextRef="MainI">INFY</in-bse-co:Symbol>
+<in-bse-co:NameOfTheCompany contextRef="MainI">Infosys Limited</in-bse-co:NameOfTheCompany>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure1">Any other instrument</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure1">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure1">Raja Madhusudan Shah</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure1" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure1" unitRef="shares" decimals="INF">30000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure1" unitRef="INR" decimals="0">38095226</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure1">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure1" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure1">2026-12-08</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure1">Market Sale</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure2">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure2">Employees Immediate Relative</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure2">Kishore</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure2" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure2" unitRef="shares" decimals="INF">2000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure2" unitRef="INR" decimals="0">2435000</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure2">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure2" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure2">2026-12-07</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure2">Market Sale</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure3">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure3">Employees Immediate Relative</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure3">Kishore</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure3" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure3" unitRef="shares" decimals="INF">8000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure3" unitRef="INR" decimals="0">9963760</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure3">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure3" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure3">2026-12-08</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure3">Market Sale</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure4">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure4">Employees Immediate Relative</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure4">Kishore</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure4" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure4" unitRef="shares" decimals="INF">900</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure4" unitRef="INR" decimals="0">1129500</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure4">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure4" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure4">2026-12-09</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure4">Market Sale</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure5">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure5">Employees Immediate Relative</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure5">Purnima</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure5" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure5" unitRef="shares" decimals="INF">2</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure5" unitRef="INR" decimals="0">2224</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure5">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure5" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure5">2026-11-20</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure5">Market Sale</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure6">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure6">Employees Immediate Relative</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure6">Purnima</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure6" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure6" unitRef="shares" decimals="INF">1439</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure6" unitRef="INR" decimals="0">1773208</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure6">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure6" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure6">2026-12-08</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure6">Market Sale</in-bse-co:ModeOfAcquisitionOrDisposal>
+</xbrli:xbrl>

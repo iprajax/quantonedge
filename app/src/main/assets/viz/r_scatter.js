@@ -39,7 +39,7 @@ R.heatgrid = function (d, h) {
   const s = svg(h), rows = d.rows || [], cols = d.cols || [], cells = d.cells || [], dg = d.digits == null ? 2 : d.digits;
   if (!rows.length || !cols.length || !cells.length) { s.append("text").attr("class", "lbl").attr("x", W() / 2).attr("y", h / 2).attr("text-anchor", "middle").text("Not enough price history to compare"); return; }
   const flat = cells.flat().filter(v => v != null && isFinite(v)), lo = d.min == null ? Math.min(0, d3.min(flat)) : d.min, hi = d.max == null ? Math.max(0, d3.max(flat)) : d.max;
-  const colour = d3.scaleLinear().domain([lo, 0, hi]).range([C.blue, "#3a4656", C.saffron]).clamp(true);
+  const colour = d3.scaleLinear().domain([lo, 0, hi]).range([C.blue, C.mid, C.saffron]).clamp(true);
   const clip = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t, f = v => (v < 0 ? "−" : "") + Math.abs(v).toFixed(dg);
   const probe = s.append("text").attr("class", "lbl"); let L = 0; rows.forEach(r => { probe.text(clip(r, 10)); L = Math.max(L, probe.node().getComputedTextLength()); }); probe.remove();
   L = Math.min(L, W() * 0.3) + 8;
@@ -58,7 +58,7 @@ R.heatgrid = function (d, h) {
     .style("fill", c => c.r === c.c ? C.dim : "#fff").text(c => f(c.v));
   // colour scale with its values, and what the number is
   const lw = Math.min(170, W() - 150), lx = L + (cols.length * cw - lw) / 2, ly = top + rows.length * ch + 16, grad = s.append("defs").append("linearGradient").attr("id", "hgg");
-  [[0, colour(lo)], [-lo / ((hi - lo) || 1), "#3a4656"], [1, colour(hi)]].forEach(([o, c]) => grad.append("stop").attr("offset", Math.max(0, Math.min(1, o))).attr("stop-color", c));
+  [[0, colour(lo)], [-lo / ((hi - lo) || 1), C.mid], [1, colour(hi)]].forEach(([o, c]) => grad.append("stop").attr("offset", Math.max(0, Math.min(1, o))).attr("stop-color", c));
   s.append("rect").attr("x", lx).attr("y", ly - 7).attr("width", lw).attr("height", 7).attr("rx", 3).attr("fill", "url(#hgg)");
   s.append("text").attr("class", "lbl").attr("x", lx - 6).attr("y", ly).attr("text-anchor", "end").text(f(lo));
   s.append("text").attr("class", "lbl").attr("x", lx + lw + 6).attr("y", ly).text((hi > 0 ? "+" : "") + f(hi));

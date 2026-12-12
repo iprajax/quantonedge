@@ -10,6 +10,8 @@ object Xbrl {
         val symbol: String, val from: String, val to: String, val standalone: Boolean,
         val revenue: Double, val otherIncome: Double, val materials: Double, val staff: Double, val finance: Double,
         val depreciation: Double, val otherExpenses: Double, val beforeTax: Double, val tax: Double, val profit: Double, val eps: Double?,
+        /** A banking-format filing: [revenue] is interest earned, [finance] interest expended and [depreciation] provisions and contingencies. */
+        val bank: Boolean = false,
     ) { val income get() = revenue + otherIncome }
 
     private fun facts(xml: String, context: String): Map<String, String> =
@@ -27,13 +29,24 @@ object Xbrl {
     fun parse(xml: String): Pnl? {
         val f = facts(xml, quarterContext(xml))
         fun cr(k: String) = (f[k]?.toDoubleOrNull() ?: 0.0) / 1e7
-        val revenue = cr("RevenueFromOperations")
+        fun crAny(vararg keys: String): Double = keys.firstNotNullOfOrNull { k -> f[k]?.toDoubleOrNull()?.let { it / 1e7 } } ?: 0.0
+        val revenue = crAny("RevenueFromOperations", "InterestEarned")
         if (revenue <= 0) return null
+        val isBank = f["RevenueFromOperations"].isNullOrBlank() && !f["InterestEarned"].isNullOrBlank()
+        val otherInc = crAny("OtherIncome")
+        val materials = if (isBank) 0.0 else cr("CostOfMaterialsConsumed") + cr("PurchasesOfStockInTrade") + cr("ChangesInInventoriesOfFinishedGoodsWorkInProgressAndStockInTrade")
+        val staff = crAny("EmployeeBenefitExpense", "EmployeesCost")
+        val finance = crAny("FinanceCosts", "InterestExpended")
+        val dep = crAny("DepreciationDepletionAndAmortisationExpense", "ProvisionsAndContingencies", "ProvisionsOtherThanTaxAndContingencies")
+        val otherExp = crAny("OtherExpenses", "OtherOperatingExpenses")
+        val pbt = crAny("ProfitBeforeTax", "ProfitLossFromOrdinaryActivitiesBeforeTax")
+        val tax = crAny("TaxExpense")
+        val profit = crAny("ProfitLossForPeriod", "NetProfitLossForPeriod", "ProfitLossForThePeriod")
+        val eps = listOf("BasicEarningsLossPerShareFromContinuingOperations", "BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations", "BasicEarningsLossPerShareBeforeExtraordinaryItems",
+            "BasicEarningsPerShareBeforeExtraordinaryItems")
+            .firstNotNullOfOrNull { f[it]?.toDoubleOrNull() }
         return Pnl(f["Symbol"].orEmpty(), f["DateOfStartOfReportingPeriod"].orEmpty(), f["DateOfEndOfReportingPeriod"].orEmpty(),
             f["NatureOfReportStandaloneConsolidated"]?.startsWith("Standalone", true) != false,
-            revenue, cr("OtherIncome"), cr("CostOfMaterialsConsumed") + cr("PurchasesOfStockInTrade") + cr("ChangesInInventoriesOfFinishedGoodsWorkInProgressAndStockInTrade"),
-            cr("EmployeeBenefitExpense"), cr("FinanceCosts"), cr("DepreciationDepletionAndAmortisationExpense"), cr("OtherExpenses"),
-            cr("ProfitBeforeTax"), cr("TaxExpense"), cr("ProfitLossForPeriod"),
-            f["BasicEarningsLossPerShareFromContinuingOperations"]?.toDoubleOrNull() ?: f["BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations"]?.toDoubleOrNull())
+            revenue, otherInc, materials, staff, finance, dep, otherExp, pbt, tax, profit, eps, isBank)
     }
 }

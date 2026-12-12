@@ -42,32 +42,110 @@ object ResultCards {
                     addView(k.space(10))
                     b.rows("items").chunked(2).forEach { pair ->
                         addView(k.row(android.view.Gravity.TOP).apply {
-                            setPadding(0, k.dp(4), 0, k.dp(4))
-                            pair.forEach { addView(k.column().apply { addView(k.caps(it.s("label"), Pal.DIM)); addView(k.text(it.s("value"), 14f, Pal.TEXT, 500)) }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
-                            if (pair.size == 1) addView(View(context), k.lp(0, 1, 1f))
+                            setPadding(0, k.dp(3), 0, k.dp(3))
+                            pair.forEachIndexed { idx, it ->
+                                val tile = k.column().apply {
+                                    background = k.rounded(Pal.ELEV, 12f, Pal.alpha(Pal.LINE, 0.7f), 1f)
+                                    setPadding(k.dp(12), k.dp(9), k.dp(12), k.dp(9))
+                                    addView(k.caps(it.s("label"), Pal.DIM).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                                    addView(k.text(it.s("value"), 14.5f, Pal.TEXT, 600).apply { setPadding(0, k.dp(3), 0, 0); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                                }
+                                addView(tile, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx > 0) marginStart = k.dp(8) })
+                            }
+                            if (pair.size == 1) addView(View(context), k.lp(0, 1, 1f).apply { marginStart = k.dp(8) })
                         }, k.lp(MATCH_PARENT))
                     }
                 }
                 "rows" -> {
-                    addView(k.space(10))
-                    if (b.s("title").isNotBlank()) { addView(k.caps(b.s("title"), Pal.MUTED)); addView(k.space(4)) }
-                    b.rows("rows").take(12).forEachIndexed { i, r ->
-                        if (i > 0) addView(View(context).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.6f)) }, k.lp(MATCH_PARENT, 1))
-                        addView(k.row().apply {
-                            setPadding(0, k.dp(7), 0, k.dp(7))
+                    addView(k.space(12))
+                    if (b.s("title").isNotBlank()) { addView(k.caps(b.s("title"), Pal.MUTED).apply { setPadding(0, 0, 0, k.dp(6)) }) }
+                    // a long list shows its first six rows; the rest unfold on a tap, so one card never becomes a scroll of its own
+                    val listed = b.rows("rows").take(12)
+                    val card = this
+                    val fold = if (listed.size > 7) k.column().apply { visibility = View.GONE } else null
+                    listed.forEachIndexed { i, r ->
+                        val into: LinearLayout = if (fold != null && i >= 6) fold else card
+                        if (i > 0) into.addView(View(context).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.65f)) }, k.lp(MATCH_PARENT, 1))
+                        // Extract structured badge / pinned state (and cleanly upgrade any legacy "[TAG]" or "★ " prefixes)
+                        var rawTitle = r.s("title").trim()
+                        var badgeText = r.s("badge").trim()
+                        var badgeToneStr = r.s("badgeTone").trim()
+                        var isPinned = r.get("pinned")?.takeIf { !it.isJsonNull }?.asBoolean == true
+                        val bracket = Regex("""^\[([^\]]{2,22})]\s*""").find(rawTitle)
+                        if (bracket != null) {
+                            if (badgeText.isBlank()) badgeText = humanBadge(bracket.groupValues[1])
+                            rawTitle = rawTitle.removePrefix(bracket.value).trim()
+                        }
+                        if (rawTitle.startsWith("★")) {
+                            isPinned = true
+                            rawTitle = rawTitle.removePrefix("★").trim()
+                        }
+                        val rowContainer = k.column().apply {
+                            setPadding(0, k.dp(10), 0, k.dp(10))
                             val action = r.s("action").ifBlank { r.s("value").takeIf { Actions.isAction(it) || (it.startsWith("/") && it.endsWith("…")) }.orEmpty() }
-                            if (action.isNotBlank()) { setOnClickListener { Actions.onRun?.invoke(action) }; background = k.press(null, 6f) }
-                            else if (Tickers.isSymbol(r.s("title"), structured = false) || (Tickers.isSymbol(r.s("title")) && !r.s("title").contains(' '))) { Tickers.attach(this, r.s("title")); background = k.press(null, 6f) }
-                            addView(k.column().apply {
-                                addView(k.text(r.s("title"), 13.5f, Pal.TEXT, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                                if (r.s("sub").isNotBlank()) addView(line(k, r.s("sub"), Pal.MUTED, 12f).apply { text = arrows(text); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; Tickers.apply(this) })
+                            if (action.isNotBlank()) { setOnClickListener { Actions.onRun?.invoke(action) }; background = k.press(null, 8f) }
+                            else if (Tickers.isSymbol(rawTitle, structured = false) || (Tickers.isSymbol(rawTitle) && !rawTitle.contains(' '))) { Tickers.attach(this, rawTitle); background = k.press(null, 8f) }
+
+                            if (badgeText.isNotBlank() || isPinned) {
+                                val metaRow = k.row(android.view.Gravity.CENTER_VERTICAL).apply { setPadding(0, 0, 0, k.dp(5)) }
+                                if (badgeText.isNotBlank()) {
+                                    val bCol = badgeColor(badgeToneStr.ifBlank { r.s("tone") }, badgeText)
+                                    metaRow.addView(k.text(badgeText, 10.5f, bCol, 600).apply {
+                                        background = k.rounded(Pal.alpha(bCol, if (Pal.isLight) 0.11f else 0.15f), 6f)
+                                        setPadding(k.dp(7), k.dp(2), k.dp(7), k.dp(2))
+                                    })
+                                }
+                                if (isPinned) {
+                                    metaRow.addView(k.text("In Portfolio", 10.5f, Pal.SAFFRON, 600).apply {
+                                        background = k.rounded(Pal.alpha(Pal.SAFFRON, if (Pal.isLight) 0.12f else 0.16f), 6f)
+                                        setPadding(k.dp(7), k.dp(2), k.dp(7), k.dp(2))
+                                    }, k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (badgeText.isNotBlank()) marginStart = k.dp(6) })
+                                }
+                                addView(metaRow, k.lp(MATCH_PARENT))
+                            }
+
+                            val mainRow = k.row(android.view.Gravity.CENTER_VERTICAL)
+                            val actionStr = r.s("action").ifBlank { r.s("value").takeIf { Actions.isAction(it) || (it.startsWith("/") && it.endsWith("…")) }.orEmpty() }
+                            mainRow.addView(k.column().apply {
+                                addView(k.text(rawTitle, 14.5f, Pal.TEXT, 500).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.2f); Tickers.apply(this) })
+                                if (r.s("sub").isNotBlank()) addView(line(k, cleanProse(r.s("sub")), Pal.MUTED, 12.5f).apply {
+                                    setPadding(0, k.dp(3), 0, 0); text = arrows(text); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; Tickers.apply(this)
+                                })
                             }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                            // A bare percentage reads best as a colour pill, the same as the native mover rows.
-                            val pctValue = Regex("""^([+\-−]?)(\d+(?:\.\d+)?)%$""").find(r.s("value").trim())
-                            if (pctValue != null) addView(NativeBlocks.pill(k, pctValue.groupValues[2].toDouble() * (if (pctValue.groupValues[1] == "-" || pctValue.groupValues[1] == "−") -1 else 1), 12f), k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = k.dp(10) })
-                            else if (r.s("value").isNotBlank() && r.s("value") == action) addView(k.text("›", 22f, Pal.BLUE, 600).apply { setPadding(k.dp(10), 0, k.dp(2), 0) })
-                            else if (r.s("value").isNotBlank()) addView(k.text(r.s("value"), 13.5f, tone(r.s("tone")), 600).apply { setPadding(k.dp(10), 0, 0, 0) })
-                            if (action.isNotBlank() && r.s("value") != action) addView(k.text("›", 22f, Pal.BLUE, 600).apply { setPadding(k.dp(8), 0, k.dp(2), 0) })
+                            val valText = r.s("value").trim()
+                            val pctValue = Regex("""^([+\-−]?)(\d+(?:\.\d+)?)%$""").find(valText)
+                            if (pctValue != null) {
+                                mainRow.addView(NativeBlocks.pill(k, pctValue.groupValues[2].toDouble() * (if (pctValue.groupValues[1] == "-" || pctValue.groupValues[1] == "−") -1 else 1), 12f),
+                                    k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = k.dp(10) })
+                            } else if (valText.isNotBlank() && valText == actionStr) {
+                                mainRow.addView(k.text("›", 20f, Pal.MUTED, 500).apply { setPadding(k.dp(10), 0, k.dp(2), 0) })
+                            } else if (valText.isNotBlank()) {
+                                val tCol = tone(r.s("tone"), Pal.TEXT)
+                                val isToned = r.s("tone") in setOf("up", "down", "warn")
+                                mainRow.addView(k.text(valText, 12.5f, tCol, 600).apply {
+                                    if (isToned) {
+                                        background = k.rounded(Pal.alpha(tCol, if (Pal.isLight) 0.11f else 0.15f), 8f, Pal.alpha(tCol, 0.25f), 1f)
+                                        setPadding(k.dp(8), k.dp(4), k.dp(8), k.dp(4))
+                                    } else setPadding(k.dp(10), 0, 0, 0)
+                                }, k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = k.dp(8) })
+                            }
+                            if (actionStr.isNotBlank() && valText != actionStr) {
+                                mainRow.addView(k.text("›", 19f, Pal.DIM, 500).apply { setPadding(k.dp(6), 0, k.dp(2), 0) })
+                            }
+                            addView(mainRow, k.lp(MATCH_PARENT))
+                        }
+                        into.addView(rowContainer, k.lp(MATCH_PARENT))
+                    }
+                    if (fold != null) {
+                        addView(fold, k.lp(MATCH_PARENT))
+                        val more = listed.size - 6
+                        addView(k.text("Show $more more  ▾", 12.5f, Pal.BLUE, 600).apply {
+                            setPadding(0, k.dp(9), 0, k.dp(3)); background = k.press(null, 8f)
+                            setOnClickListener {
+                                val open = fold.visibility != View.VISIBLE
+                                fold.visibility = if (open) View.VISIBLE else View.GONE
+                                text = if (open) "Show fewer  ▴" else "Show $more more  ▾"
+                            }
                         }, k.lp(MATCH_PARENT))
                     }
                 }
@@ -79,10 +157,17 @@ object ResultCards {
                 "breadth" -> addView(NativeBlocks.breadth(k, b), k.lp(MATCH_PARENT))
                 "gauge" -> addView(NativeBlocks.gauge(k, b), k.lp(MATCH_PARENT))
                 "section" -> addView(NativeBlocks.section(k, b.s("title"), b.s("tone")), k.lp(MATCH_PARENT))
+                "table" -> addView(NativeBlocks.table(k, b), k.lp(MATCH_PARENT))
+                "verdict" -> addView(NativeBlocks.verdict(k, b), k.lp(MATCH_PARENT).apply { topMargin = k.dp(10) })
             }
-            // The takeaway: the exact summary, inside the card, so the chat doesn't repeat it as a paragraph.
-            o.get("summary")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }?.let { t ->
-                addView(takeaway(k, t), k.lp(MATCH_PARENT).apply { topMargin = k.dp(12) })
+            // The takeaway: suppress redundant prose box when a structured Decision Verdict already summarizes the card.
+            val hasVerdict = c.rows("blocks").any { it.s("type") == "verdict" }
+            // …and when the "summary" is only the card's own headlines strung together (a news digest written for the model).
+            fun digest(t: String) = t.split(" • ").size >= 3 || Regex("""^Latest news on .{1,60}: """).containsMatchIn(t)
+            if (!hasVerdict) {
+                o.get("summary")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() && !digest(it) }?.let { t ->
+                    addView(takeaway(k, t), k.lp(MATCH_PARENT).apply { topMargin = k.dp(12) })
+                }
             }
         }
     }
@@ -108,27 +193,86 @@ object ResultCards {
     }
 
     /** The first sentence or two; the whole read-out stays one tap away (and is what the AI reads). */
-    fun brief(t: String, max: Int = 200): String {
+    fun brief(t: String, max: Int = 320): String {
         val sentences = Regex("""(?<=[.!?])\s+(?=[A-Z0-9])""").split(t.trim())
         val out = StringBuilder()
         for (x in sentences) { if (out.isNotEmpty() && out.length + x.length > max) break; if (out.isNotEmpty()) out.append(' '); out.append(x) }
         return out.toString().let { if (it.length > max + 80) it.take(max).substringBeforeLast(' ') + "…" else it }
     }
 
-    /** "TAKEAWAY" with an accent bar, short by default, numbers colour-coded; tap to read the full text. */
-    fun takeaway(k: Kit, t: String): View {
-        val short = brief(t); val long = short.length < t.length - 3
+    private fun humanBadge(raw: String): String = when (raw.trim().uppercase()) {
+        "BULK" -> "Bulk Deal"
+        "BLOCK" -> "Block Deal"
+        "DELIVERY" -> "Delivery Surge"
+        "SPIKE UP" -> "Volume Breakout"
+        "SPIKE DN" -> "Sharp Drop"
+        "WIRE" -> "Market Wire"
+        "NSE INSIDER" -> "Insider Trade"
+        "NSE FILING", "NSE ANNOUNCEMENT" -> "NSE Filing"
+        "NSE RESULTS" -> "Earnings"
+        "BSE NOTICE" -> "BSE Notice"
+        else -> raw.trim().lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+    }
+
+    private fun badgeColor(toneName: String, label: String): Int = when {
+        toneName == "up" -> Pal.GREEN
+        toneName == "down" -> Pal.RED
+        toneName == "warn" -> Pal.SAFFRON
+        toneName == "violet" -> Pal.VIOLET
+        label.contains("Insider", true) || label.contains("Filing", true) || label.contains("BSE", true) -> Pal.VIOLET
+        label.contains("Breakout", true) || label.contains("Buy", true) -> Pal.GREEN
+        label.contains("Drop", true) || label.contains("Sell", true) -> Pal.RED
+        else -> Pal.BLUE
+    }
+
+    /** Strips raw developer prefixes (`[BULK]`, `★`, ISO `2026-12-11`) from prose summaries so every artifact reads naturally. */
+    private fun cleanProse(raw: String): String = raw
+        .replace(Regex("""\[([A-Z0-9 /_-]{2,20})]\s*"""), "")
+        .replace("★ ", "")
+        .replace(Regex("""\b(\d{4})-(\d{2})-(\d{2})\b""")) { m ->
+            // "11 Dec" this year, "11 Dec 2023" otherwise: a range like 2023-12-11 to 2026-12-11 must not read "11 Dec to 11 Dec"
+            runCatching { java.time.LocalDate.of(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
+                .let { d -> d.format(if (d.year == java.time.LocalDate.now().year) DAY_SHORT else DAY_YEAR) } }.getOrDefault(m.value)
+        }
+        .replace(Regex("""\s{2,}"""), " ")
+        .trim()
+
+    private val DAY_SHORT = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+    private val DAY_YEAR = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
+
+    /** "KEY TAKEAWAY" readability block: calm neutral elevated tile, harmonious accent bar, zero dev jargon. */
+    fun takeaway(k: Kit, raw: String): View {
+        val t = cleanProse(raw)
+        val (lead, points) = ResponseFormatter.formatTakeaway(t)
+        val short = if (points.isNotEmpty()) lead else brief(t)
+        val hasMore = points.isEmpty() && short.length < t.length - 3
         fun show(x: String): CharSequence = Tickers.linkify(android.text.SpannableStringBuilder(colourNumbers(x)))
-        val body = k.text(show(short), 14f, Pal.TEXT).apply { setLineSpacing(0f, 1.35f); movementMethod = android.text.method.LinkMovementMethod.getInstance() }
-        val more = k.text("Show full read-out", 12f, Pal.BLUE, 500).apply { setPadding(0, k.dp(6), 0, 0) }
+        val body = k.text(show(short), 14f, Pal.TEXT, 400).apply { setLineSpacing(0f, 1.42f); movementMethod = android.text.method.LinkMovementMethod.getInstance() }
+        val more = k.text("Read full note", 12f, Pal.BLUE, 600).apply { setPadding(0, k.dp(6), 0, 0) }
         return k.column().apply {
-            background = k.rounded(Pal.alpha(Pal.BLUE, 0.08f), 10f); setPadding(k.dp(14), k.dp(10), k.dp(12), k.dp(10))
-            addView(k.text("TAKEAWAY", 10.5f, Pal.BLUE, 600).apply { letterSpacing = 0.08f; setPadding(0, 0, 0, k.dp(4)) })
+            background = k.rounded(Pal.ELEV, 14f, Pal.alpha(Pal.LINE, 0.8f), 1f)
+            setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+            addView(k.row(android.view.Gravity.CENTER_VERTICAL).apply {
+                setPadding(0, 0, 0, k.dp(6))
+                addView(View(context).apply { background = k.rounded(Pal.BLUE, 99f) }, k.lp(k.dp(3), k.dp(11)).apply { marginEnd = k.dp(8) })
+                addView(k.text("KEY TAKEAWAY", 10.5f, Pal.MUTED, 700).apply { letterSpacing = 0.08f })
+            }, k.lp(MATCH_PARENT))
             addView(body, k.lp(MATCH_PARENT))
-            if (long) {
+            if (points.isNotEmpty()) {
+                val bulletCol = k.column().apply { setPadding(0, k.dp(8), 0, 0) }
+                points.forEachIndexed { i, pt ->
+                    val r = k.row(android.view.Gravity.TOP).apply { setPadding(0, if (i == 0) 0 else k.dp(6), 0, 0) }
+                    r.addView(k.text("•", 13f, Pal.DIM, 700).apply { setLineSpacing(0f, 1.35f) }, k.lp(k.dp(14)))
+                    r.addView(k.text(show(pt), 13.5f, Pal.alpha(Pal.TEXT, 0.90f)).apply {
+                        setLineSpacing(0f, 1.35f); movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                    }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    bulletCol.addView(r, k.lp(MATCH_PARENT))
+                }
+                addView(bulletCol, k.lp(MATCH_PARENT))
+            } else if (hasMore) {
                 addView(more)
                 var open = false
-                more.setOnClickListener { open = !open; body.text = show(if (open) t else short); more.text = if (open) "Show less" else "Show full read-out" }
+                more.setOnClickListener { open = !open; body.text = show(if (open) t else short); more.text = if (open) "Show less" else "Read full note" }
             }
         }
     }
@@ -186,24 +330,39 @@ object ResultCards {
 
     // -------------------------------------------------------------- shell
 
+    /** Refined editorial card shell: crisp neutral surface, subtle hairline border, calm accent dot on kicker (no muddy color washes). */
     private fun shell(k: Kit, kicker: String, accent: Int, body: LinearLayout.() -> Unit): LinearLayout =
         k.column().apply {
-            background = android.graphics.drawable.LayerDrawable(arrayOf(
-                k.rounded(Pal.SURFACE, 18f, Pal.alpha(accent, 0.35f)),
-                android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Pal.alpha(accent, 0.10f), 0x00000000)).apply { cornerRadius = k.dpf(18) },
-            ))
-            setPadding(k.dp(16), k.dp(14), k.dp(16), k.dp(14))
-            addView(k.caps(kicker, accent))
-            addView(k.space(8))
+            background = k.rounded(Pal.SURFACE, 18f, Pal.LINE, 1f)
+            setPadding(k.dp(18), k.dp(16), k.dp(18), k.dp(16))
+            addView(k.row(android.view.Gravity.CENTER_VERTICAL).apply {
+                addView(View(context).apply { background = k.rounded(accent, 99f) }, k.lp(k.dp(7), k.dp(7)).apply { marginEnd = k.dp(8) })
+                addView(k.caps(kicker, Pal.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }, k.lp(MATCH_PARENT))
+            addView(k.space(10))
             body()
         }
 
     private fun JsonObject.d(k: String, fallback: Double) = get(k)?.takeIf { !it.isJsonNull }?.asDouble ?: fallback
 
+    /** Debug audit only: while set, charts are recorded here instead of being created (see [drawn]). */
+    private var probe: MutableList<Pair<String, Any>>? = null
+
+    /**
+     * The chart types the real card for this result asks the chart page to draw → whether each was given data.
+     * Builds the card exactly as the chat does, but records the charts instead of creating them. Main thread only.
+     */
+    fun drawn(ctx: Context, k: Kit, tool: String, json: String): Map<String, Boolean> {
+        val log = mutableListOf<Pair<String, Any>>(); probe = log
+        try { runCatching { build(ctx, k, tool, json) { } } } finally { probe = null }
+        val gson = com.google.gson.Gson()
+        return log.groupBy({ it.first }, { com.khayali.pulao.ai.term.VisualCheck.hasData(it.second as? com.google.gson.JsonElement ?: gson.toJsonTree(it.second)) }).mapValues { it.value.any { x -> x } }
+    }
+
     private fun LinearLayout.viz(ctx: Context, k: Kit, type: String, data: Any, h: Int) {
+        probe?.let { it += type to data; return }
         addView(k.space(10))
-        addView(VizView(ctx, type, data, h), k.lp(MATCH_PARENT, k.dp(h)))
+        addView(VizSlot(ctx, type, data, h), k.lp(MATCH_PARENT, k.dp(h)))
     }
 
     private fun big(k: Kit, s: String, color: Int = Pal.TEXT) = k.text(s, 28f, color, 500)
@@ -377,25 +536,41 @@ object ResultCards {
 
     // ------------------------------------------------------------------ web
 
-    /** Numbered, tappable sources — the citations [1], [2] in the answer point here. */
-    /** Web sources as short citations under the answer: number, site and title on one line each; tap to open. */
+    /** Compact, collapsible sources pill under the answer so the actual reply stays front and centre. */
     fun citations(k: Kit, results: List<WebData.Result>, open: (String) -> Unit): LinearLayout? {
         if (results.isEmpty()) return null
+        val shown = results.take(5)
+        val sites = shown.map { it.site.substringBefore('.') }.distinct().take(3).joinToString(", ")
         return k.column().apply {
-            setPadding(0, k.dp(10), 0, 0)
-            addView(k.caps("Sources", Pal.DIM), k.lp(MATCH_PARENT).apply { bottomMargin = k.dp(2) })
-            results.take(5).forEach { r ->
+            setPadding(0, k.dp(8), 0, 0)
+            val listBox = k.column().apply { visibility = View.GONE; setPadding(0, k.dp(4), 0, 0) }
+            val chev = k.text("⌄", 13f, Pal.MUTED, 600).apply { setPadding(k.dp(6), 0, 0, 0) }
+            val toggle = k.row(android.view.Gravity.CENTER_VERTICAL).apply {
+                background = k.press(k.rounded(Pal.ELEV, 999f, Pal.LINE, 1f), 999f)
+                setPadding(k.dp(12), k.dp(6), k.dp(12), k.dp(6))
+                addView(k.text("Sources · ${shown.size}", 11.5f, Pal.TEXT, 600))
+                if (sites.isNotBlank()) addView(k.text("  ($sites)", 11.5f, Pal.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(chev)
+                setOnClickListener {
+                    val openNow = listBox.visibility != View.VISIBLE
+                    listBox.visibility = if (openNow) View.VISIBLE else View.GONE
+                    chev.text = if (openNow) "⌃" else "⌄"
+                }
+            }
+            addView(toggle, k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            shown.forEach { r ->
                 val row = k.row().apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     background = k.press(null, 8f); contentDescription = "Open source ${r.n}: ${r.site}"
-                    setPadding(0, k.dp(5), 0, k.dp(5))
+                    setPadding(k.dp(4), k.dp(5), k.dp(4), k.dp(5))
                     setOnClickListener { if (r.url.isNotEmpty()) open(r.url) }
                 }
                 row.addView(k.text("${r.n}", 10f, Pal.BLUE, 600).apply { gravity = android.view.Gravity.CENTER; background = k.rounded(Pal.alpha(Pal.BLUE, 0.14f), 999f) }, k.lp(k.dp(18), k.dp(18)))
-                row.addView(k.text(r.site, 12f, Pal.BLUE, 500).apply { maxLines = 1; setPadding(k.dp(8), 0, k.dp(8), 0) }, k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                row.addView(k.text(r.site + (if (r.date.isNotBlank()) " · ${r.date}" else ""), 12f, Pal.BLUE, 500).apply { maxLines = 1; setPadding(k.dp(8), 0, k.dp(8), 0) }, k.lp(android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
                 row.addView(k.text(r.title, 12f, Pal.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(row, k.lp(MATCH_PARENT))
+                listBox.addView(row, k.lp(MATCH_PARENT))
             }
+            addView(listBox, k.lp(MATCH_PARENT))
         }
     }
 
@@ -411,8 +586,8 @@ object ResultCards {
             }, k.lp(k.dp(22), k.dp(22)).apply { topMargin = k.dp(1) })
             val c = k.column().apply { setPadding(k.dp(10), 0, 0, 0) }
             c.addView(k.text(r.title, 13.5f, Pal.TEXT, 500).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-            c.addView(k.text(r.site + "  ↗", 11.5f, Pal.BLUE).apply { setPadding(0, k.dp(2), 0, 0) })
-            if (r.snippet.isNotBlank()) c.addView(line(k, r.snippet, Pal.MUTED, 12f).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, k.dp(3), 0, 0) })
+            c.addView(k.text(r.site + (if (r.date.isNotBlank()) " · ${r.date}" else "") + "  ↗", 11.5f, Pal.BLUE).apply { setPadding(0, k.dp(2), 0, 0) })
+            if (r.snippet.isNotBlank()) c.addView(line(k, r.snippet, Pal.MUTED, 12f).apply { maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, k.dp(3), 0, 0) })
             row.addView(c, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(row, k.lp(MATCH_PARENT))
         }
@@ -511,18 +686,25 @@ object ResultCards {
         }), 70 + 34 * minOf(6, rows.size))
         for (i in rows) {
             addView(View(context).apply { setBackgroundColor(Pal.LINE) }, k.lp(MATCH_PARENT, 1).apply { topMargin = k.dp(10); bottomMargin = k.dp(10) })
+            val ipoName = i.s("name")
+            val ipoEntity = StockOntology.resolve(ipoName) ?: StockOntology.Entity(StockOntology.compact(ipoName).uppercase().take(24), StockOntology.EntityType.IPO, ipoName, status = i.s("status"))
+            val box = k.column().apply {
+                background = k.press(null, 10f)
+                Tickers.attachEntity(this, ipoEntity)
+            }
             val head = k.row()
-            head.addView(k.text(i.s("name"), 14.5f, Pal.TEXT, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            head.addView(k.text(ipoName, 14.5f, Pal.TEXT, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val status = i.s("status"); val col = when (status) { "Open" -> Pal.GREEN; "Forthcoming" -> Pal.SAFFRON; else -> Pal.MUTED }
             head.addView(k.text(status, 11f, col, 600).apply { background = k.rounded(Pal.alpha(col, 0.14f), 999f); setPadding(k.dp(9), k.dp(3), k.dp(9), k.dp(3)) })
-            addView(head, k.lp(MATCH_PARENT))
-            addView(line(k, "${day(i.s("opens"))} → ${day(i.s("closes"))} · ${i.s("price")} · ${i.s("board")}", Pal.MUTED, 12.5f).apply { setPadding(0, k.dp(3), 0, 0) })
+            box.addView(head, k.lp(MATCH_PARENT))
+            box.addView(line(k, "${day(i.s("opens"))} → ${day(i.s("closes"))} · ${i.s("price")} · ${i.s("board")}", Pal.MUTED, 12.5f).apply { setPadding(0, k.dp(3), 0, 0) })
             if (i.has("gmp") && !i.get("gmp").isJsonNull) {
                 val g = i.d("gmp")
-                addView(k.text("GMP ${rupee(g)} (${Fmt.pct1(i.d("gmp_percent"))}) → implied listing ${rupee(i.d("expected_listing"))}", 12.5f, Pal.signed(g), 500).apply { setPadding(0, k.dp(3), 0, 0) })
+                box.addView(k.text("GMP ${rupee(g)} (${Fmt.pct1(i.d("gmp_percent"))}) → implied listing ${rupee(i.d("expected_listing"))}", 12.5f, Pal.signed(g), 500).apply { setPadding(0, k.dp(3), 0, 0) })
             }
             val dates = listOfNotNull(i.s("allotment").takeIf { it.isNotBlank() }?.let { "allotment ${day(it)}" }, i.s("listing").takeIf { it.isNotBlank() }?.let { "listing ${day(it)}" })
-            if (dates.isNotEmpty()) addView(line(k, dates.joinToString(" · ").replaceFirstChar { it.uppercase() }, Pal.DIM, 12f).apply { setPadding(0, k.dp(2), 0, 0) })
+            if (dates.isNotEmpty()) box.addView(line(k, dates.joinToString(" · ").replaceFirstChar { it.uppercase() }, Pal.DIM, 12f).apply { setPadding(0, k.dp(2), 0, 0) })
+            addView(box, k.lp(MATCH_PARENT))
         }
         if (o.get("has_gmp")?.asBoolean == true) addView(line(k, GmpData.CAUTION, Pal.DIM, 11f).apply { setPadding(0, k.dp(10), 0, 0) })
         val listed = o.rows("listings")
@@ -589,13 +771,20 @@ object ResultCards {
         }
         for (i in rows.take(10)) {
             addView(View(context).apply { setBackgroundColor(Pal.LINE) }, k.lp(MATCH_PARENT, 1).apply { topMargin = k.dp(9); bottomMargin = k.dp(9) })
+            val gmpName = i.s("name")
+            val gmpEntity = StockOntology.resolve(gmpName) ?: StockOntology.Entity(StockOntology.compact(gmpName).uppercase().take(24), StockOntology.EntityType.IPO, gmpName, status = i.s("stage"))
+            val box = k.column().apply {
+                background = k.press(null, 10f)
+                Tickers.attachEntity(this, gmpEntity)
+            }
             val head = k.row()
-            head.addView(k.text(i.s("name"), 14f, Pal.TEXT, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            head.addView(k.text(gmpName, 14f, Pal.TEXT, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val has = i.has("gmp") && !i.get("gmp").isJsonNull
             head.addView(k.text(if (has) "${rupee(i.d("gmp"))} · ${Fmt.pct1(i.d("gmp_percent"))}" else "no quote", 13f, if (has) Pal.signed(i.d("gmp")) else Pal.DIM, 500))
-            addView(head, k.lp(MATCH_PARENT))
-            addView(line(k, listOfNotNull(i.s("stage"), i.s("board"), i.s("listing").takeIf { it.isNotBlank() }?.let { "lists ${day(it)}" },
+            box.addView(head, k.lp(MATCH_PARENT))
+            box.addView(line(k, listOfNotNull(i.s("stage"), i.s("board"), i.s("listing").takeIf { it.isNotBlank() }?.let { "lists ${day(it)}" },
                 if (has) "implied ${rupee(i.d("expected_listing"))}" else null).joinToString(" · "), Pal.MUTED, 12f).apply { setPadding(0, k.dp(2), 0, 0) })
+            addView(box, k.lp(MATCH_PARENT))
         }
         addView(line(k, GmpData.CAUTION, Pal.DIM, 11f).apply { setPadding(0, k.dp(10), 0, 0) })
     }

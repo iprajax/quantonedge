@@ -78,21 +78,49 @@ object FundsData {
 
     private suspend fun get(f: Fetch, url: String) = runCatching { f.get(url) }.getOrDefault("")
 
+    /** Well-known Indian mutual fund renames so legacy queries still find the active scheme. */
+    private val RENAMES = mapOf(
+        "axis bluechip" to "axis large cap",
+        "hdfc top 100" to "hdfc large cap",
+        "mirae large cap" to "mirae asset large cap",
+        "icici bluechip" to "icici prudential bluechip",
+        "parag flexi" to "parag parikh flexi cap",
+    )
+
     /** Finds the scheme that best matches [query] and reads its NAVs for the last [years] years. Skips dead schemes when a live one also matches. */
     suspend fun load(f: Fetch, query: String, years: Int): Loaded {
-        val q = query.trim().removePrefix("@")
-        if (q.isBlank()) return Loaded(null, "Which fund? Type part of its name, e.g. /fund parag flexi.")
+        val rawQ = query.trim().removePrefix("@")
+        if (rawQ.isBlank()) return Loaded(null, "Which fund? Type part of its name, e.g. /fund parag flexi.")
+        var q = rawQ
         var found = hits(get(f, searchUrl(q)))
+        if (found.isEmpty()) {
+            RENAMES[q.lowercase()]?.let { renamed ->
+                found = hits(get(f, searchUrl(renamed)))
+                if (found.isNotEmpty()) q = renamed
+            }
+        }
         val asksPlan = Regex("""(?i)\b(regular|direct)\b""").containsMatchIn(q) || INCOME.containsMatchIn(q)
         if (!asksPlan && found.none { it.name.contains("direct", true) && it.name.contains("growth", true) }) found = found + hits(get(f, searchUrl("$q direct growth")))
         val ranked = rank(found, q)
-        if (ranked.isEmpty()) return Loaded(null, "No mutual fund found for “$q”. Try a shorter part of the name, e.g. /fund parag flexi.")
+        if (ranked.isEmpty()) return Loaded(null, "No mutual fund found for “$rawQ”. Try a shorter part of the name, e.g. /fund parag flexi.")
         val from = f.today.minusYears(years.toLong()).minusDays(20)
         var fallback: Scheme? = null
-        for (h in ranked.take(4)) {
+        val tier1 = Regex("""(?i)\b(uti|hdfc|icici|sbi|nippon|parag parikh|kotak|axis|mirae|quant|motilal|tata|bandhan|dsp|franklin|canara)\b""")
+        val candidates = (ranked.take(4) + ranked.drop(4).filter { tier1.containsMatchIn(it.name) } + ranked.drop(4))
+            .distinctBy { it.code }.take(12)
+        // Check top ranked + active tier-1 AMC schemes so defunct/merged AMCs (like IDBI) skip cleanly to a live fund.
+        for (h in candidates) {
             val s = parse(get(f, navUrl(h.code, from, f.today))) ?: continue
             if (!stale(s, f.today)) return Loaded(s, null)
             if (fallback == null) fallback = s
+        }
+        // If a generic benchmark query ("nifty 50 index") only returned defunct/merged schemes on mfapi.in, fall back to India's flagship live index fund.
+        if (Regex("""(?i)^nifty\s*50(?:\s+index)?(?:\s+fund)?$""").matches(q)) {
+            val utiHits = rank(hits(get(f, searchUrl("uti nifty 50"))), "uti nifty 50").take(4)
+            for (h in utiHits) {
+                val s = parse(get(f, navUrl(h.code, from, f.today))) ?: continue
+                if (!stale(s, f.today)) return Loaded(s, null)
+            }
         }
         return fallback?.let { Loaded(it, null) } ?: Loaded(null, "Couldn't read NAV history for ${ranked.first().name} from mfapi.in. Try again in a minute.")
     }

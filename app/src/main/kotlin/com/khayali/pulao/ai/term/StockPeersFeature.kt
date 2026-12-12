@@ -12,6 +12,15 @@ object StockPeersFeature : Feature {
     override val help = "Sector peers side by side: every stock of a sector index with price and today's change"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\b(sector peers|peer comparison|peers (of|for|in))\b"""))
+    override val method = "NSE's constituents feed for one sectoral index: every member's last price, change from its previous close and traded value for the session. Bars are sorted by the day's change; tiles are sized by traded value."
+    override val visuals = listOf(
+        Visual("percentbars", "Sector stocks ranked by day change", ArtifactCatalog.Family.COMPARISON,
+            whenToUse = "Line up every stock of a sector index by today's move", decision = "Which names are leading and which are lagging their sector",
+            arg = "IT", keywords = listOf("peers", "sector", "day change", "leaders", "laggards")),
+        Visual("treemap", "Sector tiles by traded value and change", ArtifactCatalog.Family.SECTORS,
+            whenToUse = "See where a sector's money traded today and which way those stocks moved", decision = "Whether the heavy trading was in rising or falling names",
+            arg = "IT", keywords = listOf("heat map", "traded value", "sector", "turnover")),
+    )
 
     const val MAX_BARS = 16
 

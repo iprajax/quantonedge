@@ -232,7 +232,7 @@ class DreamSheet(
         body.removeAllViews(); tabBody.removeAllViews()
         meta = null; metaPnl = null; qtyInput = null; quickBox = null
         tabRefresh = {}; moveSetter = { _, _, _ -> }
-        liveDot.visibility = if (live && prefs.live && stock != null && !settingsOpen) View.VISIBLE else View.GONE
+        liveDot.visibility = View.GONE
         gear.setTextColor(if (settingsOpen) Pal.BLUE else Pal.MUTED)
         when {
             settingsOpen -> buildSettings()
@@ -257,7 +257,7 @@ class DreamSheet(
         body.addView(k.space(16))
         body.addView(k.text("Tap a stock to daydream", 18f, Pal.TEXT, 500).apply { gravity = Gravity.CENTER })
         body.addView(k.space(8))
-        body.addView(k.text("Turn 🍚 on, then tap a holding, a watchlist stock, or the Invested / Current card for your whole portfolio.",
+        body.addView(k.text("Pick any holding, watchlist stock, or your portfolio summary to explore price moves, FD comparisons, goals, and after-tax outcomes.",
             14f, Pal.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) })
         body.addView(k.space(20))
         body.addView(k.button("Settings", primary = false) { toggleSettings() }, k.lp(MATCH_PARENT))

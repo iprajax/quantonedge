@@ -5,7 +5,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 
-/** All user controls. Used in the app screen and inside the overlay (⚙). Writes straight to [Prefs]. */
+/** All user controls. Writes straight to [Prefs]. */
 object SettingsPanel {
 
     fun build(ctx: Context, prefs: Prefs, onChange: () -> Unit, onReset: () -> Unit): LinearLayout {
@@ -16,8 +16,58 @@ object SettingsPanel {
             addView(k.text(s, 13f, Pal.MUTED, 500)); addView(k.space(8))
         }
 
+        col.addView(k.section("Appearance") {
+            label("Theme")
+            val modes = listOf("system", "dark", "light")
+            val idx = modes.indexOf(prefs.themeMode.lowercase()).let { if (it < 0) 1 else it }
+            addView(k.segmented(listOf("System", "Dark", "Light"), idx) { i ->
+                val chosen = modes[i]
+                if (prefs.themeMode != chosen) {
+                    prefs.themeMode = chosen
+                    Pal.apply(ctx, chosen)
+                    onReset()
+                }
+            })
+            addView(k.text("Applies across chat, cards, charts, drawer and settings.", 11.5f, Pal.DIM).apply {
+                setPadding(0, k.dp(8), 0, 0)
+            })
+        })
+        gap()
+
+        col.addView(k.section("Data sync & chats") {
+            addView(k.button("Sync all data now", primary = true) {
+                ctx.startActivity(
+                    android.content.Intent(ctx, MainActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(MainActivity.EXTRA_PROMPT, "/sync"),
+                )
+            }, k.lp(MATCH_PARENT))
+            addView(k.space(8))
+            addView(k.button("Models, 3-year NSE pack & knowledge bank", primary = false) {
+                ctx.startActivity(android.content.Intent(ctx, com.khayali.pulao.ai.ArtifactsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }, k.lp(MATCH_PARENT))
+            addView(k.space(8))
+            addView(k.button("Clear all saved chats", primary = false) {
+                android.app.AlertDialog.Builder(ctx, Pal.dialogTheme)
+                    .setTitle("Clear all saved chats?")
+                    .setMessage("Deletes every saved chat thread and working context on this phone. Your settings, memory notes, model and NSE pack stay intact.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear all") { _, _ ->
+                        val lib = com.khayali.pulao.ai.ChatLibrary.get(ctx)
+                        lib.all().forEach { m ->
+                            lib.delete(m.id)
+                            runCatching { java.io.File(ctx.filesDir, "ctx_${m.id}.json").delete() }
+                        }
+                        lib.startNew()
+                        android.widget.Toast.makeText(ctx, "All saved chats cleared", android.widget.Toast.LENGTH_SHORT).show()
+                        onChange()
+                    }.show()
+            }, k.lp(MATCH_PARENT))
+        })
+        gap()
+
         col.addView(k.section("AI chat") {
-            addView(k.switchRow("Web access", "Search (DuckDuckGo) and latest prices (Yahoo Finance). Only company names and search words are sent — never your holdings.", prefs.webOn) {
+            addView(k.switchRow("Web access", "Live NSE/BSE feeds, Indian financial news RSS, Yahoo Finance prices and fallback web search. Only company names and search words are sent — never your holdings.", prefs.webOn) {
                 prefs.webOn = it; onChange()
             })
             val memory = com.khayali.pulao.ai.MemoryStore.get(ctx)
@@ -85,6 +135,8 @@ object SettingsPanel {
             addView(k.segmented(maxes.map { "+$it%" }, maxes.indexOf(prefs.sliderMax).coerceAtLeast(0)) {
                 prefs.sliderMax = maxes[it]; onChange()
             })
+            addView(k.space(10))
+            addView(k.switchRow("Haptics", "Subtle feedback as you adjust sliders", prefs.haptics) { prefs.haptics = it; onChange() })
         })
         gap()
 
@@ -151,21 +203,6 @@ object SettingsPanel {
             addView(k.button("Reset to current rates (${Rates.AS_OF})", primary = false) { prefs.resetRates(); onReset() }, k.lp(MATCH_PARENT))
             addView(k.text(Rates.NOTE, 11f, Pal.DIM).apply {
                 setPadding(0, k.dp(8), 0, 0); setLineSpacing(0f, 1.3f)
-            })
-        })
-        gap()
-
-        col.addView(k.section("Bubble") {
-            label("Size")
-            val sizes = listOf("S", "M", "L")
-            addView(k.segmented(listOf("Small", "Medium", "Large"), sizes.indexOf(prefs.bubbleSize).let { if (it < 0) 1 else it }) {
-                prefs.bubbleSize = sizes[it]; onChange()
-            })
-            addView(k.space(6))
-            addView(k.switchRow("Live prices", "Card follows Kite's ticking prices", prefs.live) { prefs.live = it; onChange() })
-            addView(k.switchRow("Haptics", "Little taps as you slide", prefs.haptics) { prefs.haptics = it; onChange() })
-            addView(k.text("Tip: long-press the bubble for settings, drag it onto ✕ to hide it.", 12f, Pal.DIM).apply {
-                setPadding(0, k.dp(6), 0, 0)
             })
         })
         gap()

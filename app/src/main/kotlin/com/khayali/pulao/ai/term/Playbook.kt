@@ -44,7 +44,7 @@ object Playbook {
             "Short-term overreaction: sharp dips in otherwise healthy trends have tended to recover.",
             "Real bad news — a dip can be the start of a new downtrend. It is the riskiest of these rules.",
             "A big one-month fall is the entry condition, so the list is full of stocks with recent bad news. Check why each fell.",
-            listOf("dip", "mean reversion", "oversold", "pullback", "contrarian", "buy the dip")),
+            listOf("dip", "mean reversion", "meanrev", "oversold", "pullback", "contrarian", "buy the dip")),
         Entry("breakout", "Breakout on volume",
             "Hold stocks closing at a 50-day high on at least twice their normal volume.",
             "Heavy volume on a new high suggests large buyers are stepping in, and such moves have tended to carry on for a while.",
@@ -134,7 +134,12 @@ object Playbook {
             rules = "YoY quarterly profit growth above 15-25%, positive latest-quarter profit", needs = "company financials (results, balance sheet, shareholding), which NSE's daily price file doesn't include"),
     )
 
-    fun get(id: String) = ENTRIES.firstOrNull { it.id == id.lowercase() }
+    private val ALIASES = mapOf("meanrev" to "reversal", "meanreversion" to "reversal", "mean-reversion" to "reversal", "defensive" to "lowvol", "compounders" to "sharpe")
+    fun get(id: String): Entry? {
+        val key = id.lowercase().trim()
+        val canonical = ALIASES[key] ?: key
+        return ENTRIES.firstOrNull { it.id == canonical }
+    }
 
     // ---- BM25 over the playbook text (pure; small enough to index on every call)
     private fun words(s: String) = Regex("""[a-z0-9]+""").findAll(s.lowercase()).map { it.value.removeSuffix("s") }.filter { it.length > 1 }.toList()

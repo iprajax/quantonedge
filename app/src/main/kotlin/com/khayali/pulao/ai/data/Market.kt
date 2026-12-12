@@ -53,9 +53,27 @@ object Market {
     private fun FloatArray.at(d: Int) = if (d in indices) this[d] else Float.NaN
     /** Last non-missing value at or before [d]. */
     private fun FloatArray.asOf(d: Int): Float { var i = minOf(d, size - 1); while (i >= 0) { if (!this[i].isNaN()) return this[i]; i-- }; return Float.NaN }
-    private fun median(xs: List<Float>) = xs.filter { !it.isNaN() }.sorted().let { if (it.isEmpty()) Float.NaN else it[it.size / 2] }
+    private fun medianRange(arr: FloatArray, from: Int, to: Int): Float {
+        val lo = max(0, from); val hi = minOf(to, arr.size - 1)
+        if (lo > hi) return Float.NaN
+        val buf = FloatArray(hi - lo + 1); var n = 0
+        for (i in lo..hi) { val v = arr[i]; if (!v.isNaN()) buf[n++] = v }
+        if (n == 0) return Float.NaN
+        java.util.Arrays.sort(buf, 0, n)
+        return buf[n / 2]
+    }
     private fun mean(xs: List<Double>) = if (xs.isEmpty()) 0.0 else xs.sum() / xs.size
     private fun sd(xs: List<Double>): Double { if (xs.size < 2) return 0.0; val m = mean(xs); return sqrt(xs.sumOf { (it - m).pow(2) } / (xs.size - 1)) }
+    private fun sdRange(arr: DoubleArray, from: Int, to: Int): Double {
+        val n = to - from + 1
+        if (n < 2) return 0.0
+        var sum = 0.0
+        for (i in from..to) sum += arr[i]
+        val m = sum / n
+        var sq = 0.0
+        for (i in from..to) { val diff = arr[i] - m; sq += diff * diff }
+        return sqrt(sq / (n - 1))
+    }
 
     /** The last trading-day index at or before [date], or -1. */
     fun dayAt(p: Panel, date: java.time.LocalDate): Int { var lo = 0; var hi = p.days - 1; var a = -1
@@ -80,12 +98,21 @@ object Market {
     }
     fun vol(p: Panel, s: Int, d: Int, n: Int): Double? {
         if (d + 1 < n) return null
-        val r = (d - n + 1..d).map { p.ret[s][it] }.filter { !it.isNaN() }.map { it.toDouble() }
-        return if (r.size < n * 0.8) null else sd(r) * sqrt(252.0)
+        val arr = p.ret[s]
+        var sum = 0.0; var cnt = 0
+        for (i in d - n + 1..d) { val v = arr[i]; if (!v.isNaN()) { sum += v; cnt++ } }
+        if (cnt < n * 0.8 || cnt < 2) return null
+        val m = sum / cnt
+        var sq = 0.0
+        for (i in d - n + 1..d) { val v = arr[i]; if (!v.isNaN()) { val diff = v - m; sq += diff * diff } }
+        return sqrt(sq / (cnt - 1)) * sqrt(252.0)
     }
     fun liquid(p: Panel, d: Int, lookback: Int = 60): List<Int> {
         if (lookback == 60) p.liquidAt[d]?.let { return it }
-        val r = p.symbols.indices.filter { s -> !p.adj[s].at(d).isNaN() && median((max(0, d - lookback + 1)..d).map { p.value[s][it] }) >= LIQUID_VALUE }
+        val r = ArrayList<Int>(p.symbols.size)
+        for (s in p.symbols.indices) {
+            if (!p.adj[s].at(d).isNaN() && medianRange(p.value[s], d - lookback + 1, d) >= LIQUID_VALUE) r.add(s)
+        }
         if (lookback == 60) p.liquidAt[d] = r
         return r
     }
@@ -99,19 +126,53 @@ object Market {
     /** The state of the (liquid) market on day [d]: participation, trend, new highs/lows, volatility. */
     fun regime(p: Panel, d: Int = p.days - 1): Regime {
         val u = liquid(p, d)
-        fun share(f: (Int) -> Boolean?) = u.mapNotNull(f).let { if (it.isEmpty()) 0.0 else it.count { b -> b } * 100.0 / it.size }
-        val a50 = share { s -> sma(p, s, d, 50)?.let { p.adj[s][d] > it } }
-        val a200 = share { s -> sma(p, s, d, 200)?.let { p.adj[s][d] > it } }
-        val adv = u.count { (p.ret[it].at(d)) > 0 }; val dec = u.count { p.ret[it].at(d) < 0 }
-        val look = minOf(252, d)
-        val hi = u.count { s -> val w = (d - look..d).map { p.adj[s][it] }.filter { !it.isNaN() }; w.size > look / 2 && p.adj[s][d] >= w.max() }
-        val lo = u.count { s -> val w = (d - look..d).map { p.adj[s][it] }.filter { !it.isNaN() }; w.size > look / 2 && p.adj[s][d] <= w.min() }
+        var a50Hit = 0; var a50Tot = 0; var a200Hit = 0; var a200Tot = 0
+        var adv = 0; var dec = 0; var hi = 0; var lo = 0
+        val look = minOf(252, d); val start = d - look
+        for (s in u) {
+            val px = p.adj[s][d]
+            sma(p, s, d, 50)?.let { a50Tot++; if (px > it) a50Hit++ }
+            sma(p, s, d, 200)?.let { a200Tot++; if (px > it) a200Hit++ }
+            val r = p.ret[s].at(d)
+            if (r > 0f) adv++ else if (r < 0f) dec++
+            val arr = p.adj[s]
+            var wMax = Float.NEGATIVE_INFINITY; var wMin = Float.POSITIVE_INFINITY; var wCnt = 0
+            for (t in start..d) {
+                val x = arr[t]
+                if (!x.isNaN()) { if (x > wMax) wMax = x; if (x < wMin) wMin = x; wCnt++ }
+            }
+            if (wCnt > look / 2) {
+                if (px >= wMax) hi++
+                if (px <= wMin) lo++
+            }
+        }
+        val a50 = if (a50Tot == 0) 0.0 else a50Hit * 100.0 / a50Tot
+        val a200 = if (a200Tot == 0) 0.0 else a200Hit * 100.0 / a200Tot
         // equal-weight market of the liquid universe
-        val ew = (0..d).map { t -> u.map { p.ret[it].at(t) }.filter { !it.isNaN() }.let { if (it.isEmpty()) 0.0 else it.average() } }
-        fun cum(n: Int) = ew.takeLast(n).fold(1.0) { a, r -> a * (1 + r) } - 1
-        val vNow = if (ew.size >= 20) sd(ew.takeLast(20)) * sqrt(252.0) else null
-        val vHist = if (ew.size >= 80) (20..ew.size).map { sd(ew.subList(it - 20, it)) * sqrt(252.0) }.takeLast(252) else emptyList()
-        val vPct = vNow?.let { v -> if (vHist.isEmpty()) null else vHist.count { it <= v } * 100.0 / vHist.size }
+        val ew = DoubleArray(d + 1)
+        for (t in 0..d) {
+            var sum = 0.0; var cnt = 0
+            for (s in u) { val v = p.ret[s].at(t); if (!v.isNaN()) { sum += v; cnt++ } }
+            ew[t] = if (cnt == 0) 0.0 else sum / cnt
+        }
+        fun cum(n: Int): Double {
+            var a = 1.0
+            for (t in max(0, ew.size - n) until ew.size) a *= (1.0 + ew[t])
+            return a - 1.0
+        }
+        val vNow = if (ew.size >= 20) sdRange(ew, ew.size - 20, ew.size - 1) * sqrt(252.0) else null
+        var vPct: Double? = null
+        if (vNow != null && ew.size >= 80) {
+            val end = ew.size
+            val firstEnd = max(20, end - 251)
+            var le = 0; var total = 0
+            for (e in firstEnd..end) {
+                val v = sdRange(ew, e - 20, e - 1) * sqrt(252.0)
+                if (v <= vNow) le++
+                total++
+            }
+            if (total > 0) vPct = le * 100.0 / total
+        }
         val label = when {
             a200 >= 60 && a50 >= 55 -> "Broad uptrend"
             a200 <= 40 && a50 <= 45 -> "Broad downtrend"
@@ -126,23 +187,31 @@ object Market {
 
     data class Anomaly(val symbol: String, val kind: String, val detail: String, val score: Double, val move: Double)
 
+    /** Strongest anomaly (if any) for a single stock [s] on day [d]. */
+    private fun anomalyOf(p: Panel, s: Int, d: Int): Anomaly? {
+        val sym = p.symbols[s]; val r = p.ret[s].at(d).toDouble(); if (r.isNaN()) return null
+        val medVol = medianRange(p.volume[s], d - 20, d - 1).toDouble()
+        val v = p.volume[s].at(d).toDouble()
+        val sigma = vol(p, s, d - 1, 60)?.let { it / sqrt(252.0) }
+        var best: Anomaly? = null
+        fun offer(a: Anomaly) { if (best == null || a.score > best!!.score) best = a }
+        if (medVol > 0 && v / medVol >= 4) offer(Anomaly(sym, "Volume spike", "${"%.1f".format(v / medVol)}× its usual volume", v / medVol, r))
+        if (sigma != null && sigma > 0 && abs(r) / sigma >= 3.5) offer(Anomaly(sym, if (r > 0) "Outsized rise" else "Outsized fall", "a ${"%.1f".format(abs(r) / sigma)}-sigma day for this stock", abs(r) / sigma, r))
+        var k = 0; var dir = 0
+        for (t in d downTo max(0, d - 15)) { val x = p.ret[s][t]; if (x.isNaN() || x == 0f) break; val sg = if (x > 0) 1 else -1; if (dir == 0) dir = sg; if (sg != dir) break; k++ }
+        if (k >= 7) offer(Anomaly(sym, if (dir > 0) "Winning streak" else "Losing streak", "$k sessions in a row", k.toDouble() / 2, r))
+        val arr = p.adj[s]
+        var wMax = Float.NEGATIVE_INFINITY; var wCnt = 0
+        for (t in max(0, d - 252) until d) { val x = arr[t]; if (!x.isNaN()) { if (x > wMax) wMax = x; wCnt++ } }
+        if (wCnt > 120 && arr[d] > wMax && medVol > 0 && v / medVol >= 2) offer(Anomaly(sym, "52-week breakout", "new 52-week high on ${"%.1f".format(v / medVol)}× volume", 3.0 + v / medVol / 4, r))
+        return best
+    }
+
     /** Unusual behaviour on day [d] among liquid stocks, strongest first. "Unusual" is always relative to the stock's own history. */
     fun anomalies(p: Panel, d: Int = p.days - 1, max: Int = 12): List<Anomaly> {
-        val out = mutableListOf<Anomaly>()
-        for (s in liquid(p, d)) {
-            val sym = p.symbols[s]; val r = p.ret[s].at(d).toDouble(); if (r.isNaN()) continue
-            val medVol = median((max(0, d - 20)..d - 1).map { p.volume[s][it] }).toDouble()
-            val v = p.volume[s].at(d).toDouble()
-            val sigma = vol(p, s, d - 1, 60)?.let { it / sqrt(252.0) }
-            if (medVol > 0 && v / medVol >= 4) out += Anomaly(sym, "Volume spike", "${"%.1f".format(v / medVol)}× its usual volume", v / medVol, r)
-            if (sigma != null && sigma > 0 && abs(r) / sigma >= 3.5) out += Anomaly(sym, if (r > 0) "Outsized rise" else "Outsized fall", "a ${"%.1f".format(abs(r) / sigma)}-sigma day for this stock", abs(r) / sigma, r)
-            var k = 0; var dir = 0
-            for (t in d downTo max(0, d - 15)) { val x = p.ret[s][t]; if (x.isNaN() || x == 0f) break; val sg = if (x > 0) 1 else -1; if (dir == 0) dir = sg; if (sg != dir) break; k++ }
-            if (k >= 7) out += Anomaly(sym, if (dir > 0) "Winning streak" else "Losing streak", "$k sessions in a row", k.toDouble() / 2, r)
-            val w = (max(0, d - 252)..d - 1).map { p.adj[s][it] }.filter { !it.isNaN() }
-            if (w.size > 120 && p.adj[s][d] > w.max() && medVol > 0 && v / medVol >= 2) out += Anomaly(sym, "52-week breakout", "new 52-week high on ${"%.1f".format(v / medVol)}× volume", 3.0 + v / medVol / 4, r)
-        }
-        return out.sortedByDescending { it.score }.distinctBy { it.symbol }.take(max)
+        val out = ArrayList<Anomaly>()
+        for (s in liquid(p, d)) anomalyOf(p, s, d)?.let { out += it }
+        return out.sortedByDescending { it.score }.take(max)
     }
 
     // ---------------------------------------------------------------- holdings
@@ -155,12 +224,17 @@ object Market {
         if (p.adj[s].at(d).isNaN()) return null
         val px = p.adj[s][d].toDouble()
         val s50 = sma(p, s, d, 50); val s200 = sma(p, s, d, 200)
-        val hi = (max(0, d - 252)..d).map { p.adj[s][it] }.filter { !it.isNaN() }.maxOrNull()?.toDouble()
+        val arr = p.adj[s]
+        var hiF = Float.NEGATIVE_INFINITY
+        for (t in max(0, d - 252)..d) { val x = arr[t]; if (!x.isNaN() && x > hiF) hiF = x }
+        val hi = if (hiF == Float.NEGATIVE_INFINITY) null else hiF.toDouble()
         val flags = mutableListOf<String>()
         s200?.let { if (px < it) flags += "below its 200-day average" }
         s50?.let { a -> s200?.let { b -> if (a < b) flags += "50-day average under the 200-day (downtrend)" } }
         hi?.let { if (px / it - 1 <= -0.25) flags += "more than 25% below its 52-week high" }
-        anomalies(p, d, 500).firstOrNull { it.symbol == p.symbols[s] }?.let { flags += it.kind.lowercase() + " today" }
+        if (medianRange(p.value[s], d - 59, d) >= LIQUID_VALUE) {
+            anomalyOf(p, s, d)?.let { flags += it.kind.lowercase() + " today" }
+        }
         return Health(p.symbols[s], change(p, s, d, 5), change(p, s, d, 21), change(p, s, d, 63), change(p, s, d, 252),
             s50?.let { px / it - 1 }, s200?.let { px / it - 1 }, hi?.let { px / it - 1 }, vol(p, s, d, 60), flags)
     }
@@ -176,7 +250,9 @@ object Market {
                 .sortedByDescending { it.second }.map { it.first } },
         Strategy("highs", "Near 52-week high", "Liquid stocks above their 200-day average, ranked by closeness to their 52-week high; top 20, monthly.", 20, 201) { p, d, u ->
             u.mapNotNull { s -> val px = p.adj[s][d]; val s200 = sma(p, s, d, 200) ?: return@mapNotNull null; if (px < s200) return@mapNotNull null
-                val hi = (max(0, d - 252)..d).map { p.adj[s][it] }.filter { !it.isNaN() }.max(); s to px / hi.toDouble() }.sortedByDescending { it.second }.map { it.first } },
+                val arr = p.adj[s]; var hi = Float.NEGATIVE_INFINITY
+                for (t in max(0, d - 252)..d) { val x = arr[t]; if (!x.isNaN() && x > hi) hi = x }
+                if (hi <= 0f) null else s to px / hi.toDouble() }.sortedByDescending { it.second }.map { it.first } },
         Strategy("lowvol", "Low volatility", "The 20 liquid stocks with the lowest volatility over the last 60 sessions, monthly.", 20, 61) { p, d, u ->
             u.mapNotNull { s -> vol(p, s, d, 60)?.let { s to it } }.sortedBy { it.second }.map { it.first } },
         Strategy("trend", "Trend following", "Liquid stocks whose 50-day average is above their 200-day average and price above both, ranked by 3-month return; top 20, monthly.", 20, 201) { p, d, u ->
@@ -186,7 +262,10 @@ object Market {
             u.mapNotNull { s -> val b = sma(p, s, d, 200) ?: return@mapNotNull null; if (p.adj[s][d] < b) return@mapNotNull null; change(p, s, d, 21)?.let { s to it } }
                 .sortedBy { it.second }.map { it.first } },
         Strategy("breakout", "Breakout on volume", "Liquid stocks closing at a 50-day high with volume at least twice its 50-day average; strongest volume first, top 15, monthly.", 15, 51) { p, d, u ->
-            u.mapNotNull { s -> val w = (d - 50 until d).map { p.adj[s][it] }.filter { !it.isNaN() }; if (w.size < 40 || p.adj[s][d] <= w.max()) return@mapNotNull null
+            u.mapNotNull { s ->
+                val arr = p.adj[s]; var wMax = Float.NEGATIVE_INFINITY; var wCnt = 0
+                for (t in d - 50 until d) { val x = arr[t]; if (!x.isNaN()) { if (x > wMax) wMax = x; wCnt++ } }
+                if (wCnt < 40 || arr[d] <= wMax) return@mapNotNull null
                 val v = meanAt(p.volume[s], d - 50, d - 1) ?: return@mapNotNull null; val now = p.volume[s][d].toDouble(); if (v <= 0 || now < 2 * v) null else s to now / v }
                 .sortedByDescending { it.second }.map { it.first } },
         Strategy("mom6", "6-month momentum", "Rank liquid stocks by their 6-month return, skipping the last week; top 20, monthly.", 20, 127) { p, d, u ->
@@ -205,10 +284,13 @@ object Market {
             u.mapNotNull { s -> val b = sma(p, s, d, 200) ?: return@mapNotNull null; if (p.adj[s][d] < b) return@mapNotNull null; rsi(p, s, d)?.let { s to it } }
                 .sortedBy { it.second }.map { it.first } },
         Strategy("nolottery", "No lottery tickets", "Liquid stocks whose biggest single-day jump last month was smallest, avoiding lottery-like stocks; top 20, monthly.", 20, 22) { p, d, u ->
-            u.mapNotNull { s -> (d - 20..d).map { p.ret[s][it] }.filter { !it.isNaN() }.takeIf { it.size >= 15 }?.max()?.let { s to it.toDouble() } }
+            u.mapNotNull { s ->
+                val arr = p.ret[s]; var mx = Float.NEGATIVE_INFINITY; var cnt = 0
+                for (t in d - 20..d) { val x = arr[t]; if (!x.isNaN()) { if (x > mx) mx = x; cnt++ } }
+                if (cnt < 15) null else s to mx.toDouble() }
                 .sortedBy { it.second }.map { it.first } },
         Strategy("largecap", "Largest traded", "The 30 stocks with the highest median daily traded value over 3 months, a proxy for the biggest companies, equal-weighted, monthly.", 30, 61) { p, d, u ->
-            u.mapNotNull { s -> (d - 60..d).map { p.value[s][it] }.filter { !it.isNaN() }.sorted().takeIf { it.isNotEmpty() }?.let { s to it[it.size / 2].toDouble() } }
+            u.mapNotNull { s -> val m = medianRange(p.value[s], d - 60, d); if (m.isNaN()) null else s to m.toDouble() }
                 .sortedByDescending { it.second }.map { it.first } },
         Strategy("weekrev", "Weekly reversal", "Liquid stocks that fell the most over the last week, betting on a short-term bounce; top 20, monthly.", 20, 6) { p, d, u ->
             u.mapNotNull { s -> change(p, s, d, 5)?.let { s to it } }.sortedBy { it.second }.map { it.first } },
@@ -217,22 +299,35 @@ object Market {
     /** 14-day RSI from daily returns (simple averages of up and down days). */
     fun rsi(p: Panel, s: Int, d: Int, n: Int = 14): Double? {
         if (d < n) return null
-        val r = (d - n + 1..d).map { p.ret[s][it] }.filter { !it.isNaN() }
-        if (r.size < n * 0.8) return null
-        val up = r.filter { it > 0 }.sum().toDouble(); val dn = -r.filter { it < 0 }.sum().toDouble()
-        return if (dn == 0.0) 100.0 else 100 - 100 / (1 + up / dn)
+        val arr = p.ret[s]
+        var up = 0.0; var dn = 0.0; var cnt = 0
+        for (i in d - n + 1..d) {
+            val v = arr[i]
+            if (!v.isNaN()) { cnt++; if (v > 0f) up += v else if (v < 0f) dn -= v }
+        }
+        if (cnt < n * 0.8) return null
+        return if (dn == 0.0) 100.0 else 100.0 - 100.0 / (1.0 + up / dn)
     }
     /** Beta of a stock against the equal-weight liquid market over [n] days. */
     fun beta(p: Panel, s: Int, d: Int, u: List<Int>, n: Int = 120, market: DoubleArray = marketReturns(p, d, u, n)): Double? {
         if (d < n) return null
-        val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
-        for ((i, t) in (d - n + 1..d).withIndex()) {
-            val y = p.ret[s][t]; if (y.isNaN() || market[i].isNaN()) continue
-            xs += market[i]; ys += y.toDouble()
+        val arr = p.ret[s]
+        var sumX = 0.0; var sumY = 0.0; var cnt = 0
+        val base = d - n + 1
+        for (i in 0 until n) {
+            val y = arr[base + i]; val x = market[i]
+            if (y.isNaN() || x.isNaN()) continue
+            sumX += x; sumY += y; cnt++
         }
-        if (xs.size < n * 0.8) return null
-        val mx = xs.average(); val my = ys.average()
-        val cov = xs.indices.sumOf { (xs[it] - mx) * (ys[it] - my) }; val v = xs.sumOf { (it - mx).pow(2) }
+        if (cnt < n * 0.8) return null
+        val mx = sumX / cnt; val my = sumY / cnt
+        var cov = 0.0; var v = 0.0
+        for (i in 0 until n) {
+            val y = arr[base + i]; val x = market[i]
+            if (y.isNaN() || x.isNaN()) continue
+            val dx = x - mx
+            cov += dx * (y - my); v += dx * dx
+        }
         return if (v == 0.0) null else cov / v
     }
     /** Equal-weight daily return of [u] for the [n] days ending at [d] (NaN where nothing traded). */
@@ -260,7 +355,12 @@ object Market {
         return b
     }
 
-    private fun meanAt(arr: FloatArray, from: Int, to: Int): Double? = (maxOf(0, from)..to).map { arr[it] }.filter { !it.isNaN() }.takeIf { it.isNotEmpty() }?.average()
+    private fun meanAt(arr: FloatArray, from: Int, to: Int): Double? {
+        val lo = maxOf(0, from); val hi = minOf(to, arr.size - 1)
+        var sum = 0.0; var cnt = 0
+        for (i in lo..hi) { val v = arr[i]; if (!v.isNaN()) { sum += v; cnt++ } }
+        return if (cnt == 0) null else sum / cnt
+    }
 
     fun strategy(id: String) = STRATEGIES.firstOrNull { it.id == id.lowercase() }
 

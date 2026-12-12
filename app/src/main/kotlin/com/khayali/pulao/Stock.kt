@@ -3,12 +3,12 @@ package com.khayali.pulao
 import java.util.Locale
 import kotlin.math.abs
 
-/** A row read off Kite's screen. */
+/** A holding, watchlist quote, or whole-portfolio summary for what-if projections. */
 sealed class Stock {
     abstract val name: String
     abstract val ltp: Double
 
-    /** Portfolio → Holdings row. */
+    /** Portfolio holding row. */
     data class Holding(
         override val name: String,
         val qty: Double,
@@ -21,14 +21,14 @@ sealed class Stock {
         val pnlPct get() = if (invested != 0.0) pnl / invested * 100 else 0.0
     }
 
-    /** Watchlist row (no quantity owned). */
+    /** Watchlist quote (no quantity owned). */
     data class Quote(
         override val name: String,
         val exchange: String,
         override val ltp: Double,
     ) : Stock()
 
-    /** Portfolio → Holdings summary card (Invested / Current). */
+    /** Whole-portfolio summary (Invested / Current). */
     data class Portfolio(val invested: Double, val current: Double) : Stock() {
         override val name get() = "My portfolio"
         override val ltp get() = current
@@ -39,59 +39,6 @@ sealed class Stock {
     /** Same instrument (ignoring price changes)? */
     fun sameAs(other: Stock?) = other != null && other::class == this::class && other.name == name &&
         (this !is Quote || (other as Quote).exchange == exchange)     // the same symbol on NSE and BSE are two rows
-}
-
-/** Parses Kite's accessibility descriptions (content-desc) into [Stock]s. */
-object KiteParser {
-    // "INFRA, quantity 250, average price 1,200.00, P N L ..., invested money 3,00,000.00, last traded price 1,450.00, change 1.20%"
-    private val HOLDING = Regex(
-        """^(.+?), quantity (-?[\d,]+(?:\.\d+)?), average price ([\d,.]+),.*?invested money ([\d,.]+), last traded price ([\d,.]+)""",
-        RegexOption.DOT_MATCHES_ALL,
-    )
-
-    // "JHUMRI POWER\nlast traded price\n205.29\nexchange\nNSE\nAbsolute change\n..."
-    private val QUOTE = Regex(
-        """^(.+?)\s*\n\s*last traded price\s*\n\s*([\d,.]+)\s*\n\s*exchange\s*\n\s*(\S+)""",
-        RegexOption.DOT_MATCHES_ALL,
-    )
-
-    fun parse(desc: CharSequence?): Stock? {
-        val s = desc?.toString()?.trim() ?: return null
-        HOLDING.find(s)?.let { m ->
-            val (name, qty, avg, inv, ltp) = m.destructured
-            return Stock.Holding(name.trim(), qty.num() ?: return null, avg.num() ?: return null,
-                inv.num() ?: return null, ltp.num() ?: return null)
-        }
-        QUOTE.find(s)?.let { m ->
-            val (name, ltp, ex) = m.destructured
-            return Stock.Quote(name.trim(), ex, ltp.num() ?: return null)
-        }
-        return null
-    }
-
-    private val NAV_TAB = Regex("""(, tab$)|(\nTab \d+ of \d+$)|(\ntab, contains \d+ items\.\nTab \d+ of \d+$)""")
-
-    /** Kite navigation tabs only (bottom bar, Holdings/Positions, watchlist groups). */
-    fun isNavigationTab(desc: String) = NAV_TAB.containsMatchIn(desc.trim())
-
-        private val NUMBER = Regex("""^[+-]?[\d,]+(?:\.\d+)?$""")
-
-    /**
-     * Kite's summary card exposes separate nodes in this order:
-     * "Invested", "Current", "3,00,000", "3,62,500", "P&L\n+62,500\n+20.83%".
-     */
-    fun portfolio(descs: List<String>): Stock.Portfolio? {
-        val i = descs.indexOf("Invested")
-        val c = descs.indexOf("Current")
-        if (i < 0 || c < 0) return null
-        val nums = descs.drop(maxOf(i, c) + 1).filter { NUMBER.matches(it.trim()) }.take(2)
-        if (nums.size < 2) return null
-        val inv = nums[0].num() ?: return null
-        val cur = nums[1].num() ?: return null
-        return Stock.Portfolio(inv, cur)
-    }
-
-    private fun String.num() = trim().replace(",", "").toDoubleOrNull()
 }
 
 /** Indian-style number formatting (1,23,45,678) — done by hand so it's identical on every device. */

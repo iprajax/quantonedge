@@ -50,6 +50,20 @@ internal object GlobalKit {
         "label" to q.label, "t" to q.s.dates.map { it.toString() }, "v" to q.s.close.map { it * q.scale }, "digits" to digits, "prefix" to prefix, "suffix" to suffix,
         "change" to change, "changeText" to changeText, "changeLabel" to changeLabel, "color" to color)
 
+    /**
+     * Data for the "multiline" chart: every series set to 100 at its own first close, on one shared date axis
+     * (a day one market was shut is a gap in its line). [series]: name, palette colour, dated values.
+     */
+    fun rebased(series: List<Triple<String, String, List<Pair<LocalDate, Double>>>>, yLabel: String): Map<String, Any?> {
+        val days = series.flatMap { s -> s.third.map { it.first } }.distinct().sorted()
+        return mapOf("t" to days.map { it.toString() }, "base" to 100, "yLabel" to yLabel, "xLabel" to "Date",
+            "series" to series.map { (name, color, pts) -> val at = pts.toMap(); val first = pts.first().second
+                mapOf("name" to name, "color" to color, "v" to days.map { d -> at[d]?.let { Math.round(it / first * 10000) / 100.0 } }) })
+    }
+    fun dated(q: Quote): List<Pair<LocalDate, Double>> = q.s.dates.zip(q.s.close)
+
+    const val CROSS = "Daily closes from the Yahoo Finance quote feed (may be delayed). Day change is the latest close against the close before it; the period change is the first to the last close of the range fetched."
+
     /** Height that gives each sparkgrid panel [per] px. */
     fun gridHeight(items: Int, cols: Int, per: Int) = 38 + ((items + cols - 1) / cols) * per
 }

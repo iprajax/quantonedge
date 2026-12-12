@@ -17,7 +17,7 @@ class KiteCallbackActivity : Activity() {
             kite.complete(uri?.getQueryParameter("code"), uri?.getQueryParameter("state"),
                 uri?.getQueryParameter("error_description") ?: uri?.getQueryParameter("error"))
         }
-        startActivity(Intent(this, ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        startActivity(Intent(this, com.khayali.pulao.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         finish()
     }
 }

@@ -1,0 +1,383 @@
+Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+ 
+Open Ended Schemes(Debt Scheme - Liquid Fund)
+ 
+PPFAS Mutual Fund
+ 
+143263;-;INF879O01118;Parag Parikh Liquid Fund;Direct Plan;Daily Reinvestment of IDCW;1000.5405;13-Dec-2026
+143269;INF879O01068;-;Parag Parikh Liquid Fund;Direct Plan;Growth;1595.1176;13-Dec-2026
+143262;INF879O01076;INF879O01084;Parag Parikh Liquid Fund;Direct Plan;Monthly IDCW Payout;1005.5520;13-Dec-2026
+143265;-;INF879O01134;Parag Parikh Liquid Fund;Direct Plan;Weekly Reinvestment of IDCW;1002.1403;13-Dec-2026
+143264;-;INF879O01126;Parag Parikh Liquid Fund;Regular Plan;Daily Reinvestment of IDCW;1000.5404;13-Dec-2026
+143260;INF879O01035;-;Parag Parikh Liquid Fund;Regular Plan;Growth;1581.4250;13-Dec-2026
+143261;INF879O01043;INF879O01050;Parag Parikh Liquid Fund;Regular Plan;Monthly IDCW Payout;1005.5181;13-Dec-2026
+143266;-;INF879O01142;Parag Parikh Liquid Fund;Regular Plan;Weekly Reinvestment of IDCW;1002.1248;13-Dec-2026
+Open Ended Schemes(Equity Scheme - ELSS)
+ 
+PPFAS Mutual Fund
+ 
+147481;INF879O01100;-;Parag Parikh ELSS Tax Saver Fund;Direct Plan;Growth;33.9407;11-Dec-2026
+147482;INF879O01092;-;Parag Parikh ELSS Tax Saver Fund;Regular Plan;Growth;31.0889;11-Dec-2026
+Open Ended Schemes(Equity Scheme - Flexi Cap Fund)
+ 
+PPFAS Mutual Fund
+ 
+122639;INF879O01027;-;Parag Parikh Flexi Cap Fund;Direct Plan;Growth;97.2656;11-Dec-2026
+153964;-;INF879O01308;Parag Parikh Flexi Cap Fund;Direct Plan;Monthly IDCW Payout;97.2656;11-Dec-2026
+122640;INF879O01019;-;Parag Parikh Flexi Cap Fund;Regular Plan;Growth;88.4767;11-Dec-2026
+153965;-;INF879O01324;Parag Parikh Flexi Cap Fund;Regular Plan;Monthly IDCW Payout;88.4767;11-Dec-2026
+Open Ended Schemes(Equity Scheme - Large Cap Fund)
+ 
+PPFAS Mutual Fund
+ 
+154155;INF879O01332;-;Parag Parikh Large Cap Fund;Direct Plan;Growth;10.2885;11-Dec-2026
+154156;-;INF879O01357;Parag Parikh Large Cap Fund;Direct Plan;Monthly IDCW Payout;10.2885;11-Dec-2026
+154154;INF879O01365;-;Parag Parikh Large Cap Fund;Regular Plan;Growth;10.2541;11-Dec-2026
+154153;-;INF879O01381;Parag Parikh Large Cap Fund;Regular Plan;Monthly IDCW Payout;10.2541;11-Dec-2026
+Open Ended Schemes(Exchange Traded Funds (ETFs) - Equity ETF)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+115512;INF209KB19D1;-;Aditya Birla Sun Life Nifty 50 ETF;;;30.4431;11-Dec-2026
+Angel One Mutual Fund
+ 
+153531;INF1J2R01064;-;ANGEL ONE NIFTY 50 ETF;Direct Plan;;10.7236;11-Dec-2026
+Axis Mutual Fund
+ 
+141545;INF846K01W98;-;Axis Nifty 50 ETF;;;287.4251;11-Dec-2026
+Invesco Mutual Fund
+ 
+115284;INF205KA1CC7;-;Invesco India Nifty 50 Exchange Traded Fund;Regular Plan;Growth;297.806;11-Dec-2026
+Jio BlackRock Mutual Fund
+ 
+154550;INF22M001184;-;JioBlackRock Nifty 50 ETF;;;13.3003;11-Dec-2026
+Mirae Asset Mutual Fund
+ 
+145633;INF769K01EG9;-;Mirae Asset Nifty 50 ETF;;;282.4722;11-Dec-2026
+154169;INF769K01QA6;-;Mirae Asset Nifty 500 Healthcare ETF;;;24.0101;11-Dec-2026
+154299;INF769K01QV2;-;Mirae Asset Nifty 500 Value 50 ETF;;;15.7653;11-Dec-2026
+UTI Mutual Fund
+ 
+135320;INF789F1AZC0;-;UTI Nifty 50 ETF;Direct Plan;;287.9095;11-Dec-2026
+154602;INF789F1AG76;-;UTI Nifty 500 Exchange Traded Fund;;;39.0034;11-Dec-2026
+Zerodha CASE Mutual Fund
+ 
+153905;INF0R8F01166;-;Zerodha CASE Nifty 50 ETF;Direct Plan;;10.4328;11-Dec-2026
+Open Ended Schemes(Exchange Traded Funds (ETFs) - Other ETF)
+ 
+Groww Mutual Fund
+ 
+153699;INF666M01LL8;-;Groww Nifty 50 ETF;;;10.4908;11-Dec-2026
+153583;INF666M01LB9;-;Groww Nifty 500 Low Volatility 50 ETF;;;10.7904;11-Dec-2026
+153452;INF666M01KJ4;-;Groww Nifty 500 Momentum 50 ETF;;;11.0294;11-Dec-2026
+Open Ended Schemes(Fund of Funds Scheme (Domestic) - Fund of Funds Scheme (Domestic))
+ 
+Groww Mutual Fund
+ 
+153453;INF666M01JX7;-;Groww Nifty 500 Momentum 50 ETF FOF;Direct Plan;Growth;10.9316;11-Dec-2026
+153454;INF666M01JY5;INF666M01KB1;Groww Nifty 500 Momentum 50 ETF FOF;Direct Plan;Income Distribution cum capital withdrawal;10.9436;11-Dec-2026
+153455;INF666M01KH8;INF666M01KI6;Groww Nifty 500 Momentum 50 ETF FOF;Regular Plan;Income Distribution cum capital withdrawal;10.8529;11-Dec-2026
+153456;INF666M01KC9;-;Groww Nifty 500 Momentum 50 ETF FOF;Regular Plan;Growth;10.8529;11-Dec-2026
+Open Ended Schemes(Hybrid Scheme - Arbitrage Fund)
+ 
+PPFAS Mutual Fund
+ 
+152109;INF879O01225;-;Parag Parikh Arbitrage Fund;Direct Plan;Growth;12.3100;11-Dec-2026
+152110;INF879O01217;-;Parag Parikh Arbitrage Fund;Regular Plan;Growth;12.1731;11-Dec-2026
+Open Ended Schemes(Hybrid Scheme - Conservative Hybrid Fund)
+ 
+PPFAS Mutual Fund
+ 
+148958;INF879O01175;-;Parag Parikh Conservative Hybrid Fund;Direct Plan;Growth;16.2259;11-Dec-2026
+148961;INF879O01167;INF879O01159;Parag Parikh Conservative Hybrid Fund;Direct Plan;Monthly IDCW Payout;10.8553;11-Dec-2026
+148959;INF879O01209;-;Parag Parikh Conservative Hybrid Fund;Regular Plan;Growth;15.9535;11-Dec-2026
+148960;INF879O01191;INF879O01183;Parag Parikh Conservative Hybrid Fund;Regular Plan;Monthly IDCW Payout;10.6061;11-Dec-2026
+Open Ended Schemes(Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage)
+ 
+PPFAS Mutual Fund
+ 
+152469;-;INF879O01282;Parag Parikh Dynamic Asset Allocation Fund;;;10.3280;11-Dec-2026
+152468;INF879O01266;-;Parag Parikh Dynamic Asset Allocation Fund;Direct Plan;Growth;11.9476;11-Dec-2026
+152467;-;INF879O01258;Parag Parikh Dynamic Asset Allocation Fund;;;10.0751;11-Dec-2026
+152464;INF879O01233;-;Parag Parikh Dynamic Asset Allocation Fund;Regular Plan;Growth;11.8430;11-Dec-2026
+Open Ended Schemes(Index Funds - Equity Funds)
+ 
+360 ONE Mutual Fund
+ 
+151165;INF579M01AN2;-;360 ONE ELSS Tax Saver Nifty 50 Index Fund;Direct Plan;GROWTH Option;14.7420;11-Dec-2026
+151166;INF579M01AO0;-;360 ONE ELSS Tax Saver Nifty 50 Index Fund;Direct Plan;IDCW Option;14.7420;11-Dec-2026
+151164;INF579M01AL6;-;360 ONE ELSS Tax Saver Nifty 50 Index Fund;Regular Plan;GROWTH Option;14.5969;11-Dec-2026
+151167;INF579M01AM4;-;360 ONE ELSS Tax Saver Nifty 50 Index Fund;Regular Plan;IDCW Option;14.5969;11-Dec-2026
+Aditya Birla Sun Life Mutual Fund
+ 
+148962;INF209KB1Z71;-;Aditya Birla Sun Life Nifty 50 Equal Weight index Fund;Direct Plan;GROWTH;19.9024;11-Dec-2026
+148963;INF209KB1Z89;INF209KB1Z97;Aditya Birla Sun Life Nifty 50 Equal Weight index Fund;Direct Plan;IDCW;19.9026;11-Dec-2026
+148965;INF209KB1Z48;-;Aditya Birla Sun Life Nifty 50 Equal Weight index Fund;Regular Plan;GROWTH;19.2217;11-Dec-2026
+148964;INF209KB1Z55;INF209KB1Z63;Aditya Birla Sun Life Nifty 50 Equal Weight index Fund;Regular Plan;IDCW;19.2215;11-Dec-2026
+Angel One Mutual Fund
+ 
+153529;INF1J2R01072;-;ANGEL ONE NIFTY 50 INDEX FUND;Direct Plan;Growth;10.687;11-Dec-2026
+153530;INF1J2R01080;-;ANGEL ONE NIFTY 50 INDEX FUND;Regular Plan;Growth;10.6047;11-Dec-2026
+Axis Mutual Fund
+ 
+149373;INF846K013D2;-;Axis Nifty 50 Index Fund;Direct Plan;Growth Option;15.7833;11-Dec-2026
+149374;INF846K014D0;INF846K015D7;Axis Nifty 50 Index Fund;Direct Plan;IDCW Option;14.9702;11-Dec-2026
+149371;INF846K016D5;-;Axis Nifty 50 Index Fund;Regular Plan;Growth Option;15.5525;11-Dec-2026
+149372;INF846K017D3;INF846K018D1;Axis Nifty 50 Index Fund;Regular Plan;IDCW Option;14.7523;11-Dec-2026
+152731;INF846K019W9;-;Axis Nifty 500 Index Fund;Direct Plan;Growth Option;10.6620;11-Dec-2026
+152730;INF846K018W1;-;Axis Nifty 500 Index Fund;Regular Plan;Growth Option;10.4304;11-Dec-2026
+Choice Mutual Fund
+ 
+154301;INF2KCX01020;-;Choice Nifty 50 Index Fund;Direct Plan;Growth;11.2221;11-Dec-2026
+154302;INF2KCX01038;-;Choice Nifty 50 Index Fund;Regular Plan;Growth;11.1995;11-Dec-2026
+Groww Mutual Fund
+ 
+153704;INF666M01KT3;-;Groww Nifty 50 Index Fund;Direct Plan;Growth;10.4023;11-Dec-2026
+153709;INF666M01KU1;INF666M01KV9;Groww Nifty 50 Index Fund;Direct Plan;Income Distribution cum capital withdrawal;10.4023;11-Dec-2026
+153710;INF666M01KW7;-;Groww Nifty 50 Index Fund;Regular Plan;Growth;10.3026;11-Dec-2026
+153711;INF666M01LJ2;INF666M01LK0;Groww Nifty 50 Index Fund;Regular Plan;Income Distribution cum capital withdrawal;10.3026;11-Dec-2026
+HSBC Mutual Fund
+ 
+151157;INF917K01D12;-;HSBC NIFTY 50 Index Fund;Direct Plan;Growth;30.7258;11-Dec-2026
+151156;INF917K01C96;INF917K01D04;HSBC NIFTY 50 Index Fund;Direct Plan;Direct IDCW;30.7257;11-Dec-2026
+151158;INF917K01D38;-;HSBC NIFTY 50 Index Fund;Regular Plan;Growth;30.141;11-Dec-2026
+151159;INF917K01D20;INF917K01D46;HSBC NIFTY 50 Index Fund;Regular Plan;IDCW;30.1409;11-Dec-2026
+Jio BlackRock Mutual Fund
+ 
+153787;INF22M001044;-;JioBlackRock Nifty 50 Index Fund;Direct Plan;Growth Option;10.5244;11-Dec-2026
+154633;INF22M001200;-;JioBlackRock Nifty 50 Index Fund;Regular Plan;Growth Option;10.6675;11-Dec-2026
+Kotak Mahindra Mutual Fund
+ 
+154798;INF174KA1G64;-;Kotak Nifty 500 Index Fund;Direct Plan;Growth;11.206;11-Dec-2026
+154801;INF174KA1G72;INF174KA1G80;Kotak Nifty 500 Index Fund;Direct Plan;IDCW - Dividend Payout & Reinvestment;11.206;11-Dec-2026
+154799;INF174KA1G98;-;Kotak Nifty 500 Index Fund;Regular Plan;Growth;11.2;11-Dec-2026
+154800;INF174KA1H06;INF174KA1H14;Kotak Nifty 500 Index Fund;Regular Plan;IDCW - Dividend Payout & Reinvestment;11.2;11-Dec-2026
+Mirae Asset Mutual Fund
+ 
+152972;INF769K01MQ1;-;Mirae Asset Nifty 50 Index Fund;Direct Plan;Growth;10.8246;11-Dec-2026
+152973;INF769K01MN8;INF769K01MM0;Mirae Asset Nifty 50 Index Fund;Direct Plan;IDCW;10.8247;11-Dec-2026
+152974;INF769K01MO6;-;Mirae Asset Nifty 50 Index Fund;Regular Plan;Growth;10.6806;11-Dec-2026
+152975;INF769K01MP3;INF769K01MR9;Mirae Asset Nifty 50 Index Fund;Regular Plan;IDCW;10.6825;11-Dec-2026
+Navi Mutual Fund
+ 
+149039;INF959L01FP2;-;Navi Nifty 50 Index Fund;Direct Plan;Growth;17.1403;11-Dec-2026
+149040;INF959L01FQ0;-;Navi Nifty 50 Index Fund;Regular Plan;Growth;16.9488;11-Dec-2026
+152751;INF959L01HO1;-;Navi Nifty 500 Multicap 50:25:25 Index Fund;Direct Plan;Growth;10.5153;11-Dec-2026
+152750;INF959L01HN3;-;Navi Nifty 500 Multicap 50:25:25 Index Fund;Regular Plan;Growth;10.3483;11-Dec-2026
+quant Mutual Fund
+ 
+154814;INF966L01EV8;-;quant Nifty 50 Index Fund;Direct Plan;Growth Option;11.3942;11-Dec-2026
+154816;INF966L01EY2;-;quant Nifty 50 Index Fund;Regular Plan;Growth Option;11.3842;11-Dec-2026
+154815;INF966L01EW6;INF966L01EX4;quant Nifty 50 Index Fund;Direct Plan;IDCW Option;11.3944;11-Dec-2026
+154817;INF966L01EZ9;INF966L01FA9;quant Nifty 50 Index Fund;Regular Plan;IDCW Option;11.39;11-Dec-2026
+UTI Mutual Fund
+ 
+154604;INF789F1AG92;-;UTI Nifty 500 Index Fund;;;10.3005;11-Dec-2026
+154603;INF789F1AG84;-;UTI Nifty 500 Index Fund;;;10.2791;11-Dec-2026
+151739;INF789F1AYN0;-;UTI Nifty 500 Value 50 Index Fund;Direct Plan;Growth;21.751;11-Dec-2026
+151738;INF789F1AYO8;-;UTI Nifty 500 Value 50 Index Fund;Regular Plan;Growth;21.3851;11-Dec-2026
+Zerodha CASE Mutual Fund
+ 
+153906;INF0R8F01158;-;Zerodha CASE Nifty 50 Index Fund;Direct Plan;Growth Option;10.3904;11-Dec-2026
+Open Ended Schemes(Other Scheme - FoF Domestic)
+ 
+Quantum Mutual Fund
+ 
+150390;INF082J01416;-;Quantum Nifty 50 ETF FOF;Direct Plan;Growth Option;15.4775;11-Dec-2026
+150389;INF082J01424;-;Quantum Nifty 50 ETF FOF;Regular Plan;Growth Option;15.3975;11-Dec-2026
+Open Ended Schemes(Other Scheme - Index Funds)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+119648;INF209K01VY3;-;Aditya Birla Sun Life Nifty 50 Index Fund;Direct Plan;GROWTH;270.9822;11-Dec-2026
+101314;INF209K01LB2;-;Aditya Birla Sun Life Nifty 50 Index Fund;Regular Plan;GROWTH;264.0050;11-Dec-2026
+119649;INF209K01VX5;-;Aditya Birla Sun Life Nifty 50 Index Fund;Direct Plan;IDCW;27.4513;11-Dec-2026
+101313;INF209K01LA4;INF209K01LC0;Aditya Birla Sun Life Nifty 50 Index Fund;Regular Plan;IDCW;26.4355;11-Dec-2026
+Bajaj Finserv Mutual Fund
+ 
+153506;INF0QA701BA9;-;Bajaj Finserv Nifty 50 Index Fund;Direct Plan;Growth;10.5983;11-Dec-2026
+153505;INF0QA701BB7;INF0QA701BC5;Bajaj Finserv Nifty 50 Index Fund;Direct Plan;IDCW;10.5983;11-Dec-2026
+153508;INF0QA701AY1;-;Bajaj Finserv Nifty 50 Index Fund;Regular Plan;Growth;10.4816;11-Dec-2026
+153507;INF0QA701BJ0;INF0QA701AZ8;Bajaj Finserv Nifty 50 Index Fund;Regular Plan;IDCW;10.4816;11-Dec-2026
+Bandhan Mutual Fund
+ 
+112877;INF194K01920;-;BANDHAN Nifty 50 Index Fund;Regular Plan;Growth;56.0493;11-Dec-2026
+112878;INF194K01938;INF194K01946;BANDHAN Nifty 50 Index Fund;Regular Plan;IDCW;50.8714;11-Dec-2026
+118482;INF194K012A8;-;BANDHAN Nifty 50 Index Fund;Direct Plan;Growth;58.1154;11-Dec-2026
+118483;INF194K013A6;INF194K014A4;BANDHAN Nifty 50 Index Fund;Direct Plan;IDCW;52.8209;11-Dec-2026
+153003;INF194KB1IY0;-;Bandhan Nifty 500 Momentum 50 Index Fund;Direct Plan;Growth;9.2056;11-Dec-2026
+153002;INF194KB1IX2;-;Bandhan Nifty 500 Momentum 50 Index Fund;Regular Plan;Growth;9.0797;11-Dec-2026
+152990;INF194KB1IW4;-;Bandhan Nifty 500 Value 50 Index Fund;Direct Plan;Growth;11.0666;11-Dec-2026
+152991;INF194KB1IV6;-;Bandhan Nifty 500 Value 50 Index Fund;Regular Plan;Growth;10.9151;11-Dec-2026
+Baroda BNP Paribas Mutual Fund
+ 
+152329;INF251K01SY1;-;Baroda BNP Paribas Nifty 50 Index Fund;Direct Plan;Growth Option;12.2511;11-Dec-2026
+152330;INF251K01SZ8;INF251K01TA9;Baroda BNP Paribas Nifty 50 Index Fund;Direct Plan;IDCW Option;12.2511;11-Dec-2026
+152331;INF251K01SV7;-;Baroda BNP Paribas Nifty 50 Index Fund;Regular Plan;Growth Option;12.1203;11-Dec-2026
+152328;INF251K01SW5;INF251K01SX3;Baroda BNP Paribas Nifty 50 Index Fund;Regular Plan;IDCW Option;12.1203;11-Dec-2026
+DSP Mutual Fund
+ 
+141877;INF740KA1CR7;-;DSP Nifty 50 Equal Weight Index Fund;Direct Plan;Growth;28.6985;11-Dec-2026
+141878;INF740KA1CS5;INF740KA1CT3;DSP Nifty 50 Equal Weight Index Fund;Direct Plan;IDCW;23.4840;11-Dec-2026
+141875;INF740KA1CO4;-;DSP Nifty 50 Equal Weight Index Fund;Regular Plan;Growth;27.4238;11-Dec-2026
+141876;INF740KA1CP1;INF740KA1CQ9;DSP Nifty 50 Equal Weight Index Fund;Regular Plan;IDCW;22.4972;11-Dec-2026
+146376;INF740KA1MM7;-;DSP Nifty 50 Index Fund;Direct Plan;Growth;25.6264;11-Dec-2026
+146377;INF740KA1MN5;INF740KA1MO3;DSP Nifty 50 Index Fund;Direct Plan;IDCW;21.9275;11-Dec-2026
+146379;INF740KA1MJ3;-;DSP Nifty 50 Index Fund;Regular Plan;Growth;25.2328;11-Dec-2026
+146378;INF740KA1MK1;INF740KA1ML9;DSP Nifty 50 Index Fund;Regular Plan;IDCW;20.5764;11-Dec-2026
+154088;INF740KA1XY9;-;DSP Nifty 500 Index Fund;Direct Plan;Growth;10.1208;11-Dec-2026
+154089;INF740KA1XZ6;INF740KA1YA7;DSP Nifty 500 Index Fund;Direct Plan;IDCW;10.1208;11-Dec-2026
+154090;INF740KA1XV5;-;DSP Nifty 500 Index Fund;Regular Plan;Growth;10.0515;11-Dec-2026
+154091;INF740KA1XW3;INF740KA1XX1;DSP Nifty 500 Index Fund;Regular Plan;IDCW;10.0515;11-Dec-2026
+Edelweiss Mutual Fund
+ 
+149250;INF754K01NB3;-;Edelweiss Nifty 50 Index Fund;Direct Plan;Growth;15.406;11-Dec-2026
+149251;INF754K01NC1;INF754K01ND9;Edelweiss Nifty 50 Index Fund;Direct Plan;IDCW;15.1929;11-Dec-2026
+149252;INF754K01MX9;-;Edelweiss Nifty 50 Index Fund;Regular Plan;Growth;14.8455;11-Dec-2026
+149253;INF754K01MY7;INF754K01MZ4;Edelweiss Nifty 50 Index Fund;Regular Plan;IDCW;14.8453;11-Dec-2026
+Franklin Templeton Mutual Fund
+ 
+118580;INF090I01GQ8;INF090I01GR6;Franklin India NSE Nifty 50 Index Fund;Direct Plan;IDCW;193.3938;11-Dec-2026
+100484;INF090I01890;-;Franklin India NSE Nifty 50 Index Fund;Regular Plan;Growth;210.2547;11-Dec-2026
+105067;INF090I01874;INF090I01882;Franklin India NSE Nifty 50 Index Fund;Regular Plan;IDCW;181.8177;11-Dec-2026
+118581;INF090I01GS4;-;Franklin India NSE Nifty 50 Index Fund;Direct Plan;Growth;222.0038;11-Dec-2026
+HDFC Mutual Fund
+ 
+119063;INF179K01WM1;-;HDFC Nifty 50 Index Fund;Direct Plan;Growth Option;253.75;11-Dec-2026
+101525;INF179K01KZ8;-;HDFC Nifty 50 Index Fund;Regular Plan;Growth Option;247.6767;11-Dec-2026
+ICICI Prudential Mutual Fund
+ 
+101349;INF109K01PI0;-;ICICI Prudential Nifty 50 Index Fund;Regular Plan;Cumulative;262.7307;11-Dec-2026
+120620;INF109K012M7;-;ICICI Prudential Nifty 50 Index Fund;Direct Plan;Cumulative;274.4615;11-Dec-2026
+135391;INF109KB1NL1;INF109KB1NM9;ICICI Prudential Nifty 50 Index Fund;Direct Plan;IDCW;36.9090;11-Dec-2026
+135390;INF109KB1NN7;INF109KB1NO5;ICICI Prudential Nifty 50 Index Fund;Regular Plan;IDCW;35.0018;11-Dec-2026
+153161;INF109KC16Y3;-;ICICI Prudential Nifty 500 Index Fund;Direct Plan;Growth;10.9454;11-Dec-2026
+153159;INF109KC18Y9;INF109KC17Y1;ICICI Prudential Nifty 500 Index Fund;Direct Plan;IDCW;10.9452;11-Dec-2026
+153162;INF109KC13Y0;-;ICICI Prudential Nifty 500 Index Fund;Regular Plan;Growth;10.8233;11-Dec-2026
+153160;INF109KC15Y5;INF109KC14Y8;ICICI Prudential Nifty 500 Index Fund;Regular Plan;IDCW;10.8234;11-Dec-2026
+Kotak Mahindra Mutual Fund
+ 
+153150;INF174KA1UE2;-;Kotak Nifty 50 Equal Weight Index Fund;Direct Plan;Growth;11.76;11-Dec-2026
+153147;INF174KA1UF9;INF174KA1UG7;Kotak Nifty 50 Equal Weight Index Fund;Direct Plan;IDCW;11.761;11-Dec-2026
+153148;INF174KA1UH5;-;Kotak Nifty 50 Equal Weight Index Fund;Regular Plan;Growth;11.643;11-Dec-2026
+153149;INF174KA1UI3;INF174KA1UJ1;Kotak Nifty 50 Equal Weight Index Fund;Regular Plan;IDCW;11.644;11-Dec-2026
+148978;INF174KA1HA7;-;Kotak Nifty 50 Index Fund;Direct Plan;Growth;17.252;11-Dec-2026
+148976;INF174KA1HB5;INF174KA1HC3;Kotak Nifty 50 Index Fund;Direct Plan;IDCW Payout;17.248;11-Dec-2026
+148974;INF174KA1GX1;-;Kotak Nifty 50 Index Fund;Regular Plan;Growth;16.967;11-Dec-2026
+148979;INF174KA1GY9;INF174KA1GZ6;Kotak Nifty 50 Index Fund;Regular Plan;IDCW Payout;16.966;11-Dec-2026
+LIC Mutual Fund
+ 
+120307;INF767K01FF2;-;LIC MF Nifty 50 Index Fund;Direct Plan;Growth;155.3255;11-Dec-2026
+120309;INF767K01FG0;INF767K01FH8;LIC MF Nifty 50 Index Fund;Direct Plan;IDCW;57.2285;11-Dec-2026
+101201;INF767K01162;-;LIC MF Nifty 50 Index Fund;Regular Plan;Growth;143.1156;11-Dec-2026
+101200;INF767K01154;INF767K01147;LIC MF Nifty 50 Index Fund;Regular Plan;IDCW;52.7949;11-Dec-2026
+Motilal Oswal Mutual Fund
+ 
+147794;INF247L01AE7;-;Motilal Oswal Nifty 50 Index Fund;Direct Plan;Growth;22.6450;11-Dec-2026
+147795;INF247L01AF4;-;Motilal Oswal Nifty 50 Index Fund;Regular Plan;Growth;22.0062;11-Dec-2026
+147625;INF247L01957;-;Motilal Oswal Nifty 500 Index Fund;Direct Plan;Growth;28.3536;11-Dec-2026
+147626;INF247L01940;-;Motilal Oswal Nifty 500 Index Fund;Regular Plan;Growth;26.9811;11-Dec-2026
+152875;INF247L01DL6;-;Motilal Oswal Nifty 500 Momentum 50 Index Fund;Direct Plan;Growth;8.5358;11-Dec-2026
+152876;INF247L01DM4;-;Motilal Oswal Nifty 500 Momentum 50 Index Fund;Regular Plan;Growth;8.4096;11-Dec-2026
+Nippon India Mutual Fund
+ 
+113300;INF204K01II4;INF204K01IL8;Nippon India Index Fund - Nifty 50 Plan;Regular Plan;ANNUAL IDCW Option;34.8069;11-Dec-2026
+118743;INF204K01H10;INF204K01H28;Nippon India Index Fund - Nifty 50 Plan;Direct Plan;ANNUAL IDCW Option;38.2309;11-Dec-2026
+118745;INF204K01H44;INF204K01H51;Nippon India Index Fund - Nifty 50 Plan;Direct Plan;HALF YEARLY - IDCW Option;38.1759;11-Dec-2026
+118740;INF204K01H69;INF204K01H77;Nippon India Index Fund - Nifty 50 Plan;Direct Plan;QUARTERLY - IDCW Option;38.1672;11-Dec-2026
+118742;INF204K01H02;-;Nippon India Index Fund - Nifty 50 Plan;Direct Plan;Bonus Option;47.9157;11-Dec-2026
+118741;INF204K01H36;-;Nippon India Index Fund - Nifty 50 Plan;Direct Plan;Growth Option;47.9157;11-Dec-2026
+113297;INF204K01IF0;-;Nippon India Index Fund - Nifty 50 Plan;Regular Plan;Bonus Option;44.2814;11-Dec-2026
+113296;INF204K01IE3;-;Nippon India Index Fund - Nifty 50 Plan;Regular Plan;Growth Option;44.2814;11-Dec-2026
+113299;INF204K01IH6;INF204K01IK0;Nippon India Index Fund - Nifty 50 Plan;Regular Plan;HALF YEARLY - IDCW Option;34.9229;11-Dec-2026
+113298;INF204K01IG8;INF204K01IJ2;Nippon India Index Fund - Nifty 50 Plan;Regular Plan;QUARTERLY - IDCW Option;34.9214;11-Dec-2026
+148721;INF204KB12Z0;-;Nippon India Nifty 50 Value 20 Index Fund;Direct Plan;Growth Option;19.0675;11-Dec-2026
+148722;INF204KB13Z8;INF204KB14Z6;Nippon India Nifty 50 Value 20 Index Fund;Direct Plan;IDCW Option;19.0675;11-Dec-2026
+148720;INF204KB10Z4;INF204KB11Z2;Nippon India Nifty 50 Value 20 Index Fund;Regular Plan;IDCW Option;18.4623;11-Dec-2026
+148719;INF204KB19Y8;-;Nippon India Nifty 50 Value 20 Index Fund;Regular Plan;Growth Option;18.4623;11-Dec-2026
+152842;INF204KC1DA8;-;Nippon India Nifty 500 Equal Weight Index Fund;Direct Plan;Growth Option;9.7080;11-Dec-2026
+152839;INF204KC1DB6;INF204KC1DC4;Nippon India Nifty 500 Equal Weight Index Fund;Direct Plan;IDCW Option;9.7080;11-Dec-2026
+152840;INF204KC1CX2;-;Nippon India Nifty 500 Equal Weight Index Fund;Regular Plan;Growth Option;9.5867;11-Dec-2026
+152841;INF204KC1CY0;INF204KC1CZ7;Nippon India Nifty 500 Equal Weight Index Fund;Regular Plan;IDCW Option;9.5867;11-Dec-2026
+153474;INF204KC1EQ2;-;Nippon India Nifty 500 Low Volatility 50 Index Fund;Direct Plan;Growth Option;11.1628;11-Dec-2026
+153473;INF204KC1ER0;INF204KC1ES8;Nippon India Nifty 500 Low Volatility 50 Index Fund;Direct Plan;IDCW Option;11.1628;11-Dec-2026
+153476;INF204KC1EO7;INF204KC1EP4;Nippon India Nifty 500 Low Volatility 50 Index Fund;Regular Plan;IDCW Option;11.0594;11-Dec-2026
+153475;INF204KC1EN9;-;Nippon India Nifty 500 Low Volatility 50 Index Fund;Regular Plan;Growth Option;11.0594;11-Dec-2026
+152881;INF204KC1DG5;-;Nippon India Nifty 500 Momentum 50 Index Fund;Direct Plan;Growth Option;8.6294;11-Dec-2026
+152884;INF204KC1DH3;INF204KC1DI1;Nippon India Nifty 500 Momentum 50 Index Fund;Direct Plan;IDCW Option;8.6294;11-Dec-2026
+152883;INF204KC1DD2;-;Nippon India Nifty 500 Momentum 50 Index Fund;Regular Plan;Growth Option;8.5117;11-Dec-2026
+152882;INF204KC1DE0;INF204KC1DF7;Nippon India Nifty 500 Momentum 50 Index Fund;Regular Plan;IDCW Option;8.5117;11-Dec-2026
+153470;INF204KC1EW0;-;Nippon India Nifty 500 Quality 50 Index Fund;Direct Plan;Growth Option;10.9293;11-Dec-2026
+153471;INF204KC1EX8;INF204KC1EY6;Nippon India Nifty 500 Quality 50 Index Fund;Direct Plan;IDCW Option;10.9293;11-Dec-2026
+153472;INF204KC1ET6;-;Nippon India Nifty 500 Quality 50 Index Fund;Regular Plan;Growth Option;10.8315;11-Dec-2026
+153469;INF204KC1EU4;INF204KC1EV2;Nippon India Nifty 500 Quality 50 Index Fund;Regular Plan;IDCW Option;10.8315;11-Dec-2026
+SBI Mutual Fund
+ 
+152908;INF200KB1381;-;SBI Nifty 500 Index Fund;Direct Plan;Growth;10.1098;11-Dec-2026
+152909;INF200KB1399;INF200KB1407;SBI Nifty 500 Index Fund;Direct Plan;IDCW;10.1098;11-Dec-2026
+152906;INF200KB1357;-;SBI Nifty 500 Index Fund;Regular Plan;Growth;10.0031;11-Dec-2026
+152907;INF200KB1365;INF200KB1373;SBI Nifty 500 Index Fund;Regular Plan;IDCW;10.0028;11-Dec-2026
+Tata Mutual Fund
+ 
+119288;INF277K01PJ3;-;Tata Nifty 50 Index Fund;Direct Plan;;176.5078;11-Dec-2026
+101659;INF277K01741;-;Tata Nifty 50 Index Fund;Regular Plan;;162.0338;11-Dec-2026
+Taurus Mutual Fund
+ 
+118881;INF044D01CQ5;-;Taurus Nifty 50 Index Fund;Direct Plan;Growth;52.6155;11-Dec-2026
+118882;INF044D01CR3;INF044D01CS1;Taurus Nifty 50 Index Fund;Direct Plan;Income Distribution cum Capital Withdrawal;46.7309;11-Dec-2026
+112948;INF044D01948;-;Taurus Nifty 50 Index Fund;Regular Plan;Growth;49.2139;11-Dec-2026
+112949;INF044D01914;INF044D01922;Taurus Nifty 50 Index Fund;Regular Plan;Income Distribution cum Capital Withdrawal;29.7767;11-Dec-2026
+UTI Mutual Fund
+ 
+120717;INF789F01WY2;INF789F01WZ9;UTI Nifty 50 Index Fund;Direct Plan;IDCW;92.0017;11-Dec-2026
+120716;INF789F01XA0;-;UTI Nifty 50 Index Fund;Direct Plan;Growth;182.6105;11-Dec-2026
+100822;INF789F01JN2;-;UTI Nifty 50 Index Fund;Regular Plan;Growth;179.7876;11-Dec-2026
+100823;INF789F01JL6;INF789F01JM4;UTI Nifty 50 Index Fund;Regular Plan;IDCW;90.5768;11-Dec-2026
+Open Ended Schemes(Other Scheme - Other  ETFs)
+ 
+Bajaj Finserv Mutual Fund
+ 
+152356;INF0QA701722;-;Bajaj Finserv Nifty 50 ETF;;;267.2584;11-Dec-2026
+Bandhan Mutual Fund
+ 
+139839;INF194KA1U07;-;BANDHAN Nifty 50 ETF;Regular Plan;Growth;286.9675;11-Dec-2026
+DSP Mutual Fund
+ 
+149286;INF740KA1QK2;-;DSP Nifty 50 Equal Weight ETF;;;358.1472;11-Dec-2026
+149392;INF740KA1CL0;-;DSP Nifty 50 ETF;;;273.6168;11-Dec-2026
+Edelweiss Mutual Fund
+ 
+153966;INF754K01VX0;-;Edelweiss Nifty 50 ETF;;;26.2171;11-Dec-2026
+HDFC Mutual Fund
+ 
+135853;INF179KC1965;-;HDFC NIFTY 50 ETF;;Growth Option;292.6352;11-Dec-2026
+ICICI Prudential Mutual Fund
+ 
+121366;INF109K012R6;-;ICICI Prudential Nifty 50 ETF;;;294.3501;11-Dec-2026
+Kotak Mahindra Mutual Fund
+ 
+112351;INF174K014P6;-;Kotak Nifty 50 ETF;;;288.2257;11-Dec-2026
+135744;INF174KA1ZE1;-;Kotak Nifty 50 Value 20 ETF;;;15.066;11-Dec-2026
+LIC Mutual Fund
+ 
+135607;INF767K01OS7;-;LIC MF Nifty 50 ETF;;;291.3294;11-Dec-2026
+Motilal Oswal Mutual Fund
+ 
+153532;INF247L01FC0;-;Motilal Oswal Nifty 50 Equal Weight ETF;;;34.7631;11-Dec-2026
+113069;INF247L01536;-;Motilal Oswal Nifty 50 ETF;;;271.8557;11-Dec-2026
+152106;INF247L01BU1;-;Motilal Oswal Nifty 500 ETF;;;24.8127;11-Dec-2026
+152874;INF247L01DK8;-;Motilal Oswal Nifty 500 Momentum 50 ETF;;;54.5103;11-Dec-2026
+Nippon India Mutual Fund
+ 
+140084;INF204KB14I2;-;Nippon India ETF Nifty 50 BeES;Direct Plan;;295.8514;11-Dec-2026
+140094;INF732E01128;-;Nippon India ETF Nifty 50 Shariah BeES;Direct Plan;;491.2807;11-Dec-2026
+134782;INF204KB18I3;-;Nippon India ETF Nifty 50 Value 20;Direct Plan;;150.7369;11-Dec-2026
+Quantum Mutual Fund
+ 
+108479;INF082J01499;-;Quantum Nifty 50 ETF;;;285.7930;11-Dec-2026
+SBI Mutual Fund
+ 
+135106;INF200KA1FS1;-;SBI Nifty 50 ETF;Regular Plan;IDCW;279.5848;11-Dec-2026
+Tata Mutual Fund
+ 
+145801;INF277K015R5;-;Tata Nifty 50 Exchange Traded Fund;;;282.7600;11-Dec-2026

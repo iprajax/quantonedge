@@ -77,7 +77,7 @@ object Commands {
             val help = c.help.lowercase()
             return when {
                 c.name == q -> 1000
-                c.name.startsWith(q) -> 800 - c.name.length
+                c.name.startsWith(q) -> 800 - c.name.length + (if (c.name in FEATURED) 8 else 0)
                 q.length >= 2 && c.name.contains(q) -> 600 - c.name.indexOf(q)
                 q.length >= 3 && Regex("""\b""" + Regex.escape(q)).containsMatchIn(help) -> 400 - help.indexOf(q).coerceAtMost(200)
                 q.length >= 2 && subsequence(c.name) -> 200 - c.name.length
@@ -103,11 +103,11 @@ object Commands {
     }
 
     /** Shown when only "/" has been typed. */
-    val FEATURED = listOf("report", "holdings", "calendar", "ipo", "chart", "heatmap", "flow", "sip", "help")
+    val FEATURED = listOf("report", "tape", "deepcompare", "delivery", "bse", "dcf", "fscore", "montecarlo", "pairs", "sync", "holdings", "calendar", "ipo", "chart")
 
     internal val PERIODS = listOf("1w", "1m", "3m", "6m", "1y", "5y")
     internal val INDEX_ARGS = listOf("NIFTY BANK", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA", "NIFTY FMCG", "NIFTY METAL", "NIFTY REALTY", "NIFTY ENERGY")
-    internal val SYMBOL_COMMANDS = WatchStore.STOCK_COMMANDS + setOf("compare", "gmp", "insider", "scorecard")
+    internal val SYMBOL_COMMANDS = WatchStore.STOCK_COMMANDS + setOf("compare", "deepcompare", "pairs", "dcf", "fscore", "delivery", "bse", "gmp", "insider", "scorecard")
 
     /**
      * Completions for the argument being typed after a command name: the user's own symbols for stock
@@ -139,16 +139,79 @@ object Commands {
     fun completeArg(text: String, choice: String): String =
         if (choice.contains(' ')) text.trimStart().substringBefore(' ') + " " + choice + " " else Regex("""\S*$""").replaceFirst(text, choice) + " "
 
+    /** Friendly shorthand & Bloomberg Terminal mnemonic aliases (so both users and Gemma 4 never hit Unknown). */
+    internal val ALIASES = mapOf(
+        "chain" to "optionchain",
+        "oc" to "optionchain",
+        "omon" to "optionchain",
+        "alerts" to "alert",
+        "stock" to "quote",
+        "flows" to "flow",
+        "fa" to "flow",
+        "score" to "healthscore",
+        "folio" to "xray",
+        "port" to "xray",
+        "leaders" to "movers",
+        "compound" to "grow",
+        "sma" to "ta",
+        "gip" to "ta",
+        "backtest" to "strategies",
+        "map" to "foliomap",
+        "mutual_funds" to "mf",
+        // Bloomberg Terminal function-key mnemonics
+        "des" to "mindmap",
+        "gp" to "chart",
+        "cn" to "news",
+        "rv" to "peers",
+        "wei" to "global",
+        "eco" to "calendar",
+        "top" to "news",
+        "most" to "active",
+        "anr" to "concall",
+        "feed" to "tape",
+        "wire" to "tape",
+        "ni" to "tape",
+        "deliv" to "delivery",
+        "comp" to "deepcompare",
+        "piotroski" to "fscore",
+        "mc" to "montecarlo",
+        "spread" to "pairs",
+        "nav" to "amfi",
+        "refresh" to "sync",
+        "dvd" to "events",
+        "hds" to "shareholding",
+        "beta" to "risk",
+        "ovme" to "straddle",
+    )
+
     fun parse(text: String): Parsed {
         val t = text.trim().removePrefix("/")
-        val name = t.substringBefore(' ').lowercase()
+        val rawName = t.substringBefore(' ').lowercase()
+        val name = ALIASES[rawName] ?: rawName
         val arg = t.substringAfter(' ', "").trim()
         val cmd = ALL.firstOrNull { it.name == name }
             ?: return com.khayali.pulao.ai.term.Terminal.find(name)?.let { Parsed.Term(it.id, arg.removePrefix("@")) } ?: Parsed.Unknown(name)
         cmd.kiteSection?.let { return Parsed.Kite(it) }
         return when (name) {
             "chart" -> arg.split(' ').filter { it.isNotBlank() }.let { a ->
-                if (a.isEmpty()) Parsed.Help else Parsed.Chart(a[0].removePrefix("@").uppercase(), a.getOrNull(1)?.lowercase())
+                if (a.isEmpty()) Parsed.Help
+                else {
+                    val lastIsPer = a.size >= 2 && a.last().lowercase() in PERIODS
+                    val per = if (lastIsPer) a.last().lowercase() else a.getOrNull(1)?.lowercase()?.takeIf { it in PERIODS }
+                    val rawTarget = (if (lastIsPer) a.dropLast(1) else if (per != null) a.take(1) else a).joinToString(" ").removePrefix("@")
+                    val resolved = StockOntology.resolve(rawTarget)?.let { e ->
+                        when (e.type) {
+                            StockOntology.EntityType.STOCK -> e.symbol
+                            StockOntology.EntityType.INDEX -> when {
+                                e.id.contains("BANK") -> "BANKNIFTY"
+                                e.id.contains("SENSEX") -> "SENSEX"
+                                else -> "NIFTY"
+                            }
+                            else -> null
+                        }
+                    }
+                    Parsed.Chart((resolved ?: rawTarget.substringBefore(' ')).uppercase(), per)
+                }
             }
             "clear" -> Parsed.Clear
             "help" -> Parsed.Help
@@ -162,10 +225,18 @@ object Commands {
             "ipo" -> if (arg.isBlank()) Parsed.Web(ChatFlow.WebKind.IPO, "") else Parsed.Web(ChatFlow.WebKind.GMP, arg)
             "gmp" -> Parsed.Web(ChatFlow.WebKind.GMP, arg)
             "events" -> if (arg.isBlank()) Parsed.Web(ChatFlow.WebKind.CALENDAR, "week") else Parsed.Web(ChatFlow.WebKind.CALENDAR, arg.removePrefix("@"))
-            // "/results" or "/results tomorrow" = who reports that day; "/results INFY" = that company's latest numbers
+            // "/results" or "/results tomorrow" = who reports that day; "/results INFY" = official NSE quarterly results (/flow) for listed stocks, or web results for unlisted/IPO companies
             "results" -> if (arg.isBlank()) Parsed.Web(ChatFlow.WebKind.CALENDAR, "today")
                 else if (MarketData.window(arg, java.time.LocalDate.now()) != null) Parsed.Web(ChatFlow.WebKind.CALENDAR, arg)
-                else Parsed.Web(ChatFlow.WebKind.SEARCH, "${arg.removePrefix("@")} latest quarterly results revenue net profit")
+                else {
+                    val cleanArg = arg.removePrefix("@").trim()
+                    val ent = StockOntology.resolve(cleanArg)
+                    when {
+                        ent?.type == StockOntology.EntityType.STOCK && ent.symbol != null -> Parsed.Term("flow", ent.symbol)
+                        ent != null -> Parsed.Web(ChatFlow.WebKind.SEARCH, "${ent.shortName} India latest quarterly results revenue profit")
+                        else -> Parsed.Web(ChatFlow.WebKind.SEARCH, "$cleanArg latest quarterly results revenue net profit")
+                    }
+                }
             "compact" -> Parsed.Compact
             "web" -> if (arg.isBlank()) Parsed.Help else Parsed.Web(ChatFlow.WebKind.SEARCH, arg)
             "remember" -> if (arg.isBlank()) Parsed.Memory else Parsed.Remember(arg)

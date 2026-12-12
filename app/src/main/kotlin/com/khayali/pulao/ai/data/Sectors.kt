@@ -95,6 +95,9 @@ object Sectors {
         return when (d.size) { 0 -> null; 1 -> d[0] to null; else -> minOf(d[0], d[1]) to maxOf(d[0], d[1]) }
     }
 
+    /** One index on one day, from NSE's daily index file: close and, where NSE publishes them, P/E, P/B and dividend yield. */
+    data class IndexDay(val date: LocalDate, val close: Double, val pe: Double?, val pb: Double?, val dy: Double?)
+
     /** A series of (date, close), oldest first. */
     data class Series(val points: List<Pair<LocalDate, Double>>) {
         val last get() = points.lastOrNull()
@@ -114,12 +117,16 @@ object Sectors {
             return b.second / a.second - 1
         }
         /** The period's change; 1D is the last close against the one before it. */
-        fun change(p: Period, asOf: LocalDate = last!!.first): Double? {
-            if (p == Period.D1) { val i = points.indexOfLast { it.first <= asOf }; return if (i < 1) null else points[i].second / points[i - 1].second - 1 }
-            return change(p.start(asOf), asOf)
+        fun change(p: Period, asOf: LocalDate? = last?.first): Double? {
+            val end = asOf ?: return null
+            if (p == Period.D1) { val i = points.indexOfLast { it.first <= end }; return if (i < 1) null else points[i].second / points[i - 1].second - 1 }
+            return change(p.start(end), end)
         }
         /** Yearly rate for periods of more than a year. */
-        fun cagr(p: Period, asOf: LocalDate = last!!.first): Double? = p.years?.takeIf { it > 1 }?.let { y -> change(p, asOf)?.let { (1 + it).pow(1 / y) - 1 } }
+        fun cagr(p: Period, asOf: LocalDate? = last?.first): Double? {
+            val end = asOf ?: return null
+            return p.years?.takeIf { it > 1 }?.let { y -> change(p, end)?.let { (1 + it).pow(1 / y) - 1 } }
+        }
     }
 
     data class Row(val sector: Sector, val close: Double, val asOf: LocalDate, val changes: Map<Period, Double?>, val cagr3: Double?, val cagr5: Double?,
@@ -128,7 +135,7 @@ object Sectors {
     /** Every sector with all periods (and an optional custom range), from their index series. */
     fun board(series: Map<String, Series>, meta: Map<String, Triple<Double?, Double?, Double?>>, range: Pair<LocalDate, LocalDate?>? = null): List<Row> = ALL.mapNotNull { s ->
         val ser = series[s.index]?.takeIf { it.points.size >= 2 } ?: return@mapNotNull null
-        val (d, c) = ser.last!!
+        val (d, c) = ser.last ?: return@mapNotNull null
         val m = meta[s.index]
         Row(s, c, d, Period.entries.associateWith { ser.change(it, d) }, ser.cagr(Period.Y3, d), ser.cagr(Period.Y5, d), m?.first, m?.second, m?.third,
             range?.let { (a, b) -> ser.change(a, b ?: d) })

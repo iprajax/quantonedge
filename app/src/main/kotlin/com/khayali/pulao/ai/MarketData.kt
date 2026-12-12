@@ -43,7 +43,7 @@ object MarketData {
 
     fun eventsUrl(from: LocalDate, to: LocalDate) = api("event-calendar?index=equities&" + range(from, to))
     fun eventsUrl(symbol: String) = api("event-calendar?index=equities&" + sym(symbol))
-    fun actionsUrl(from: LocalDate, to: LocalDate) = api("corporates-corporateActions?index=equities&" + range(from, to))
+    fun actionsUrl(from: LocalDate, to: LocalDate, sme: Boolean = false) = api("corporates-corporateActions?index=${if (sme) "sme" else "equities"}&" + range(from, to))
     fun actionsUrl(symbol: String) = api("corporates-corporateActions?index=equities&" + sym(symbol))
     val ipoUpcomingUrl get() = api("all-upcoming-issues?category=ipo")
     val ipoCurrentUrl get() = api("ipo-current-issue")
@@ -179,7 +179,15 @@ object MarketData {
      */
     fun calendarJson(title: String, items: List<Item>, from: LocalDate, to: LocalDate, today: LocalDate, mine: Set<String> = emptySet(), sources: List<String> = listOf(NSE_NAME)): String {
         val all = merge(items).filter { it.date in from..to }
-        if (all.isEmpty()) return gson.toJson(mapOf("error" to "Nothing is scheduled for $title in that period, according to ${sources.joinToString(" and ")}."))
+        if (all.isEmpty()) {
+            val isWeekend = from == to && (from.dayOfWeek == java.time.DayOfWeek.SATURDAY || from.dayOfWeek == java.time.DayOfWeek.SUNDAY)
+            if (title == "Market calendar" && isWeekend) {
+                val summary = "Market calendar, ${from.format(SHOW)}: NSE is closed (weekend) — no earnings or corporate events scheduled. Check /calendar week for the upcoming trading week. Source: ${sources.joinToString(", ")}."
+                return gson.toJson(mapOf("summary" to summary, "title" to title, "from" to from.toString(), "to" to to.toString(), "today" to today.toString(),
+                    "total" to 0, "sources" to sources, "events" to emptyList<Any>()))
+            }
+            return gson.toJson(mapOf("error" to "Nothing is scheduled for $title in that period, according to ${sources.joinToString(" and ")}."))
+        }
         val own = all.filter { it.symbol.isNotBlank() && it.symbol.uppercase() in mine }
         val counts = all.groupingBy { it.kind }.eachCount().entries.sortedByDescending { it.value }
         val summary = buildString {

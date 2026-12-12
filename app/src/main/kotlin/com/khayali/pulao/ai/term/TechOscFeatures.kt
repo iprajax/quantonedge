@@ -16,6 +16,15 @@ object TechRsiFeature : Feature {
     override val help = "14-day RSI with the 30/70 zones and what the latest reading means in plain words"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\b(rsi|relative strength index|overbought|oversold)\b"""))
+    override val method = "Daily closes from the quote feed (one year). RSI is Wilder's 14-session relative strength index: 100 − 100 ÷ (1 + average gain ÷ average loss), with Wilder smoothing. The last 126 sessions are drawn, with the price over the same sessions underneath."
+    override val visuals = listOf(
+        Visual("oscillator", "14-day RSI with the 30 and 70 zones", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "Check whether recent gains or losses have dominated, over six months", decision = "Whether momentum is stretched above 70 or below 30",
+            arg = "INFY", keywords = listOf("rsi", "overbought", "oversold", "momentum", "relative strength")),
+        Visual("overlay", "Price over the same sessions as RSI", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "Line up turns in price with turns in RSI on one shared date axis", decision = "Whether price and RSI are moving together or apart",
+            arg = "INFY", keywords = listOf("divergence", "price", "rsi", "compare", "momentum")),
+    )
     private const val SHOWN = 126
 
     override suspend fun run(arg: String, f: Fetch): String {
@@ -43,9 +52,12 @@ object TechRsiFeature : Feature {
             .viz("oscillator", 220, mapOf(
                 "t" to s.dates.subList(from, s.size).map { it.toString() }, "line" to r2(win), "name" to "RSI (14)", "min" to 0, "max" to 100, "digits" to 1,
                 "zones" to listOf(mapOf("from" to 70, "to" to 100, "color" to "red", "label" to "Above 70"), mapOf("from" to 0, "to" to 30, "color" to "green", "label" to "Below 30")),
-                "thresholds" to listOf(mapOf("value" to 70, "label" to "70"), mapOf("value" to 30, "label" to "30")),
+                "thresholds" to listOf(mapOf("value" to 70), mapOf("value" to 30)),
                 "yLabel" to "RSI (0–100)", "xLabel" to "Date"),
                 "14-day RSI (0–100) by date, last ${win.size} sessions. Shaded: above 70 and below 30. Drag to read values.")
+            .viz("overlay", 170, mapOf("t" to s.dates.subList(from, s.size).map { it.toString() }, "price" to r2(s.close.subList(from, s.size)), "name" to (if (sym.index) "Level" else "Price"),
+                "unit" to sym.unit, "yLabel" to sym.priceAxis, "xLabel" to "Date"),
+                "${sym.priceAxis} by date over the same ${win.size} sessions and on the same date axis as the RSI above, so a new high or low in one can be checked against the other.")
             .stats(*listOfNotNull("RSI now" to f1(now), weekAgo?.let { "5 sessions ago" to f1(it) },
                 "Highest in view" to "${f1(win[hiI])} · ${TechFeed.day(s.dates[from + hiI])}", "Lowest in view" to "${f1(win[loI])} · ${TechFeed.day(s.dates[from + loI])}",
                 "Sessions above 70" to "${win.count { it >= 70 }} of ${win.size}", "Sessions below 30" to "${win.count { it <= 30 }} of ${win.size}").toTypedArray())
@@ -63,6 +75,15 @@ object TechMacdFeature : Feature {
     override val help = "MACD (12, 26, 9): MACD line, signal line and histogram, with the latest crossover"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\bmacd\b"""))
+    override val method = "Daily closes from the quote feed (one year). MACD line = 12-session exponential average − 26-session exponential average; signal = 9-session exponential average of the MACD line; histogram = MACD − signal. Averages are seeded with a simple average."
+    override val visuals = listOf(
+        Visual("oscillator", "MACD line, signal and histogram", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "See whether short-term momentum is above or below its own signal line", decision = "When momentum last crossed its signal line",
+            arg = "INFY", keywords = listOf("macd", "signal line", "crossover", "histogram", "momentum")),
+        Visual("overlay", "Price with its 12 and 26-day EMAs", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "See the two exponential averages MACD is built from, drawn on the price", decision = "Where the fast average crossed the slow one",
+            arg = "INFY", keywords = listOf("ema", "exponential average", "crossover", "price", "macd")),
+    )
     private const val SHOWN = 126
 
     override suspend fun run(arg: String, f: Fetch): String {
@@ -81,6 +102,7 @@ object TechMacdFeature : Feature {
         val side = if (h >= 0) "above" else "below"; val zero = if (line >= 0) "above" else "below"
         val crossText = cross?.let { "it moved $side the signal line on ${TechFeed.day(s.dates[it])}, ${s.size - 1 - it} sessions ago" }
         val unit = if (sym.index) "points" else "₹"
+        val fast = TechMath.ema(s.close, 12); val slow = TechMath.ema(s.close, 26)
         return Card("${sym.label} · MACD (12, 26, 9)", "blue")
             .headline("MACD " + signed2(line), "${side.replaceFirstChar { it.uppercase() }} its signal line (${signed2(sig)}) and $zero zero · ${b.whenText}")
             .viz("oscillator", 230, mapOf(
@@ -88,6 +110,10 @@ object TechMacdFeature : Feature {
                 "signal" to r2(m.signal.subList(from, s.size)), "signalName" to "Signal (9)", "hist" to r2(m.hist.subList(from, s.size)), "histName" to "Histogram", "digits" to 2,
                 "yLabel" to "MACD ($unit)", "xLabel" to "Date"),
                 "MACD in $unit by date, last ${s.size - from} sessions. Blue: 12-day minus 26-day exponential average. Orange: its 9-day average (signal). Bars: the gap between the two.")
+            .viz("overlay", 200, mapOf("t" to s.dates.subList(from, s.size).map { it.toString() }, "price" to r2(s.close.subList(from, s.size)), "name" to (if (sym.index) "Level" else "Price"), "unit" to sym.unit,
+                "lines" to listOf(mapOf("name" to "12-day EMA", "color" to "saffron", "v" to r2(fast.subList(from, s.size))), mapOf("name" to "26-day EMA", "color" to "violet", "v" to r2(slow.subList(from, s.size)))),
+                "yLabel" to sym.priceAxis, "xLabel" to "Date"),
+                "${sym.priceAxis} by date with the two exponential averages MACD is built from. MACD is the 12-day line minus the 26-day line, so it is above zero where the 12-day line is on top.")
             .stats(*listOfNotNull("MACD line" to signed2(line), "Signal line" to signed2(sig), "Histogram" to signed2(h),
                 cross?.let { "Latest crossover" to "${if (h >= 0) "Above" else "Below"} signal · ${TechFeed.day(s.dates[it])}" }).toTypedArray())
             .note("MACD compares a faster and a slower average of the price, so it follows the price with a lag. A crossover describes a change in recent momentum; it is not a forecast. ${TechFeed.DELAY}")
@@ -105,8 +131,19 @@ object TechVolatilityFeature : Feature {
     override val help = "Rolling 30-day annualised volatility over a year, and the current reading against its own range"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\b((historical|realised|realized|rolling) volatility|how volatile)\b"""))
+    override val method = "Daily closes from the quote feed (two years). Volatility = standard deviation of daily returns over a window × √252, in percent a year. The cone repeats that for 10, 20, 30, 60 and 120-session windows and shows each window's lowest, quartiles, median, highest and latest reading."
+    override val visuals = listOf(
+        Visual("oscillator", "Rolling 30-day volatility over a year", ArtifactCatalog.Family.QUANT_RISK,
+            whenToUse = "See how much a stock has been moving and how that changed through the year", decision = "Whether the stock is calmer or wilder than usual",
+            arg = "INFY", keywords = listOf("volatility", "realised", "risk", "how volatile", "rolling")),
+        Visual("bandchart", "Volatility cone by look-back window", ArtifactCatalog.Family.QUANT_RISK,
+            whenToUse = "Compare today's volatility with its own two-year range at 10 to 120-session windows", decision = "Whether a volatility spike is short-lived or sustained",
+            arg = "INFY", keywords = listOf("volatility cone", "range", "percentile", "risk", "window")),
+    )
     private const val WINDOW = 30
     private const val YEAR = 252
+    private val CONE = listOf(10, 20, 30, 60, 120)
+    private const val CONE_MIN = 20
 
     override suspend fun run(arg: String, f: Fetch): String {
         val sym = TechFeed.resolve(arg, f) ?: return TechFeed.which(usage)
@@ -123,14 +160,18 @@ object TechVolatilityFeature : Feature {
         val third = when { pos < 100.0 / 3 -> "lower third"; pos <= 200.0 / 3 -> "middle third"; else -> "upper third" }
         val range = if (win.size >= YEAR - 2) "1-year range" else "range over the last ${win.size} sessions"
         fun p(v: Double) = f1(v) + "%"
-        return Card("${sym.label} · 30-day volatility (annualised)", "saffron")
+        val cone = CONE.mapNotNull { w -> TechMath.rollingVol(s.close, w).filterNotNull().takeIf { it.size >= CONE_MIN }?.let { w to it } }
+        val card = Card("${sym.label} · 30-day volatility (annualised)", "saffron")
             .headline(p(now) + " a year", "In the $third of its $range (${p(lo)} to ${p(hi)}) · ${b.whenText}")
             .viz("oscillator", 220, mapOf(
                 "t" to s.dates.subList(from, s.size).map { it.toString() }, "line" to r2(win), "name" to "30-day volatility", "color" to "saffron", "suffix" to "%", "digits" to 1,
                 "thresholds" to listOf(mapOf("value" to r2(hi), "label" to "High ${p(hi)}"), mapOf("value" to r2(med), "label" to "Median ${p(med)}"), mapOf("value" to r2(lo), "label" to "Low ${p(lo)}")),
                 "yLabel" to "Volatility (% a year)", "xLabel" to "Date"),
                 "Annualised volatility (%) of the previous 30 daily returns, by date, last ${win.size} sessions. Dashed: the high, median and low of that period.")
-            .stats("Now" to p(now), "Median" to p(med), "Low" to "${p(lo)} · ${TechFeed.day(s.dates[from + loI])}", "High" to "${p(hi)} · ${TechFeed.day(s.dates[from + hiI])}",
+        if (cone.size >= 2) card.viz("bandchart", 230, mapOf("unit" to "%", "digits" to 1, "yLabel" to "Volatility (% a year)", "xLabel" to "Look-back window (sessions)", "markLabel" to "Now", "color" to "saffron",
+            "items" to cone.map { (w, v) -> TechMath.spread(v) + mapOf("label" to "$w-day", "short" to "$w", "mark" to r2(v.last()), "n" to v.size) }),
+            "Volatility cone over the ${s.size} sessions on the feed. For each look-back window: line = lowest to highest annualised volatility it has shown, box = the middle half of readings, tick = median, dot = the latest reading. Tap a column.")
+        return card.stats("Now" to p(now), "Median" to p(med), "Low" to "${p(lo)} · ${TechFeed.day(s.dates[from + loI])}", "High" to "${p(hi)} · ${TechFeed.day(s.dates[from + hiI])}",
                 "Position in range" to "${Math.round(pos)}% (0 = low, 100 = high)", "Typical daily move" to "±" + String.format(Locale.US, "%.2f", now / sqrt(252.0)) + "%")
             .note("Volatility measures how much the price has been moving, not in which direction. This is historical (realised) volatility from daily closes, not the implied volatility of options. ${TechFeed.DELAY}")
             .sources(TechFeed.SOURCE).pills("/drawdown ${sym.label}", "/ta ${sym.label}", "/returns ${sym.label}", "/compare ${sym.label} NIFTY")

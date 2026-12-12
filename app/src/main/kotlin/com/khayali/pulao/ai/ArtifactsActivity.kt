@@ -33,13 +33,15 @@ class ArtifactsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.khayali.pulao.Insets.style(this)
         k = Kit(this)
-        col = k.column().apply { setPadding(k.dp(14), k.dp(4), k.dp(14), k.dp(48)) }
-        val bar = k.row().apply { setPadding(k.dp(4), k.dp(6), k.dp(8), k.dp(6)) }
+        col = k.column().apply { setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(48)) }
+        val bar = k.row().apply { setPadding(k.dp(6), k.dp(8), k.dp(12), k.dp(8)) }
         bar.addView(k.iconButton("←", 22f, Pal.TEXT) { finish() }.apply { contentDescription = "Back" })
-        bar.addView(k.text("Models & data", 18f, Pal.TEXT, 500).apply { setPadding(k.dp(8), 0, 0, 0) }, k.lp(0, WRAP_CONTENT, 1f))
+        bar.addView(k.text("Models & data", 18f, Pal.TEXT, 600).apply { setPadding(k.dp(8), 0, 0, 0) }, k.lp(0, WRAP_CONTENT, 1f))
         val root = k.column().apply { setBackgroundColor(Pal.BG) }
         root.addView(bar, k.lp(MATCH_PARENT))
+        root.addView(android.view.View(this).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.7f)) }, k.lp(MATCH_PARENT, 1))
         root.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }, k.lp(MATCH_PARENT, 0, 1f))
         root.setOnApplyWindowInsetsListener { v, insets -> com.khayali.pulao.Insets.pad(v, insets); insets }
         setContentView(root)
@@ -56,7 +58,7 @@ class ArtifactsActivity : Activity() {
             13f, Pal.MUTED).apply { setLineSpacing(0f, 1.35f); setPadding(k.dp(4), k.dp(4), k.dp(4), k.dp(12)) })
         schedule()
         val hub = com.khayali.pulao.ai.data.AndroidArtifactHub(this)
-        for (it in hub.items()) {
+        for (it in hub.items(refresh = false)) {
             col.addView(k.card {
                 val head = k.row()
                 head.addView(k.text(it.name, 15f, Pal.TEXT, 500), k.lp(0, WRAP_CONTENT, 1f))
@@ -89,8 +91,10 @@ class ArtifactsActivity : Activity() {
     private fun schedule() {
         val r = com.khayali.pulao.ai.data.Refresher(this)
         val now = java.time.ZonedDateTime.now(com.khayali.pulao.ai.data.Refresh.IST)
-        val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a")
-        val installed = MarketPack.get(this).installed
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a", java.util.Locale.ENGLISH)
+        val installed = MarketPack.get(this).state.value.let {
+            it is Artifacts.State.Ready || it is Artifacts.State.Stale || it is Artifacts.State.Updating
+        }
         col.addView(k.card {
             addView(k.text("Refresh schedule", 15f, Pal.TEXT, 500))
             addView(k.text(if (installed) "Runs by itself while the chat is open, timed by this phone's clock (Indian time)." else "Starts once market history is installed.", 12f, Pal.MUTED).apply { setPadding(0, k.dp(4), 0, k.dp(6)) })
@@ -130,15 +134,15 @@ class ArtifactsActivity : Activity() {
             "market" -> { val m = MarketPack.get(this)
                 when {
                     busy -> listOf("Stop" to { m.cancel() })
-                    s is Artifacts.State.NotInstalled || s is Artifacts.State.Failed -> MarketPack.Tier.entries.map { t -> "Download ${t.label} (~${t.approxMb} MB)" to { m.tier = t; m.install(); Unit } }
+                    s is Artifacts.State.NotInstalled || s is Artifacts.State.Failed -> MarketPack.Tier.entries.map { t -> "Download ${t.label} (~${t.approxMb} MB)" to { m.tier = t; m.install().let {} } }
                     else -> listOfNotNull(
-                        (if (s is Artifacts.State.Stale) "Update to the latest day" else "Check for new days") to { m.install(); Unit },
-                        if (m.tier != MarketPack.Tier.Y5) "Extend to 5 years (better backtests)" to { m.tier = MarketPack.Tier.Y5; m.install(); Unit } else null,
+                        (if (s is Artifacts.State.Stale) "Update to the latest day" else "Check for new days") to { m.install().let {} },
+                        if (m.tier != MarketPack.Tier.Y5) "Extend to 5 years (better backtests)" to { m.tier = MarketPack.Tier.Y5; m.install().let {} } else null,
                         "Delete" to { confirm("Delete your market history? You can download it again.") { m.delete() } })
                 } }
             "knowledge" -> { val kb = KnowledgePack.get(this)
                 when { busy -> emptyList(); kb.ready() -> listOf("Delete" to { confirm("Delete the knowledge bank?") { kb.delete() } }); else -> listOf("Download (${kb.spec.bytes / 1000} KB)" to { kb.install() }) } }
-            "model" -> listOf("Open model settings" to { finish(); runCatching { startActivity(android.content.Intent(this, com.khayali.pulao.SettingsActivity::class.java)) }; Unit })
+            "model" -> listOf("Open model settings" to { finish(); runCatching { startActivity(android.content.Intent(this, com.khayali.pulao.SettingsActivity::class.java)) }.let {} })
             "memory" -> listOf("Open memory" to { startActivity(android.content.Intent(this, MemoryActivity::class.java)) })
             else -> emptyList()
         }

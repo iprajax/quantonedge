@@ -1,0 +1,426 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--PIT V2.0 (30-04-2026)-->
+<xbrli:xbrl xmlns:in-bse-co="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co" xmlns:in-bse-co-roles="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co-roles" xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:nonnum="http://www.xbrl.org/dtr/type/non-numeric" xmlns:in-bse-co-type="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co-types" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:net="http://www.xbrl.org/2009/role/net" xmlns:num="http://www.xbrl.org/dtr/type/numeric" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:negated="http://www.xbrl.org/2009/role/negated" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xl="http://www.xbrl.org/2003/XLink">
+<in-bse-co:Symbol contextRef="MainI">INFY</in-bse-co:Symbol>
+<in-bse-co:NameOfTheCompany contextRef="MainI">Infosys Limited</in-bse-co:NameOfTheCompany>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure1">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure1">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure1">Alagappan Ramasamy</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure1" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure1" unitRef="shares" decimals="INF">1135</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure1" unitRef="INR" decimals="0">1360616</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure1">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure1" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure1">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure1">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure2">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure2">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure2">Alagappan Ramasamy</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure2" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure2" unitRef="shares" decimals="INF">1135</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure2" unitRef="INR" decimals="0">1360616</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure2">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure2" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure2">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure2">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure3">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure3">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure3">Ambeshwar Nath</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure3" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure3" unitRef="shares" decimals="INF">16414</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure3" unitRef="INR" decimals="0">19676778</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure3">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure3" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure3">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure3">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure4">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure4">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure4">Ambeshwar Nath</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure4" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure4" unitRef="shares" decimals="INF">16414</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure4" unitRef="INR" decimals="0">19676778</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure4">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure4" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure4">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure4">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure5">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure5">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure5">Anant Raghavendra Adya</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure5" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure5" unitRef="shares" decimals="INF">21654</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure5" unitRef="INR" decimals="0">25958387</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure5">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure5" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure5">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure5">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure6">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure6">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure6">Anant Raghavendra Adya</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure6" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure6" unitRef="shares" decimals="INF">5555</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure6" unitRef="INR" decimals="0">6659224</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure6">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure6" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure6">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure6">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure7">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure7">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure7">David Wilson</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure7" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure7" unitRef="shares" decimals="INF">10020</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure7" unitRef="INR" decimals="0">12011778</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure7">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure7" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure7">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure7">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure8">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure8">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure8">David Wilson</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure8" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure8" unitRef="shares" decimals="INF">10020</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure8" unitRef="INR" decimals="0">12011778</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure8">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure8" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure8">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure8">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure9">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure9">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure9">Gavin Sheldon</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure9" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure9" unitRef="shares" decimals="INF">4692</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure9" unitRef="INR" decimals="0">5624677</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure9">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure9" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure9">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure9">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure10">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure10">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure10">Gavin Sheldon</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure10" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure10" unitRef="shares" decimals="INF">2570</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure10" unitRef="INR" decimals="0">3080865</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure10">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure10" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure10">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure10">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure11">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure11">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure11">Jasmeet Singh</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure11" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure11" unitRef="shares" decimals="INF">31002</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure11" unitRef="INR" decimals="0">37164584</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure11">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure11" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure11">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure11">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure12">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure12">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure12">Jasmeet Singh</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure12" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure12" unitRef="shares" decimals="INF">31002</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure12" unitRef="INR" decimals="0">37164584</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure12">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure12" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure12">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure12">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure13">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure13">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure13">Kannan Amaresh</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure13" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure13" unitRef="shares" decimals="INF">9563</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure13" unitRef="INR" decimals="0">11463935</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure13">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure13" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure13">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure13">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure14">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure14">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure14">Kannan Amaresh</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure14" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure14" unitRef="shares" decimals="INF">9563</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure14" unitRef="INR" decimals="0">11463935</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure14">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure14" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure14">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure14">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure15">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure15">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure15">Karmesh Gul Vaswani</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure15" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure15" unitRef="shares" decimals="INF">7754</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure15" unitRef="INR" decimals="0">9295342</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure15">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure15" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure15">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure15">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure16">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure16">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure16">Karmesh Gul Vaswani</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure16" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure16" unitRef="shares" decimals="INF">7754</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure16" unitRef="INR" decimals="0">9295342</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure16">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure16" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure16">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure16">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure17">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure17">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure17">Karmesh Gul Vaswani</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure17" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure17" unitRef="shares" decimals="INF">29178</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure17" unitRef="INR" decimals="0">34978009</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure17">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure17" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure17">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure17">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure18">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure18">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure18">Karmesh Gul Vaswani</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure18" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure18" unitRef="shares" decimals="INF">15930</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure18" unitRef="INR" decimals="0">19096569</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure18">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure18" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure18">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure18">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure19">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure19">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure19">Mayank Ranjan</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure19" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure19" unitRef="shares" decimals="INF">12690</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure19" unitRef="INR" decimals="0">15212521</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure19">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure19" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure19">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure19">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure20">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure20">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure20">Mayank Ranjan</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure20" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure20" unitRef="shares" decimals="INF">12690</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure20" unitRef="INR" decimals="0">15212521</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure20">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure20" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure20">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure20">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure21">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure21">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure21">Navin Chempakvilas Rammohan</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure21" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure21" unitRef="shares" decimals="INF">1055</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure21" unitRef="INR" decimals="0">1264713</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure21">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure21" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure21">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure21">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure22">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure22">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure22">Navin Chempakvilas Rammohan</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure22" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure22" unitRef="shares" decimals="INF">1055</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure22" unitRef="INR" decimals="0">1264713</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure22">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure22" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure22">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure22">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure23">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure23">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure23">Pankaj Gupta</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure23" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure23" unitRef="shares" decimals="INF">1085</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure23" unitRef="INR" decimals="0">1300677</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure23">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure23" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure23">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure23">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure24">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure24">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure24">Pankaj Gupta</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure24" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure24" unitRef="shares" decimals="INF">335</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure24" unitRef="INR" decimals="0">401591</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure24">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure24" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure24">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure24">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure25">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure25">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure25">Paul Dillon</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure25" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure25" unitRef="shares" decimals="INF">1312</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure25" unitRef="INR" decimals="0">1572800</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure25">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure25" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure25">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure25">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure26">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure26">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure26">Paul Dillon</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure26" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure26" unitRef="shares" decimals="INF">1312</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure26" unitRef="INR" decimals="0">1572800</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure26">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure26" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure26">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure26">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure27">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure27">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure27">Raja Madhusudan Shah</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure27" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure27" unitRef="shares" decimals="INF">16899</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure27" unitRef="INR" decimals="0">20258187</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure27">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure27" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure27">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure27">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure28">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure28">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure28">Raja Madhusudan Shah</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure28" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure28" unitRef="shares" decimals="INF">140</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure28" unitRef="INR" decimals="0">167829</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure28">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure28" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure28">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure28">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure29">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure29">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure29">Rishi Raj Paul</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure29" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure29" unitRef="shares" decimals="INF">1092</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure29" unitRef="INR" decimals="0">1309068</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure29">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure29" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure29">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure29">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure30">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure30">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure30">Rishi Raj Paul</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure30" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure30" unitRef="shares" decimals="INF">408</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure30" unitRef="INR" decimals="0">489102</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure30">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure30" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure30">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure30">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure31">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure31">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure31">Ruchir Budhwar</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure31" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure31" unitRef="shares" decimals="INF">20015</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure31" unitRef="INR" decimals="0">23993586</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure31">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure31" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure31">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure31">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure32">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure32">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure32">Ruchir Budhwar</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure32" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure32" unitRef="shares" decimals="INF">20015</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure32" unitRef="INR" decimals="0">23993586</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure32">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure32" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure32">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure32">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure33">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure33">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure33">Satya Prakash Singh</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure33" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure33" unitRef="shares" decimals="INF">8296</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure33" unitRef="INR" decimals="0">9945081</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure33">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure33" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure33">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure33">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure34">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure34">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure34">Satya Prakash Singh</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure34" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure34" unitRef="shares" decimals="INF">2130</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure34" unitRef="INR" decimals="0">2553402</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure34">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure34" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure34">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure34">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure35">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure35">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure35">Sourav S Banerjee</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure35" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure35" unitRef="shares" decimals="INF">20635</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure35" unitRef="INR" decimals="0">24736830</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure35">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure35" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure35">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure35">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure36">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure36">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure36">Sourav S Banerjee</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure36" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure36" unitRef="shares" decimals="INF">20635</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure36" unitRef="INR" decimals="0">24736830</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure36">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure36" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure36">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure36">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure37">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure37">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure37">Sriram Sundararajan</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure37" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure37" unitRef="shares" decimals="INF">1087</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure37" unitRef="INR" decimals="0">1303074</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure37">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure37" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure37">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure37">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure38">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure38">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure38">Sriram Sundararajan</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure38" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure38" unitRef="shares" decimals="INF">277</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure38" unitRef="INR" decimals="0">332062</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure38">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure38" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure38">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure38">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure39">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure39">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure39">Subhro Mallik</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure39" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure39" unitRef="shares" decimals="INF">9881</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure39" unitRef="INR" decimals="0">11845147</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure39">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure39" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure39">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure39">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure40">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure40">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure40">Subhro Mallik</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure40" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure40" unitRef="shares" decimals="INF">9881</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure40" unitRef="INR" decimals="0">11845147</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure40">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure40" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure40">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure40">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure41">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure41">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure41">Upendra Kohli</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure41" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure41" unitRef="shares" decimals="INF">14037</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure41" unitRef="INR" decimals="0">16827278</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure41">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure41" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure41">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure41">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure42">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure42">Designated Person</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure42">Upendra Kohli</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure42" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure42" unitRef="shares" decimals="INF">14037</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure42" unitRef="INR" decimals="0">16827278</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure42">Sell</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure42" unitRef="pure" decimals="INF">0</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure42">2026-11-30</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure42">ESOP</in-bse-co:ModeOfAcquisitionOrDisposal>
+</xbrli:xbrl>

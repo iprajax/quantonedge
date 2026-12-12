@@ -247,10 +247,10 @@ class DerivTest {
     @Test fun expiriesCard() {
         val json = DerivExpiriesFeature.build("NIFTY", info, today)
         assertEquals("17 Nov 2026", head(json)["headline"].asString); assertEquals("Nearest expiry · Tuesday · today", head(json)["sub"].asString)
-        val d = TermTesting.viz(json, "groupbars")
+        val d = TermTesting.viz(json, "netbars")
         val items = d.getAsJsonArray("items").map { it.asJsonObject }
-        assertEquals(listOf("17 Nov", "23 Nov", "1 Dec", "8 Dec", "15 Dec", "29 Dec"), items.map { it["label"].asString })
-        assertEquals(listOf(0, 6, 14, 21, 28, 42), items.map { it.getAsJsonArray("values").single().asInt }); assertEquals("days", d["unit"].asString); assertEquals("Expiry date", d["xLabel"].asString)
+        assertEquals(listOf("17 Nov", "23", "1 Dec", "8", "15", "29"), items.map { it["label"].asString })
+        assertEquals(listOf(0, 6, 14, 21, 28, 42), items.map { it["value"].asInt }); assertEquals("days", d["unit"].asString); assertEquals("Expiry date", d["xLabel"].asString)
         val r = rows(json)
         assertEquals(10, r.size); assertEquals("today", r[0]["value"].asString); assertEquals("6 days", r[1]["value"].asString)
         assertEquals("Tuesday · weekly", r[0]["sub"].asString); assertEquals("Monday · monthly", r[1]["sub"].asString)

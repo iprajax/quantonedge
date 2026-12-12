@@ -31,6 +31,6 @@ R.curve = function (d, h) {
     const mx = x.invert(d3.pointer(e)[0]), k = xs.reduce((a, b) => Math.abs(b - mx) < Math.abs(a - mx) ? b : a, xs[0]);
     const hit = series.map(sr => ({ sr, p: sr.pts.find(q => q.t === k) })).filter(q => q.p);
     cur.attr("x1", x(k)).attr("x2", x(k)).attr("opacity", .7);
-    dots.selectAll("circle").data(hit).join("circle").attr("cx", x(k)).attr("cy", q => y(q.p.v)).attr("r", 4).attr("fill", q => q.sr.col).attr("stroke", "#1E2A38").attr("stroke-width", 1.5);
+    dots.selectAll("circle").data(hit).join("circle").attr("cx", x(k)).attr("cy", q => y(q.p.v)).attr("r", 4).attr("fill", q => q.sr.col).attr("stroke", C.bg).attr("stroke-width", 1.5);
     showTip(`<b>${xf(k)}</b> · ` + hit.map(q => `${multi ? q.sr.name + " " : ""}${yFull(q.p.v)}`).join(" · "), Math.max(4, Math.min(e.pageX - 110, w - 256)), e.pageY); });
 };

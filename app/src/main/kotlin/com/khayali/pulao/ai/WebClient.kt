@@ -13,6 +13,7 @@ import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -34,33 +35,94 @@ import kotlin.coroutines.resumeWithException
 class WebClient private constructor(ctx: Context) {
     private val app = ctx.applicationContext
     private val gson = Gson()
+    /** Short-lived in-memory cache for identical public GET/NSE lookups during multi-step plans (never persisted). */
+    private data class CacheEntry(val body: String, val at: Long)
+    private val cache = object : LinkedHashMap<String, CacheEntry>(CACHE_MAX + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?) = size > CACHE_MAX
+    }
 
-    /** Search → (compact JSON for the model, full JSON with links for the card). */
+    private fun cacheGet(key: String): String? = synchronized(cache) {
+        val e = cache[key] ?: return null
+        if (System.currentTimeMillis() - e.at <= CACHE_TTL_MS) e.body else { cache.remove(key); null }
+    }
+
+    private fun cachePut(key: String, body: String) {
+        if (body.isBlank() || body.length > CACHE_MAX_BYTES) return
+        synchronized(cache) { cache[key] = CacheEntry(body, System.currentTimeMillis()) }
+    }
+
+    /** Search → (compact JSON for the model, full JSON with links for the card). Fuses recency-aware DuckDuckGo + Yahoo Finance live dated news. */
     suspend fun search(query: String): Pair<String, String> {
         val q = WebData.sanitize(query)
         if (q.isBlank()) return err("Nothing to search for.").let { it to it }
         return runCatching {
             val results = results(q)
-            WebData.searchJson(q, results, withUrls = false) to WebData.searchJson(q, results, withUrls = true)
+            WebData.searchJson(q, results, withUrls = false, today = today()) to WebData.searchJson(q, results, withUrls = true, today = today())
         }.getOrElse { e -> err(Net.friendly(e, WebData.SEARCH_NAME)).let { it to it } }
     }
 
-    private suspend fun results(q: String): List<WebData.Result> {
-        val html = page(WebData.searchUrl(q), WebData.SEARCH_HOST, text = false, cookies = false)
-        if (WebData.isChallenge(html)) throw IOException("${WebData.SEARCH_NAME} asked for a human check. Wait a minute and try again.")
-        return WebData.parseSearch(html)
+    /** Live dated financial & company news from Google News India RSS + Yahoo Finance (no cookies, fast). */
+    private suspend fun liveNewsItems(q: String): List<com.khayali.pulao.ai.data.News.Item> = withContext(Dispatchers.IO) {
+        val clean = WebData.sanitize(q)
+        if (clean.isBlank()) return@withContext emptyList()
+        coroutineScope {
+            val gnewsAsync = async {
+                runCatching {
+                    val fresh = com.khayali.pulao.ai.data.News.parse(get(WebData.gnewsUrl(clean, days = 30), html = true), WebData.GNEWS_NAME)
+                    if (fresh.size >= 3) fresh
+                    else fresh + com.khayali.pulao.ai.data.News.parse(get(WebData.gnewsUrl(clean, days = null), html = true), WebData.GNEWS_NAME)
+                }.getOrDefault(emptyList())
+            }
+            val yahooAsync = async {
+                runCatching { WebData.parseYahooNewsItems(get(WebData.newsUrl(clean))) }.getOrDefault(emptyList())
+            }
+            (gnewsAsync.await() + yahooAsync.await())
+                .filterNot { com.khayali.pulao.ai.data.News.isSeoQuotePage(it.title) || com.khayali.pulao.ai.data.Filings.isCall(it.title) }
+                .distinctBy { it.title.lowercase().take(60) }
+                .sortedByDescending { it.published ?: java.time.Instant.EPOCH }
+        }
     }
 
-    /** Latest price + history for a ticker, index or company name. */
+    private suspend fun results(q: String): List<WebData.Result> = coroutineScope {
+        val fresh = WebData.wantsFresh(q)
+        // Always pull live dated Google News India RSS + Yahoo Finance news alongside web search
+        // so weak DuckDuckGo SEO blogs never dominate or break an answer.
+        val liveNewsAsync = async(Dispatchers.IO) {
+            runCatching { WebData.newsItemsToResults(liveNewsItems(q), max = 6) }.getOrDefault(emptyList())
+        }
+        val ddgAsync = async {
+            runCatching {
+                val firstUrl = if (fresh) WebData.freshSearchUrl(q, "m") else WebData.searchUrl(q)
+                val html = page(firstUrl, WebData.SEARCH_HOST, text = false, cookies = false)
+                if (WebData.isChallenge(html)) throw IOException("${WebData.SEARCH_NAME} asked for a human check (rate-limited). Try again in a minute.")
+                val parsed = WebData.parseSearch(html, max = 8)
+                if (fresh && parsed.size < 3) {
+                    val broadUrl = WebData.searchUrl(q)
+                    val broad = page(broadUrl, WebData.SEARCH_HOST, text = false, cookies = false)
+                    if (!WebData.isChallenge(broad)) WebData.mergeResults(parsed, WebData.parseSearch(broad, max = 8), max = 8) else parsed
+                } else parsed
+            }
+        }
+        val news = liveNewsAsync.await()
+        val dRes = ddgAsync.await()
+        val d = dRes.getOrNull().orEmpty()
+        if (d.isEmpty() && news.isEmpty()) dRes.getOrThrow()
+        if (fresh) WebData.mergeResults(news.take(5) + d, news.drop(5), max = 8)
+        else WebData.mergeResults(news.take(4) + d, news.drop(4), max = 8)
+    }
+
+    /** Latest price + history for a ticker, index or company name (ontology-aware). */
     suspend fun quote(input: String, period: String?): String = withContext(Dispatchers.IO) {
         runCatching {
-            val name = input.trim().removePrefix("@")
-            val last = err("Couldn't find \"$name\". Try the NSE symbol, e.g. INFY.")
+            val rawName = input.trim().removePrefix("@")
+            val resolved = StockOntology.resolve(rawName)
+            val name = resolved?.symbol ?: rawName
+            val last = err("Couldn't find \"$rawName\". Try the NSE symbol, e.g. INFY.")
             val tried = mutableSetOf<String>()
             fun attempt(sym: String): String? =
                 if (tried.add(sym)) WebData.parseChart(get(WebData.chartUrl(sym, period)), period).takeIf { ToolJson.ok(it) } else null
             for (sym in WebData.candidates(name)) attempt(sym)?.let { return@runCatching it }
-            WebData.parseLookup(get(WebData.lookupUrl(name)))?.let { sym -> attempt(sym)?.let { return@runCatching it } }
+            WebData.parseLookup(get(WebData.lookupUrl(rawName)))?.let { sym -> attempt(sym)?.let { return@runCatching it } }
             last
         }.getOrElse { err(Net.friendly(it, WebData.QUOTE_NAME)) }
     }
@@ -78,11 +140,62 @@ class WebClient private constructor(ctx: Context) {
         return WebData.eventsJson(o?.get("symbol")?.asString ?: company, (fromFeed + WebData.events(results)).sortedBy { it.date }, results)
     }
 
+    /**
+     * Corporate actions for the stored history, read from NSE's records in the background (90-day windows of main-board
+     * and SME records, the first time over the whole history, then only the newest days), then each demerger's ex-date
+     * opening price from that day's NSE file. Market-wide public records only.
+     */
+    @Volatile private var splitsRunning = false
+    private fun readSplits(mp: com.khayali.pulao.ai.data.MarketPack) {
+        val (from, to) = mp.actionsDue() ?: return
+        if (splitsRunning) return
+        splitsRunning = true
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            try {
+                var at = from
+                while (at <= to) {
+                    val end = minOf(at.plusDays(89), to)
+                    val json = nse(MarketData.actionsUrl(at, end))
+                    val sme = nse(MarketData.actionsUrl(at, end, sme = true))
+                    if (json.isBlank() || sme.isBlank()) break                 // NSE didn't answer: keep what was read, try again next time
+                    mp.saveActions(com.khayali.pulao.ai.data.SplitAdjust.parse(json) + com.khayali.pulao.ai.data.SplitAdjust.parse(sme), end)
+                    at = end.plusDays(1)
+                }
+                // a demerger's ratio comes from the price NSE's special pre-open session set on the ex-date: that day's open
+                for ((day, list) in mp.demergersToPrice().groupBy { it.exDate }) {
+                    val got = MarketFetcher.fetch(day)
+                    val bars = (got as? MarketFetcher.Day.Got)?.bars.orEmpty()
+                    // 0 marks "read, no price": a stock that didn't trade that day, so the file isn't fetched again
+                    for (a in list) mp.saveDayRatio(a, bars.firstOrNull { it.symbol == a.symbol }?.takeIf { it.open > 0 && it.prev > 0 }?.let { it.prev / it.open } ?: 0.0)
+                }
+            } catch (c: kotlinx.coroutines.CancellationException) { throw c
+            } catch (t: Throwable) { android.util.Log.w("KhayaliMarket", "splits: ${t.message}")
+            } finally { splitsRunning = false }
+        }
+    }
+
     private val IST = java.time.ZoneId.of("Asia/Kolkata")
     private fun today() = java.time.LocalDate.now(IST)
 
     /** One NSE feed as text. NSE refuses plain HTTP clients, so it is read through the locked-down browser view. */
-    private suspend fun nse(url: String): String = runCatching { page(url, MarketData.NSE_HOST, text = true, cookies = true) }.getOrElse { "" }
+    private suspend fun nse(url: String): String {
+        val key = "N:$url"
+        cacheGet(key)?.let { return it }
+        fun isValidJson(s: String): Boolean {
+            val t = s.trim()
+            return t.length > 16 && ((t.startsWith("{") && t != "{}") || (t.startsWith("[") && t != "[]"))
+        }
+        var out = ""
+        repeat(2) { attempt ->
+            out = runCatching { page(url, MarketData.NSE_HOST, text = true, cookies = true) }.getOrElse { "" }
+            if (isValidJson(out)) {
+                cachePut(key, out)
+                return out
+            }
+            if (attempt == 0) kotlinx.coroutines.delay(250)
+        }
+        return out
+    }
 
     /**
      * The market calendar. [query] is a period ("week", "today", "month", a date) for the whole market,
@@ -153,8 +266,80 @@ class WebClient private constructor(ctx: Context) {
         override val alerts get() = com.khayali.pulao.ai.data.Alerts.Store(app)
         override val webOn get() = com.khayali.pulao.Prefs(app).webOn
         override suspend fun names() = withContext(Dispatchers.IO) { com.khayali.pulao.ai.data.MarketPack.get(app).names() }
+        override suspend fun syncAll(): List<com.khayali.pulao.ai.term.Fetch.SyncItem> = withContext(Dispatchers.IO) {
+            val out = mutableListOf<com.khayali.pulao.ai.term.Fetch.SyncItem>()
+            // 1. Clear in-memory web/NSE cache so fresh exchange data loads immediately
+            val cleared = synchronized(cache) { val n = cache.size; cache.clear(); n }
+            out += com.khayali.pulao.ai.term.Fetch.SyncItem("Live feed cache", "Cleared", "Dropped $cleared cached feed responses so fresh quotes & filings load now", "up")
+
+            // 2. NSE 3-Year Market History Pack
+            val mp = com.khayali.pulao.ai.data.MarketPack.get(app)
+            mp.refresh()
+            val mpState = mp.state.value
+            val mpItem = when {
+                mp.busy -> com.khayali.pulao.ai.term.Fetch.SyncItem("NSE market history", "Syncing", com.khayali.pulao.ai.data.Artifacts.describe(mpState), "warn")
+                mpState is com.khayali.pulao.ai.data.Artifacts.State.NotInstalled || mpState is com.khayali.pulao.ai.data.Artifacts.State.Failed -> {
+                    mp.install()
+                    com.khayali.pulao.ai.term.Fetch.SyncItem("NSE market history", "Downloading", "Started downloading ${mp.tier.label} of NSE daily bhavcopy & sector indices", "warn")
+                }
+                else -> {
+                    val missingDays = runCatching { mp.install() }.getOrDefault(0)
+                    if (missingDays > 0) com.khayali.pulao.ai.term.Fetch.SyncItem("NSE market history", "+$missingDays days", "Fetching $missingDays missing trading days from NSE archive in background", "warn")
+                    else com.khayali.pulao.ai.term.Fetch.SyncItem("NSE market history", "Up to date", com.khayali.pulao.ai.data.Artifacts.describe(mp.state.value), "up")
+                }
+            }
+            out += mpItem
+
+            // 3. Strategy Knowledge Bank
+            val kb = com.khayali.pulao.ai.data.KnowledgePack.get(app)
+            kb.refresh()
+            out += if (kb.ready()) {
+                com.khayali.pulao.ai.term.Fetch.SyncItem("Strategy knowledge bank", "Up to date", "Verified on this phone (${kb.spec.bytes / 1000} KB)", "up")
+            } else {
+                runCatching { kb.install() }
+                com.khayali.pulao.ai.term.Fetch.SyncItem("Strategy knowledge bank", "Syncing", "Downloading verified strategy & screener catalog", "warn")
+            }
+
+            // 4. Stock Ontology (NSE equity names, sectors, Kite holdings & watchlist)
+            val names = runCatching { mp.names() }.getOrDefault(emptyMap())
+            val sectors = runCatching { mp.sectors()?.members }.getOrNull().orEmpty()
+            val kite = KiteMcpClient.get(app)
+            kite.checkFresh()
+            val watch = WatchStore.get(app)
+            StockOntology.init(app)
+            StockOntology.syncMarket(names, sectors, kite.knownSymbols, watch.symbols)
+            out += com.khayali.pulao.ai.term.Fetch.SyncItem("Stock ontology", "${names.size.coerceAtLeast(StockOntology.size)} entities", "Synced ${names.size} NSE symbols, ${sectors.size} sectors, ${kite.knownSymbols.size} Kite & ${watch.symbols.size} watched", "up")
+
+            // 5. On-device Gemma 4 E2B model
+            val mm = ModelManager.get(app)
+            mm.refresh()
+            out += if (mm.isReady()) {
+                com.khayali.pulao.ai.term.Fetch.SyncItem("On-device AI (${ModelSpec.DISPLAY_NAME})", "Ready", "Context budget ${AiEngine.maxTokens} tokens · local inference", "up")
+            } else {
+                com.khayali.pulao.ai.term.Fetch.SyncItem("On-device AI (${ModelSpec.DISPLAY_NAME})", "Not installed", "Open Models & data to download once (${DownloadText.bytes(ModelSpec.SIZE_BYTES)})", "warn")
+            }
+
+            // 6. Zerodha Kite MCP + Web feeds
+            val kiteStatus = when (kite.state.value) {
+                is KiteMcpClient.State.Connected -> "Connected" to "up"
+                KiteMcpClient.State.Expired -> "Expired" to "warn"
+                else -> "Disconnected" to ""
+            }
+            out += com.khayali.pulao.ai.term.Fetch.SyncItem("Zerodha Kite (read-only)", kiteStatus.first,
+                if (kiteStatus.first == "Connected") "Live holdings, positions & LTP active (${kite.knownSymbols.size} symbols)"
+                else if (kiteStatus.first == "Expired") "Daily session lapsed — tap Connect Kite to refresh"
+                else "Optional — connect from the drawer for portfolio analysis", kiteStatus.second)
+
+            val webOn = com.khayali.pulao.Prefs(app).webOn
+            out += com.khayali.pulao.ai.term.Fetch.SyncItem("Live NSE/BSE/AMFI/News feeds", if (webOn) "Active" else "Off",
+                if (webOn) "NSE Archives, BSE Notices, AMFI NAV, Yahoo Finance & 5 Indian news RSS feeds ready"
+                else "Switch on Web access in Settings or + Tools for live feeds", if (webOn) "up" else "warn")
+
+            out
+        }
         override suspend fun sectors() = withContext(Dispatchers.IO) { com.khayali.pulao.ai.data.MarketPack.get(app).sectors() }
-        override suspend fun market(days: Int) = withContext(Dispatchers.IO) { com.khayali.pulao.ai.data.MarketPack.get(app).panel(days) }
+        override suspend fun indexHistory(names: Collection<String>) = withContext(Dispatchers.IO) { com.khayali.pulao.ai.data.MarketPack.get(app).indexHistory(names) }
+        override suspend fun market(days: Int) = withContext(Dispatchers.IO) { com.khayali.pulao.ai.data.MarketPack.get(app).also { readSplits(it) }.panel(days) }
         override val profile get() = MemoryStore.get(app).let { m -> if (m.enabled) m.playbook.bullets.filter { it.section != Ace.Section.LESSON }.map { it.text } else emptyList() }
         override suspend fun spark(symbols: List<String>, range: String, interval: String) = withContext(Dispatchers.IO) {
             symbols.distinct().chunked(20).flatMap { batch ->
@@ -170,9 +355,15 @@ class WebClient private constructor(ctx: Context) {
             return withContext(Dispatchers.IO) { this@WebClient.get(url, html = !url.contains("/v1/") && !url.contains("/v8/") && !url.contains("api.")) }
         }
         override suspend fun search(query: String) = runCatching { results(WebData.sanitize(query)) }.getOrDefault(emptyList())
+        override suspend fun newsItems(query: String) = liveNewsItems(query)
         override suspend fun symbol(query: String): String? {
             val q = query.trim().removePrefix("@")
             if (q.isBlank()) return null
+            StockOntology.resolve(q)?.let { ent ->
+                if (ent.type == StockOntology.EntityType.STOCK && ent.symbol != null) return ent.symbol
+                if (ent.type == StockOntology.EntityType.IPO || ent.type == StockOntology.EntityType.COMPANY ||
+                    ent.type == StockOntology.EntityType.INDEX || ent.type == StockOntology.EntityType.SECTOR) return null
+            }
             MarketData.symbolOrNull(q)?.takeIf { !q.contains(' ') }?.let { return it }
             return withContext(Dispatchers.IO) { runCatching { WebData.parseLookup(this@WebClient.get(WebData.lookupUrl(q))) }.getOrNull() }?.substringBefore('.')
         }
@@ -180,23 +371,27 @@ class WebClient private constructor(ctx: Context) {
 
     /** Runs one terminal feature; expected failures come back as {"error": …}. */
     suspend fun term(feature: com.khayali.pulao.ai.term.Feature, arg: String, mine: List<com.khayali.pulao.Stock.Holding>, seen: List<String> = emptyList()): String =
-        runCatching { feature.run(arg, fetch(mine, seen)) }.getOrElse { err(Net.friendly(it, "the data source")) }
+        runCatching { com.khayali.pulao.ai.term.Terminal.withSeeAlso(feature.id, arg, feature.run(arg, fetch(mine, seen))) }.getOrElse { err(Net.friendly(it, "the data source")) }
 
     private fun err(message: String) = gson.toJson(mapOf("error" to message))
 
     // ------------------------------------------------------------ quote feed
 
     private fun get(url: String, html: Boolean = false): String {
+        val key = "G:$html:$url"
+        cacheGet(key)?.let { return it }
         var lastError: IOException? = null
         repeat(2) {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"; connectTimeout = 10_000; readTimeout = 15_000
-                setRequestProperty("User-Agent", if (html) genericUserAgent("") else "Mozilla/5.0"); setRequestProperty("Accept", if (html) "text/html" else "application/json")
+                requestMethod = "GET"; connectTimeout = 7_000; readTimeout = 10_000
+                setRequestProperty("User-Agent", if (html) genericUserAgent("") else "Mozilla/5.0")
+                setRequestProperty("Accept", if (html) "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" else "application/json")
             }
             try {
                 val code = conn.responseCode
                 val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code == 429 || code >= 500) throw IOException("The data source is busy (HTTP $code). Try again in a moment.")
+                if (code in 200..299) cachePut(key, body)
                 return body
             } catch (e: IOException) { lastError = e } finally { conn.disconnect() }
         }
@@ -217,10 +412,23 @@ class WebClient private constructor(ctx: Context) {
                 CookieManager.getInstance().setAcceptCookie(cookies)
                 val wv = WebView(app)
                 var finished = false
+                var cleaned = false
+                fun cleanup() {
+                    if (cleaned) return
+                    cleaned = true
+                    wv.post {
+                        runCatching { wv.stopLoading(); wv.destroy() }
+                        if (cookies && --cookieUsers <= 0) {
+                            cookieUsers = 0
+                            CookieManager.getInstance().removeAllCookies(null)
+                            CookieManager.getInstance().setAcceptCookie(false)
+                        }
+                    }
+                }
                 fun finish(block: () -> Unit) {
                     if (finished) return
                     finished = true; block()
-                    wv.post { wv.stopLoading(); wv.destroy(); if (cookies && --cookieUsers <= 0) { cookieUsers = 0; CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().setAcceptCookie(false) } }
+                    cleanup()
                 }
                 if (cookies) cookieUsers++
                 wv.settings.apply {
@@ -247,7 +455,7 @@ class WebClient private constructor(ctx: Context) {
                         if (req.isForMainFrame) finish { cont.resumeWithException(java.net.UnknownHostException(error.description?.toString())) }
                     }
                 }
-                cont.invokeOnCancellation { wv.post { runCatching { wv.stopLoading(); wv.destroy() } } }
+                cont.invokeOnCancellation { finished = true; cleanup() }
                 wv.loadUrl(url)
             }
         }
@@ -257,6 +465,10 @@ class WebClient private constructor(ctx: Context) {
     private var cookieUsers = 0
 
     companion object {
+        private const val CACHE_TTL_MS = 180_000L
+        private const val CACHE_MAX = 64
+        private const val CACHE_MAX_BYTES = 512_000
+
         /** Chrome's reduced user agent: no device model, no Android build. */
         fun genericUserAgent(default: String): String {
             val chrome = Regex("""Chrome/(\d+)""").find(default)?.groupValues?.get(1) ?: "126"
@@ -271,13 +483,17 @@ class WebClient private constructor(ctx: Context) {
 
 /** Turns network exceptions into something a person can act on. */
 object Net {
-    fun friendly(t: Throwable, who: String): String = when (t) {
-        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "No internet connection — couldn't reach $who."
-        is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> "$who took too long to answer. Check your connection and try again."
-        is javax.net.ssl.SSLException -> "Couldn't make a secure connection to $who. Try again."
-        is IOException -> t.message?.takeIf { it.length in 8..140 && !it.contains("java.") && !it.contains("recvfrom") && !it.contains("ECONN") }
-            ?: "The connection to $who dropped. Try again."
-        else -> t.message?.takeIf { it.length in 8..160 } ?: "Couldn't reach $who."
+    fun friendly(t: Throwable, who: String): String {
+        val raw = t.message?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+        return when (t) {
+            is java.net.UnknownHostException -> "No internet or DNS failed reaching $who (${raw.take(80).ifBlank { "offline" }})."
+            is java.net.ConnectException, is java.net.NoRouteToHostException -> "Could not connect to $who (${raw.take(80).ifBlank { "unreachable" }})."
+            is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> "$who timed out before responding. Check your connection and try again."
+            is javax.net.ssl.SSLException -> "TLS/SSL handshake failed with $who (${raw.take(90).ifBlank { "secure connection error" }})."
+            is IOException -> raw.takeIf { it.length in 6..180 && !it.startsWith("java.") }
+                ?: "Connection to $who dropped (${t.javaClass.simpleName}). Try again."
+            else -> raw.takeIf { it.length in 6..180 } ?: "Failed reaching $who (${t.javaClass.simpleName})."
+        }
     }
 }
 
@@ -297,7 +513,10 @@ object MarketFetcher {
             val c = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 30_000; setRequestProperty("User-Agent", "Mozilla/5.0") }
             try {
                 when (c.responseCode) { 404 -> return null; in 200..299 -> return c.inputStream.bufferedReader().readText(); else -> throw java.io.IOException("HTTP ${c.responseCode}") }
-            } catch (e: java.io.IOException) { last = e; Thread.sleep(800L * (attempt + 1)) } finally { c.disconnect() }
+            } catch (e: java.io.IOException) {
+                last = e
+                try { Thread.sleep(800L * (attempt + 1)) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw e }
+            } finally { c.disconnect() }
         }
         throw last ?: java.io.IOException("Couldn't reach $allowed")
     }
@@ -330,7 +549,10 @@ object MarketFetcher {
                     }
                     else -> throw java.io.IOException("NSE archive answered HTTP ${c.responseCode}")
                 }
-            } catch (e: java.io.IOException) { last = e; Thread.sleep(800L * (attempt + 1)) } finally { c.disconnect() }
+            } catch (e: java.io.IOException) {
+                last = e
+                try { Thread.sleep(800L * (attempt + 1)) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw e }
+            } finally { c.disconnect() }
         }
         throw last ?: java.io.IOException("Couldn't reach NSE's archive")
     }

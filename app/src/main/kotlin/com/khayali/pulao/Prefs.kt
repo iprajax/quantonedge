@@ -75,12 +75,10 @@ class Prefs(ctx: Context) {
     fun setHeld(name: String, years: Double) =
         sp.edit().putLong("held:$name", java.lang.Double.doubleToRawLongBits(years)).apply()
 
-    var bubbleSize by str("bubbleSize", "M")
+    /** Theme preference: "dark", "light", or "system". */
+    var themeMode by str("themeMode", "dark")
     var haptics by bool("haptics", true)
-    var live by bool("live", true)
     var lastPct by dbl("lastPct", 10.0)
-    var bubbleX by int("bubbleX", -1)
-    var bubbleY by int("bubbleY", -1)
 
     fun ladder() = Levels.ladder(Levels.parse(gainsText), Levels.parse(lossesText), showLosses)
 

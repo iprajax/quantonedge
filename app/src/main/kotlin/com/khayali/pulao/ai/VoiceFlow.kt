@@ -72,6 +72,17 @@ object VoiceFlow {
     const val QUIET_PAUSE_MS = 3 * 60_000L
 
     /**
+     * Computes what remains to be spoken when the final checked answer [finalMd] arrives after [streamedPrefix]
+     * was already spoken during streaming. Returns (textToSpeak, prefixMatched): when false, the caller stops
+     * the outdated stream and speaks the full checked answer instead of slicing into a mismatched offset.
+     */
+    fun remainder(streamedPrefix: String, finalMd: String): Pair<String, Boolean> {
+        if (streamedPrefix.isEmpty()) return finalMd to true
+        return if (finalMd.startsWith(streamedPrefix)) finalMd.substring(streamedPrefix.length) to true
+        else finalMd to false
+    }
+
+    /**
      * The part of a long spoken answer to show as the caption: the sentence holding the word being spoken,
      * trimmed to about [max] characters around it, so the lit word is always on screen.
      */

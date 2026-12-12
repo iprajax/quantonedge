@@ -31,7 +31,7 @@ R.radar = function (d, h) {
     s.append("text").attr("class", "val").attr("x", lx).attr("y", (sn < -0.5 ? y0 : y0 + (lines - 1) * 12) + 13).attr("text-anchor", anchor).text((a.value != null ? a.value + " · " : "") + Math.round(a.score) + "/" + max); });
   // points: tap to read the value, the score and the band it was scored against
   const g = s.selectAll("g.p").data(ax0).join("g").attr("class", "p");
-  g.append("circle").attr("r", 4).attr("fill", C.blue).attr("stroke", "#1E2A38").attr("stroke-width", 1.5).attr("cx", cx).attr("cy", cy)
+  g.append("circle").attr("r", 4).attr("fill", C.blue).attr("stroke", C.bg).attr("stroke-width", 1.5).attr("cx", cx).attr("cy", cy)
     .transition().duration(T).attr("cx", (a, i) => pt(i, scores[i])[0]).attr("cy", (a, i) => pt(i, scores[i])[1]);
   g.append("circle").attr("r", 18).attr("fill", "transparent").attr("cx", (a, i) => pt(i, scores[i])[0]).attr("cy", (a, i) => pt(i, scores[i])[1])
     .on("click", (e, a) => { e.stopPropagation(); showTip(`<b>${a.label}</b> ${a.value != null ? a.value : ""} · score ${Math.round(a.score)}/${max}${a.band ? "<br>Band: " + a.band : ""}`, Math.min(e.pageX, W() - 190), e.pageY); });

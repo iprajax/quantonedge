@@ -53,11 +53,11 @@
     let hy = top + 11, by = h - M.b - 5;
     for (let k = 0; k < 12 && on.some(l => Math.abs(l.y - (hy - 4)) < 9); k++) hy += 6;
     for (let k = 0; k < 12 && on.some(l => Math.abs(l.y - (by - 4)) < 9); k++) by -= 6;
-    hi.forEach((l, i) => s.append("text").attr("class", "lbl").attr("x", W() - mr - 4).attr("y", hy + i * 12).attr("text-anchor", "end").attr("stroke", "#1E2A38").attr("stroke-width", 3).style("paint-order", "stroke").text(`↑ ${l.label} ${f(l.value)} (off scale)`));
-    lo.forEach((l, i) => s.append("text").attr("class", "lbl").attr("x", W() - mr - 4).attr("y", by - i * 12).attr("text-anchor", "end").attr("stroke", "#1E2A38").attr("stroke-width", 3).style("paint-order", "stroke").text(`↓ ${l.label} ${f(l.value)} (off scale)`));
+    hi.forEach((l, i) => s.append("text").attr("class", "lbl").attr("x", W() - mr - 4).attr("y", hy + i * 12).attr("text-anchor", "end").attr("stroke", C.bg).attr("stroke-width", 3).style("paint-order", "stroke").text(`↑ ${l.label} ${f(l.value)} (off scale)`));
+    lo.forEach((l, i) => s.append("text").attr("class", "lbl").attr("x", W() - mr - 4).attr("y", by - i * 12).attr("text-anchor", "end").attr("stroke", C.bg).attr("stroke-width", 3).style("paint-order", "stroke").text(`↓ ${l.label} ${f(l.value)} (off scale)`));
     drawLine(s, pts, x, y, p => p.c, C.text, false);
     const rule = s.append("line").attr("y1", top).attr("y2", h - M.b).attr("stroke", C.muted).attr("stroke-dasharray", "2 3").style("opacity", 0);
-    const dot = s.append("circle").attr("r", 4).attr("fill", C.text).attr("stroke", "#1E2A38").attr("stroke-width", 1.5).style("opacity", 0);
+    const dot = s.append("circle").attr("r", 4).attr("fill", C.text).attr("stroke", C.bg).attr("stroke-width", 1.5).style("opacity", 0);
     s.append("rect").attr("width", W()).attr("height", h).attr("fill", "transparent").on("pointermove pointerdown", e => {
       const p = pts[d3.bisector(q => q.t).center(pts, x.invert(d3.pointer(e)[0]))];
       rule.attr("x1", x(p.t)).attr("x2", x(p.t)).style("opacity", 1); dot.attr("cx", x(p.t)).attr("cy", y(p.c)).style("opacity", 1);

@@ -163,7 +163,7 @@ class FlowsTest {
         assertEquals("8 latest announcements", headline(json))
         assertEquals("14 Oct 2026 to 09 Nov 2026 · most recent: Analysts/Institutional Investor Meet/Con. Call Updates", sub(json))
         val d = TermTesting.viz(json, "timeline")
-        assertEquals(listOf("Analysts/Institut…", "Updates", "Copy of Newspaper…", "Other"), d.getAsJsonArray("lanes").map { it.asString })
+        assertEquals(listOf("Analysts/Ins…", "Updates", "Copy of News…", "Other"), d.getAsJsonArray("lanes").map { it.asString })
         val points = d.getAsJsonArray("points").map { it.asJsonObject }
         assertEquals(8, points.size); assertEquals("2026-10-14", points.first()["t"].asString); assertEquals("2026-11-09", points.last()["t"].asString)
         assertEquals(3, points.count { it["lane"].asString == "Updates" }); assertEquals(1, points.count { it["lane"].asString == "Other" })
@@ -193,11 +193,11 @@ class FlowsTest {
         assertEquals("Last filing 16 Nov 2026", headline(json))
         assertEquals("Announcement: Updates · board met 30 Oct 2026 · ex-date 05 Jun 2026", sub(json))
         val d = TermTesting.viz(json, "timeline")
-        assertEquals(listOf("Announcements", "Corporate actions", "Board meetings", "Results"), d.getAsJsonArray("lanes").map { it.asString })
+        assertEquals(listOf("Announced", "Ex-dates", "Meetings", "Results"), d.getAsJsonArray("lanes").map { it.asString })
         val points = d.getAsJsonArray("points").map { it.asJsonObject }
-        assertEquals(8, points.count { it["lane"].asString == "Announcements" })
-        assertEquals(listOf("2026-06-05", "2025-08-14"), points.filter { it["lane"].asString == "Corporate actions" }.map { it["t"].asString })      // the chart keeps to two years; older ones stay in the rows
-        assertEquals(4, points.count { it["lane"].asString == "Board meetings" })              // NSE lists each meeting twice; shown once per date
+        assertEquals(8, points.count { it["lane"].asString == "Announced" })
+        assertEquals(listOf("2026-06-05", "2025-08-14"), points.filter { it["lane"].asString == "Ex-dates" }.map { it["t"].asString })      // the chart keeps to two years; older ones stay in the rows
+        assertEquals(4, points.count { it["lane"].asString == "Meetings" })              // NSE lists each meeting twice; shown once per date
         assertEquals(listOf("2026-10-30", "2026-07-17", "2026-04-24", "2026-01-16", "2025-10-17"), points.filter { it["lane"].asString == "Results" }.map { it["t"].asString })
         val q = TermTesting.viz(json, "groupbars").getAsJsonArray("items").map { it.asJsonObject }
         assertEquals(listOf("Sep '25", "Dec '25", "Mar '26", "Jun '26", "Sep '26"), q.map { it["label"].asString })
@@ -226,11 +226,15 @@ class FlowsTest {
         val json = FlowsEtfsFeature.build(fx("flows_etf.json")); dump("etfs", json)
         assertEquals("SILVERBEES · ₹869.84 Cr", headline(json))
         val charts = vizzes(json, "netbars")
-        assertEquals(2, charts.size)
+        assertEquals(1, charts.size)
         assertEquals("Traded value (₹ Cr)", charts[0]["xLabel"].asString); assertEquals("blue", charts[0]["color"].asString)
         assertEquals(869.84, charts[0].getAsJsonArray("items").first().asJsonObject["value"].asDouble, 1e-9)
         assertEquals(8, charts[0].getAsJsonArray("items").size())
-        assertEquals("Day change (%)", charts[1]["xLabel"].asString); assertEquals(-4.89, charts[1].getAsJsonArray("items").first().asJsonObject["value"].asDouble, 1e-9)
+        // the day's change is in the list; the second chart is the month against the year, as NSE reports them
+        val longer = TermTesting.viz(json, "scatter"); val dot = longer.getAsJsonArray("points").first().asJsonObject
+        assertEquals("Change over 30 days (%)", longer["xLabel"].asString); assertEquals("Change over 1 year (%)", longer["yLabel"].asString)
+        assertEquals("SILVERBEES", dot["label"].asString); assertEquals(-19.67, dot["x"].asDouble, 1e-9); assertEquals(4.8, dot["y"].asDouble, 1e-9)
+        assertEquals(12, longer.getAsJsonArray("points").size())
         val first = rows(json, "Most traded").first()
         assertEquals("SILVERBEES", first["title"].asString); assertEquals("₹160.50 · −4.89%", first["value"].asString); assertEquals("down", first["tone"].asString)
         val s = summary(json)
@@ -248,10 +252,7 @@ class FlowsTest {
         val json = FlowsSgbFeature.build(fx("flows_sgb.json")); dump("sgb", json)
         assertEquals("SGBSEP31II ₹13,909.01", headline(json))
         assertEquals("most traded · 136.8% above its issue price of ₹5,873 · −1.91% today", sub(json))
-        val g = TermTesting.viz(json, "groupbars")
-        assertEquals(listOf("Issue price", "Last price"), g.getAsJsonArray("series").map { it.asString })
-        val bars = g.getAsJsonArray("items").map { it.asJsonObject }
-        assertEquals(5, bars.size); assertEquals("SEP31II", bars.first()["label"].asString); assertEquals(listOf(5873.0, 13909.01), bars.first().getAsJsonArray("values").map { it.asDouble })
+        assertTrue(TermTesting.blocks(json).none { it["type"].asString == "viz" && it["viz"].asString == "groupbars" })
         val gains = TermTesting.viz(json, "netbars").getAsJsonArray("items").map { it.asJsonObject }
         assertEquals(8, gains.size)                                                            // SGBJUN27 did not trade, so it is not ranked
         assertFalse(gains.any { it["label"].asString == "SGBJUN27" })

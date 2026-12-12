@@ -8,12 +8,13 @@ R.sunburst = function (d, h) {
   const root = d3.hierarchy({ name: (d.root || {}).name || "", children: groups }).sum(n => n.children ? 0 : n.value);
   root.each(n => { if (n.children) n.children.sort((a, b) => b.value - a.value); });
   d3.partition().size([2 * Math.PI, 1])(root);
-  const total = root.value, footH = 46, r = Math.max(40, Math.min(W() - 8, h - footH - 4) / 2), cx = W() / 2, cy = r + 2;
+  const total = root.value, footH = 61,   // two legend lines and two notes
+    r = Math.max(40, Math.min(W() - 8, h - footH - 4) / 2), cx = W() / 2, cy = r + 2;
   const r0 = r * 0.36, r1 = r * 0.56, rad = n => n.depth === 1 ? [r0 + 2, r1] : [r1 + 2, r];
   const arc = d3.arc().startAngle(n => n.x0).endAngle(n => n.x1).innerRadius(n => rad(n)[0]).outerRadius(n => rad(n)[1]).padAngle(0.008).cornerRadius(3);
   const base = n => C[(n.depth === 1 ? n : n.parent).data.color] || C.blue;
   const fill = n => { if (n.depth === 1) return base(n); const k = n.parent.children.indexOf(n), m = n.parent.children.length;
-    return d3.interpolateRgb(base(n), "#1E2A38")(0.12 + 0.5 * (m > 1 ? k / (m - 1) : 0)); };
+    return d3.interpolateRgb(base(n), C.bg)(0.12 + 0.5 * (m > 1 ? k / (m - 1) : 0)); };
   const share = n => (n.value / total * 100).toFixed(1) + "%";
   const g = s.append("g").attr("transform", `translate(${cx},${cy})`), nodes = root.descendants().filter(n => n.depth > 0);
   // centre: total by default, the tapped segment after a tap
@@ -35,10 +36,15 @@ R.sunburst = function (d, h) {
     .text(n => { const wide = (n.x1 - n.x0) * mid > 26, t = clip(n.data.name, room); return wide && t.length + 5 <= room ? t + " " + Math.round(n.value / total * 100) + "%" : t; })
     .attr("opacity", 0).transition().delay(T * 0.6).duration(300).attr("opacity", 1);
   // legend: each inner-ring group with its share, then what the rings and the arc length mean
-  let lx = 0; const ly = cy + r + 16, lg = s.append("g");
-  root.children.forEach(n => { lg.append("circle").attr("cx", lx + 5).attr("cy", ly - 4).attr("r", 5).attr("fill", base(n));
-    const t = lg.append("text").attr("class", "lbl").attr("x", lx + 14).attr("y", ly).text(`${n.data.name} ${share(n)}`); lx += 28 + t.node().getComputedTextLength(); });
-  lg.attr("transform", `translate(${Math.max(2, (W() - lx + 14) / 2)},0)`);
-  s.append("text").attr("class", "axl").attr("x", W() / 2).attr("y", ly + 15).attr("text-anchor", "middle").text(`Inner ring: ${d.inner || "group"} · outer ring: ${d.outer || "item"}`);
-  s.append("text").attr("class", "axl").attr("x", W() / 2).attr("y", ly + 27).attr("text-anchor", "middle").text(`Arc length = ${d.measure || "share of the total"}`);
+  // (wraps to more lines, each centred, rather than running off a narrow card)
+  const ly = cy + r + 16, rows = [[]]; let lx = 0;
+  root.children.forEach(n => { const g1 = s.append("g"); g1.append("circle").attr("cx", 5).attr("cy", ly - 4).attr("r", 5).attr("fill", base(n));
+    const w = 14 + g1.append("text").attr("class", "lbl").attr("x", 14).attr("y", ly).text(`${n.data.name} ${share(n)}`).node().getComputedTextLength();
+    if (lx > 0 && lx + w > W() - 4) { rows.push([]); lx = 0; }
+    rows[rows.length - 1].push([g1, w]); lx += w + 14; });
+  rows.forEach((row, ri) => { const tw = row.reduce((a, [, w]) => a + w, 0) + 14 * (row.length - 1); let x = Math.max(2, (W() - tw) / 2);
+    row.forEach(([g1, w]) => { g1.attr("transform", `translate(${x},${ri * 15})`); x += w + 14; }); });
+  const ny = ly + (rows.length - 1) * 15;
+  s.append("text").attr("class", "axl").attr("x", W() / 2).attr("y", ny + 15).attr("text-anchor", "middle").text(`Inner ring: ${d.inner || "group"} · outer ring: ${d.outer || "item"}`);
+  if (ny + 27 <= h) s.append("text").attr("class", "axl").attr("x", W() / 2).attr("y", ny + 27).attr("text-anchor", "middle").text(`Arc length = ${d.measure || "share of the total"}`);
 };

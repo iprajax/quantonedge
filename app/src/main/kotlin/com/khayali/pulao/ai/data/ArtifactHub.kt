@@ -30,9 +30,11 @@ class AndroidArtifactHub(private val ctx: Context) : ArtifactHub {
         }
     }
 
-    override fun items(): List<ArtifactHub.Item> {
-        pack.refresh()
-        val m = ModelManager.get(ctx); m.refresh()
+    override fun items(): List<ArtifactHub.Item> = items(refresh = true)
+
+    fun items(refresh: Boolean): List<ArtifactHub.Item> {
+        if (refresh) pack.refresh()
+        val m = ModelManager.get(ctx); if (refresh) m.refresh()
         val model = when (val s = m.state.value) {
             ModelManager.State.Ready -> Artifacts.State.Ready("Gemma 4 E2B", ModelSpec.SIZE_BYTES, 0)
             is ModelManager.State.Downloading -> if (s.paused) Artifacts.State.Paused(s.reason ?: "waiting", Artifacts.State.Downloading(s.done, s.total)) else Artifacts.State.Downloading(s.done, s.total)
@@ -50,7 +52,7 @@ class AndroidArtifactHub(private val ctx: Context) : ArtifactHub {
                 when (ms) { Artifacts.State.NotInstalled, is Artifacts.State.Failed -> listOf("/data 1y", "/data 3y", "/data 5y")
                     is Artifacts.State.Stale -> listOf("/data update"); is Artifacts.State.Ready -> listOf("/data update", "/data 5y")
                     else -> listOf("/data stop") }, neededBy("market")),
-            KnowledgePack.get(ctx).let { kb -> kb.refresh(); ArtifactHub.Item("knowledge", Artifacts.Kind.INDEX, "Strategy knowledge bank", kb.state.value, if (kb.ready()) kb.spec.bytes else 0,
+            KnowledgePack.get(ctx).let { kb -> if (refresh) kb.refresh(); ArtifactHub.Item("knowledge", Artifacts.Kind.INDEX, "Strategy knowledge bank", kb.state.value, if (kb.ready()) kb.spec.bytes else 0,
                 "500 community stock screens with their rules, searchable by meaning (EmbeddingGemma 2 vectors). ${kb.spec.bytes / 1000} KB, downloaded on demand.",
                 if (kb.ready()) listOf("/screens") else listOf("/data knowledge"), neededBy("knowledge")) },
             ArtifactHub.Item("playbook", Artifacts.Kind.INDEX, "Strategy playbook", Artifacts.State.Ready("${com.khayali.pulao.ai.term.Playbook.ENTRIES.size} strategies", 0, 0),

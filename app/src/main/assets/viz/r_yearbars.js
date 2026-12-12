@@ -19,7 +19,7 @@ R.yearbars = function (d, h) {
     .attr("fill", fill).attr("y", y(0)).attr("height", 0)
     .on("click", (e, i) => showTip(`${i.label} · <b>${one(i.value)}${unit}</b>`, e.pageX - 40, e.pageY))
     .transition().duration(T).delay((i, k) => k * 25).attr("y", i => y(Math.max(0, i.value))).attr("height", i => Math.max(1, Math.abs(y(i.value) - y(0))));
-  s.selectAll("text.v").data(items).join("text").attr("class", "v lbl").style("font-size", x.step() < 22 ? "8.5px" : "10px").style("pointer-events", "none").style("paint-order", "stroke").attr("stroke", "rgba(22,30,42,.9)").attr("stroke-width", 2)
+  s.selectAll("text.v").data(items).join("text").attr("class", "v lbl").style("font-size", x.step() < 22 ? "8.5px" : "10px").style("pointer-events", "none").style("paint-order", "stroke").attr("stroke", C.bg).attr("stroke-width", 2)
     .attr("fill", (i, k) => k === n - 1 ? C.text : C.muted).style("fill", (i, k) => k === n - 1 ? C.text : null)
     .attr("x", i => x(i.label) + x.bandwidth() / 2).attr("y", i => i.value >= 0 ? y(i.value) - 4 : y(i.value) + 10).attr("text-anchor", "middle").text(i => one(i.value))
     .attr("opacity", 0).transition().duration(300).delay(T).attr("opacity", 1);

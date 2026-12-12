@@ -23,13 +23,15 @@ class MemoryActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Insets.style(this)
         k = Kit(this)
-        col = k.column().apply { setPadding(k.dp(14), k.dp(4), k.dp(14), k.dp(48)) }
-        val bar = k.row().apply { setPadding(k.dp(4), k.dp(6), k.dp(8), k.dp(6)) }
+        col = k.column().apply { setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(48)) }
+        val bar = k.row().apply { setPadding(k.dp(6), k.dp(8), k.dp(12), k.dp(8)) }
         bar.addView(k.iconButton("←", 22f, Pal.TEXT) { finish() }.apply { contentDescription = "Back" })
-        bar.addView(k.text("Memory", 18f, Pal.TEXT, 500).apply { setPadding(k.dp(8), 0, 0, 0) }, k.lp(0, WRAP_CONTENT, 1f))
+        bar.addView(k.text("Memory", 18f, Pal.TEXT, 600).apply { setPadding(k.dp(8), 0, 0, 0) }, k.lp(0, WRAP_CONTENT, 1f))
         val root = k.column().apply { setBackgroundColor(Pal.BG) }
         root.addView(bar, k.lp(MATCH_PARENT))
+        root.addView(android.view.View(this).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.7f)) }, k.lp(MATCH_PARENT, 1))
         root.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }, k.lp(MATCH_PARENT, 0, 1f))
         root.setOnApplyWindowInsetsListener { v, insets -> com.khayali.pulao.Insets.pad(v, insets); insets }
         setContentView(root)

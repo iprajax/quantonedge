@@ -83,6 +83,11 @@ object ScreensFeature : Feature {
     override val id = "screens"; override val usage = "/screens quality low debt"; override val group = Group.STOCK; override val needsWeb = false
     override val help = "Search 500 community stock screens by idea: their rules, themes and where they come from"
     override val triggers = listOf(Regex("""(?i)^(find|show|search) (me )?(stock )?screens? (for|about|like) .+$"""))
+    override val visuals = listOf(
+        Visual("divbars", "Community screens by theme", ArtifactCatalog.Family.SCREENER,
+            "See which ideas the 500 public stock screens look for most often", "Which kind of screen to search for first",
+            keywords = listOf("screens", "screener", "themes", "community")),
+    )
     override suspend fun run(arg: String, f: Fetch): String {
         val kb = f.knowledge ?: return Card.error("The screens knowledge bank isn't available here.")
         val q = arg.replace(Regex("""(?i)^(find|show|search) (me )?(stock )?screens? (for|about|like) """), "").trim()
@@ -90,7 +95,9 @@ object ScreensFeature : Feature {
             val th = kb.themes()
             return Card("Community screens · ${kb.screens.size}", "violet")
                 .headline("What ${kb.screens.size} public screens look for", "Most screens combine several ideas; a screen can count in more than one theme.")
-                .bars("Screens by theme", th.map { Card.Bar(it.first, it.second * 100.0 / kb.screens.size, "${it.second} screens") }, "%")
+                .viz("divbars", (56 + minOf(12, th.size) * 22).coerceIn(160, 320), mapOf("unit" to "", "digits" to 0, "yLabel" to "Theme", "xLabel" to "Screens using it",
+                    "items" to th.take(12).map { mapOf("label" to it.first, "value" to it.second, "tone" to "flat", "note" to "${Math.round(it.second * 1000.0 / kb.screens.size) / 10.0}% of ${kb.screens.size} screens") }),
+                    "Each bar: how many of the ${kb.screens.size} public screens use a theme" + (if (th.size > 12) " (the 12 most common of ${th.size})" else "") + ". A screen can count in more than one theme.")
                 .note("Search one idea: /screens quality low debt · /screens dividend · /screens breakout. Thresholds and rules are the screen authors'; this is not advice.")
                 .sources("screener.in public screens").pills("/screens quality low debt", "/screens dividend", "/screens promoter", "/learn")
                 .json("${kb.screens.size} community screens; most common themes: " + th.take(5).joinToString(", ") { "${it.first} (${it.second})" } + ".")

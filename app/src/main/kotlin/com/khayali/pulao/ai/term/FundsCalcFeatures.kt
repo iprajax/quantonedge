@@ -9,6 +9,8 @@ import kotlin.math.roundToLong
 internal object FundsCalc {
     const val SOURCE = "Calculation on your inputs"
     const val CAVEAT = "This is arithmetic on a constant assumed rate, not a forecast: real returns change from year to year and can be negative."
+    const val METHOD = "Arithmetic on the figures typed in the command, at a constant assumed yearly rate applied monthly (rate ÷ 12). SIP instalments are paid at the start of each month; EMIs and withdrawals at the end. Not a forecast."
+    val FAMILY = ArtifactCatalog.Family.WEALTH
     fun badAmount(v: Double) = v <= 0 || v > 1e12 || !v.isFinite()
     fun badRate(v: Double) = v < 0 || v > 50 || !v.isFinite()
     fun badYears(v: Double) = v <= 0 || v > 60 || !v.isFinite()
@@ -29,6 +31,12 @@ object FundsSipFeature : Feature {
     override val group = Group.TOOLS
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)(?<!step.up )(?<!stepup )\bsip (calculator|calc)\b"""))
+    override val method = FundsCalc.METHOD
+    override val visuals = listOf(
+        Visual("stackarea", "SIP corpus: money put in and growth by year", FundsCalc.FAMILY,
+            whenToUse = "Work out what a monthly SIP adds up to at a return you assume, year by year", decision = "How much to put in each month, and for how long",
+            arg = "10000 12% 15y", keywords = listOf("sip", "sip calculator", "monthly investment", "corpus", "compounding")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(arg)
 
@@ -61,6 +69,15 @@ object FundsStepUpFeature : Feature {
     override val group = Group.TOOLS
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(step[- ]?up sip|sip step[- ]?up)\b"""))
+    override val method = FundsCalc.METHOD + " The instalment rises by the step-up once every 12 months."
+    override val visuals = listOf(
+        Visual("balance", "Step-up SIP against the same SIP kept flat", FundsCalc.FAMILY,
+            whenToUse = "See what raising a SIP every year adds over keeping it flat, at a return you assume", decision = "Whether a yearly raise in the SIP is worth committing to",
+            arg = "10000 10% 12% 15y", keywords = listOf("step up sip", "sip", "top-up", "increase sip", "corpus")),
+        Visual("stackarea", "Step-up SIP: money put in and growth by year", FundsCalc.FAMILY,
+            whenToUse = "Split a step-up SIP's corpus into the money put in and the growth on it", decision = "How much of the larger corpus is simply more money put in",
+            arg = "10000 10% 12% 15y", keywords = listOf("step up sip", "invested", "growth", "corpus")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(arg)
 
@@ -100,6 +117,12 @@ object FundsSwpFeature : Feature {
     override val group = Group.TOOLS
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(swp|systematic withdrawal)\b"""))
+    override val method = FundsCalc.METHOD + " The withdrawal stays fixed; it is not raised for inflation and tax is left out."
+    override val visuals = listOf(
+        Visual("balance", "Corpus left under a fixed monthly withdrawal", FundsCalc.FAMILY,
+            whenToUse = "See how long a corpus lasts when a fixed amount is taken out every month", decision = "Whether a withdrawal rate is one the money can sustain",
+            arg = "1 crore 80000 8%", keywords = listOf("swp", "systematic withdrawal", "corpus", "retirement income", "how long")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(arg)
 
@@ -143,6 +166,15 @@ object FundsEmiFeature : Feature {
     override val group = Group.TOOLS
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(emi calculator|loan emi|emi (on|for) a)\b"""))
+    override val method = "Standard equated-instalment arithmetic on the loan typed in the command: a fixed yearly rate applied monthly (rate ÷ 12), instalments at the end of each month, no prepayment or fees."
+    override val visuals = listOf(
+        Visual("stackarea", "Loan payments by year: principal vs interest", FundsCalc.FAMILY,
+            whenToUse = "See how each year's EMIs split between repaying the loan and paying interest", decision = "How much of the early payments goes to interest",
+            arg = "50 lakh 8.5% 20y", keywords = listOf("emi", "loan", "home loan", "interest", "principal")),
+        Visual("balance", "Loan still owed, year by year", FundsCalc.FAMILY,
+            whenToUse = "See how slowly a loan's outstanding balance falls in the early years", decision = "When half the loan is repaid and whether a shorter term is affordable",
+            arg = "50 lakh 8.5% 20y", keywords = listOf("emi", "loan outstanding", "amortisation", "home loan")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(arg)
 
@@ -183,6 +215,12 @@ object FundsRetireFeature : Feature {
     override val group = Group.TOOLS
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\bretirement (corpus|calculator|plan(ner|ning)?)\b"""))
+    override val method = FundsCalc.METHOD + " Expenses rise with inflation each year; each retirement year's spending is set aside at the start of that year and the rest earns the after-retirement return, reaching zero at the end."
+    override val visuals = listOf(
+        Visual("balance", "Retirement corpus: build-up then draw-down", FundsCalc.FAMILY,
+            whenToUse = "See the corpus a SIP builds until retirement and how inflation-adjusted spending draws it down", decision = "How large a corpus and monthly SIP your retirement spending needs",
+            arg = "50000 25y 25y 6% 12% 8%", keywords = listOf("retirement", "corpus", "retire", "inflation", "sip needed")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(arg)
 
@@ -227,6 +265,12 @@ object FundsLumpsumFeature : Feature {
     override val group = Group.TOOLS
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\blump ?sum (vs\.?|or|versus) (a )?sip\b|\bsip (vs\.?|or|versus) (a )?lump ?sum\b"""))
+    override val method = FundsCalc.METHOD + " The same total is invested either at once or as equal monthly instalments over the period."
+    override val visuals = listOf(
+        Visual("balance", "Lump sum against a monthly SIP of the same total", FundsCalc.FAMILY,
+            whenToUse = "Compare investing a sum at once with spreading it monthly, at a return you assume", decision = "How much the timing of putting money in changes the end value",
+            arg = "12 lakh 12% 10y", keywords = listOf("lump sum", "sip", "lumpsum vs sip", "one time", "invest")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(arg)
 

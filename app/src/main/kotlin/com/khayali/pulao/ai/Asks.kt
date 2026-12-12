@@ -48,7 +48,7 @@ object Asks {
 
     /** Task-driven starters for an empty chat, personalised with the user's own stocks when known. */
     fun starters(holdings: List<String>, watched: List<String>, kite: Boolean): List<Starter> {
-        val focus = (holdings + watched).firstOrNull()
+        val focus = (holdings + watched).firstOrNull { it.uppercase() !in Tickers.STOP }
         return listOf(
             Starter("🧭", "Plan my day — what should I do today?", "what should I do today?"),
             focus?.let { Starter("📰", "What's happening with $it — trend, news and results", "what's happening with $it") }

@@ -16,7 +16,7 @@ R.stream = function (d, h) {
   const X = (q, i) => one ? (i ? x1 : x0) : x(q.data.t);
   const area = d3.area().x(X).y0(q => y(q[0] - lo)).y1(q => y(q[1] - lo)).curve(d3.curveMonotoneX);
   s.append("g").attr("clip-path", "url(#stc)").selectAll("path").data(one ? stack.map(l => Object.assign([l[0], l[0]], { key: l.key })) : stack).join("path")
-    .attr("d", area).attr("fill", l => cols[l.key % cols.length]).attr("fill-opacity", .82).attr("stroke", "#1E2A38").attr("stroke-width", 1);
+    .attr("d", area).attr("fill", l => cols[l.key % cols.length]).attr("fill-opacity", .82).attr("stroke", C.bg).attr("stroke-width", 1);
   // latest value printed inside each band that is thick enough to hold it
   const lastI = pts.length - 1;
   stack.forEach(l => { const q = l[lastI], y0 = y(q[0] - lo), y1 = y(q[1] - lo);

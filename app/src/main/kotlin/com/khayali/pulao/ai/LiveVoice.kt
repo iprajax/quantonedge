@@ -129,7 +129,7 @@ class LiveVoice(
         tts = TextToSpeech(context.applicationContext, { s -> if (s == TextToSpeech.SUCCESS) ttsReady = pickOfflineVoice() }, "com.google.android.tts")
         NeuralVoice.warm(context)                                          // the natural voice, if downloaded: load it now so the first answer starts fast
         if (Build.VERSION.SDK_INT >= 31) recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        pickLanguage { listen() }
+        pickLanguage { if (phase != VoiceFlow.Phase.ENDED && !heldByApp && !muted) listen() }
     }
 
     fun end() {
@@ -306,15 +306,16 @@ class LiveVoice(
 
     // ------------------------------------------------------------------ speaking
 
-    // what has been queued for speaking: raw answer text consumed so far, utterances in flight, and a generation
+    // what has been queued for speaking: raw answer prefix consumed so far, utterances in flight, and a generation
     // number so callbacks from an interrupted answer are ignored
     private var consumed = 0
+    private var streamedPrefix = ""
     private var finalSeen = false
     private var inFlight = 0
     private var halted = false
     private var gen = 0
 
-    private fun resetSpeech() { consumed = 0; finalSeen = false; inFlight = 0; halted = false; spoken = ""; gen++ }
+    private fun resetSpeech() { consumed = 0; streamedPrefix = ""; finalSeen = false; inFlight = 0; halted = false; spoken = ""; gen++ }
     private val answering get() = phase == VoiceFlow.Phase.THINKING || phase == VoiceFlow.Phase.SPEAKING
 
     private fun stopVoice() { NeuralVoice.stop(); tts?.stop() }
@@ -395,6 +396,7 @@ class LiveVoice(
             at = e
         }
         consumed += at
+        if (at > 0) streamedPrefix += rest.substring(0, at)
     }
 
     /** The chat's final reply (markdown or a card's summary): speak whatever wasn't spoken yet, then listen again. */
@@ -402,9 +404,8 @@ class LiveVoice(
         Log.i(TAG, "answer ${md.length} chars in ${phase.name}")
         if (!answering) return
         finalSeen = true
-        val already = consumed > 0 && md.length >= consumed
-        val rest = if (already) md.substring(consumed) else md
-        if (consumed > 0 && !already) { stopVoice(); spoken = ""; inFlight = 0; gen++ }           // the checked answer differs from what streamed: say it whole
+        val (rest, matched) = VoiceFlow.remainder(streamedPrefix, md)
+        if (streamedPrefix.isNotEmpty() && !matched) { stopVoice(); spoken = ""; inFlight = 0; gen++ }           // the checked answer differs from what streamed: say it whole
         val text = VoiceFlow.speakable(rest)
         if (text.isNotBlank() && enqueue(text)) return
         if (inFlight == 0) {
@@ -498,26 +499,33 @@ class LiveVoice(
 
     // ------------------------------------------------------------------ the orb
 
-    /** A soft glowing orb: breathes while idle, swells with your voice, ripples while thinking, pulses while speaking. */
+    /** A soft glowing orb: swells with your voice, ripples while thinking, pulses while speaking, rests quietly when idle. */
     private inner class Orb(ctx: Context) : View(ctx) {
         var level = 0f
         var mode = VoiceFlow.Phase.IDLE
+            set(v) { if (field != v) { field = v; invalidate() } }
         private var shown = 0f
         private var speakPulse = 0f
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val outerColors = IntArray(3)
+        private val innerColors = IntArray(3)
+        private val outerStops = floatArrayOf(0f, 0.55f, 1f)
+        private val innerStops = floatArrayOf(0f, 0.35f, 1f)
         private val t0 = System.nanoTime()
 
         override fun onDraw(c: Canvas) {
+            val active = mode == VoiceFlow.Phase.LISTENING || mode == VoiceFlow.Phase.THINKING || mode == VoiceFlow.Phase.SPEAKING
             val t = (System.nanoTime() - t0) / 1e9f
-            shown += (level - shown) * 0.25f
+            shown += ((if (active) level else 0f) - shown) * 0.25f
             if (mode == VoiceFlow.Phase.SPEAKING) speakPulse = 0.5f + 0.5f * sin(t * 7f) * sin(t * 2.3f).let { kotlin.math.abs(it) }
             val cx = width / 2f; val cy = height / 2f; val base = width * 0.27f
+            if (base <= 0f) return
             val swell = when (mode) {
                 VoiceFlow.Phase.LISTENING -> shown * 0.35f + 0.03f * sin(t * 2f)
                 VoiceFlow.Phase.SPEAKING -> speakPulse * 0.14f
                 VoiceFlow.Phase.THINKING -> 0.04f * sin(t * 3f)
-                else -> 0.02f * sin(t * 1.4f)
+                else -> 0f
             }
             val r = base * (1f + swell)
             val (a, b) = when (mode) {
@@ -527,17 +535,20 @@ class LiveVoice(
                 VoiceFlow.Phase.ERROR -> 0xFFCF5B52.toInt() to 0xFF8E7CF0.toInt()
                 else -> 0xFF5D6B7E.toInt() to 0xFF324050.toInt()
             }
-            p.shader = RadialGradient(cx, cy, r * 1.8f, intArrayOf(Pal.alpha(a, 0.35f), Pal.alpha(b, 0.12f), 0x00000000), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            outerColors[0] = Pal.alpha(a, 0.35f); outerColors[1] = Pal.alpha(b, 0.12f); outerColors[2] = 0x00000000
+            p.shader = RadialGradient(cx, cy, r * 1.8f, outerColors, outerStops, Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, r * 1.8f, p)
-            val hx = cx + r * 0.35f * sin(t * 0.8f); val hy = cy - r * 0.35f * kotlin.math.cos(t * 0.8f)
-            p.shader = RadialGradient(hx, hy, r * 1.6f, intArrayOf(Pal.alpha(0xFFFFFFFF.toInt(), 0.9f), a, b), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+            val hx = if (active) cx + r * 0.35f * sin(t * 0.8f) else cx
+            val hy = if (active) cy - r * 0.35f * kotlin.math.cos(t * 0.8f) else cy - r * 0.35f
+            innerColors[0] = Pal.alpha(0xFFFFFFFF.toInt(), 0.9f); innerColors[1] = a; innerColors[2] = b
+            p.shader = RadialGradient(hx, hy, r * 1.6f, innerColors, innerStops, Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, r, p)
             if (mode == VoiceFlow.Phase.THINKING) for (i in 0..1) {
                 val ph = ((t * 0.7f + i * 0.5f) % 1f)
                 ring.strokeWidth = k.dpf(1.5f); ring.color = Pal.alpha(0xFFFFFFFF.toInt(), 0.35f * (1 - ph))
                 c.drawCircle(cx, cy, r * (1.05f + ph * 0.6f), ring)
             }
-            if (mode != VoiceFlow.Phase.ENDED && isAttachedToWindow) postInvalidateOnAnimation()
+            if ((active || shown > 0.01f) && mode != VoiceFlow.Phase.ENDED && isAttachedToWindow) postInvalidateOnAnimation()
         }
     }
 }
@@ -579,6 +590,19 @@ class Dictation(private val ctx: Context, private val onText: (String) -> Unit, 
     /** "I'm done" — the recognizer finishes what it heard. */
     fun stop() { r?.stopListening() }
 
-    private fun finish(problem: String?) { r?.destroy(); r = null; onEnd(problem) }
+    /** Immediately tears down the microphone (backgrounded or view released). */
+    fun cancel() {
+        val rec = r ?: return
+        r = null
+        runCatching { rec.cancel(); rec.destroy() }
+        onEnd(null)
+    }
+
+    private fun finish(problem: String?) {
+        val rec = r ?: return
+        r = null
+        runCatching { rec.destroy() }
+        onEnd(problem)
+    }
 }
 

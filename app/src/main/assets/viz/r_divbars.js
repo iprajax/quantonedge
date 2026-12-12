@@ -21,7 +21,7 @@ R.divbars = function (d, h) {
   const x = d3.scaleLinear().domain(lo === hi ? [0, 1] : [lo, hi]).nice(4).range([L + 10, w - VW - 4]);
   // value axis (bottom): grid lines, tick values, axis name
   const gx = s.append("g").attr("transform", `translate(0,${h - bottom})`).call(d3.axisBottom(x).ticks(w < 400 ? 4 : 5).tickFormat(tick).tickSize(-(h - top - bottom)));
-  gx.select(".domain").remove(); gx.selectAll("line").attr("stroke", C.line).attr("stroke-opacity", .55).attr("stroke-dasharray", "2 3"); gx.selectAll("text").attr("class", "lbl").attr("dy", 10);
+  gx.select(".domain").remove(); gx.selectAll("line").attr("stroke", C.line).attr("stroke-opacity", .55).attr("stroke-dasharray", "2 3"); gx.selectAll("text").attr("class", "lbl").attr("dy", 10); declutter(gx);
   s.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", top).attr("y2", h - bottom).attr("stroke", C.muted).attr("stroke-opacity", .7);
   s.append("text").attr("class", "axl").attr("x", w - 2).attr("y", h - 4).attr("text-anchor", "end").text(d.xLabel || (unit ? `Value (${unit})` : "Value"));
   s.append("text").attr("class", "axl").attr("x", 0).attr("y", 9).text(d.yLabel || "Name");

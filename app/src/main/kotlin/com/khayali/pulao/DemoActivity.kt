@@ -8,7 +8,6 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
@@ -34,57 +33,67 @@ class DemoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Insets.style(this)
         k = Kit(this)
         prefs = Prefs(this)
         root = FrameLayout(this).apply { setBackgroundColor(Pal.BG) }
 
-        val col = k.column().apply { setPadding(k.dp(16), k.dp(16), k.dp(16), k.dp(96)) }
-        col.addView(k.tag("DEMO · FICTIONAL DATA", Pal.SAFFRON))
-        col.addView(k.space(10))
-        col.addView(k.text("Tap anything to daydream", 20f, Pal.TEXT, 500))
-        col.addView(k.space(4))
-        col.addView(k.text("In real use, a bubble does this on top of Kite.", 13f, Pal.MUTED))
+        val page = k.column()
+        val bar = k.row().apply { setPadding(k.dp(6), k.dp(8), k.dp(12), k.dp(8)) }
+        bar.addView(k.iconButton("←", 22f, Pal.TEXT) { finish() }.apply { contentDescription = "Back" })
+        val titles = k.column().apply { setPadding(k.dp(6), 0, 0, 0) }
+        titles.addView(k.text("What-If Calculator", 18f, Pal.TEXT, 600))
+        titles.addView(k.text("Interactive sandbox · sample portfolio", 12f, Pal.MUTED))
+        bar.addView(titles, k.lp(0, WRAP_CONTENT, 1f))
+        bar.addView(k.tag("SANDBOX", Pal.SAFFRON))
+        page.addView(bar, k.lp(MATCH_PARENT))
+        page.addView(View(this).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.7f)) }, k.lp(MATCH_PARENT, 1))
+
+        val col = k.column().apply { setPadding(k.dp(16), k.dp(16), k.dp(16), k.dp(40)) }
+        col.addView(k.text("Tap your portfolio, holding, or any watchlist stock to explore moves, vs FD, goals, and after-tax outcomes.",
+            13.5f, Pal.MUTED).apply { setLineSpacing(0f, 1.35f) })
         col.addView(k.space(16))
 
-        // Portfolio card
+        // Portfolio summary hero card
         val (vals, pairBox) = k.pair("Invested", "Current")
-        vals.first.text = Fmt.amount(portfolio.invested)
-        vals.second.text = Fmt.amount(portfolio.current)
-        col.addView(k.card {
+        vals.first.text = "₹" + Fmt.amount(portfolio.invested)
+        vals.second.text = "₹" + Fmt.amount(portfolio.current)
+        col.addView(k.column().apply {
+            background = k.press(k.gradient(0xFF172234.toInt(), Pal.SURFACE, 18f, Pal.alpha(Pal.BLUE, 0.35f)), 18f)
+            setPadding(k.dp(18), k.dp(16), k.dp(18), k.dp(16))
+            addView(k.caps("Sample portfolio", Pal.BLUE))
+            addView(k.space(12))
             addView(pairBox, k.lp(MATCH_PARENT))
             addView(k.divider(12))
             val r = k.row()
-            r.addView(k.label("P&L"), k.lp(0, WRAP_CONTENT, 1f))
-            r.addView(k.text("${Fmt.signed(portfolio.pnl)}  (${Fmt.pct1(portfolio.pnlPct)})", 16f, Pal.GREEN))
+            r.addView(k.label("Total P&L"), k.lp(0, WRAP_CONTENT, 1f))
+            r.addView(k.text("${Fmt.signed(portfolio.pnl)}  (${Fmt.pct1(portfolio.pnlPct)})", 16f, Pal.GREEN, 600))
             addView(r, k.lp(MATCH_PARENT))
-            background = k.press(k.rounded(Pal.LINE, 8f), 8f)
             setOnClickListener { open(portfolio) }
         }, k.lp(MATCH_PARENT))
-        col.addView(k.space(20))
+        col.addView(k.space(22))
 
-        col.addView(k.label("Holdings"))
-        col.addView(k.space(6))
-        col.addView(row(holding.name, "Qty. 250  •  Avg. ${Fmt.price(holding.avg)}",
-            Fmt.signed(holding.pnl), "LTP ${Fmt.price(holding.ltp)}", Pal.GREEN) { open(holding) })
-        col.addView(k.space(20))
+        col.addView(k.caps("Holdings"))
+        col.addView(k.space(8))
+        col.addView(k.card {
+            setPadding(k.dp(12), k.dp(4), k.dp(12), k.dp(4))
+            addView(row(holding.name, "Qty. 250  •  Avg. ₹${Fmt.price(holding.avg)}",
+                Fmt.signed(holding.pnl), "LTP ₹${Fmt.price(holding.ltp)}", Pal.GREEN, divider = false) { open(holding) })
+        }, k.lp(MATCH_PARENT))
+        col.addView(k.space(22))
 
-        col.addView(k.label("Watchlist"))
-        col.addView(k.space(6))
-        for ((q, chg) in watch) {
-            col.addView(row(q.name, q.exchange, Fmt.price(q.ltp), chg,
-                if (chg.startsWith("+")) Pal.GREEN else Pal.RED) { open(q) })
-        }
+        col.addView(k.caps("Watchlist"))
+        col.addView(k.space(8))
+        col.addView(k.card {
+            setPadding(k.dp(12), k.dp(4), k.dp(12), k.dp(4))
+            watch.forEachIndexed { idx, (q, chg) ->
+                addView(row(q.name, q.exchange, "₹" + Fmt.price(q.ltp), chg,
+                    if (chg.startsWith("+")) Pal.GREEN else Pal.RED, divider = idx < watch.lastIndex) { open(q) })
+            }
+        }, k.lp(MATCH_PARENT))
 
-        root.addView(ScrollView(this).apply { addView(col) }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        // Decorative bubble, like the real overlay.
-        root.addView(ImageView(this).apply {
-            setImageResource(R.drawable.bubble_icon)
-            background = k.rounded(Pal.BG, 999f, Pal.BLUE, 3f)
-            setPadding(k.dp(3), k.dp(3), k.dp(3), k.dp(3))
-            elevation = k.dpf(8)
-        }, FrameLayout.LayoutParams(k.dp(58), k.dp(58), Gravity.END or Gravity.BOTTOM).apply {
-            marginEnd = k.dp(10); bottomMargin = k.dp(28)
-        })
+        page.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }, k.lp(MATCH_PARENT, 0, 1f))
+        root.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         // Edge-to-edge (targetSdk 35): keep content clear of the status and navigation bars.
         root.setOnApplyWindowInsetsListener { v, insets ->
             com.khayali.pulao.Insets.pad(v, insets)
@@ -93,23 +102,23 @@ class DemoActivity : Activity() {
         setContentView(root)
     }
 
-    private fun row(title: String, sub: String, right: String, rightSub: String, color: Int, onTap: () -> Unit): View {
+    private fun row(title: String, sub: String, right: String, rightSub: String, color: Int, divider: Boolean = true, onTap: () -> Unit): View {
         val r = k.row().apply {
             setPadding(k.dp(4), k.dp(14), k.dp(4), k.dp(14))
-            background = k.press(null, 6f)
+            background = k.press(null, 10f)
             setOnClickListener { onTap() }
         }
         val l = k.column()
-        l.addView(k.text(title, 16f, Pal.TEXT))
+        l.addView(k.text(title, 15.5f, Pal.TEXT, 600))
         l.addView(k.text(sub, 12f, Pal.MUTED).apply { setPadding(0, k.dp(4), 0, 0) })
         r.addView(l, k.lp(0, WRAP_CONTENT, 1f))
         val rc = k.column().apply { gravity = Gravity.END }
-        rc.addView(k.text(right, 16f, color).apply { gravity = Gravity.END })
+        rc.addView(k.text(right, 15.5f, color, 600).apply { gravity = Gravity.END })
         rc.addView(k.text(rightSub, 12f, Pal.MUTED).apply { gravity = Gravity.END; setPadding(0, k.dp(4), 0, 0) })
         r.addView(rc)
         val wrap = k.column()
         wrap.addView(r, k.lp(MATCH_PARENT))
-        wrap.addView(View(this).apply { setBackgroundColor(Pal.LINE) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
+        if (divider) wrap.addView(View(this).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.7f)) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
         return wrap
     }
 
@@ -136,12 +145,20 @@ class DemoActivity : Activity() {
     /** While a sheet is open, Back closes it (predictive-back API on 33+, legacy below). */
     private val sheetBack: Any? =
         if (android.os.Build.VERSION.SDK_INT >= 33) android.window.OnBackInvokedCallback { close() } else null
+    private var backRegistered = false
 
     private fun setSheetBack(enabled: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (android.os.Build.VERSION.SDK_INT < 33 || enabled == backRegistered) return
         val cb = sheetBack as android.window.OnBackInvokedCallback
         if (enabled) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
         else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        backRegistered = enabled
+    }
+
+    override fun onDestroy() {
+        sheet?.release(); sheet = null
+        setSheetBack(false)
+        super.onDestroy()
     }
 
     // Android 13+ gets Back through the OnBackInvokedCallback registered above; this serves Android 9–12.

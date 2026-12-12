@@ -91,7 +91,7 @@ class StockTest {
         assertEquals("INFY shareholding as of 30 Sep 2026: promoters 13.90%, public 85.88%, employee trusts 0.21%; promoter holding +0.08 pts against the previous filing (30 Jun 2026). Source: NSE.", summary(json))
         assertEquals("Promoters 13.90%", card(json)["headline"].asString)
         val d = TermTesting.viz(json, "stream")
-        assertEquals(listOf("Promoters", "Public", "Employee trusts"), d.getAsJsonArray("series").map { it.asString })
+        assertEquals(listOf("Promoters", "Public", "Emp. trusts"), d.getAsJsonArray("series").map { it.asString })       // the legend has one 300 px row; the caption spells it out
         val pts = d.getAsJsonArray("points").map { it.asJsonObject }
         assertEquals(12, pts.size)                                                            // the fixture has 14 filings; the card shows the last 12, oldest first
         assertEquals("2024-03-31", pts.first()["t"].asString); assertEquals("2026-09-30", pts.last()["t"].asString)
@@ -120,7 +120,7 @@ class StockTest {
             "−3.7% against its 200-day average (41/100), dividend yield 4.5% (89/100). Scores use fixed bands and describe the past year only. Source: Yahoo Finance.", summary(json))
         val axes = TermTesting.viz(json, "radar").getAsJsonArray("axes").map { it.asJsonObject }
         assertEquals(listOf("1-year return" to 7, "Volatility" to 62, "Max drawdown" to 18, "Vs 200-day average" to 41, "Dividend yield" to 89), axes.map { it["label"].asString to it["score"].asInt })
-        assertEquals("−24.0%", axes[0]["value"].asString); assertEquals("−30% → 0 · +50% → 100", axes[0]["band"].asString)
+        assertEquals("−24%", axes[0]["value"].asString); assertEquals("32%", axes[1]["value"].asString); assertEquals("−30% → 0 · +50% → 100", axes[0]["band"].asString)
         assertTrue(axes.all { it["score"].asInt in 0..100 })
         val pts = TermTesting.viz(json, "history").getAsJsonArray("points")
         assertEquals(248, pts.size()); assertEquals(1507.6, pts[0].asJsonObject["c"].asDouble, 1e-9); assertEquals("2025-11-17", pts[0].asJsonObject["t"].asString)
@@ -228,13 +228,16 @@ class StockTest {
         val branches = tree.getAsJsonArray("children").map { it.asJsonObject }
         assertEquals(listOf("Price", "Results", "Ownership", "Events", "Sector peers"), branches.map { it["name"].asString })
         fun leaves(branch: String, t: com.google.gson.JsonObject = tree) = t.getAsJsonArray("children").map { it.asJsonObject }.first { it["name"].asString == branch }.getAsJsonArray("children").map { it.asJsonObject }.associate { it["name"].asString to it["value"].asString }
-        assertEquals(mapOf("Last" to "₹1,145.10", "Day change" to "+0.32%", "52-week range" to "₹980.40 – ₹1,728.00", "P/E" to "15.05 · sector 14.62"), leaves("Price"))
+        assertEquals(mapOf("Last" to "₹1,145.10", "Day change" to "+0.32%", "52-week low" to "₹980.40", "52-week high" to "₹1,728.00", "P/E" to "15.05 · sector 14.62"), leaves("Price"))
         // the newer of the two results feeds wins: top-corp-info has the quarter to 30 Sep 2026, results-comparison stops at 31 Dec 2024 (₹ lakh → ₹ crore)
-        assertEquals(mapOf("Quarter" to "Q2 FY27 · to 30 Sep 2026", "Total income" to "₹42,421 Cr", "Net profit" to "₹7,893 Cr", "Diluted EPS" to "₹19.45"), leaves("Results"))
+        assertEquals(mapOf("Quarter" to "Q2 FY27", "Total income" to "₹42,421 Cr", "Net profit" to "₹7,893 Cr", "Diluted EPS" to "₹19.45"), leaves("Results"))
+        assertEquals("Three months to 30 Sep 2026 · as filed with NSE, standalone", branches[1].getAsJsonArray("children")[0].asJsonObject["detail"].asString)
         assertEquals(mapOf("Promoters" to "13.90%", "Public" to "85.88%", "Employee trusts" to "0.21%", "Reported for" to "30 Sep 2026"), leaves("Ownership"))
         assertEquals(mapOf("3 Nov 2026" to "Interim Dividend - Rs 26 Per Share", "23 Oct 2026" to "Board meeting", "23 Jul 2026" to "Board meeting"), leaves("Events"))      // nothing ahead of 17 Nov: the last three
         assertEquals(listOf("TCS", "COFORGE", "HCLTECH", "TECHM"), leaves("Sector peers").keys.toList())          // largest traded value first, the company itself left out
-        assertEquals("₹2,405.00 · −0.10%", leaves("Sector peers")["TCS"])
+        // a peer's leaf is its day change; the price, too long to sit beside it on a phone, is in the tap detail
+        assertEquals("−0.10%", leaves("Sector peers")["TCS"])
+        assertEquals("Day change · last ₹2,405.00 · NIFTY IT", branches[4].getAsJsonArray("children")[0].asJsonObject["detail"].asString)
         assertEquals("₹1,145.10", card(json)["headline"].asString)
         assertTrue(TermTesting.card(json).getAsJsonArray("pills").map { it.asString }.contains("/peers IT"))
 
@@ -244,7 +247,7 @@ class StockTest {
         assertTrue(summary(before).contains("next event 3 Nov 2026 (Interim Dividend - Rs 26 Per Share)"))
         // without top-corp-info the older results-comparison quarter is used and named for what it is
         val old = build(corp = "")
-        assertEquals(mapOf("Quarter" to "Q3 FY25 · to 31 Dec 2024", "Sales" to "₹34,915 Cr", "Net profit" to "₹6,358 Cr", "Diluted EPS" to "₹15.29"), leaves("Results", TermTesting.viz(old, "mindmap")))
+        assertEquals(mapOf("Quarter" to "Q3 FY25", "Sales" to "₹34,915 Cr", "Net profit" to "₹6,358 Cr", "Diluted EPS" to "₹15.29"), leaves("Results", TermTesting.viz(old, "mindmap")))
         assertEquals(listOf("Price", "Results", "Ownership", "Sector peers"), TermTesting.viz(old, "mindmap").getAsJsonArray("children").map { it.asJsonObject["name"].asString })
         assertTrue(note(old).contains("Left out because NSE returned nothing for them: Events."))
         // only the quote answered: one branch, and the card says what is missing

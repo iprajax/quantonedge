@@ -15,6 +15,16 @@ object FlowsInsiderFeature : Feature {
     override val usage = "/insider INFY"
     override val help = "Insider trades disclosed for one company: who bought or sold, how much and when"
     override val group = Group.STOCK
+    override val visuals = listOf(
+        Visual("netbars", "Insider trades: net bought by month", ArtifactCatalog.Family.OWNERSHIP,
+            whenToUse = "See whether promoters, directors and employees were net buyers or sellers of a stock, month by month",
+            decision = "Whether the people inside the company have been adding or reducing",
+            arg = "RELIANCE", keywords = listOf("insider", "promoter buying", "promoter selling", "directors", "disclosures")),
+        Visual("timeline", "Insider trades on a time line", ArtifactCatalog.Family.OWNERSHIP,
+            whenToUse = "Place each disclosed insider purchase and sale of a stock on the date it happened, by size",
+            decision = "Whether insider trades bunch around results or price moves",
+            arg = "RELIANCE", keywords = listOf("insider", "trades", "timeline", "promoter", "when")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(insiders?|promoters?) (trad\w*|buying|selling|deals?|transactions?)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String {
@@ -77,6 +87,12 @@ object FlowsAnnouncementsFeature : Feature {
     override val usage = "/announcements INFY"
     override val help = "A company's latest exchange announcements: subject, date and a one-line gist"
     override val group = Group.STOCK
+    override val visuals = listOf(
+        Visual("timeline", "Company announcements by subject", ArtifactCatalog.Family.EVENTS,
+            whenToUse = "Scan what a company told the exchange lately, grouped by subject on a time line",
+            decision = "Which recent announcement to open and read in full",
+            arg = "TCS", keywords = listOf("announcements", "exchange filing", "company news", "disclosure", "press release")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(exchange|corporate|company|latest|recent) announcements?\b"""), Regex("""(?i)\bannouncements? (of|for|by|from)\b"""))
 
     /** How many entries are read; the unbounded reply runs to megabytes. */
@@ -108,8 +124,8 @@ object FlowsAnnouncementsFeature : Feature {
         val first = items.first(); val from = items.last().date
         // lanes: the three most frequent subjects, everything else as "Other"
         val topSubjects = items.groupingBy { it.subject }.eachCount().entries.sortedByDescending { it.value }.take(3).map { it.key }
-        fun lane(s: String) = if (s in topSubjects) Flows.clip(s, 18) else "Other"
-        val lanes = (topSubjects.map { Flows.clip(it, 18) } + if (items.any { it.subject !in topSubjects }) listOf("Other") else emptyList()).distinct()
+        fun lane(s: String) = if (s in topSubjects) Flows.clip(s, 13) else "Other"
+        val lanes = (topSubjects.map { Flows.clip(it, 13) } + if (items.any { it.subject !in topSubjects }) listOf("Other") else emptyList()).distinct()
         return Card("$symbol · exchange announcements", "blue")
             .headline("${items.size} latest announcements", "${Flows.show(from)} to ${Flows.show(first.date)} · most recent: ${Flows.clip(first.subject, 60)}")
             .viz("timeline", 70 + lanes.size * 34, mapOf("lanes" to lanes, "yLabel" to "Subject", "xLabel" to "Date announced",
@@ -126,10 +142,22 @@ object FlowsAnnouncementsFeature : Feature {
 
 /** /filings SYMBOL — one company's corporate snapshot: announcements, corporate actions, board meetings and result filings. */
 object FlowsFilingsFeature : Feature {
+    /** Lane names short enough to leave the date axis room on a phone; the card's rows keep the full names. */
+    private val SHORT_LANE = mapOf("Announcements" to "Announced", "Corporate actions" to "Ex-dates", "Board meetings" to "Meetings", "Results" to "Results")
     override val id = "filings"
     override val usage = "/filings INFY"
     override val help = "Company snapshot: latest announcements, corporate actions, board meetings and results filed"
     override val group = Group.STOCK
+    override val visuals = listOf(
+        Visual("timeline", "Corporate calendar: results, actions, meetings", ArtifactCatalog.Family.EVENTS,
+            whenToUse = "See a company's recent results, corporate actions and board meetings on one time line",
+            decision = "What is coming up or just happened that could move the stock",
+            arg = "RELIANCE", keywords = listOf("filings", "board meeting", "corporate action", "dividend", "results", "calendar")),
+        Visual("groupbars", "Quarterly income and profit as filed", ArtifactCatalog.Family.EARNINGS,
+            whenToUse = "Compare a company's income and profit after tax across the quarters it filed with the exchange",
+            decision = "Whether profit is keeping pace with income quarter to quarter",
+            arg = "RELIANCE", keywords = listOf("quarterly results", "income", "profit", "pat", "filed results")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(corporate|company|exchange|latest|recent) filings?\b"""), Regex("""(?i)\bcorporate (snapshot|actions?)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String {
@@ -162,8 +190,8 @@ object FlowsFilingsFeature : Feature {
             .headline(latest?.let { "Last filing ${Flows.show(it.second.date)}" } ?: "${lanes.sumOf { it.second.size }} dated entries",
                 listOfNotNull(news.firstOrNull()?.let { "Announcement: ${Flows.clip(it.text, 40)}" }, meetings.firstOrNull()?.let { "board met ${Flows.show(it.date)}".let { t -> if (it.date.isAfter(today)) "board meets ${Flows.show(it.date)}" else t } },
                     actions.firstOrNull()?.let { "ex-date ${Flows.show(it.date)}" }).joinToString(" · "))
-            .viz("timeline", 70 + drawn.size * 34, mapOf("lanes" to drawn.map { it.first }, "yLabel" to "Type", "xLabel" to "Date",
-                "points" to drawn.flatMap { (k, v) -> v.map { mapOf("t" to it.date.toString(), "label" to Flows.clip(it.text, 44), "lane" to k) } }),
+            .viz("timeline", 70 + drawn.size * 34, mapOf("lanes" to drawn.map { SHORT_LANE.getValue(it.first) }, "yLabel" to "Type", "xLabel" to "Date",
+                "points" to drawn.flatMap { (k, v) -> v.map { mapOf("t" to it.date.toString(), "label" to Flows.clip(it.text, 44), "lane" to SHORT_LANE.getValue(k)) } }),
                 "Each dot is one entry on its date" + (if (drawn === recent) ", last two years" else "") + ": announcements (broadcast date), corporate actions (ex-date), board meetings, and results (date filed). Tap a dot.")
         // figures arrive in ₹ lakh; shown in ₹ crore
         val quarters = results.take(5).mapNotNull { (d, o) -> val inc = o.d("income"); val pat = o.d("proLossAftTax"); if (inc == null || pat == null) null else Triple(d, inc / 100, pat / 100) }

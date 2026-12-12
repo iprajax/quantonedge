@@ -70,6 +70,16 @@ class MarketStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx.appli
         return out.mapValues { Sectors.Series(it.value) }
     }
 
+    /** Every stored day of each index (all indices when [names] is empty), oldest first: close, P/E, P/B, dividend yield. */
+    fun indexHistory(names: Collection<String>): Map<String, List<Sectors.IndexDay>> {
+        val out = LinkedHashMap<String, MutableList<Sectors.IndexDay>>()
+        val where = if (names.isEmpty()) "" else "AND name IN (${names.joinToString(",") { "?" }})"
+        readableDatabase.rawQuery("SELECT name, d, close, pe, pb, dy FROM idx WHERE close IS NOT NULL AND name <> '' $where ORDER BY name, d", names.toTypedArray()).use { c ->
+            while (c.moveToNext()) out.getOrPut(c.getString(0)) { mutableListOf() } += Sectors.IndexDay(day(c.getInt(1)), c.getDouble(2), c.dn(3), c.dn(4), c.dn(5))
+        }
+        return out
+    }
+
     /** Latest P/E, P/B and dividend yield for each index. */
     fun indexMeta(names: Collection<String>): Map<String, Triple<Double?, Double?, Double?>> {
         val qs = names.joinToString(",") { "?" }

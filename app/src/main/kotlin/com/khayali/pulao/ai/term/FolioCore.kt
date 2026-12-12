@@ -1,14 +1,17 @@
 package com.khayali.pulao.ai.term
 
 import com.khayali.pulao.Stock
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 
 /**
  * Shared arithmetic for the portfolio features. Everything here runs on the phone: the user's holdings are
- * read from [Fetch.holdings] and never leave it. The only thing a portfolio feature may send out is one
- * symbol at a time to [Fetch.chart] (see [charts]) — never a quantity, an amount or a list of holdings.
+ * read from [Fetch.holdings] and never leave it — not a quantity, not an amount, not even a symbol. Their prices
+ * come from NSE's market history already saved on the phone (see [charts]); only the Nifty 50 index is fetched.
  */
 object Folio {
     const val CONNECT = "Connect Kite to analyse your portfolio. This view is worked out on the phone from your own holdings, so it needs them loaded first."
@@ -35,13 +38,55 @@ object Folio {
         return if (total <= 0) emptyList() else live.map { Pos(it, it.current / total) }
     }
 
-    fun feedSymbol(sym: String) = sym.trim().uppercase().replace(" ", "") + ".NS"
 
-    /** One year of daily prices per symbol, asked one symbol at a time. Nothing but the symbol is sent. */
+    /** Sessions of history a portfolio view reads: one year. */
+    const val YEAR = 252
+
+    /**
+     * Each holding's last year of daily closes from NSE's market history on this phone, in the quote feed's chart shape so every
+     * portfolio view reads it unchanged. Nothing is requested — the user's symbols never leave the phone. A holding NSE doesn't
+     * list, or every holding when the history isn't downloaded, is simply absent (the view then counts it as unpriced).
+     */
     suspend fun charts(f: Fetch, symbols: List<String>): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        for (s in symbols) out[s] = f.chart(feedSymbol(s), "1y", "1d")
-        return out
+        val p = f.market(YEAR + 40) ?: return emptyMap()
+        return symbols.associateWith { localChart(p, it) }.filterValues { it.isNotEmpty() }
+    }
+
+    /** Where a portfolio view's numbers came from; Yahoo Finance only when the Nifty 50 was actually used. */
+    fun sources(withIndex: Boolean) = listOfNotNull("NSE daily closes (saved on this phone)", if (withIndex) "Yahoo Finance (Nifty 50 only)" else null, "Your Kite holdings (on this phone)").toTypedArray()
+    fun sourceLine(withIndex: Boolean) = "Source: NSE daily closes saved on this phone" + (if (withIndex) " (Nifty 50 from Yahoo Finance)" else "") + "; your Kite holdings."
+
+    /** [charts] plus the Nifty 50 index from the quote feed — a public symbol, the only request a portfolio view makes. */
+    suspend fun chartsWithIndex(f: Fetch, symbols: List<String>): Pair<Map<String, String>, String> =
+        charts(f, symbols) to runCatching { f.chart(INDEX, "1y", "1d") }.getOrDefault("")
+
+    private val IST = java.time.ZoneId.of("Asia/Kolkata")
+
+    /** Pure: one symbol's last [days] split-adjusted NSE closes from [p] as a chart reply; "" when NSE has fewer than two. */
+    fun localChart(p: com.khayali.pulao.ai.data.Panel, symbol: String, days: Int = YEAR): String {
+        val s = p.of(symbol.trim().uppercase().replace(" ", "")) ?: return ""
+        val at = p.dates.indices.filter { !p.adj[s][it].isNaN() }.takeLast(days)
+        if (at.size < 2) return ""
+        fun arr(v: (Int) -> Number) = com.google.gson.JsonArray().apply { at.forEach { add(v(it)) } }
+        val close = arr { p.adj[s][it].toDouble() }
+        val quote = com.google.gson.JsonObject().apply {
+            add("open", close); add("high", close); add("low", close); add("close", close); add("volume", arr { p.volume[s][it].toDouble().let { v -> if (v.isNaN()) 0.0 else v } })
+        }
+        val res = com.google.gson.JsonObject().apply {
+            add("meta", com.google.gson.JsonObject().apply { addProperty("symbol", p.symbols[s]); addProperty("currency", "INR"); addProperty("regularMarketPrice", p.adj[s][at.last()].toDouble()) })
+            add("timestamp", arr { p.dates[it].atTime(15, 30).atZone(IST).toEpochSecond() })
+            add("indicators", com.google.gson.JsonObject().apply { add("quote", com.google.gson.JsonArray().apply { add(quote) }) })
+        }
+        return com.google.gson.JsonObject().apply { add("chart", com.google.gson.JsonObject().apply { add("result", com.google.gson.JsonArray().apply { add(res) }) }) }.toString()
+    }
+
+    /** Pure: a stock's last [days] closes from [p] as a sparkline — latest close, the close before it, and the path. Null when NSE doesn't list it. */
+    fun localSpark(p: com.khayali.pulao.ai.data.Panel, symbol: String, days: Int = 22): Spark? {
+        val s = p.of(symbol.trim().uppercase()) ?: return null
+        val at = p.dates.indices.filter { !p.adj[s][it].isNaN() }.takeLast(days)
+        if (at.size < 2) return null
+        val c = at.map { p.adj[s][it].toDouble() }
+        return Spark(c, c[c.size - 2], c.last())
     }
 
     // ---------- wording ----------
@@ -118,5 +163,6 @@ object Folio {
         return Market(lines, missing, index, dates, pos.sumOf { it.h.current })
     }
 
-    const val NO_PRICES = "Couldn't get enough price history for your holdings right now. Check the connection and try again."
+    const val NO_PRICES = "Not enough price history for your holdings on this phone. Portfolio views price your holdings from NSE's market history saved here, " +
+        "so they never go into a request — download or refresh it with /data update."
 }

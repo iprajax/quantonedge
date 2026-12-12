@@ -39,7 +39,7 @@
         .attr("y", y(0)).attr("height", 0).transition().duration(T).attr("y", p => y(Math.max(0, p.b))).attr("height", p => Math.max(.5, Math.abs(y(p.b) - y(0)))); }
     th.forEach(q => { const yy = y(q.value);
       s.append("line").attr("x1", M.l).attr("x2", W() - M.r).attr("y1", yy).attr("y2", yy).attr("stroke", C.muted).attr("stroke-dasharray", "4 3");
-      if (q.label) s.append("text").attr("class", "tag").attr("fill", C.muted).attr("x", W() - M.r - 3).attr("y", yy - 4 < top + 9 ? yy + 12 : yy - 4).attr("text-anchor", "end").attr("stroke", "#1E2A38").attr("stroke-width", 3).style("paint-order", "stroke").text(q.label).attr("data-th", 1); });
+      if (q.label) s.append("text").attr("class", "tag").attr("fill", C.muted).attr("x", W() - M.r - 3).attr("y", yy - 4 < top + 9 ? yy + 12 : yy - 4).attr("text-anchor", "end").attr("stroke", C.bg).attr("stroke-width", 3).style("paint-order", "stroke").text(q.label).attr("data-th", 1); });
     if (G) drawLine(s, pts.filter(p => p.g != null), x, y, p => p.g, C.saffron, false).attr("stroke-width", 1.5);
     drawLine(s, main, x, y, p => p.v, c, false);
     s.selectAll("text[data-th]").raise();

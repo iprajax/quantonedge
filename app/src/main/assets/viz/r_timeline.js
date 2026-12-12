@@ -28,7 +28,7 @@
         s.append("line").attr("x1", L).attr("x2", W() - M.r).attr("y1", cy).attr("y2", cy).attr("stroke", C.line).attr("stroke-opacity", .6).attr("stroke-dasharray", "2 3");
         s.append("text").attr("class", "lbl").attr("x", 0).attr("y", cy + 4).style("fill", cols[i % cols.length]).text(k); });
       s.selectAll("circle.e").data(pts.filter(p => lanes.indexOf(p.lane) >= 0)).join("circle").attr("class", "e").attr("cx", p => x(p.t)).attr("cy", p => y(p.lane) + y.bandwidth() / 2)
-        .attr("fill", p => cols[lanes.indexOf(p.lane) % cols.length]).attr("fill-opacity", .8).attr("stroke", "#1E2A38").attr("stroke-width", 1).attr("r", 0)
+        .attr("fill", p => cols[lanes.indexOf(p.lane) % cols.length]).attr("fill-opacity", .8).attr("stroke", C.bg).attr("stroke-width", 1).attr("r", 0)
         .on("click", (e, p) => { e.stopPropagation(); tip(e, p, p.lane); })
         .transition().duration(400).delay((p, i) => i * 25).attr("r", Math.max(4, Math.min(7, y.bandwidth() / 3)));
       return;
@@ -42,7 +42,7 @@
     const g = s.selectAll("g.p").data(pts).join("g").attr("class", "p");
     g.append("line").attr("x1", p => x(p.t)).attr("x2", p => x(p.t)).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", col).attr("stroke-width", 2).attr("stroke-opacity", .7)
       .transition().duration(T).delay((p, i) => i * 30).attr("y2", p => y(sign(p)));
-    g.append("circle").attr("cx", p => x(p.t)).attr("cy", y(0)).attr("r", 5).attr("fill", col).attr("stroke", "#1E2A38").attr("stroke-width", 1)
+    g.append("circle").attr("cx", p => x(p.t)).attr("cy", y(0)).attr("r", 5).attr("fill", col).attr("stroke", C.bg).attr("stroke-width", 1)
       .on("click", (e, p) => { e.stopPropagation(); tip(e, p, (p.side === "sell" ? d.sell || "Sold" : p.side === "buy" ? d.buy || "Bought" : "") + " " + short(Math.abs(p.value || 0))); })
       .transition().duration(T).delay((p, i) => i * 30).attr("cy", p => y(sign(p)));
     const sides = [["buy", d.buy || "Bought", C.green], ["sell", d.sell || "Sold", C.red]].filter(k => pts.some(p => p.side === k[0]));

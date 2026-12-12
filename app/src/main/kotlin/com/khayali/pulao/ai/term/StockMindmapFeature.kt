@@ -19,6 +19,12 @@ object StockMindmapFeature : Feature {
     override val help = "Mind map of one company: price, latest results, ownership, events and sector peers"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\bmind ?map\b"""))
+    override val method = "Five NSE feeds for the symbol: its quote, shareholding pattern, results comparison, company snapshot (latest results, corporate actions, board meetings) and the constituents of its sector index. Every leaf is a figure from one of them; an empty feed leaves its branch out."
+    override val visuals = listOf(
+        Visual("mindmap", "Company mind map of NSE facts", ArtifactCatalog.Family.COMPANY,
+            whenToUse = "Get one company's price, latest results, ownership, events and sector peers on one page", decision = "Which part of the company to look into next",
+            arg = "INFY", keywords = listOf("mind map", "overview", "company", "snapshot", "profile")),
+    )
 
     class Leaf(val name: String, val value: String, val tone: String = "", val detail: String = "")
     class Branch(val name: String, val color: String, val leaves: List<Leaf>)
@@ -70,13 +76,15 @@ object StockMindmapFeature : Feature {
         val ev = events(corpJson)
         val peers = StockFeeds.peers(peersJson).filter { !it.symbol.equals(symbol, true) }
         val branches = mutableListOf<Branch>()
+        // a leaf has room for about 26 characters on a phone: one figure per leaf, the rest in its tap detail
+        val inRange = q?.position?.let { "Last price is ${StockFeeds.fix(it, 0)}% of the way from the low to the high" } ?: ""
         if (q != null) branches += Branch("Price", "blue", listOfNotNull(
             Leaf("Last", price(q.last) + if (q.preOpen) " (pre-open)" else "", detail = StockFeeds.stamp(q.asOf).let { if (it.isBlank()) "" else "As of $it" }),
             q.pChange?.let { Leaf("Day change", N.pct(it, 2), N.tone(it), q.prevClose?.let { p -> "Previous close ${price(p)}" } ?: "") },
-            if (q.yearLow != null && q.yearHigh != null) Leaf("52-week range", "${price(q.yearLow)} – ${price(q.yearHigh)}", detail = q.position?.let { "Last price is ${StockFeeds.fix(it, 0)}% of the way from the low to the high" } ?: "") else null,
+            q.yearLow?.let { Leaf("52-week low", price(it), detail = inRange) }, q.yearHigh?.let { Leaf("52-week high", price(it), detail = inRange) },
             q.symbolPe?.let { Leaf("P/E", StockFeeds.fix(it) + (q.sectorPe?.let { s -> " · sector ${StockFeeds.fix(s)}" } ?: ""), detail = q.sectorIndex.let { s -> if (s.isBlank()) "" else "Sector P/E is for $s" }) }))
         if (res != null) branches += Branch("Results", "green", listOfNotNull(
-            Leaf("Quarter", "${quarterName(res.end)} · to ${StockFeeds.day(res.end)}", detail = if (res.basis.isBlank()) "" else "As filed with NSE, ${res.basis}"),
+            Leaf("Quarter", quarterName(res.end), detail = "Three months to ${StockFeeds.day(res.end)}" + (if (res.basis.isBlank()) "" else " · as filed with NSE, ${res.basis}")),
             Leaf(res.incomeLabel, N.cr(res.income / 100)), Leaf("Net profit", N.cr(res.profit / 100), N.tone(res.profit)),
             res.eps.toDoubleOrNull()?.let { Leaf("Diluted EPS", "₹" + StockFeeds.fix(it)) }))
         if (own != null) branches += Branch("Ownership", "violet", listOfNotNull(
@@ -86,7 +94,7 @@ object StockMindmapFeature : Feature {
         if (next.isNotEmpty() || past.isNotEmpty()) branches += Branch("Events", "saffron",
             next.map { Leaf(StockFeeds.day(it.date), "Next: " + clip(it.title, 44), "warn", clip(it.detail, 150)) } + past.map { Leaf(StockFeeds.day(it.date), clip(it.title, 44), detail = clip(it.detail, 150)) })
         if (peers.isNotEmpty()) branches += Branch("Sector peers", "pink", (if (peers.all { it.value > 0 }) peers.sortedByDescending { it.value } else peers).take(4).map {
-            Leaf(it.symbol, "${price(it.price)} · ${N.pct(it.pChange, 2)}", N.tone(it.pChange), index.orEmpty()) })
+            Leaf(it.symbol, N.pct(it.pChange, 2), N.tone(it.pChange), listOf("Day change · last ${price(it.price)}", index.orEmpty()).filter { d -> d.isNotBlank() }.joinToString(" · ")) })
         if (branches.isEmpty()) return Card.error("NSE returned nothing for $symbol. Check the symbol, or try /quote $symbol.")
         val name = q?.name.orEmpty()
         val leaves = branches.sumOf { it.leaves.size }

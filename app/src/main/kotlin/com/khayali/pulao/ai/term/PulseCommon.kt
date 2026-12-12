@@ -21,12 +21,22 @@ internal object Pulse {
     fun donut(centre: String, centreLabel: String, nameLabel: String, valueLabel: String, items: List<Map<String, Any?>>, unit: String = ""): Map<String, Any?> =
         mapOf("centre" to centre, "centreLabel" to centreLabel, "nameLabel" to nameLabel, "valueLabel" to valueLabel, "unit" to unit, "items" to items)
 
+    /** One row for the "breadthbar" chart: how many of a group's members rose, fell and were unchanged; [value] is the group's own % change. */
+    fun breadthRow(label: String, up: Int, down: Int, flat: Int, value: Double? = null, note: String? = null): Map<String, Any?> =
+        mapOf("label" to label, "up" to up, "down" to down, "flat" to flat, "value" to value, "note" to note)
+
+    /** Input for the "breadthbar" chart: one split bar per row on a 0–100% share axis, both axes named. */
+    fun breadthbar(yLabel: String, xLabel: String, valueLabel: String?, rows: List<Map<String, Any?>>): Map<String, Any?> =
+        mapOf("yLabel" to yLabel, "xLabel" to xLabel, "valueLabel" to valueLabel, "unit" to "%", "rows" to rows)
+
     /** Chart height for [n] horizontal bars. */
     fun height(n: Int) = maxOf(120, 60 + n * (if (n > 14) 16 else 20))
 
     /** Whole number with Indian digit grouping: 1260056.4 → "12,60,056". */
     fun int(v: Double) = N.num(v, 0)
     fun fixed(v: Double, digits: Int) = String.format(Locale.US, "%.${digits}f", v)
+    /** A float from the price history as a chart number, without the float's binary tail: 1.23000001907 → 1.23. */
+    fun round2(v: Double) = Math.round(v * 100) / 100.0
     /** A count of shares in Indian units: 282492773 → "28.25 Cr", 539834 → "5.40 L". */
     fun qty(v: Double) = when { v >= 1e7 -> fixed(v / 1e7, 2) + " Cr"; v >= 1e5 -> fixed(v / 1e5, 2) + " L"; v >= 1e3 -> fixed(v / 1e3, 1) + " K"; else -> fixed(v, 0) }
     /** Rupees → "₹1,10,780 Cr" (or lakh for small amounts). */

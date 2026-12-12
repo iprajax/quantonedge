@@ -30,7 +30,8 @@ object Filings {
             val prefix = Regex("^([A-Z0-9&\\-]{2,20})\\s+:").find(desc)?.groupValues?.get(1)
             val text = desc.substringBefore("|SUBJECT:").replace(Regex("^[A-Z0-9&\\-]{2,20}\\s+:\\s*"), "").trim()
             val fromFile = link.substringAfterLast('/').substringBefore('_').uppercase().takeIf { link.isNotBlank() && it.matches(Regex("[A-Z0-9&\\-]{2,20}")) }
-            val sym = fromFile ?: prefix ?: byName[News.key(company)]
+            // the "SYMBOL :" in the text is the company's; an XBRL link's file name starts with a form code (AIATOP_, IT_) instead
+            val sym = prefix ?: fromFile?.takeIf { !link.contains("xbrl", ignoreCase = true) } ?: byName[News.key(company)]
             Filing(sym, company, subject, text, runCatching { LocalDateTime.parse(tag("pubDate"), NSE_TIME) }.getOrNull(), link)
         }.toList()
 
@@ -51,14 +52,16 @@ object Filings {
 
     fun categorize(subject: String, text: String): String {
         val s = (subject + " " + text.take(240)).lowercase()
+        // whole words: "rating" is inside "operating", "pit" inside "capital", "search" inside "research", "order" inside "border"
         return when {
+            Regex("machine readable|xbrl").containsMatchIn(s) -> "Other"
             Regex("financial result|outcome of board meeting.*result|quarterly result|audited|unaudited").containsMatchIn(s) -> "Results"
-            Regex("credit rating|rating").containsMatchIn(s) -> "Rating"
-            Regex("award|order|contract|bagging|receiving of order|letter of intent|acquisition|merger|amalgamation|joint venture|agreement|stake").containsMatchIn(s) -> "Orders & deals"
+            Regex("\\b(credit )?ratings?\\b").containsMatchIn(s) -> "Rating"
+            Regex("award|\\borders?\\b|contract|bagging|receiving of order|letter of intent|acquisition|merger|amalgamation|joint venture|agreement|stake").containsMatchIn(s) -> "Orders & deals"
             Regex("resignation|appointment|cessation|change in (director|management|kmp|auditor)|managing director|ceo|cfo").containsMatchIn(s) -> "Management change"
             Regex("pledge|encumbrance|sast|takeover|substantial acquisition|open offer").containsMatchIn(s) -> "Pledge & takeover"
-            Regex("insider|pit|trading window|disclosure under regulation 7").containsMatchIn(s) -> "Insider trading"
-            Regex("litigation|dispute|penalty|show cause|sebi order|court|tribunal|nclt|search|raid|default|fraud").containsMatchIn(s) -> "Legal & regulatory"
+            Regex("insider|\\bpit\\b|trading window|disclosure under regulation 7").containsMatchIn(s) -> "Insider trading"
+            Regex("litigation|dispute|penalty|show cause|sebi order|\\bcourt\\b|tribunal|nclt|\\bsearch\\b|\\braid\\b|default|fraud").containsMatchIn(s) -> "Legal & regulatory"
             Regex("dividend|record date|bonus|split|buyback|buy back|rights issue|book closure").containsMatchIn(s) -> "Dividend & corporate action"
             Regex("allotment|preferential|qip|ncd|debenture|warrant|esop|fund raising|issue of securities").containsMatchIn(s) -> "Fund raising"
             Regex("analyst|investor meet|con\\.? ?call|conference call|earnings call|board meeting|agm|egm|postal ballot|transcript|audio recording").containsMatchIn(s) -> "Meetings & calls"

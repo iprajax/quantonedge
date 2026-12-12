@@ -39,9 +39,14 @@ object Bhavcopy {
 
     private fun split(line: String) = line.split(',').map { it.trim() }
 
+    private val ENTITLEMENT = Regex("""-RE\d*$""")
+    /** A rights entitlement (XYZ-RE, XYZ-RE1): a short-lived right to subscribe, not a share, and worth nothing once it lapses. */
+    fun isEntitlement(symbol: String) = ENTITLEMENT.containsMatchIn(symbol.uppercase())
+
     private val FUND_NAME = Regex("""(BEES|ETF|IETF|LIQUID|GILT|NIFTY|SENSEX|GOLD|SILVER|NV20|BANKBEES|MOM\d|CPSE|BHARAT22)""")
     /** A company's shares, not an ETF or fund unit (fund units carry an INF… ISIN; older files have no ISIN, so the name is checked too). */
     fun isCompany(symbol: String, isin: String): Boolean = when {
+        isEntitlement(symbol) -> false
         isin.startsWith("INF") || isin.startsWith("IN0") -> false
         isin.startsWith("INE") -> true
         else -> !FUND_NAME.containsMatchIn(symbol.uppercase())

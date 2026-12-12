@@ -15,6 +15,15 @@ object StockHistoryFeature : Feature {
     override val help = "NSE daily history for a month: open-high-low-close candles, VWAP, volume and turnover"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\b(daily history|day[- ]by[- ]day prices)\b"""))
+    override val method = "NSE's own end-of-day record for the EQ series over one month: open, high, low, close, VWAP, shares traded, turnover and number of trades per session. Average trade = turnover ÷ trades; close against VWAP = close ÷ the session's volume-weighted average price − 1."
+    override val visuals = listOf(
+        Visual("candles", "A month of daily candles with volume", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "See each session's open, high, low and close for a month, with shares traded", decision = "How the month's price action unfolded, day by day",
+            arg = "INFY", keywords = listOf("candles", "ohlc", "daily history", "month", "volume")),
+        Visual("sparkgrid", "Turnover, trades and trade size by session", ArtifactCatalog.Family.MICRO,
+            whenToUse = "Check whether trading activity in a stock is building or fading through the month", decision = "Whether a price move came with heavier or lighter trading",
+            arg = "INFY", keywords = listOf("turnover", "trade size", "liquidity", "participation", "vwap")),
+    )
 
     class Day(val date: LocalDate, val open: Double, val high: Double, val low: Double, val close: Double, val prev: Double?, val volume: Double, val value: Double, val trades: Double, val vwap: Double?)
 
@@ -52,11 +61,20 @@ object StockHistoryFeature : Feature {
         val up = days.count { d -> d.prev?.let { d.close > it } == true }; val down = days.count { d -> d.prev?.let { d.close < it } == true }
         val span = "${StockFeeds.dayShort(first.date)} – ${StockFeeds.day(last.date)}"
         fun dayChange(d: Day) = d.prev?.let { (d.close / it - 1) * 100 }
-        return Card("$symbol · NSE daily history · ${days.size} sessions", if (change >= 0) "green" else "red")
+        val t = days.map { it.date.toString() }
+        fun panel(label: String, v: List<Double>) = mapOf("label" to label, "t" to t, "v" to v, "digits" to 0, "color" to "blue", "change" to (v.last() / v.average() - 1) * 100)
+        val vsVwap = days.mapNotNull { d -> d.vwap?.let { (d.close / it - 1) * 100 } }.takeIf { it.size == days.size }
+        val card = Card("$symbol · NSE daily history · ${days.size} sessions", if (change >= 0) "green" else "red")
             .headline(N.pct(change, 2), "${price(base)} → ${price(last.close)} · $span", N.tone(change))
             .viz("candles", 260, mapOf("points" to days.map { mapOf("t" to it.date.toString(), "o" to it.open, "h" to it.high, "l" to it.low, "c" to it.close, "v" to it.volume) }),
                 "Each candle is one session: open, high, low and close in ₹ (vertical axis) by date (horizontal axis). Bars underneath: shares traded.")
-            .stats("Period high · ${StockFeeds.dayShort(hi.date)}" to price(hi.high), "Period low · ${StockFeeds.dayShort(lo.date)}" to price(lo.low),
+        if (days.size >= 3 && days.all { it.value > 0 && it.trades > 0 }) card.viz("sparkgrid", 228, mapOf("cols" to 2, "yLabel" to "Per session · low and high per panel", "xLabel" to "Session", "items" to listOfNotNull(
+            panel("Turnover ₹ Cr", days.map { it.value / 1e7 }), panel("Trades ’000", days.map { it.trades / 1000 }), panel("Avg trade ₹", days.map { it.value / it.trades }),
+            vsVwap?.let { mapOf("label" to "Close vs VWAP", "t" to t, "v" to it, "digits" to 2, "suffix" to "%", "color" to "blue") })),
+            "One panel per measure, by session: turnover (₹ crore), number of trades (thousands)" +
+                (if (vsVwap != null) ", average trade (turnover ÷ trades, ₹) and where the close sat against the session's VWAP (%)" else " and average trade (turnover ÷ trades, ₹)") +
+                ". The percentage beside a name is the last session against the period average.")
+        return card.stats("Period high · ${StockFeeds.dayShort(hi.date)}" to price(hi.high), "Period low · ${StockFeeds.dayShort(lo.date)}" to price(lo.low),
                 "Average daily volume" to StockFeeds.count(avgVol) + " shares", "Total turnover" to StockFeeds.crore(turnover),
                 "Up days · down days" to "$up · $down", "Last VWAP" to (last.vwap?.let { price(it) } ?: "—"))
             .rows("Latest sessions", days.takeLast(6).reversed().map { d ->

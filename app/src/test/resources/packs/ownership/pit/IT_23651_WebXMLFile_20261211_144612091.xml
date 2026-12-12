@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--PIT V2.0 (30-04-2026)-->
+<xbrli:xbrl xmlns:in-bse-co="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co" xmlns:in-bse-co-roles="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co-roles" xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:nonnum="http://www.xbrl.org/dtr/type/non-numeric" xmlns:in-bse-co-type="http://www.bseindia.com/xbrl/co/2017-09-15/in-bse-co-types" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:net="http://www.xbrl.org/2009/role/net" xmlns:num="http://www.xbrl.org/dtr/type/numeric" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:negated="http://www.xbrl.org/2009/role/negated" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xl="http://www.xbrl.org/2003/XLink">
+<in-bse-co:Symbol contextRef="MainI">SRD</in-bse-co:Symbol>
+<in-bse-co:NameOfTheCompany contextRef="MainI">SHANKAR LAL RAMPAL DYE-CHEM LIMITED</in-bse-co:NameOfTheCompany>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure1">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure1">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure1">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure1" unitRef="pure" decimals="INF">0.1105</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure1" unitRef="shares" decimals="INF">2400</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure1" unitRef="INR" decimals="0">103200</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure1">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure1" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure1">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure1">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure2">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure2">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure2">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure2" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure2" unitRef="shares" decimals="INF">600</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure2" unitRef="INR" decimals="0">26970</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure2">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure2" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure2">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure2">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure3">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure3">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure3">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure3" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure3" unitRef="shares" decimals="INF">1650</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure3" unitRef="INR" decimals="0">74250</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure3">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure3" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure3">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure3">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure4">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure4">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure4">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure4" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure4" unitRef="shares" decimals="INF">300</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure4" unitRef="INR" decimals="0">13764</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure4">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure4" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure4">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure4">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure5">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure5">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure5">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure5" unitRef="pure" decimals="INF">0.1106</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure5" unitRef="shares" decimals="INF">6100</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure5" unitRef="INR" decimals="0">261690</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure5">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure5" unitRef="pure" decimals="INF">0.1107</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure5">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure5">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure6">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure6">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure6">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure6" unitRef="pure" decimals="INF">0.1107</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure6" unitRef="shares" decimals="INF">2200</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure6" unitRef="INR" decimals="0">94600</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure6">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure6" unitRef="pure" decimals="INF">0.1107</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure6">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure6">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure7">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure7">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure7">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure7" unitRef="pure" decimals="INF">0.1107</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure7" unitRef="shares" decimals="INF">3000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure7" unitRef="INR" decimals="0">131520</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure7">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure7" unitRef="pure" decimals="INF">0.1108</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure7">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure7">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure8">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure8">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure8">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure8" unitRef="pure" decimals="INF">0.1108</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure8" unitRef="shares" decimals="INF">5721</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure8" unitRef="INR" decimals="0">246003</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure8">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure8" unitRef="pure" decimals="INF">0.1109</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure8">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure8">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure9">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure9">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure9">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure9" unitRef="pure" decimals="INF">0.1109</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure9" unitRef="shares" decimals="INF">1000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure9" unitRef="INR" decimals="0">43860</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure9">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure9" unitRef="pure" decimals="INF">0.1109</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure9">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure9">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure10">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure10">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure10">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure10" unitRef="pure" decimals="INF">0.1109</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure10" unitRef="shares" decimals="INF">3231</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure10" unitRef="INR" decimals="0">142067</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure10">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure10" unitRef="pure" decimals="INF">0.1109</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure10">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure10">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure11">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure11">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure11">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure11" unitRef="pure" decimals="INF">0.1109</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure11" unitRef="shares" decimals="INF">2000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure11" unitRef="INR" decimals="0">89900</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure11">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure11" unitRef="pure" decimals="INF">0.111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure11">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure11">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure12">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure12">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure12">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure12" unitRef="pure" decimals="INF">0.111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure12" unitRef="shares" decimals="INF">1000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure12" unitRef="INR" decimals="0">45850</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure12">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure12" unitRef="pure" decimals="INF">0.111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure12">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure12">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure13">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure13">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure13">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure13" unitRef="pure" decimals="INF">0.111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure13" unitRef="shares" decimals="INF">6000</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure13" unitRef="INR" decimals="0">271500</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure13">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure13" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure13">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure13">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure14">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure14">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure14">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure14" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure14" unitRef="shares" decimals="INF">3100</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure14" unitRef="INR" decimals="0">137950</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure14">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure14" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure14">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure14">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure15">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure15">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure15">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure15" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure15" unitRef="shares" decimals="INF">700</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure15" unitRef="INR" decimals="0">31493</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure15">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure15" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure15">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure15">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure16">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure16">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure16">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure16" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure16" unitRef="shares" decimals="INF">500</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure16" unitRef="INR" decimals="0">22445</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure16">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure16" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure16">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure16">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure17">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure17">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure17">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure17" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure17" unitRef="shares" decimals="INF">500</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure17" unitRef="INR" decimals="0">22255</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure17">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure17" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure17">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure17">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure18">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure18">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure18">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure18" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure18" unitRef="shares" decimals="INF">100</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure18" unitRef="INR" decimals="0">4481</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure18">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure18" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure18">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure18">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure19">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure19">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure19">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure19" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure19" unitRef="shares" decimals="INF">500</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure19" unitRef="INR" decimals="0">22485</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure19">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure19" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure19">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure19">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+<in-bse-co:TypeOfInstrument contextRef="Disclosure20">Equity</in-bse-co:TypeOfInstrument>
+<in-bse-co:CategoryOfPerson contextRef="Disclosure20">Promoter Group</in-bse-co:CategoryOfPerson>
+<in-bse-co:NameOfThePerson contextRef="Disclosure20">OASIS CAPITAL PRIVATE LIMITED</in-bse-co:NameOfThePerson>
+<in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding contextRef="Disclosure20" unitRef="pure" decimals="INF">0.1111</in-bse-co:SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding>
+<in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity contextRef="Disclosure20" unitRef="shares" decimals="INF">33678</in-bse-co:SecuritiesAcquiredOrDisposedNumberOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity contextRef="Disclosure20" unitRef="INR" decimals="0">1539085</in-bse-co:SecuritiesAcquiredOrDisposedValueOfSecurity>
+<in-bse-co:SecuritiesAcquiredOrDisposedTransactionType contextRef="Disclosure20">Buy</in-bse-co:SecuritiesAcquiredOrDisposedTransactionType>
+<in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding contextRef="Disclosure20" unitRef="pure" decimals="INF">0.1117</in-bse-co:SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding>
+<in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate contextRef="Disclosure20">2026-12-10</in-bse-co:DateOfAllotmentAdviceOrAcquisitionOfSharesOrSaleOfSharesSpecifyFromDate>
+<in-bse-co:ModeOfAcquisitionOrDisposal contextRef="Disclosure20">Market Purchase</in-bse-co:ModeOfAcquisitionOrDisposal>
+</xbrli:xbrl>

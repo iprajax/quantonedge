@@ -55,6 +55,9 @@ object AiEngine {
     /** Set when the GPU loaded but failed at inference time on this device; we stay on CPU after that. */
     @Volatile var gpuBroken = false
         private set
+    /** Active engine context limit (8192 on >=6 GB RAM phones, 4096 fallback on smaller devices). */
+    @Volatile var maxTokens = 4096
+        private set
 
     /** The GPU path failed mid-generation: drop the engine and use CPU from now on. */
     suspend fun fallBackToCpu() = lock.withLock {
@@ -68,6 +71,13 @@ object AiEngine {
     val onGpu: Boolean get() = (state.value as? State.Ready)?.backend == "GPU"
     private var idleJob: Job? = null
 
+    private fun tokenBudgets(ctx: Context): List<Int> {
+        val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(mi)
+        return if (mi.totalMem >= 6L * 1024 * 1024 * 1024) listOf(8192, 4096) else listOf(4096)
+    }
+
     /** Returns a ready engine, loading it if needed. Throws with a readable message on failure. */
     suspend fun acquire(ctx: Context): Engine = lock.withLock {
         touch()
@@ -78,20 +88,24 @@ object AiEngine {
         val cache = File(ctx.cacheDir, "litertlm").apply { mkdirs() }.path
         val t0 = SystemClock.elapsedRealtime()
         var lastError: Throwable? = null
+        val budgets = tokenBudgets(ctx)
         val order = listOf<Pair<String, () -> Backend>>("GPU" to { Backend.GPU() }, "CPU" to { Backend.CPU() })
         for ((name, backend) in if (gpuBroken) order.drop(1) else order) {
             _state.value = State.Loading(t0, name)
-            val e = runCatching {
-                withContext(Dispatchers.IO) {
-                    Engine(EngineConfig(mm.file.path, backend(), null, null, 4096, null, cache)).also { it.initialize() }
+            for (budget in budgets) {
+                val e = runCatching {
+                    withContext(Dispatchers.IO) {
+                        Engine(EngineConfig(mm.file.path, backend(), null, null, budget, null, cache)).also { it.initialize() }
+                    }
+                }.onFailure { lastError = it; if (BuildConfig.DEBUG) Log.w("KhayaliAI", "$name backend ($budget tok) failed", it) }.getOrNull()
+                if (e != null) {
+                    engine = e
+                    maxTokens = budget
+                    generation++
+                    _state.value = State.Ready(name, SystemClock.elapsedRealtime() - t0)
+                    touch()
+                    return e
                 }
-            }.onFailure { lastError = it; if (BuildConfig.DEBUG) Log.w("KhayaliAI", "$name backend failed", it) }.getOrNull()
-            if (e != null) {
-                engine = e
-                generation++
-                _state.value = State.Ready(name, SystemClock.elapsedRealtime() - t0)
-                touch()
-                return e
             }
         }
         _state.value = State.Failed(lastError?.message ?: "Couldn't start the model on this phone")

@@ -7,15 +7,22 @@ import android.text.style.ClickableSpan
 import android.view.View
 
 /**
- * Stock symbols in any output are tappable: tap (or long-press) one for its menu — trend, chart, news,
- * events, quote, ask about it. Detection is pure: a token is a ticker when the phone knows the symbol
- * (market history, Kite holdings, watch list) and it isn't a finance abbreviation.
+ * Typed clickable entity hyperlinks across every reply and card (web `href` concept for financial entities):
+ *  - Listed stocks (`INFY`, `TMPV`, `Tata Motors`, `HDFC Bank`) → stock actions (why, trend, chart, news, events, peers)
+ *  - IPOs & unlisted companies (`Atomberg`, `Zepto`, `NSDL`, `Lenskart`) → news, IPO/GMP, web dive, listed peer comparison
+ *  - Sectors (`Consumer Durables`, `PSU Banks`, `IT sector`) → sector board, peers, news
+ *  - Indices (`Nifty 50`, `Bank Nifty`, `Sensex`) → pulse, chart, option chain, mood
+ *  - Slash commands (`/pulse`, `/news ATOMBERG`) → execute directly on tap
+ *
+ * Detection is pure and backed by [StockOntology] plus the phone's known NSE symbols.
  */
 object Tickers {
     /** Symbols the phone knows; kept current by the chat. */
     @Volatile var known: Set<String> = emptySet()
-    /** Opens the symbol menu; set by the chat. */
+    /** Opens the symbol menu (backwards-compatible hook for stock symbols). */
     @Volatile var onTap: ((String) -> Unit)? = null
+    /** Opens the typed entity menu for any [StockOntology.Entity] (STOCK, IPO, COMPANY, SECTOR, INDEX). */
+    @Volatile var onEntityTap: ((StockOntology.Entity) -> Unit)? = null
 
     private val TOKEN = Regex("""(?<![A-Za-z0-9@&\-])@?([A-Z][A-Z0-9&\-]{1,14})(?![A-Za-z0-9&\-])""")
     private val SHAPE = Regex("""^[A-Z][A-Z0-9&\-]{1,14}$""")
@@ -23,6 +30,19 @@ object Tickers {
         "EPS", "AND", "OR", "THE", "GDP", "CPI", "RBI", "SEBI", "AGM", "NAV", "LTP", "PNL", "YOY", "QOQ", "OK", "AI", "IT", "MF", "ATM", "OI", "PCR", "VIX", "US",
         "UK", "EU", "Q1", "Q2", "Q3", "Q4", "EBITDA", "NOT", "NIFTY", "SENSEX", "MCX", "STT", "LTCG", "STCG", "TDS", "GST", "PPF", "EPF", "NPS", "KYC", "API", "MCP",
         "SMA", "RSI", "MACD", "VWAP", "DMA", "OPM", "PEG", "TTM", "FY", "H1", "H2", "NA", "CEO", "CFO", "MD", "BANK", "AUTO", "PHARMA", "FMCG", "METAL", "REALTY", "MEDIA", "ENERGY")
+
+    /**
+     * Real NSE symbols that are also everyday English words ("QUICK TAKE", "take effect", "in FOCUS"). In free text
+     * they are the word, not the stock — unless written as @TAKE or the user actually holds it.
+     */
+    val EVERYDAY = setOf("TAKE", "IDEA", "FOCUS", "CLEAN", "CLOUD", "CAMPUS", "TRUST", "FACT", "STAR", "RAIN", "ROUTE", "SIGNATURE", "PRIORITY", "RELIABLE",
+        "ADVANCE", "ELEVATE", "EMPOWER", "INTELLECT", "FUSION", "APEX", "GATEWAY", "LANDMARK", "MARINE", "SPECTRUM", "URBAN", "VETO", "ZEN", "ZEAL", "BETA", "DOLLAR",
+        "FLAIR", "FROG", "KNACK", "INFLUX", "OIL", "KEY", "NOW", "HIT", "ACE", "ACT", "BIG", "DAY", "MAN", "CAN", "BUT", "WHO", "TIPS", "GLOBAL", "PREMIER", "SUPREME")
+
+    /** Symbols that are dictionary words but rarely shouted: fine as "Persistent" / "PERSISTENT", never as lowercase prose ("persistent selling"). */
+    val WORDLIKE = setOf("PERSISTENT", "PRUDENT", "ETERNAL", "MANKIND", "PRESTIGE", "BRIGADE", "ENDURANCE", "CRAFTSMAN", "CUPID", "CELLO", "CHALET", "JUNIPER",
+        "MONARCH", "NUCLEUS", "RAINBOW", "STALLION", "SYMPHONY", "SUNSHINE", "TRIDENT", "SAFARI", "PANORAMA", "ANTHEM", "AMBER", "GRAPHITE", "HEXAGON", "MATRIMONY",
+        "SATIN", "SAPPHIRE", "SKIPPER", "SEQUENT", "MARATHON", "GLAND", "SAIL", "ORIENT", "CENTURY", "EXCEL", "GENESYS", "KERNEX")
 
     /** All-caps words cards use as labels; never tickers. */
     private val WORDS = setOf("TODAY", "TAKEAWAY", "PLAN", "SETUP", "TIMING", "PRIVACY", "STEPS", "WHY", "HOW", "NEW", "ALL", "OTHERS", "MARKET", "STOCK", "STOCKS",
@@ -43,40 +63,88 @@ object Tickers {
         return if (structured) known.isEmpty() || t in known || t.length >= 3 else t in known
     }
 
-    /** Character ranges of tickers in free text (only symbols the phone knows). */
+    /** Character ranges of uppercase tickers in free text (only symbols the phone knows). */
     fun find(text: CharSequence, known: Set<String> = this.known): List<Pair<IntRange, String>> =
         TOKEN.findAll(text).mapNotNull { m -> val sym = m.groupValues[1]
-            if (sym in known && sym !in STOP) m.range to sym else null }.toList()
+            if (sym in known && sym !in STOP && (sym !in EVERYDAY || m.value.startsWith("@"))) m.range to sym else null }.toList()
 
-    /** Adds tap targets for every command and every known ticker in [text] (commands first; a ticker inside one stays part of it). */
+    /** Finds all typed entity mentions in free text via [StockOntology] + [known] uppercase tickers. */
+    fun findEntities(text: CharSequence, known: Set<String> = this.known): List<StockOntology.Mention> =
+        StockOntology.findInText(text, known)
+
+    /**
+     * Adds tap targets (web `href`-style spans) for every command and every recognized typed entity in [text]
+     * (existing clickable spans & commands take precedence so nothing collides).
+     */
     fun linkify(text: CharSequence): CharSequence {
-        val cmds = Actions.find(text.toString()); val hits = find(text)
-        if (cmds.isEmpty() && hits.isEmpty()) return text
+        val raw = text.toString()
+        val cmds = Actions.find(raw)
+        val entities = findEntities(raw, known)
+        if (cmds.isEmpty() && entities.isEmpty()) return text
         val out = if (text is SpannableStringBuilder) text else SpannableStringBuilder(text)
-        for ((range, cmd) in cmds) out.setSpan(Actions.span(cmd), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        for ((range, sym) in hits) if (cmds.none { (r, _) -> range.first in r }) out.setSpan(span(sym), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val existing = (out.getSpans(0, out.length, ClickableSpan::class.java).map { out.getSpanStart(it) until out.getSpanEnd(it) } +
+            out.getSpans(0, out.length, android.text.style.TypefaceSpan::class.java).map { out.getSpanStart(it) until out.getSpanEnd(it) })
+        fun overlapsExisting(r: IntRange) = existing.any { e -> r.first <= e.last && e.first <= r.last }
+
+        val claimed = ArrayList<IntRange>(cmds.size + existing.size)
+        claimed.addAll(existing)
+        for ((range, cmd) in cmds) {
+            if (!overlapsExisting(range)) {
+                out.setSpan(Actions.span(cmd), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                claimed += range
+            }
+        }
+        for (m in entities) {
+            if (claimed.none { r -> m.range.first <= r.last && r.first <= m.range.last }) {
+                out.setSpan(entitySpan(m.entity), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                claimed += m.range
+            }
+        }
         return out
     }
 
     /** Linkifies a text view's own text and turns on tap handling only when there is something to tap. */
     fun apply(tv: android.widget.TextView) {
         val t = linkify(SpannableStringBuilder(tv.text))
-        if (t is Spanned && t.getSpans(0, t.length, ClickableSpan::class.java).isNotEmpty()) { tv.text = t; tv.movementMethod = android.text.method.LinkMovementMethod.getInstance() }
+        if (t is Spanned && t.getSpans(0, t.length, ClickableSpan::class.java).isNotEmpty()) {
+            tv.text = t
+            tv.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            tv.highlightColor = 0x22669DF6
+        }
     }
 
-    private fun span(sym: String) = object : ClickableSpan() {
-        override fun onClick(widget: View) { onTap?.invoke(sym) }
-        override fun updateDrawState(ds: TextPaint) { ds.color = com.khayali.pulao.Pal.BLUE; ds.isUnderlineText = false; ds.isFakeBoldText = true }
+    private fun colorFor(type: StockOntology.EntityType): Int = when (type) {
+        StockOntology.EntityType.STOCK -> com.khayali.pulao.Pal.BLUE
+        StockOntology.EntityType.IPO, StockOntology.EntityType.COMPANY -> 0xFF4FC3C8.toInt()
+        StockOntology.EntityType.SECTOR, StockOntology.EntityType.INDEX -> com.khayali.pulao.Pal.VIOLET
+    }
+
+    fun entitySpan(entity: StockOntology.Entity) = object : ClickableSpan() {
+        override fun onClick(widget: View) { dispatchEntity(entity) }
+        override fun updateDrawState(ds: TextPaint) {
+            ds.color = colorFor(entity.type)
+            ds.isUnderlineText = entity.type == StockOntology.EntityType.IPO || entity.type == StockOntology.EntityType.COMPANY
+            ds.isFakeBoldText = true
+        }
+    }
+
+    fun dispatchEntity(entity: StockOntology.Entity) {
+        val cb = onEntityTap
+        if (cb != null) cb.invoke(entity)
+        else onTap?.invoke(entity.symbol ?: entity.shortName)
     }
 
     /**
-     * Wires every ticker in a finished card — whatever built it (calendar, IPOs, holdings, web results, terminal
-     * cards). A text that is just a symbol makes its row a tap target; tickers inside sentences become tap spans.
-     * Rows that already do something on tap keep it.
+     * Wires every ticker and recognized entity in a finished card — whatever built it (calendar, IPOs,
+     * GMP, holdings, web results, news, terminal cards). A row title that names an entity makes the row
+     * tappable; entities inside sentences become inline typed hyperlinks.
      */
     fun wire(root: View) {
-        fun clickableAncestor(v: View): Boolean { var p: android.view.ViewParent? = v.parent
-            while (p is View && p !== root.parent) { if (p.hasOnClickListeners()) return true; p = p.parent }; return false }
+        fun clickableAncestor(v: View): Boolean {
+            var p: android.view.ViewParent? = v.parent
+            while (p is View && p !== root.parent) { if (p.hasOnClickListeners()) return true; p = p.parent }
+            return false
+        }
         fun walk(v: View) {
             if (v is android.view.ViewGroup) { for (i in 0 until v.childCount) walk(v.getChildAt(i)); return }
             val tv = v as? android.widget.TextView ?: return
@@ -87,6 +155,14 @@ object Tickers {
                 val row = (tv.parent as? View)?.takeIf { it !== root && !it.hasOnClickListeners() && (it.parent as? View)?.hasOnClickListeners() != true } ?: tv
                 attach(row, bare); return
             }
+            // Exact entity name label (e.g. an IPO row title "Atomberg Technologies" or sector row "Consumer Durables")
+            if (text.length <= 42 && !tv.hasOnClickListeners() && !clickableAncestor(tv)) {
+                val whole = StockOntology.resolve(text)
+                if (whole != null && (text.equals(whole.name, true) || text.equals(whole.shortName, true) || StockOntology.norm(text) in whole.aliases)) {
+                    val row = (tv.parent as? View)?.takeIf { it !== root && !it.hasOnClickListeners() && (it.parent as? View)?.hasOnClickListeners() != true } ?: tv
+                    attachEntity(row, whole); return
+                }
+            }
             if (!tv.hasOnClickListeners() && !clickableAncestor(tv)) apply(tv)
         }
         walk(root)
@@ -95,11 +171,22 @@ object Tickers {
     /** Makes a view open the symbol menu on tap and on long-press. */
     fun attach(v: View, symbol: String) {
         val sym = symbol.trim().removePrefix("★").trim().removePrefix("@")
-        v.setOnClickListener { onTap?.invoke(sym) }
-        v.setOnLongClickListener { onTap?.invoke(sym); true }
+        val fire = {
+            val e = StockOntology.resolve(sym)
+            if (e != null && onEntityTap != null) onEntityTap?.invoke(e) else onTap?.invoke(sym)
+            Unit
+        }
+        v.setOnClickListener { fire() }
+        v.setOnLongClickListener { fire(); true }
     }
 
-    /** What the menu offers for a symbol: label → command (or "ask:" text to put in the box). */
+    /** Makes a view open the typed entity menu on tap and on long-press. */
+    fun attachEntity(v: View, entity: StockOntology.Entity) {
+        v.setOnClickListener { dispatchEntity(entity) }
+        v.setOnLongClickListener { dispatchEntity(entity); true }
+    }
+
+    /** What the menu offers for a listed stock symbol: label → command (or "ask:" text to put in the box). */
     fun menu(sym: String, web: Boolean, market: Boolean): List<Pair<String, String>> = listOfNotNull(
         if (market) "❓  Why it moved" to "/why $sym" else null,
         if (market) "🩺  Trend & risk" to "/health $sym" else null,
@@ -110,6 +197,52 @@ object Tickers {
         "🔬  Deep dive (plan)" to "what's happening with $sym",
         "💬  Ask about $sym…" to "ask:What if @$sym ",
     )
+
+    /** Typed entity action menu: tailors every action to [StockOntology.EntityType] so there are zero dead ends. */
+    fun entityMenu(e: StockOntology.Entity, web: Boolean, market: Boolean): List<Pair<String, String>> = when (e.type) {
+        StockOntology.EntityType.STOCK -> menu(e.symbol ?: e.id, web, market)
+        StockOntology.EntityType.IPO, StockOntology.EntityType.COMPANY -> {
+            val q = e.shortName
+            val peers = StockOntology.peersOf(e, 3)
+            listOfNotNull(
+                "📰  Latest news" + (if (web) "" else "  (web)") to "/news $q",
+                "📈  IPO & GMP" + (if (web) "" else "  (web)") to "/gmp $q",
+                "🔬  Deep dive (plan)" to "tell me about $q",
+                "🌐  Web & valuation" + (if (web) "" else "  (web)") to "/web $q India latest news valuation IPO revenue",
+                if (peers.size >= 2) "⚖️  Compare peers" to "/compare ${peers.take(3).joinToString(" ")}" else null,
+                e.sector?.let { sec -> "🏷  $sec sector" to (if (market) "/sector $sec" else "/peers $sec") },
+                "💬  Ask about $q…" to "ask:Tell me about $q ",
+            )
+        }
+        StockOntology.EntityType.SECTOR -> {
+            val sec = e.name
+            listOfNotNull(
+                if (market) "🏷  Sector view" to "/sector $sec" else null,
+                "⚖️  Sector peers" to "/peers $sec",
+                if (market) "🧭  All sectors" to "/sectorboard" else "🧭  Sector movers" to "/sectormovers",
+                "📰  Sector news" + (if (web) "" else "  (web)") to "/web $sec sector India stocks latest news",
+                "🔬  Deep dive (plan)" to "analyze $sec sector",
+                "💬  Ask about $sec…" to "ask:How is the $sec sector doing? ",
+            )
+        }
+        StockOntology.EntityType.INDEX -> {
+            val chartSym = when {
+                e.id.contains("BANK") -> "BANKNIFTY"
+                e.id.contains("SENSEX") -> "SENSEX"
+                else -> "NIFTY"
+            }
+            val chainSym = if (e.id.contains("BANK")) "BANKNIFTY" else "NIFTY"
+            listOfNotNull(
+                if (market) "💓  Market pulse" to "/pulse" else "📰  Market report" to "/report",
+                "📈  Chart, 1 year" to "/chart $chartSym 1y",
+                if (market) "🌡  Market mood" to "/mood" else null,
+                "🔗  Option chain" to "/optionchain $chainSym",
+                "📰  Market news" + (if (web) "" else "  (web)") to "/news",
+                "🔬  Market wrap (plan)" to "what's happening in the market today",
+                "💬  Ask about ${e.name}…" to "ask:How is ${e.name} doing today? ",
+            )
+        }
+    }
 }
 
 

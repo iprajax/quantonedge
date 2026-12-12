@@ -368,7 +368,7 @@ class FundsTest {
             val charts = blocks.filter { it["type"].asString == "viz" }
             assertTrue("$id needs 1–2 charts", charts.size in 1..2)
             charts.forEach { v ->
-                assertTrue("$id chart type", v["viz"].asString in setOf("balance", "stackarea")); assertTrue("$id caption", v["caption"].asString.length > 20)
+                assertTrue("$id chart type", v["viz"].asString in setOf("balance", "stackarea", "underwater", "netbars", "groupbars")); assertTrue("$id caption", v["caption"].asString.length > 20)
                 assertTrue("$id names both axes", v.getAsJsonObject("data")["xLabel"].asString.isNotBlank() && v.getAsJsonObject("data")["yLabel"].asString.isNotBlank())
             }
             assertTrue("$id rows ≤ 10", blocks.filter { it["type"].asString == "rows" }.all { it.getAsJsonArray("rows").size() <= 10 })

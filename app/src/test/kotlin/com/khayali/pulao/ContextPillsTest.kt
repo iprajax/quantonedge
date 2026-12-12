@@ -27,6 +27,8 @@ class ContextPillsTest {
         assertEquals(listOf("Connect Kite to chat about your real portfolio"),
             ContextPills.build(ContextPills.Ctx(false, emptyList(), "kite_account", """{"error":"expired"}""", "/holdings")))
         assertEquals(listOf("Try again"), ContextPills.build(ContextPills.Ctx(true, emptyList(), "kite_chart", """{"error":"x"}""", "/chart X")))
+        // a web failure with Kite off is not a Kite problem
+        assertEquals(listOf("Try again"), ContextPills.build(ContextPills.Ctx(false, emptyList(), "web_calendar", """{"error":"timeout"}""", "/calendar")))
     }
 
     @Test fun parsesModelSuggestions() {
@@ -34,5 +36,23 @@ class ContextPillsTest {
         assertEquals(listOf("What if INFRA doubles?", "Compare with FD", "Show my tax"), p)
         // a suggestion that starts with a number keeps it (only list markers are stripped)
         assertEquals(listOf("12% for 10 years?", "3 year FD vs Nifty?"), ContextPills.parseModel("12% for 10 years?\n2) 3 year FD vs Nifty?"))
+    }
+
+    @Test fun everydayWordsAreNotStocks() {
+        val O = com.khayali.pulao.ai.StockOntology
+        O.resetForTest()
+        // what the phone had saved: a stub for the real NSE symbol TAKE, learnt from a headline
+        O.realize("TAKE Limited", com.khayali.pulao.ai.StockOntology.EntityType.STOCK, symbol = "TAKE", status = "LISTED")
+        O.realize("Persistent Systems", com.khayali.pulao.ai.StockOntology.EntityType.STOCK, symbol = "PERSISTENT", status = "LISTED")
+        val known = setOf("TAKE", "PERSISTENT", "INFY")
+        fun ids(t: String) = O.findInText(t, known).map { it.entity.id }
+        assertEquals(emptyList<String>(), ids("The changes to Nasdaq 100 will take effect before the market opens"))
+        assertEquals(emptyList<String>(), ids("QUICK TAKE | NSE becomes world's third most valuable exchange"))
+        assertEquals(emptyList<String>(), ids("Take a look: persistent selling drags midcaps"))
+        assertEquals(listOf("TAKE"), ids("What is @TAKE doing today?"))
+        assertEquals(listOf("PERSISTENT"), ids("PERSISTENT hits a record high"))
+        assertEquals(emptyList<String>(), com.khayali.pulao.ai.Tickers.find("QUICK TAKE on INFY".substringBefore(" on"), known).map { it.second })
+        assertEquals(emptyList<String>(), com.khayali.pulao.ai.data.News.tickers("QUICK TAKE | NSE becomes third most valuable", emptyMap(), known))
+        O.resetForTest()
     }
 }

@@ -13,6 +13,12 @@ object StockQuoteFeature : Feature {
     override val help = "Full quote: price, day and 52-week range position, VWAP, volume, delivery, P/E vs sector"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\b(full quote|stock quote|quote (of|for))\b"""))
+    override val method = "NSE's own quote for the symbol: last price, day range, VWAP, previous close, 52-week high and low, volume, delivery and P/E against its sector index, exactly as the exchange publishes them. Nothing is derived except the position inside each range."
+    override val visuals = listOf(
+        Visual("gauge", "52-week and day range gauges", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "See where the last price sits between its 52-week low and high, and inside today's range", decision = "Whether the price is nearer its low or its high",
+            arg = "INFY", keywords = listOf("quote", "52 week", "day range", "vwap", "price")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val sym = f.symbol(arg) ?: return Card.error("Which stock? Try /quote INFY.")

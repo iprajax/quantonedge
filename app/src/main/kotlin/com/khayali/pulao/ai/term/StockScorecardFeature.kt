@@ -24,6 +24,15 @@ object StockScorecardFeature : Feature {
     override val help = "Radar of one stock's year: return, volatility, drawdown, trend and dividend yield, each 0–100"
     override val group = Group.STOCK
     override val triggers = listOf(Regex("""(?i)\b(score ?card|radar chart)\b"""))
+    override val method = "One year of daily closes and dividends from the quote feed. Five measures (1-year return, annualised volatility, maximum drawdown, price against the 200-day average, dividend yield) are each placed on a 0–100 scale against a fixed band that is the same for every stock; the bands are printed on the card."
+    override val visuals = listOf(
+        Visual("radar", "One-year scorecard on five measures", ArtifactCatalog.Family.DECISION,
+            whenToUse = "Size up a stock's past year at a glance: return, calm, drawdown, trend and dividend", decision = "Where the stock's year was strong and where it was weak",
+            arg = "INFY", keywords = listOf("scorecard", "radar", "rating", "strengths", "weaknesses")),
+        Visual("history", "One year of daily closes", ArtifactCatalog.Family.TECHNICAL,
+            whenToUse = "See the price path behind the scorecard, with the year's high and low marked", decision = "Whether the year's return came steadily or in one move",
+            arg = "INFY", keywords = listOf("price history", "one year", "chart", "high low")),
+    )
 
     class Band(val label: String, val zero: Double, val full: Double, val text: String) {
         fun score(v: Double) = ((v - zero) / (full - zero) * 100).coerceIn(0.0, 100.0)
@@ -54,16 +63,17 @@ object StockScorecardFeature : Feature {
         val trend = sma?.let { (s.last / it - 1) * 100 }
         val paid = dividends(chartJson)
         val divYield = if (s.last > 0) paid / s.last * 100 else 0.0
-        data class Axis(val band: Band, val value: Double, val text: String)
+        // a spoke label has about 12 characters at phone width, so the chart shows whole percents; the rows keep one decimal
+        data class Axis(val band: Band, val value: Double, val text: String, val short: String)
         val axes = listOfNotNull(
-            Axis(RETURN, ret, N.pct(ret)), Axis(VOLATILITY, vol, fix(vol, 1) + "%"), Axis(DRAWDOWN, dd, N.pct(dd)),
-            trend?.let { Axis(TREND, it, N.pct(it)) }, Axis(DIVIDEND, divYield, fix(divYield, 1) + "%"))
+            Axis(RETURN, ret, N.pct(ret), N.pct(ret, 0)), Axis(VOLATILITY, vol, fix(vol, 1) + "%", fix(vol, 0) + "%"), Axis(DRAWDOWN, dd, N.pct(dd), N.pct(dd, 0)),
+            trend?.let { Axis(TREND, it, N.pct(it), N.pct(it, 0)) }, Axis(DIVIDEND, divYield, fix(divYield, 1) + "%", fix(divYield, 1) + "%"))
         fun sc(a: Axis) = Math.round(a.band.score(a.value)).toInt()
         val from = StockFeeds.day(s.dates.first()); val to = StockFeeds.day(s.dates.last())
         val name = s.name.takeIf { it.isNotBlank() && !it.equals(s.symbol, true) }
         return Card(listOfNotNull(symbol, name, "1-year scorecard").joinToString(" · "), if (ret >= 0) "green" else "red")
             .headline(N.pct(ret) + " in a year", "Volatility ${fix(vol, 1)}% a year · deepest fall ${N.pct(dd)}" + (trend?.let { " · ${N.pct(it)} vs 200-day average" } ?: "") + " · dividend yield ${fix(divYield, 1)}%", N.tone(ret))
-            .viz("radar", 290, mapOf("max" to 100, "ringLabel" to "Score (0–100)", "axes" to axes.map { mapOf("label" to it.band.label, "score" to sc(it), "value" to it.text, "band" to it.band.text) }),
+            .viz("radar", 290, mapOf("max" to 100, "ringLabel" to "Score (0–100)", "axes" to axes.map { mapOf("label" to it.band.label, "score" to sc(it), "value" to it.short, "band" to it.band.text) }),
                 "Each spoke is one measure; distance from the centre is its score from 0 to 100 against a fixed band (further out = higher return, calmer price, shallower fall, stronger trend, more dividend). Tap a point.")
             .viz("history", 180, mapOf("points" to s.dates.indices.map { mapOf("t" to s.dates[it].toString(), "c" to s.close[it]) }), "Daily closing price (₹) by date, $from to $to.")
             .rows("Measure · fixed band", axes.map { Card.Row(it.band.label, it.band.text, "${it.text} · ${sc(it)}/100") })

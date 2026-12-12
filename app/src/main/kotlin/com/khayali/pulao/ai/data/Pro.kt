@@ -106,15 +106,31 @@ object Screener {
 
     /** One stock's numbers on day [d] (null when it didn't trade). */
     fun facts(p: Panel, s: Int, d: Int): Facts? {
-        val px = p.adj[s][d].toDouble(); if (px.isNaN()) return null
+        val adj = p.adj[s]
+        val px = adj[d].toDouble(); if (px.isNaN()) return null
         val sma50 = Market.sma(p, s, d, 50); val sma200 = Market.sma(p, s, d, 200)
-        val w = (maxOf(0, d - 251)..d).map { p.adj[s][it] }.filter { !it.isNaN() }
-        val prevHi = (maxOf(0, d - 251) until d).map { p.adj[s][it] }.filter { !it.isNaN() }.maxOrNull()
-        val med = (maxOf(0, d - 20) until d).map { p.volume[s][it] }.filter { !it.isNaN() }.sorted().let { if (it.isEmpty()) null else it[it.size / 2].toDouble() }
+        val loIdx = maxOf(0, d - 251)
+        var wMax = Float.NEGATIVE_INFINITY; var wMin = Float.POSITIVE_INFINITY
+        var prevHi = Float.NEGATIVE_INFINITY; var wCnt = 0
+        for (t in loIdx..d) {
+            val x = adj[t]
+            if (!x.isNaN()) {
+                wCnt++
+                if (x > wMax) wMax = x
+                if (x < wMin) wMin = x
+                if (t < d && x > prevHi) prevHi = x
+            }
+        }
+        val volArr = p.volume[s]
+        val vLo = maxOf(0, d - 20)
+        val vBuf = FloatArray((d - vLo).coerceAtLeast(0)); var vCnt = 0
+        for (t in vLo until d) { val v = volArr[t]; if (!v.isNaN()) vBuf[vCnt++] = v }
+        val med = if (vCnt == 0) null else { java.util.Arrays.sort(vBuf, 0, vCnt); vBuf[vCnt / 2].toDouble() }
         return Facts(p.symbols[s], px, Market.change(p, s, d, 5), Market.change(p, s, d, 21), Market.change(p, s, d, 63), Market.change(p, s, d, 252),
-            sma50?.let { px / it - 1 }, sma200?.let { px / it - 1 }, sma50, sma200, w.maxOrNull()?.let { px / it - 1 }, w.minOrNull()?.let { px / it - 1 },
-            Market.rsi(p, s, d), med?.let { m -> p.volume[s][d].toDouble().takeIf { !it.isNaN() && m > 0 }?.div(m) }, Market.vol(p, s, d, 60),
-            prevHi != null && w.size > 120 && px > prevHi)
+            sma50?.let { px / it - 1 }, sma200?.let { px / it - 1 }, sma50, sma200,
+            if (wMax == Float.NEGATIVE_INFINITY) null else px / wMax - 1, if (wMin == Float.POSITIVE_INFINITY) null else px / wMin - 1,
+            Market.rsi(p, s, d), med?.let { m -> volArr[d].toDouble().takeIf { !it.isNaN() && m > 0 }?.div(m) }, Market.vol(p, s, d, 60),
+            prevHi != Float.NEGATIVE_INFINITY && wCnt > 120 && px > prevHi)
     }
 }
 

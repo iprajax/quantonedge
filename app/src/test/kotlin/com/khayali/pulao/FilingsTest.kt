@@ -52,4 +52,13 @@ class FilingsApiTest {
         assertEquals(1, f.size); assertEquals("INFY", f[0].symbol); assertEquals("Results", f[0].category)
         assertTrue(Filings.parseNseApi("not json").isEmpty())
     }
+
+    @Test fun categoriesMatchWholeWords() {
+        // subjects of the kind the flows/news unit found misfiled in real NSE feeds
+        assertEquals("Management change", Filings.categorize("Change in Management", "Mr X, Chief Operating Officer, has been promoted"))
+        assertEquals("Other", Filings.categorize("Amendment to Memorandum and Articles of Association", "Alteration of the capital clause"))
+        assertEquals("Other", Filings.categorize("Updates", "Machine readable copy of Financial Results"))
+        assertEquals("Rating", Filings.categorize("Credit Rating", "CRISIL has reaffirmed its rating"))
+        assertEquals("Insider trading", Filings.categorize("Disclosure under SEBI (PIT) Regulations", ""))
+    }
 }

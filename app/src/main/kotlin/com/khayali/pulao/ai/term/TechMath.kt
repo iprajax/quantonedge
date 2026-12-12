@@ -79,6 +79,31 @@ object TechMath {
         return Episode(peak, trough, rec, dd[trough])
     }
 
+    /** Every fall from a running peak (same definition as [worstDrawdown]), deepest first. */
+    fun drawdownEpisodes(close: List<Double>): List<Episode> {
+        val out = mutableListOf<Episode>()
+        var peak = 0; var trough = -1
+        for (i in 1 until close.size) {
+            if (close[i] >= close[peak]) {
+                if (trough >= 0) out += Episode(peak, trough, i, (close[trough] / close[peak] - 1) * 100)
+                peak = i; trough = -1
+            } else if (trough < 0 || close[i] < close[trough]) trough = i
+        }
+        if (trough >= 0) out += Episode(peak, trough, null, (close[trough] / close[peak] - 1) * 100)
+        return out.sortedBy { it.depth }
+    }
+
+    /** The [p]th percentile (0–100) of [x], interpolated between the two nearest readings. */
+    fun percentile(x: List<Double>, p: Double): Double {
+        if (x.isEmpty()) return 0.0
+        val s = x.sorted(); val pos = (p / 100).coerceIn(0.0, 1.0) * (s.size - 1); val i = pos.toInt()
+        return if (i >= s.size - 1) s.last() else s[i] + (s[i + 1] - s[i]) * (pos - i)
+    }
+
+    /** Lowest, 25th percentile, median, 75th percentile and highest of [x], as the fields a "bandchart" item takes. */
+    fun spread(x: List<Double>): Map<String, Double> =
+        mapOf("lo" to r2(x.min()), "q1" to r2(percentile(x, 25.0)), "mid" to r2(percentile(x, 50.0)), "q3" to r2(percentile(x, 75.0)), "hi" to r2(x.max()))
+
     /** Where [v] sits between [lo] and [hi], 0–100. */
     fun position(v: Double, lo: Double, hi: Double) = if (hi > lo) ((v - lo) / (hi - lo) * 100).coerceIn(0.0, 100.0) else 50.0
 
@@ -159,11 +184,11 @@ object TechFeed {
         val closes = runCatching { res.o("indicators")!!.a("quote").first().getAsJsonArray("close") }.getOrNull()
         val lastHasClose = closes != null && closes.size() == ts.size && ts.isNotEmpty() && !closes.last().isJsonNull
         val stamped = lastHasClose && rmt != null && ts.last().toDouble() == rmt        // the extra bar, not a settled session bar
-        if (stamped && start != null && rmt!! < start) {                                 // before the open: a copy of the previous close
+        if (stamped && start != null && rmt < start) {                                   // before the open: a copy of the previous close
             if (s.size < 3) return null
             return Bars(Series(s.symbol, s.name, s.dates.dropLast(1), s.open.dropLast(1), s.high.dropLast(1), s.low.dropLast(1), s.close.dropLast(1), s.volume.dropLast(1)), false)
         }
-        return Bars(s, stamped && end != null && rmt!! < end)
+        return Bars(s, stamped && end != null && rmt < end)
     }
 
     /** Keeps at most [max] evenly spaced indices of 0 until [n], always including the last. */

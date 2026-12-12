@@ -22,7 +22,7 @@
       .transition().duration(T).attr("d", d3.line().x(p => x(p.t)).y(p => y(p.v)).curve(d3.curveMonotoneX));
     s.append("line").attr("x1", M.l).attr("x2", W() - M.r).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", C.muted);
     if (lo.v < 0) { s.append("circle").attr("cx", x(lo.t)).attr("cy", y(lo.v)).attr("r", 3.5).attr("fill", C.red).attr("stroke", "#fff").attr("stroke-width", 1);
-      const lt = s.append("text").attr("class", "tag").attr("fill", C.text).attr("y", y(lo.v) + 14).attr("text-anchor", "middle").attr("stroke", "#1E2A38").attr("stroke-width", 3).style("paint-order", "stroke").text(`${f(lo.v)} · ${d3.timeFormat("%d %b %Y")(lo.t)}`), half = lt.node().getComputedTextLength() / 2 + 2;
+      const lt = s.append("text").attr("class", "tag").attr("fill", C.text).attr("y", y(lo.v) + 14).attr("text-anchor", "middle").attr("stroke", C.bg).attr("stroke-width", 3).style("paint-order", "stroke").text(`${f(lo.v)} · ${d3.timeFormat("%d %b %Y")(lo.t)}`), half = lt.node().getComputedTextLength() / 2 + 2;
       lt.attr("x", Math.min(Math.max(x(lo.t), M.l + half), W() - M.r - half)); }
     const rule = s.append("line").attr("y1", top).attr("y2", bottom).attr("stroke", C.muted).attr("stroke-dasharray", "2 3").style("opacity", 0);
     const dot = s.append("circle").attr("r", 4).attr("fill", C.red).attr("stroke", "#fff").attr("stroke-width", 1).style("opacity", 0);

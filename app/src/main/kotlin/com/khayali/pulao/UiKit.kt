@@ -5,8 +5,6 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -35,37 +33,103 @@ object Privacy {
     const val BADGE = "🔒 Your portfolio stays on your phone · not advice"
     const val TITLE = "🔒 Your portfolio never leaves your phone"
     val POINTS = listOf(
-        "The internet is used for three optional things, each off until you choose it: the one-time AI model download (huggingface.co); Zerodha's official read-only Kite MCP, if you tap Connect Kite; and web lookups, if you switch Web on.",
+        "No Accessibility Service, no screen reading, and no floating overlays — installs cleanly on every Android phone.",
+        "The internet is used only for optional things you switch on: the one-time AI model download (huggingface.co); Zerodha's official read-only Kite MCP when you tap Connect Kite; and web lookups when you switch Web on.",
         "With Web on, only a company name or your search words go out — to DuckDuckGo for search and Yahoo Finance for prices. Amounts, quantities and identifiers are stripped from every query in code. Your holdings are never sent.",
         "The AI chat runs entirely on your phone (Gemma 4, on-device). Your questions and Kite's numbers are never uploaded to any AI service.",
-        "Reads Kite's screen only while Kite is open, and only to do the maths. All calculations run on this phone (edge, not cloud).",
-        "Stored on this phone only: your settings, the hold periods you type in, the current chat thread and the chat's memory notes. Private files, excluded from cloud backup and phone-to-phone transfer. New chat clears the thread; Memory → Erase clears the notes.",
-        "No login, no account, no analytics, no ads, no trackers.",
-        "Never taps Buy/Sell, never places orders. Only Kite's navigation tabs pass through.",
+        "Stored on this phone only: your settings, the hold periods you type in, your chat threads and memory notes. Private files, excluded from cloud backup and phone-to-phone transfer. New chat starts fresh; Memory → Erase clears the notes.",
+        "No login, no account, no analytics, no ads, no trackers. Read-only Kite access — never places, modifies, or cancels orders.",
         "Uninstall = everything gone.",
     )
 }
 
-/** Kite's dark theme, sampled from the app's own pixels (2026-11-16). */
+/**
+ * Khayali Pulao Executive Color System (60–30–10 color harmony):
+ *  - Dark ("Executive Slate"): deep cool ink-slate canvas, refined Steel-Blue accent, muted Mint-Emerald & Rose-Coral market semantics.
+ *  - Light ("Executive Paper"): gallery porcelain canvas, crisp white cards, Royal Blue accent, Pine-Emerald & Crimson semantics.
+ * Switched live via [apply] according to Dark / Light / System setting.
+ */
 object Pal {
-    const val BG = 0xFF17202A.toInt()        // list background
-    const val SURFACE = 0xFF1F2937.toInt()   // header / sheet cards
-    const val ELEV = 0xFF263241.toInt()      // raised controls
-    const val LINE = 0xFF324050.toInt()      // dividers, borders, summary card
-    const val TEXT = 0xFFFFFFFF.toInt()
-    const val MUTED = 0xFF9B9BAD.toInt()
-    const val DIM = 0xFF6E7883.toInt()
-    const val BLUE = 0xFF5282EB.toInt()      // Kite accent
-    const val GREEN = 0xFF67AD5B.toInt()
-    const val RED = 0xFFCF5B52.toInt()
-    const val SAFFRON = 0xFFFFB547.toInt()   // our pulao — used sparingly
-    const val VIOLET = 0xFF8E7CF0.toInt()
+    @JvmStatic var isLight: Boolean = false
+        private set
+
+    @JvmStatic var BG: Int = 0xFF090B10.toInt(); private set
+    @JvmStatic var SURFACE: Int = 0xFF11151E.toInt(); private set
+    @JvmStatic var ELEV: Int = 0xFF181E2B.toInt(); private set
+    @JvmStatic var LINE: Int = 0xFF232B3B.toInt(); private set
+    @JvmStatic var TEXT: Int = 0xFFF1F5F9.toInt(); private set
+    @JvmStatic var MUTED: Int = 0xFF94A3B8.toInt(); private set
+    @JvmStatic var DIM: Int = 0xFF64748B.toInt(); private set
+    /** Cohesive cool institutional accent (Steel-Blue dark / Royal Blue light) — harmonises cleanly with green & red P&L. */
+    @JvmStatic var BLUE: Int = 0xFF5B8DEF.toInt(); private set
+    /** Contrasting foreground ink over solid [BLUE] buttons, Send arrow, and Chat FAB. */
+    @JvmStatic var ON_ACCENT: Int = 0xFFFFFFFF.toInt(); private set
+    @JvmStatic var GREEN: Int = 0xFF2DC68D.toInt(); private set
+    @JvmStatic var RED: Int = 0xFFEB6B70.toInt(); private set
+    @JvmStatic var SAFFRON: Int = 0xFFD9A043.toInt(); private set
+    /** Analogous soft indigo accent for Task mode & secondary analytics. */
+    @JvmStatic var VIOLET: Int = 0xFF7C8CF8.toInt(); private set
+
+    // Adaptive surface helpers for composer, bubbles, menus & top chrome
+    val COMPOSER_BG get() = if (isLight) 0xF7FFFFFF.toInt() else 0xED131823.toInt()
+    val USER_BUBBLE get() = if (isLight) 0xFFE9EEF7.toInt() else 0xC4192030.toInt()
+    val CHROME_PILL get() = if (isLight) 0xEEFFFFFF.toInt() else 0xEC090B10.toInt()
+    val MENU_BG get() = if (isLight) 0xFFFFFFFF.toInt() else 0xFF141924.toInt()
+    val SEND_IDLE_BG get() = if (isLight) 0xFFE2E8F0.toInt() else 0xFF1F2636.toInt()
+    val SEND_IDLE_FG get() = if (isLight) 0xFF64748B.toInt() else 0xFF6B778F.toInt()
+    val STOP_BG get() = if (isLight) 0xFFEEF1F6.toInt() else 0xFF161C29.toInt()
+    val LIVE_CHAT_BG get() = if (isLight) 0xFF2563EB.toInt() else 0xFF2B4C8C.toInt()
+    val LIVE_TASK_BG get() = if (isLight) 0xFF4F46E5.toInt() else 0xFF393A85.toInt()
+    val dialogTheme get() = if (isLight) android.R.style.Theme_Material_Light_Dialog_Alert else android.R.style.Theme_Material_Dialog_Alert
+
+    fun apply(ctx: Context, modeOverride: String? = null) {
+        val mode = modeOverride ?: Prefs(ctx).themeMode
+        val light = when (mode.lowercase()) {
+            "light" -> true
+            "dark" -> false
+            else -> (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        setLight(light)
+    }
+
+    fun setLight(light: Boolean) {
+        isLight = light
+        if (light) {
+            BG = 0xFFF7F8FA.toInt()
+            SURFACE = 0xFFFFFFFF.toInt()
+            ELEV = 0xFFEEF1F6.toInt()
+            LINE = 0xFFDCE2EC.toInt()
+            TEXT = 0xFF0F172A.toInt()
+            MUTED = 0xFF475569.toInt()
+            DIM = 0xFF64748B.toInt()
+            BLUE = 0xFF2563EB.toInt()
+            ON_ACCENT = 0xFFFFFFFF.toInt()
+            GREEN = 0xFF158057.toInt()
+            RED = 0xFFCC3843.toInt()
+            SAFFRON = 0xFFB47B1E.toInt()
+            VIOLET = 0xFF4F46E5.toInt()
+        } else {
+            BG = 0xFF090B10.toInt()
+            SURFACE = 0xFF11151E.toInt()
+            ELEV = 0xFF181E2B.toInt()
+            LINE = 0xFF232B3B.toInt()
+            TEXT = 0xFFF1F5F9.toInt()
+            MUTED = 0xFF94A3B8.toInt()
+            DIM = 0xFF64748B.toInt()
+            BLUE = 0xFF5B8DEF.toInt()
+            ON_ACCENT = 0xFFFFFFFF.toInt()
+            GREEN = 0xFF2DC68D.toInt()
+            RED = 0xFFEB6B70.toInt()
+            SAFFRON = 0xFFD9A043.toInt()
+            VIOLET = 0xFF7C8CF8.toInt()
+        }
+    }
 
     fun alpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a * 255).toInt() shl 24)
     fun signed(v: Double) = if (v >= 0) GREEN else RED
 }
 
-/** Programmatic view kit so the overlay and the app share Kite's look. */
+/** Shared programmatic design system so every screen has cohesive depth, borders, and typography. */
 class Kit(val ctx: Context) {
     private val density = ctx.resources.displayMetrics.density
     fun dp(v: Number): Int = (v.toFloat() * density).toInt()
@@ -86,12 +150,19 @@ class Kit(val ctx: Context) {
 
     fun caps(s: String, color: Int = Pal.MUTED) = text(s.uppercase(), 11f, color, 500).apply { letterSpacing = 0.08f }
 
-    fun rounded(color: Int, radius: Float = 6f, stroke: Int? = null, strokeDp: Float = 1f) = GradientDrawable().apply {
+    fun rounded(color: Int, radius: Float = 12f, stroke: Int? = null, strokeDp: Float = 1f) = GradientDrawable().apply {
         setColor(color); cornerRadius = dpf(radius)
         if (stroke != null) setStroke(dp(strokeDp), stroke)
     }
 
-    fun press(bg: Drawable?, radius: Float = 6f) =
+    fun gradient(start: Int, end: Int, radius: Float = 18f, stroke: Int? = null, strokeDp: Float = 1f,
+                 orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TL_BR) =
+        GradientDrawable(orientation, intArrayOf(start, end)).apply {
+            cornerRadius = dpf(radius)
+            if (stroke != null) setStroke(dp(strokeDp), stroke)
+        }
+
+    fun press(bg: Drawable?, radius: Float = 12f) =
         RippleDrawable(ColorStateList.valueOf(Pal.alpha(Pal.BLUE, 0.22f)), bg, rounded(0xFFFFFFFF.toInt(), radius))
 
     fun lp(w: Int, h: Int = WRAP_CONTENT, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
@@ -117,8 +188,8 @@ class Kit(val ctx: Context) {
 
     fun styleChip(tv: TextView, selected: Boolean, color: Int = Pal.BLUE) {
         tv.background = press(
-            if (selected) rounded(Pal.alpha(color, 0.14f), 4f, color)
-            else rounded(Pal.BG, 4f, Pal.LINE), 4f,
+            if (selected) rounded(Pal.alpha(color, 0.16f), 10f, color)
+            else rounded(Pal.BG, 10f, Pal.LINE), 10f,
         )
         tv.setTextColor(if (selected) color else Pal.TEXT)
     }
@@ -194,8 +265,8 @@ class Kit(val ctx: Context) {
             fontFeatureSettings = "tnum"
             inputType = if (numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            background = rounded(Pal.BG, 4f, Pal.LINE)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Pal.BG, 12f, Pal.LINE)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             isSingleLine = true
             setSelectAllOnFocus(true)
             addTextChangedListener(object : TextWatcher {
@@ -206,14 +277,14 @@ class Kit(val ctx: Context) {
         }
 
     fun button(label: String, primary: Boolean, onClick: () -> Unit) =
-        text(label, 15f, if (primary) Pal.TEXT else Pal.BLUE, 500).apply {
+        text(label, 15f, if (primary) Pal.ON_ACCENT else Pal.BLUE, 600).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(13), dp(16), dp(13))
-            background = press(if (primary) rounded(Pal.BLUE, 6f) else rounded(Pal.BG, 6f, Pal.LINE), 6f)
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = press(if (primary) rounded(Pal.BLUE, 12f) else rounded(Pal.ELEV, 12f, Pal.LINE), 12f)
             setOnClickListener { onClick() }
         }
 
-    /** Borderless icon button, like Kite's header icons. */
+    /** Borderless icon button. */
     fun iconButton(label: String, size: Float = 20f, color: Int = Pal.MUTED, onClick: () -> Unit) =
         text(label, size, color, 400).apply {
             gravity = Gravity.CENTER
@@ -222,23 +293,23 @@ class Kit(val ctx: Context) {
             setOnClickListener { onClick() }
         }
 
-    /** Small tag like Kite's "SME" / "NSE" badges. */
-    fun tag(label: String, color: Int = Pal.BLUE) = text(label, 10f, color, 500).apply {
-        letterSpacing = 0.05f
-        background = rounded(Pal.alpha(color, 0.15f), 3f)
-        setPadding(dp(6), dp(3), dp(6), dp(3))
+    /** Small pill tag badge. */
+    fun tag(label: String, color: Int = Pal.BLUE) = text(label, 10.5f, color, 600).apply {
+        letterSpacing = 0.06f
+        background = rounded(Pal.alpha(color, 0.15f), 999f, Pal.alpha(color, 0.3f))
+        setPadding(dp(9), dp(4), dp(9), dp(4))
     }
 
-    /** Kite-style card. */
+    /** Elevated neutral card with subtle hairline border. */
     fun card(content: LinearLayout.() -> Unit): LinearLayout = column().apply {
-        background = rounded(Pal.SURFACE, 8f)
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = rounded(Pal.SURFACE, 20f, Pal.alpha(Pal.LINE, 0.7f))
+        setPadding(dp(18), dp(16), dp(18), dp(16))
         content()
     }
 
-    /** Settings section card with a muted title. */
+    /** Settings section card with a refined uppercase kicker. */
     fun section(title: String, content: LinearLayout.() -> Unit): LinearLayout = card {
-        addView(text(title, 13f, Pal.MUTED, 500))
+        addView(caps(title, Pal.MUTED))
         addView(space(10))
         content()
     }
@@ -292,36 +363,5 @@ class BarView(ctx: Context, private val k: Kit) : View(ctx) {
         p.alpha = if (picked) 255 else 190
         if (pct >= 0) c.drawRoundRect(mid, cy - h / 2, mid + len, cy + h / 2, r, r, p)
         else c.drawRoundRect(mid - len, cy - h / 2, mid, cy + h / 2, r, r, p)
-    }
-}
-
-/** Full-screen layer while the bubble is ON: dims Kite and outlines the tapped row in Kite blue. */
-class HighlightView(ctx: Context, private val k: Kit) : View(ctx) {
-    private var rect: RectF? = null
-    private val loc = IntArray(2)
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Pal.alpha(Pal.BLUE, 0.10f) }
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = k.dpf(1.5f); color = Pal.BLUE
-    }
-
-    init { setBackgroundColor(Pal.alpha(0xFF000000.toInt(), 0.28f)) }
-
-    fun highlight(r: Rect?) {
-        getLocationOnScreen(loc)
-        rect = r?.let {
-            RectF(
-                (it.left - loc[0]).toFloat(), (it.top - loc[1]).toFloat(),
-                (it.right - loc[0]).toFloat(), (it.bottom - loc[1]).toFloat(),
-            ).apply { inset(k.dpf(4), k.dpf(2)) }
-        }
-        invalidate()
-    }
-
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
-        rect?.let {
-            c.drawRoundRect(it, k.dpf(6), k.dpf(6), fill)
-            c.drawRoundRect(it, k.dpf(6), k.dpf(6), stroke)
-        }
     }
 }

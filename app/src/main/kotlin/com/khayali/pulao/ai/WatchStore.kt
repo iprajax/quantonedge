@@ -26,7 +26,7 @@ class WatchStore private constructor(ctx: Context) {
         private const val KEY = "watched"
         private val VALID = Regex("""[A-Z][A-Z0-9&\-]{0,19}""")
         /** Words that follow a command but are not symbols. */
-        private val NOT_STOCKS = setOf("NIFTY", "SENSEX", "BANKNIFTY", "WEEK", "TODAY", "TOMORROW", "MONTH", "BANK", "IT", "AUTO", "PHARMA", "FMCG", "METAL", "REALTY", "ENERGY", "MEDIA")
+        private val NOT_STOCKS = setOf("NSE", "BSE", "NIFTY", "SENSEX", "BANKNIFTY", "IPO", "GMP", "INDIA", "WEEK", "TODAY", "TOMORROW", "MONTH", "BANK", "IT", "AUTO", "PHARMA", "FMCG", "METAL", "REALTY", "ENERGY", "MEDIA", "MINE")
         /** Commands whose argument names one stock. */
         val STOCK_COMMANDS = setOf("chart", "price", "events", "flow", "quote", "shareholding", "mindmap", "scorecard", "ta", "rsi", "macd", "drawdown", "returns", "levels", "volatility", "insider", "announcements", "filings", "news", "results")
 

@@ -73,12 +73,20 @@ class ChatView(
     /** A holding @mentioned in the current message. */
     private var turnStock: Stock? = null
     private var lastPills: List<String> = emptyList()
+    /** The tap handler the remembered pills were shown with, so restoring them keeps ↻ re-runs, Resume and Try again working. */
+    private var lastPillTap: ((String) -> Unit)? = null
+    /** Every question in this chat as a page, so the pill strip can go Back and Forward like a browser. */
+    private val pages = PageStack<View>()
+    /** What the chat was looking at on a page, put back when the page is revisited. */
+    private class PageCtx(val entities: List<StockOntology.Entity>, val shown: ToolEvent?, val call: ToolEvent?, val question: String?)
     private var lastCall: ToolEvent? = null
     private val directTools by lazy { AppTools(host) }
     private val memoryStore = MemoryStore.get(ctx)
     private val web by lazy { WebClient.get(context) }
+    private val convo = ConversationContext()
     private val session = ChatSession(ctx.applicationContext, { prefs.personaName }, host, { prefs.tone }, scope,
-        webOn = { prefs.webOn }, memory = { q -> memoryStore.select(q) }, commands = { c -> runForModel(c) })
+        webOn = { prefs.webOn }, memory = { q -> memoryStore.select(q) }, commands = { c -> runForModel(c) },
+        workingMemory = { convo.promptNote() })
     private val persona get() = Persona.of(prefs.personaName)
 
     /** Where the chat is right now; the only source of truth for "busy". */
@@ -95,32 +103,59 @@ class ChatView(
     /** Memory bullets behind the previous answer, waiting to hear whether the user accepted it. */
     private var awaitingFeedback: Set<Int> = emptySet()
 
-    private val list = k.column().apply { setPadding(k.dp(16), k.dp(12), k.dp(16), k.dp(24)) }
+    data class VisualState(val inThread: Boolean, val loading: Boolean, val taskMode: Boolean)
+
+    /** Notifies the host activity when visual chrome changes (ambient aurora, top-bar pills, chat/task mode). */
+    var onVisualState: ((VisualState) -> Unit)? = null
+    /** Notifies the host activity when Kite/Web/Persona/Model status changes. */
+    var onChromeChanged: (() -> Unit)? = null
+
+    val kiteConnected get() = kite.connected
+    val kiteUserName get() = (kite.state.value as? KiteMcpClient.State.Connected)?.name
+    val isWebOn get() = prefs.webOn
+    val currentPersona get() = persona
+    val isTaskMode get() = taskMode
+
+    fun openKiteDialog() = onKitePill(kite.state.value)
+    fun toggleWebAccess() = onWebPill()
+    fun selectPersona(p: Persona) = choosePersona(p)
+    fun openToolsSheet() = tools()
+
+    private var taskMode = false
+    private var moreIdeasOpen = false
+    private var composerExpanded = false
+
+    private val list = k.column().apply { setPadding(k.dp(if (compact) 16 else 24), k.dp(if (compact) 10 else 16), k.dp(if (compact) 16 else 24), k.dp(28)) }
     private val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; isFillViewport = true; addView(list) }
     /** The list above the input while a /command is being typed: each match with its description, or the matched command's usage. */
-    private val suggestBox = k.column().apply { visibility = GONE; setPadding(k.dp(12), 0, k.dp(12), k.dp(4)) }
+    private val suggestBox = k.column().apply { visibility = GONE; setPadding(k.dp(14), 0, k.dp(14), k.dp(6)) }
     /** A scroll view that never grows taller than ~40% of the screen, so the chat stays visible above the list. */
     private val suggestScroll = object : ScrollView(ctx) {
         override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec((resources.displayMetrics.heightPixels * 0.4).toInt(), MeasureSpec.AT_MOST))
     }.apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; isFillViewport = false }
-    private val pillRow = k.row()
+    private val pillRow = k.row().apply { setPadding(k.dp(18), k.dp(4), k.dp(18), k.dp(10)) }
     private val pills = HorizontalScrollView(ctx).apply {
-        isHorizontalScrollBarEnabled = false; clipToPadding = false
-        setPadding(k.dp(16), k.dp(4), k.dp(16), k.dp(8)); addView(pillRow)
+        isHorizontalScrollBarEnabled = false
+        addView(pillRow)
     }
-    private val glow = GlowBorder(k, 32f)
+    private val modeRow = k.row(Gravity.CENTER).apply {
+        setPadding(k.dp(16), k.dp(2), k.dp(16), k.dp(14))
+    }
+    private val chatModeBtn = k.text("Chat", 14.5f, Pal.TEXT, 500)
+    private val taskModeBtn = k.text("Task", 14.5f, Pal.alpha(Pal.TEXT, 0.78f), 500)
+    private val composerCard by lazy { ComposerLayout(context, k) }
+    private val plusDot = View(ctx)
     private val input = EditText(ctx)
-    private val send = TextView(ctx)
-    private val inputBar = k.row()
-    private val micBtn by lazy { Icons.button(context, k, "mic", Pal.TEXT, "Dictate", 21, 42) { dictate() } }
+    private val send = ImageView(ctx)
+    private val micBtn by lazy { Icons.button(context, k, "mic", Pal.alpha(Pal.TEXT, 0.9f), "Dictate", 21, 44) { dictate() } }
     private val liveBtn by lazy {
-        Icons.button(context, k, "live", 0xFFFFFFFF.toInt(), "Talk (hands-free voice)", 20, 42) { startLive() }.apply {
-            background = k.press(k.rounded(Pal.alpha(Pal.BLUE, 0.85f), 999f), 999f) }
+        Icons.button(context, k, "live", 0xFFFFFFFF.toInt(), "Talk (hands-free voice)", 21, 44) { startLive() }.apply {
+            background = k.press(k.rounded(Pal.LIVE_CHAT_BG, 999f), 999f)
+        }
     }
     /** The input bar's wrapper and the chat column, so voice can swap its dock in for the bar. */
     private var inputWrap: View? = null
     private var chatCol: LinearLayout? = null
-    private var glowAnim: ValueAnimator? = null
     private var messageCount = 0
     private var shownState: String? = null
 
@@ -137,22 +172,51 @@ class ChatView(
             addView(kitePill); addView(webPill, k.lp(WRAP_CONTENT).apply { marginStart = k.dp(8) })
         }
     }
+    /** Floating circular scroll-to-bottom ↓ button (exact Gemini 4 Neon in-thread scroll affordance). */
+    private val scrollDownBtn by lazy {
+        ImageView(context).apply {
+            setImageResource(Icons.res("send"))
+            rotation = 180f
+            Icons.tint(this, Pal.TEXT)
+            val pad = k.dp(10); setPadding(pad, pad, pad, pad)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = k.press(k.rounded(Pal.MENU_BG, 999f, Pal.LINE, 1f), 999f)
+            elevation = k.dpf(6)
+            contentDescription = "Scroll to bottom"
+            visibility = GONE
+            alpha = 0f
+            setOnClickListener { scrollToEnd() }
+        }
+    }
 
     init {
-        background = android.graphics.drawable.LayerDrawable(arrayOf(
-            android.graphics.drawable.ColorDrawable(Pal.BG),
-            GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Pal.alpha(Pal.BLUE, 0.28f), Pal.alpha(Gem.VIOLET, 0.08f), 0x00000000)),
-        ))
+        if (compact) setBackgroundColor(Pal.BG)
         val col = k.column().also { chatCol = it }
-        col.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(kitePillRow) }, k.lp(MATCH_PARENT))
-        col.addView(scroll, k.lp(MATCH_PARENT, 0, 1f))
+        if (compact) {
+            col.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(kitePillRow) }, k.lp(MATCH_PARENT))
+        }
+        val scrollWrap = FrameLayout(ctx).apply {
+            addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(scrollDownBtn, FrameLayout.LayoutParams(k.dp(40), k.dp(40), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = k.dp(10)
+            })
+        }
+        scroll.viewTreeObserver.addOnScrollChangedListener { updateScrollDownButton() }
+        col.addView(scrollWrap, k.lp(MATCH_PARENT, 0, 1f))
         col.addView(suggestBox, k.lp(MATCH_PARENT))
         col.addView(pills, k.lp(MATCH_PARENT))
+        if (!compact) col.addView(buildModeToggle(), k.lp(MATCH_PARENT))
         col.addView(buildInputBar().also { inputWrap = it }, k.lp(MATCH_PARENT))
         addView(col, LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         refreshTickers()
+        StockOntology.init(ctx)
+        scope.launch(Dispatchers.IO) {
+            val pack = com.khayali.pulao.ai.data.MarketPack.get(ctx)
+            val names = runCatching { pack.names() }.getOrDefault(emptyMap())
+            val sectors = runCatching { pack.sectors()?.members }.getOrNull().orEmpty()
+            StockOntology.syncMarket(names, sectors, kite.knownSymbols, watch.symbols)
+        }
         restore()
         // the refresh schedule: due work runs now and every 15 minutes while the chat is open (evening data arrives by itself)
         scope.launch { while (true) { autoRefresh(); kotlinx.coroutines.delay(15 * 60_000L) } }
@@ -162,6 +226,51 @@ class ChatView(
         }
         scope.launch { kite.state.collect { onKiteState(it) } }
         mm.refresh()
+        emitVisualState()
+    }
+
+    fun currentVisualState() = VisualState(inThread = messageCount > 0, loading = phase.busy, taskMode = taskMode)
+
+    private fun emitVisualState() {
+        val inThread = messageCount > 0
+        if (!compact) modeRow.visibility = if (!inThread && live == null && suggestBox.visibility != VISIBLE) VISIBLE else GONE
+        updateInputButtons()
+        updateScrollDownButton()
+        onVisualState?.invoke(currentVisualState())
+    }
+
+    private fun updateScrollDownButton() {
+        val show = messageCount > 0 && !phase.busy && list.height > scroll.height + k.dp(200) &&
+            (list.height - (scroll.scrollY + scroll.height)) > k.dp(140)
+        if (show && scrollDownBtn.visibility != VISIBLE) {
+            scrollDownBtn.visibility = VISIBLE
+            scrollDownBtn.animate().alpha(1f).setDuration(180).start()
+        } else if (!show && scrollDownBtn.visibility == VISIBLE) {
+            scrollDownBtn.animate().alpha(0f).setDuration(150).withEndAction { scrollDownBtn.visibility = GONE }.start()
+        }
+    }
+
+    private fun buildModeToggle(): View {
+        fun style(btn: TextView, active: Boolean) {
+            btn.setPadding(k.dp(18), k.dp(7), k.dp(18), k.dp(7))
+            btn.setTextColor(if (active) Pal.TEXT else Pal.alpha(Pal.TEXT, 0.72f))
+            btn.background = if (active) k.press(k.rounded(Pal.ELEV, 999f, Pal.LINE, 1f), 999f) else k.press(null, 999f)
+        }
+        fun apply(task: Boolean) {
+            if (taskMode == task) return
+            taskMode = task; moreIdeasOpen = false
+            style(chatModeBtn, !task); style(taskModeBtn, task)
+            input.hint = hint()
+            liveBtn.background = k.press(k.rounded(if (task) Pal.LIVE_TASK_BG else Pal.LIVE_CHAT_BG, 999f), 999f)
+            if (messageCount == 0) { shownState = null; onState(mm.state.value, AiEngine.state.value) }
+            emitVisualState()
+        }
+        style(chatModeBtn, true); style(taskModeBtn, false)
+        chatModeBtn.setOnClickListener { apply(false) }
+        taskModeBtn.setOnClickListener { apply(true) }
+        modeRow.addView(chatModeBtn)
+        modeRow.addView(taskModeBtn, k.lp(WRAP_CONTENT).apply { marginStart = k.dp(8) })
+        return modeRow
     }
 
     // ------------------------------------------------------------ state machine
@@ -176,6 +285,7 @@ class ChatView(
 
     private fun hint() = when {
         phase == ChatFlow.Phase.NEEDS_MODEL -> "Type / for commands"
+        taskMode -> "Describe a task…"
         else -> "Ask Khayali Pulao"
     }
 
@@ -207,6 +317,8 @@ class ChatView(
 
     private fun onKiteState(s: KiteMcpClient.State) {
         renderKitePill(s)
+        updatePlusDot()
+        onChromeChanged?.invoke()
         val link = kite.link
         val changed = lastKiteLink != null && lastKiteLink != link
         lastKiteLink = link
@@ -241,6 +353,12 @@ class ChatView(
     private fun renderWebPill() {
         if (prefs.webOn) stylePill(webPill, "🌐  Web on", Pal.GREEN) { onWebPill() }
         else stylePill(webPill, "🌐  Web off", Pal.MUTED) { onWebPill() }
+        updatePlusDot()
+        onChromeChanged?.invoke()
+    }
+
+    private fun updatePlusDot() {
+        plusDot.visibility = if (prefs.webOn || kite.connected) VISIBLE else GONE
     }
 
     private fun dialog() = android.app.AlertDialog.Builder(context, android.R.style.Theme_Material_Dialog_Alert)
@@ -263,7 +381,7 @@ class ChatView(
         if (question != null) addUser(question)
         newBot().done((if (question != null) "**$question** needs web access.\n\n" else "") + WEB_EXPLAINER, null, null, chips = listOf(
             "Allow web access" to { setWeb(true) },
-            "Not now" to { pending = null; setPills(lastPills, remember = false) }))
+            "Not now" to { pending = null; restorePills() }))
         scrollToEnd()
     }
 
@@ -307,18 +425,41 @@ class ChatView(
 
     private fun resetThread() {
         turnJob?.cancel(); pillJobCancel()
-        session.reset(); messageCount = 0; shownState = null; pending = null
+        session.reset(); messageCount = 0; shownState = null; pending = null; moreIdeasOpen = false
         lastCall = null; lastShown = null; lastQuestion = null; awaitingFeedback = emptySet()
-        transcript.clear()
+        transcript.clear(); pages.clear()
         dispatch(ChatFlow.Ev.Reset)
         onState(mm.state.value, AiEngine.state.value)
+        emitVisualState()
     }
+
+    private fun ctxFile() = java.io.File(context.filesDir, "ctx_${library?.current ?: "default"}.json")
 
     /** A new chat; the one before stays in the drawer. */
     fun newChat() {
         val had = transcript.isNotEmpty()
+        activeEntities = emptyList()
+        convo.reset()
+        synchronized(toolCache) { toolCache.clear() }
         resetThread()
         library?.let { l -> if (had || l.meta(l.current) != null) l.startNew(); store = l.store() }
+        setPills(emptyList(), remember = false)
+    }
+
+    /** Clears the current chat's messages, saved transcript and working context cleanly. */
+    fun clearCurrentChat() {
+        val curId = library?.current
+        activeEntities = emptyList()
+        convo.reset()
+        synchronized(toolCache) { toolCache.clear() }
+        store?.clear()
+        runCatching { ctxFile().delete() }
+        if (curId != null && library != null) {
+            library.delete(curId)
+            library.startNew()
+            store = library.store()
+        }
+        resetThread()
         setPills(emptyList(), remember = false)
     }
 
@@ -328,6 +469,7 @@ class ChatView(
         if (id == l.current && transcript.isNotEmpty()) return
         resetThread()
         l.current = id; store = l.store(id)
+        convo.loadFrom(ctxFile())
         restore(); scrollToEnd()
     }
 
@@ -336,39 +478,123 @@ class ChatView(
         val l = library ?: return
         val open = id == l.current
         l.delete(id)
-        if (open) { resetThread(); l.startNew(); store = l.store() }
+        runCatching { java.io.File(context.filesDir, "ctx_$id.json").delete() }
+        if (open) { activeEntities = emptyList(); convo.reset(); resetThread(); l.startNew(); store = l.store() }
+    }
+
+    /** Runs a command or question triggered externally (e.g. from a Home quick-launch chip). */
+    /** A prompt from outside the chat (a launcher shortcut, a notification, adb). While the app is still starting up or
+     *  answering, submit() would drop it, so it waits for the chat to be idle (up to 30 s) instead of being lost. */
+    fun runCommand(text: String, waited: Int = 0) {
+        if (text.isBlank()) return
+        // a cold start can be busy loading the model and market data for a while; wait up to 3 minutes,
+        // and if it is still busy, leave the text in the box to send rather than dropping it
+        if (phase.busy && waited < 360) { postDelayed({ runCommand(text, waited + 1) }, 500); return }
+        if (phase.busy) { input.setText(text); input.setSelection(text.length); return }
+        submit(text)
+    }
+
+    /** Debug-only: runs the 200- or 1000-query live on-device evaluation harness via ADB intent and posts the scorecard. */
+    fun runDeviceEval(count: Int = 200, enableWebForEval: Boolean = false) {
+        if (!com.khayali.pulao.BuildConfig.DEBUG || phase.busy) return
+        val target = count.coerceIn(50, 1200)
+        val prevWeb = prefs.webOn
+        if (enableWebForEval && !prevWeb) { prefs.webOn = true; renderWebPill() }
+        synchronized(toolCache) { toolCache.clear() }
+        startThread(); setPills(emptyList()); addUser("🧪 $target-query live Bloomberg on-device evaluation")
+        val bot = newBot(); bot.status("Running $target live queries on this phone…"); scrollToEnd()
+        dispatch(ChatFlow.Ev.StartApp)
+        turnJob = scope.launch {
+            try {
+                // Ensure NSE market names are synced into StockOntology before query #1
+                withContext(Dispatchers.IO) {
+                    val pack = com.khayali.pulao.ai.data.MarketPack.get(context)
+                    val names = runCatching { pack.names() }.getOrDefault(emptyMap())
+                    val sectors = runCatching { pack.sectors()?.members }.getOrNull().orEmpty()
+                    StockOntology.syncMarket(names, sectors, kite.knownSymbols, watch.symbols)
+                }
+                val report = DeviceEvalRunner.run(context, ::env, { cmd -> runForModel(cmd) }, targetCount = target) { msg ->
+                    post { bot.status(msg) }
+                }
+                bot.done(report, null, null, question = "$target-query live evaluation")
+                finishTurn(); scrollToEnd()
+            } catch (c: CancellationException) {
+                withContext(NonCancellable) { bot.done("(evaluation stopped)", null, null); finishTurn(ChatFlow.Ev.Stopped) }
+            } finally {
+                if (enableWebForEval && prefs.webOn != prevWeb) { prefs.webOn = prevWeb; renderWebPill() }
+            }
+        }
+    }
+
+    /** Debug-only: runs every catalogued visual's command live and checks each one really draws (see [ArtifactAudit]). */
+    fun runArtifactAudit(filter: String) {
+        if (!com.khayali.pulao.BuildConfig.DEBUG || phase.busy) return
+        val prevWeb = prefs.webOn
+        if (!prevWeb) { prefs.webOn = true; renderWebPill() }
+        synchronized(toolCache) { toolCache.clear() }
+        startThread(); setPills(emptyList()); addUser("Visual audit · $filter")
+        val bot = newBot(); bot.status("Running every catalogued visual live on this phone…"); scrollToEnd()
+        dispatch(ChatFlow.Ev.StartApp)
+        turnJob = scope.launch {
+            try {
+                val report = ArtifactAudit.run(context, filter, { cmd -> runForModel(cmd, bypassCache = true) }, { ev -> ResultCards.drawn(context, k, ev.name, ev.resultJson) }) { msg -> post { bot.status(msg) } }
+                bot.done(report, null, null, question = "Visual audit · $filter")
+                finishTurn(); scrollToEnd()
+            } catch (c: CancellationException) {
+                withContext(NonCancellable) { bot.done("(audit stopped)", null, null); finishTurn(ChatFlow.Ev.Stopped) }
+            } finally {
+                if (prefs.webOn != prevWeb) { prefs.webOn = prevWeb; renderWebPill() }
+            }
+        }
     }
 
     /** The open chat's id, for the drawer's highlight. */
     val currentChat get() = library?.current
 
-    fun release() { live?.end(); turnJob?.cancel(); session.close(); glowAnim?.cancel(); scope.cancel() }
+    fun release() {
+        if (Tickers.onTap === onTickerTap) Tickers.onTap = null
+        if (Tickers.onEntityTap === onEntityTap) Tickers.onEntityTap = null
+        if (Actions.onRun === onActionRun) Actions.onRun = null
+        dictation?.cancel(); dictation = null
+        live?.end(); live = null
+        Speaker.stop()
+        backOff()
+        turnJob?.cancel(); pillJobCancel(); session.close()
+        VizView.destroyIn(list)
+        scope.cancel()
+    }
 
     // ================================================================ states
 
     private fun onState(m: ModelManager.State, e: AiEngine.State) {
+        onChromeChanged?.invoke()
         if (m !is ModelManager.State.Ready) {
             dispatch(ChatFlow.Ev.ModelMissing)
-            // Commands work without the model, so the input stays usable; an existing thread is never wiped.
-            if (messageCount == 0) showModelCard(m) else updateModelCard(m)
+            // Keep the calm neutral Gemini empty state when no model is downloaded yet unless actively downloading;
+            // tapping setup or downloading shows the live progress card.
+            if (messageCount == 0) {
+                if (m is ModelManager.State.Downloading || m is ModelManager.State.Verifying || m is ModelManager.State.Failed || m is ModelManager.State.NotEnoughSpace) showModelCard(m)
+                else showOnce("greeting:$taskMode:$moreIdeasOpen:nomodel") { greeting(null, modelMissing = true) }
+            } else updateModelCard(m)
             return
         }
         dispatch(ChatFlow.Ev.ModelReady)
         if (messageCount > 0) return
-        if (e is AiEngine.State.Failed) showOnce("failed") { greeting(error = e.message) }
-        else showOnce("greeting") { greeting(null) }
+        if (e is AiEngine.State.Failed) showOnce("failed:$taskMode") { greeting(error = e.message) }
+        else showOnce("greeting:$taskMode:$moreIdeasOpen") { greeting(null) }
     }
 
     private fun showOnce(key: String, build: () -> Unit) {
         if (shownState == key) return
         shownState = key
-        list.removeAllViews(); build()
+        VizView.destroyIn(list); list.removeAllViews(); build()
     }
 
     /** First message of a thread: clear the greeting / model card. */
     private fun startThread() {
-        if (messageCount == 0) { list.removeAllViews(); list.gravity = Gravity.NO_GRAVITY; shownState = "chat" }
+        if (messageCount == 0) { VizView.destroyIn(list); list.removeAllViews(); list.gravity = Gravity.NO_GRAVITY; shownState = "chat" }
         messageCount++
+        emitVisualState()
     }
 
     private fun newBot() = BotMessage().also { it.why = turnWhy; list.addView(it.root, k.lp(MATCH_PARENT).apply { topMargin = k.dp(14) }); it.appear() }
@@ -380,29 +606,39 @@ class ChatView(
 
     /** Bring back the saved thread, with its cards, exactly as it was. */
     private fun restore() {
+        convo.loadFrom(ctxFile())
+        activeEntities = convo.recentEntities.take(6)
         val saved = store?.load().orEmpty()
         if (saved.isEmpty()) return
-        list.removeAllViews()
+        VizView.destroyIn(list); list.removeAllViews()
         list.gravity = Gravity.NO_GRAVITY; shownState = "chat"
-        for (e in saved) {
+        for ((i, e) in saved.withIndex()) {
             messageCount++
-            addUser(e.question, animate = false)
+            // a plan's steps and its wrap-up are one page, under the question that started the plan
+            val before = saved.getOrNull(i - 1)
+            if (e.plan != null) { if (before?.plan != e.plan) addUser(e.plan, animate = false) }
+            else if (before?.plan != e.question) addUser(e.question, animate = false)
             val bot = BotMessage().also { list.addView(it.root, k.lp(MATCH_PARENT).apply { topMargin = k.dp(14) }) }
             val ev = if (e.tool != null && e.json != null) ToolEvent(e.tool, "", true, e.json) else null
             ev?.let { bot.card(it) }
-            bot.done(e.answer, null, null, question = e.question, restored = true)
+            bot.done(e.answer, null, null, question = e.question, restored = true, step = e.plan != null)
             session.record(e.question, e.answer, seenByModel = true)
             if (ev != null) { lastShown = ev; if (ev.name == "kite_account") rememberKite(if (e.json!!.contains("\"holdings\"")) "holdings" else "", e.json) }
             lastQuestion = e.question
+            if (e.plan == null) pages.latest?.let { p ->
+                val ents = (StockOntology.findInText(e.question, Tickers.known).map { it.entity } + (ev?.let { StockOntology.realizeFromTool(it.name, it.resultJson, e.question) } ?: emptyList())).distinctBy { it.id }.take(6)
+                p.context = PageCtx(ents, ev, null, e.question); p.about = ents.take(3).map { it.shortName }
+            }
         }
         transcript += saved
+        emitVisualState()
         post { showFollowUps(useModel = false); scroll.post { scroll.scrollTo(0, list.bottom) } }
     }
 
     /** One finished exchange: tell the session (so the model knows) and save it. */
-    private fun remember(question: String, answer: String, event: ToolEvent?, seenByModel: Boolean) {
+    private fun remember(question: String, answer: String, event: ToolEvent?, seenByModel: Boolean, plan: String? = null) {
         session.record(question, answer, seenByModel)
-        transcript += ChatStore.Entry(question, answer, event?.takeIf { it.ok }?.name, event?.takeIf { it.ok }?.resultJson)
+        transcript += ChatStore.Entry(question, answer, event?.takeIf { it.ok }?.name, event?.takeIf { it.ok }?.resultJson, plan)
         while (transcript.size > ChatStore.MAX) transcript.removeAt(0)
         store?.save(transcript)
         library?.let { l -> transcript.firstOrNull()?.let { l.touch(l.current, it.question, transcript.size) } }
@@ -410,70 +646,107 @@ class ChatView(
 
     // --------------------------------------------------------------- greeting
 
-    private fun greeting(error: String?) {
+    private fun greeting(error: String?, modelMissing: Boolean = false) {
         val s = stockProvider()
-        list.gravity = Gravity.CENTER
-        val spark = ImageView(context).apply { setImageResource(R.drawable.bubble_icon) }
-        list.addView(spark, k.lp(k.dp(if (compact) 44 else 56), k.dp(if (compact) 44 else 56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        spark.alpha = 0f; spark.scaleX = 0.6f; spark.scaleY = 0.6f
-        spark.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(500).setInterpolator(OvershootInterpolator(1.6f)).start()
-        val hi = FlowingGradientText(context).apply {
-            k.style(this, "What shall we cook today?", if (compact) 24f else 30f, Pal.TEXT, 300); gravity = Gravity.CENTER
+        list.gravity = Gravity.CENTER_HORIZONTAL
+        if (!compact) list.addView(View(context), k.lp(MATCH_PARENT, 0, 1.1f))
+
+        // Centered 4-point expressive sparkle (exact Gemini neutral zero-state)
+        val spark = GeminiSparkleView(context)
+        val sparkSize = k.dp(if (compact) 36 else 44)
+        list.addView(spark, k.lp(sparkSize, sparkSize).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        spark.alpha = 0f; spark.scaleX = 0.72f; spark.scaleY = 0.72f
+        spark.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(460).setInterpolator(DecelerateInterpolator(2f)).start()
+
+        val firstName = kiteUserName?.trim()?.substringBefore(' ')?.takeIf { it.length in 2..18 }
+        val headline = when {
+            s is Stock.Portfolio -> "Explore your portfolio"
+            s != null -> "Explore ${s.name}"
+            taskMode -> "Let's clear your plate"
+            firstName != null -> "Let's jump in, $firstName"
+            else -> "Let's jump in"
         }
-        list.addView(hi, k.lp(MATCH_PARENT).apply { topMargin = k.dp(16) })
-        val sub = when (s) {
-            null -> when {
-                kite.connected -> "Ask about your portfolio, any stock, or a what-if."
-                kite.link == ChatFlow.Kite.EXPIRED -> "Your Kite login expired overnight — reconnect to use your real portfolio."
-                else -> "Ask any what-if — or connect Kite to use your real portfolio."
-            }
-            is Stock.Portfolio -> "Ask anything about your portfolio."
-            else -> "Ask anything about ${s.name}."
+        val hi = k.text(headline, if (compact) 23f else 28f, Pal.TEXT, 400).apply {
+            gravity = Gravity.CENTER; setLineSpacing(0f, 1.18f)
         }
-        list.addView(k.text(sub, if (compact) 15f else 17f, Pal.MUTED, 400).apply {
-            gravity = Gravity.CENTER; setPadding(0, k.dp(6), 0, 0); setLineSpacing(0f, 1.25f)
-        }, k.lp(MATCH_PARENT))
-        if (error != null) list.addView(k.text("⚠️ $error", 13f, Pal.RED).apply { gravity = Gravity.CENTER; setPadding(0, k.dp(12), 0, 0) }, k.lp(MATCH_PARENT))
-        // Persona picker
-        val pr = k.row(Gravity.CENTER).apply { setPadding(0, k.dp(18), 0, 0) }
-        Persona.entries.forEachIndexed { i, p ->
-            val on = p == persona
-            pr.addView(k.text("${p.icon}  ${p.title}", 13f, if (on) Pal.BLUE else Pal.MUTED, 500).apply {
-                setPadding(k.dp(12), k.dp(8), k.dp(12), k.dp(8))
-                background = k.press(k.rounded(if (on) Pal.alpha(Pal.BLUE, 0.14f) else Pal.SURFACE, 999f, if (on) Pal.BLUE else Pal.LINE), 999f)
-                setOnClickListener { choosePersona(p) }
-            }, k.lp(WRAP_CONTENT).apply { if (i > 0) marginStart = k.dp(6) })
+        list.addView(hi, k.lp(MATCH_PARENT).apply { topMargin = k.dp(18) })
+
+        if (error != null) {
+            list.addView(k.text("⚠️ $error", 13f, Pal.RED).apply {
+                gravity = Gravity.CENTER; setPadding(k.dp(8), k.dp(10), k.dp(8), 0)
+            }, k.lp(MATCH_PARENT))
         }
-        list.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(pr) }, k.lp(WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        list.addView(k.text(persona.tagline, 12f, Pal.DIM).apply { gravity = Gravity.CENTER; setPadding(0, k.dp(6), 0, 0) }, k.lp(MATCH_PARENT))
-        // Task-driven starters: tap one and the chat plans and runs it
+
+        if (!compact) list.addView(View(context), k.lp(MATCH_PARENT, 0, 0.9f))
+
+        // Clean vertical 3-item monochrome-icon starter list (exact Gemini rhythm: 48dp rows, thin icons, "More ideas")
         if (s == null) {
-            val tasks = k.column().apply { setPadding(0, k.dp(18), 0, 0) }
-            (listOfNotNull(if (!setupDone()) Asks.Starter("⚡", "Set up everything in one tap — AI, market data, web", "/setup") else null) +
-                Asks.starters(kite.knownSymbols.map { it.uppercase() }, watch.symbols.map { it.uppercase() }, kite.connected)).take(6).forEach { t ->
-                tasks.addView(k.row().apply {
-                    setPadding(k.dp(14), k.dp(11), k.dp(14), k.dp(11))
-                    background = k.press(null, 12f)
-                    addView(k.text(t.icon, 18f, Pal.TEXT), k.lp(k.dp(34)))
-                    addView(k.text(t.text, 14.5f, Pal.TEXT).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, k.lp(0, WRAP_CONTENT, 1f))
-                    setOnClickListener { via = "starter"; runAction(t.run) }
+            val allIdeas: List<Triple<String, String, String>> = if (taskMode) {
+                listOf(
+                    Triple("sparkle", "Open live anomaly & signal tape (NSE + BSE)", "/tape"),
+                    Triple("search", "Scan high-delivery institutional accumulation", "/delivery"),
+                    Triple("check", "Audit my portfolio health score & red flags", "/healthscore"),
+                    Triple("refresh", "Sync all market history, ontology & data packs", "/sync"),
+                    Triple("pin", "Run 1,000-path Monte Carlo wealth simulation", "/montecarlo 10 25000"),
+                    Triple("edit", "Read live NSE & BSE corporate filings wire", "/bse"),
+                )
+            } else {
+                val base = Asks.starters(kite.knownSymbols.map { it.uppercase() }, watch.symbols.map { it.uppercase() }, kite.connected)
+                val icons = listOf("sparkle", "search", "edit", "refresh", "pin", "check")
+                base.take(6).mapIndexed { i, st -> Triple(icons[i % icons.size], st.text, st.run) }
+            }
+            val shown = if (moreIdeasOpen) allIdeas else allIdeas.take(3)
+            val rows = k.column().apply { setPadding(k.dp(12), k.dp(16), k.dp(12), k.dp(8)) }
+            val iconTint = Pal.alpha(Pal.TEXT, 0.82f)
+            for ((iconName, label, cmd) in shown) {
+                rows.addView(k.row().apply {
+                    background = k.press(null, 14f)
+                    setPadding(k.dp(8), k.dp(12), k.dp(8), k.dp(12))
+                    addView(ImageView(context).apply {
+                        setImageResource(Icons.res(iconName)); Icons.tint(this, iconTint)
+                    }, k.lp(k.dp(20), k.dp(20)).apply { marginEnd = k.dp(16) })
+                    addView(k.text(label, 16f, Pal.TEXT, 400).apply {
+                        maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.25f)
+                    }, k.lp(0, WRAP_CONTENT, 1f))
+                    setOnClickListener { via = "starter"; runAction(cmd) }
                 }, k.lp(MATCH_PARENT))
             }
-            list.addView(tasks, k.lp(MATCH_PARENT))
+            if (allIdeas.size > 3) {
+                rows.addView(k.row().apply {
+                    background = k.press(null, 14f)
+                    setPadding(k.dp(8), k.dp(11), k.dp(8), k.dp(11))
+                    addView(ImageView(context).apply {
+                        setImageResource(Icons.res("expand")); Icons.tint(this, Pal.MUTED)
+                        rotation = if (moreIdeasOpen) 180f else 0f
+                    }, k.lp(k.dp(20), k.dp(20)).apply { marginEnd = k.dp(16) })
+                    addView(k.text(if (moreIdeasOpen) "Fewer ideas" else "More ideas", 15.5f, Pal.MUTED, 400))
+                    setOnClickListener {
+                        moreIdeasOpen = !moreIdeasOpen
+                        shownState = null; onState(mm.state.value, AiEngine.state.value)
+                    }
+                }, k.lp(MATCH_PARENT))
+            }
+            if (modelMissing || !setupDone()) {
+                rows.addView(k.row().apply {
+                    background = k.press(k.rounded(Pal.SURFACE, 999f, Pal.LINE), 999f)
+                    setPadding(k.dp(14), k.dp(9), k.dp(14), k.dp(9))
+                    addView(k.text(if (modelMissing) "Download on-device AI (${DownloadText.bytes(ModelSpec.SIZE_BYTES)})" else "Complete 1-tap setup · market data & AI", 13f, Pal.BLUE, 500))
+                    setOnClickListener { via = "starter"; runAction("/setup") }
+                }, k.lp(WRAP_CONTENT).apply { topMargin = k.dp(12); marginStart = k.dp(8) })
+            }
+            list.addView(rows, k.lp(MATCH_PARENT))
         }
-        val mem = memoryStore.playbook.bullets.size
-        list.addView(k.text("🔒 ${ModelSpec.DISPLAY_NAME} · runs on your phone" + (if (memoryStore.enabled && mem > 0) " · 🧠 $mem remembered" else "") + "\n${Persona.DISCLAIMER}", 11f, Pal.DIM).apply {
-            gravity = Gravity.CENTER; setPadding(k.dp(8), k.dp(20), k.dp(8), 0); setLineSpacing(0f, 1.3f)
-        }, k.lp(MATCH_PARENT))
-        for ((n, v) in listOf(hi, list.getChildAt(list.childCount - 2), list.getChildAt(list.childCount - 1)).withIndex()) {
-            v.alpha = 0f; v.translationY = k.dpf(12)
-            v.animate().alpha(1f).translationY(0f).setStartDelay(150L + n * 90L).setDuration(420).setInterpolator(DecelerateInterpolator(2f)).start()
-        }
+        hi.alpha = 0f; hi.translationY = k.dpf(10)
+        hi.animate().alpha(1f).translationY(0f).setStartDelay(100L).setDuration(380).setInterpolator(DecelerateInterpolator(2f)).start()
         setPills(if (s == null) emptyList() else suggestions(s).map { (icon, label) -> "$icon  $label" })
     }
 
     private fun choosePersona(p: Persona) {
-        val apply = { prefs.personaName = p.name; prefs.disclaimerSeen = true; session.invalidate(); shownState = null; onState(mm.state.value, AiEngine.state.value) }
+        val apply = {
+            prefs.personaName = p.name; prefs.disclaimerSeen = true; session.invalidate()
+            onChromeChanged?.invoke()
+            if (messageCount == 0) { shownState = null; onState(mm.state.value, AiEngine.state.value) }
+        }
         if (p != Persona.ANALYST && !prefs.disclaimerSeen) android.app.AlertDialog.Builder(context, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("${p.icon}  ${p.title}").setMessage(p.tagline + "\n\n" + Persona.DISCLAIMER + "\n\nIt will never tell you to buy, sell or hold a security.")
             .setNegativeButton("Cancel", null).setPositiveButton("I understand") { _, _ -> apply() }.show()
@@ -602,21 +875,17 @@ class ChatView(
     // ------------------------------------------------------------- input bar
 
     private fun buildInputBar(): View {
-        inputBar.apply {
-            background = glow
-            setPadding(k.dp(20), k.dp(8), k.dp(8), k.dp(8))
-            minimumHeight = k.dp(62)
-        }
+        composerCard.background = k.rounded(Pal.COMPOSER_BG, 36f, if (Pal.isLight) Pal.LINE else null, 1f)
         input.apply {
-            k.style(this, "", 16f, Pal.TEXT, 400)
-            hint = "Ask Khayali Pulao"; setHintTextColor(Pal.DIM)
+            k.style(this, "", 17f, Pal.TEXT, 400)
+            hint = hint(); setHintTextColor(Pal.MUTED)
             background = null; maxLines = 5
+            setPadding(k.dp(6), k.dp(6), k.dp(6), k.dp(6))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, id, ev ->
                 if (id == EditorInfo.IME_ACTION_SEND || (ev?.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)) { submit(text.toString()); true } else false
             }
-            setOnFocusChangeListener { _, f -> if (!phase.busy) glow.glow = if (f) 0.35f else 0f }
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -624,46 +893,181 @@ class ChatView(
             })
         }
         send.apply {
-            gravity = Gravity.CENTER; textSize = 18f; setTextColor(0xFFFFFFFF.toInt())
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Pal.BLUE) }
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = k.dp(11); setPadding(pad, pad, pad, pad)
             setOnClickListener { if (phase.canStop) stopGenerating() else submit(input.text.toString()) }
         }
         setSendIcon(false)
-        inputBar.setPadding(k.dp(6), k.dp(8), k.dp(8), k.dp(8))
-        // + : the tools — web, Kite, commands, setup
-        inputBar.addView(Icons.button(context, k, "add", Pal.TEXT, "Tools", 22, 42) { tools() }, k.lp(k.dp(42), k.dp(42)))
-        inputBar.addView(input, k.lp(0, WRAP_CONTENT, 1f))
-        // dictation: speak into the box (on the phone), then send — and Live: hands-free voice
-        inputBar.addView(micBtn, k.lp(k.dp(42), k.dp(42)))
-        inputBar.addView(liveBtn, k.lp(k.dp(42), k.dp(42)).apply { marginStart = k.dp(2) })
-        inputBar.addView(send, k.lp(k.dp(44), k.dp(44)).apply { marginStart = k.dp(4) })
+
+        // + tools button with Gemini-style tiny cobalt dot when Web or Kite is active
+        val plusWrap = FrameLayout(context).apply {
+            addView(Icons.button(context, k, "add", Pal.TEXT, "Tools", 22, 44) { tools() }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            plusDot.background = k.rounded(Pal.BLUE, 999f)
+            addView(plusDot, FrameLayout.LayoutParams(k.dp(7), k.dp(7), Gravity.TOP or Gravity.END).apply {
+                topMargin = k.dp(9); marginEnd = k.dp(8)
+            })
+        }
+
+        // Single-parent morphing layout: never detaches EditText (IME stays 100% glitch-free)
+        composerCard.bind(plusWrap, input, micBtn, liveBtn, send)
+        updatePlusDot()
         updateInputButtons()
-        val wrap = FrameLayout(context).apply { setPadding(k.dp(12), k.dp(2), k.dp(12), k.dp(12)) }
-        wrap.addView(inputBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val wrap = FrameLayout(context).apply { setPadding(k.dp(18), k.dp(2), k.dp(18), k.dp(14)) }
+        wrap.addView(composerCard, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         return wrap
     }
 
-
-    /** Empty box: mic + Live. Something typed (or a reply running): send / stop takes Live's place. */
+    /**
+     * Morphs cleanly between Gemini's 1-row floating capsule (idle/generating) and 2-row rounded card
+     * (typing: full-width input on top, + / mic / cobalt ↑ Send on bottom) without ever detaching EditText.
+     */
     private fun updateInputButtons() {
         val typed = input.text.isNotBlank()
-        val showSend = typed || phase.busy
+        val busy = phase.busy
+        val inThread = messageCount > 0
+        val wantExpand = typed && !busy
+        if (wantExpand != composerExpanded) {
+            composerExpanded = wantExpand
+            android.transition.TransitionManager.beginDelayedTransition(composerCard, android.transition.ChangeBounds().apply { duration = 160 })
+            composerCard.background = k.rounded(Pal.COMPOSER_BG, if (wantExpand) 28f else 36f, if (Pal.isLight) Pal.LINE else null, 1f)
+            composerCard.expanded = wantExpand
+            input.setPadding(
+                k.dp(if (wantExpand) 10 else 6),
+                k.dp(if (wantExpand) 4 else 6),
+                k.dp(if (wantExpand) 10 else 6),
+                k.dp(if (wantExpand) 10 else 6),
+            )
+        }
+        // Exact Gemini 4 Neon composer right-slot behavior:
+        //  - Home zero-state & empty: blue/violet Live Voice circle
+        //  - Inside thread & empty: muted grey circular ↑ arrow (turns vibrant cobalt ↑ as soon as you type)
+        //  - Generating: dark ringed circular stop button (□)
+        val showSend = typed || busy || inThread
         send.visibility = if (showSend) VISIBLE else GONE
         liveBtn.visibility = if (showSend) GONE else VISIBLE
+        micBtn.visibility = if (busy) GONE else VISIBLE
+        if (!busy) applySendVisual(enabled = typed)
+        composerCard.requestLayout()
     }
 
-    /** + : the tools, in one sheet, each with what it does. */
+    private fun applySendVisual(enabled: Boolean) {
+        send.setImageResource(Icons.res("send"))
+        send.contentDescription = "Send"
+        if (enabled) {
+            Icons.tint(send, Pal.ON_ACCENT)
+            send.background = k.press(k.rounded(Pal.BLUE, 999f), 999f)
+        } else {
+            Icons.tint(send, Pal.SEND_IDLE_FG)
+            send.background = k.rounded(Pal.SEND_IDLE_BG, 999f)
+        }
+    }
+
+    /**
+     * Custom single-parent ViewGroup for the Gemini composer: keeps EditText attached to the same parent
+     * across 1-row capsule <-> 2-row card morphs so Gboard/Samsung Keyboard composing never resets.
+     */
+    private class ComposerLayout(ctx: Context, private val k: Kit) : android.view.ViewGroup(ctx) {
+        private lateinit var plus: View
+        private lateinit var inputView: View
+        private lateinit var mic: View
+        private lateinit var live: View
+        private lateinit var send: View
+        var expanded = false
+            set(v) { if (field != v) { field = v; requestLayout() } }
+
+        fun bind(plusV: View, fieldV: View, micV: View, liveV: View, sendV: View) {
+            plus = plusV; inputView = fieldV; mic = micV; live = liveV; send = sendV
+            val btn = k.dp(44)
+            addView(plus, LayoutParams(btn, btn))
+            addView(inputView, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(mic, LayoutParams(btn, btn))
+            addView(live, LayoutParams(btn, btn))
+            addView(send, LayoutParams(btn, btn))
+        }
+
+        override fun onMeasure(wSpec: Int, hSpec: Int) {
+            val w = MeasureSpec.getSize(wSpec)
+            val btn = k.dp(44)
+            val btnSpec = MeasureSpec.makeMeasureSpec(btn, MeasureSpec.EXACTLY)
+            plus.measure(btnSpec, btnSpec)
+            if (mic.visibility != GONE) mic.measure(btnSpec, btnSpec)
+            if (live.visibility != GONE) live.measure(btnSpec, btnSpec)
+            if (send.visibility != GONE) send.measure(btnSpec, btnSpec)
+
+            val gap = k.dp(4)
+            val padH = k.dp(if (expanded) 12 else 10)
+            val padTop = k.dp(if (expanded) 12 else 8)
+            val padBot = k.dp(if (expanded) 10 else 8)
+
+            if (expanded) {
+                val fieldW = (w - padH * 2).coerceAtLeast(0)
+                inputView.measure(MeasureSpec.makeMeasureSpec(fieldW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val totalH = padTop + inputView.measuredHeight + k.dp(4) + btn + padBot
+                setMeasuredDimension(w, totalH)
+            } else {
+                var rightW = 0
+                if (mic.visibility != GONE) rightW += btn
+                if (live.visibility != GONE) rightW += (if (rightW > 0) gap else 0) + btn
+                if (send.visibility != GONE) rightW += (if (rightW > 0) gap else 0) + btn
+                val fieldW = (w - padH * 2 - btn - gap - rightW - gap).coerceAtLeast(0)
+                inputView.measure(MeasureSpec.makeMeasureSpec(fieldW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val rowH = maxOf(btn, inputView.measuredHeight)
+                setMeasuredDimension(w, padTop + rowH + padBot)
+            }
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val w = r - l; val h = b - t
+            val btn = k.dp(44); val gap = k.dp(4)
+            val padH = k.dp(if (expanded) 12 else 10)
+            val padTop = k.dp(if (expanded) 12 else 8)
+            val padBot = k.dp(if (expanded) 10 else 8)
+
+            if (expanded) {
+                val fh = inputView.measuredHeight
+                inputView.layout(padH, padTop, padH + inputView.measuredWidth, padTop + fh)
+                val rowTop = h - padBot - btn
+                plus.layout(padH, rowTop, padH + btn, rowTop + btn)
+                var rx = w - padH
+                if (send.visibility != GONE) { send.layout(rx - btn, rowTop, rx, rowTop + btn); rx -= btn + gap }
+                if (live.visibility != GONE) { live.layout(rx - btn, rowTop, rx, rowTop + btn); rx -= btn + gap }
+                if (mic.visibility != GONE) { mic.layout(rx - btn, rowTop, rx, rowTop + btn) }
+            } else {
+                val rowCy = padTop + (h - padTop - padBot) / 2
+                val btnTop = rowCy - btn / 2
+                plus.layout(padH, btnTop, padH + btn, btnTop + btn)
+                var rx = w - padH
+                if (send.visibility != GONE) { send.layout(rx - btn, btnTop, rx, btnTop + btn); rx -= btn + gap }
+                if (live.visibility != GONE) { live.layout(rx - btn, btnTop, rx, btnTop + btn); rx -= btn + gap }
+                if (mic.visibility != GONE) { mic.layout(rx - btn, btnTop, rx, btnTop + btn); rx -= btn + gap }
+                val fl = padH + btn + gap
+                val fh = inputView.measuredHeight
+                val ft = rowCy - fh / 2
+                inputView.layout(fl, ft, fl + inputView.measuredWidth, ft + fh)
+            }
+        }
+    }
+
+    /** + : Gemini Material 3 Expressive tools sheet (top 3 quick-action tiles + monochrome icon list). */
     private fun tools() {
-        Sheet.show(context, k, "Tools", listOf(
-            Sheet.Item("🌐", "Web", "News, filings, prices and search. Only the lookup leaves your phone.", if (prefs.webOn) "On" else "Off") { onWebPill() },
-            Sheet.Item("🔗", "Kite", "Your holdings and positions, read-only.", if (kite.connected) "Connected" else "Connect") { onKitePill(kite.state.value) },
-            Sheet.Item("🎙", "Talk hands-free", "Speak; answers come in the chat and are read aloud.") { startLive() },
-            Sheet.Item("🗣", "Voice", voiceLine(), NeuralVoice.voice(context)?.name?.takeIf { com.khayali.pulao.ai.data.VoicePack.ready(context) } ?: if (com.khayali.pulao.ai.data.VoicePack.ready(context)) "Phone" else null) { voiceSheet() },
-            Sheet.Item("/", "Commands", "${com.khayali.pulao.ai.term.Terminal.FEATURES.size}+ exact tools: pulse, why, find, alerts, sectors…") { showHelp() },
-            Sheet.Item("@", "Ask about a holding", "Type @ and pick one of your stocks.") { input.append("@"); input.requestFocus() },
-            Sheet.Item("🔔", "Price alerts", "Checked on the phone after each close.") { submit("/alert") },
-            Sheet.Item("✨", "Setup", "Model, data, Kite and web — ready in one go.") { showSetup() },
-        ))
+        Sheet.show(
+            ctx = context,
+            k = k,
+            title = null,
+            tiles = listOf(
+                Sheet.Tile("link", if (kite.connected) "Kite on" else "Kite", active = kite.connected) { onKitePill(kite.state.value) },
+                Sheet.Tile("search", if (prefs.webOn) "Web on" else "Web", active = prefs.webOn) { onWebPill() },
+                Sheet.Tile("live", "Live voice", active = live != null) { startLive() },
+            ),
+            items = listOf(
+                Sheet.Item("", "Desk commands & Bloomberg keys", "${com.khayali.pulao.ai.term.Terminal.FEATURES.size}+ market, F&O & portfolio tools (DES, GP, FA, OMON…)", iconName = "terminal") { showHelp() },
+                Sheet.Item("", "Ask about a holding", "Type @ to pick one of your Kite stocks", iconName = "chart") { input.append("@"); input.requestFocus() },
+                Sheet.Item("", "Price alerts", "Checked on this phone after each close", iconName = "pin") { submit("/alert") },
+                Sheet.Item("", "Voice reader", voiceLine(), NeuralVoice.voice(context)?.name?.takeIf { com.khayali.pulao.ai.data.VoicePack.ready(context) }, iconName = "volume") { voiceSheet() },
+                Sheet.Item("", "Models & data", "On-device Gemma 4, 3-year NSE pack & knowledge bank", iconName = "layers") { showSetup() },
+            ),
+        )
     }
 
     // ---------------------------------------------------------------- voice
@@ -729,40 +1133,146 @@ class ChatView(
     }
 
     private fun setSendIcon(busy: Boolean) {
-        send.text = if (busy) "■" else "↑"
-        send.contentDescription = if (busy) "Stop" else "Send"
-        send.animate().scaleX(0.8f).scaleY(0.8f).setDuration(80).withEndAction {
-            send.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(OvershootInterpolator(3f)).start()
+        if (busy) {
+            send.setImageResource(Icons.res("stop"))
+            Icons.tint(send, Pal.TEXT)
+            send.background = k.press(k.rounded(Pal.STOP_BG, 999f, Pal.LINE, 1f), 999f)
+            send.contentDescription = "Stop"
+        } else {
+            applySendVisual(enabled = input.text.isNotBlank())
+        }
+        send.animate().scaleX(0.84f).scaleY(0.84f).setDuration(75).withEndAction {
+            send.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(OvershootInterpolator(2.2f)).start()
         }.start()
     }
 
     private fun setWorking(on: Boolean) {
         setSendIcon(on); updateInputButtons()
-        glowAnim?.cancel()
-        if (on) {
-            glow.glow = 1f
-            glowAnim = ValueAnimator.ofFloat(0f, 360f).apply {
-                duration = 1800; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-                addUpdateListener { glow.angle = it.animatedValue as Float }; start()
+        emitVisualState()
+    }
+
+    private fun setPills(items: List<String>, remember: Boolean = true, onTap: ((String) -> Unit)? = null) {
+        if (remember) {
+            lastPills = items; lastPillTap = onTap
+            val page = pages.latest
+            if (items.isNotEmpty() && page != null) {
+                page.pills = items; page.tap = onTap
+                page.context = PageCtx(activeEntities, lastShown, lastCall, lastQuestion); page.about = activeEntities.take(3).map { it.shortName }
+                // suggestions that arrive late for the newest page don't pull you off the page you went back to
+                if (!pages.navigating) drawStrip()
+                return
             }
-        } else {
-            ValueAnimator.ofFloat(glow.glow, if (input.hasFocus()) 0.35f else 0f).apply {
-                duration = 400; addUpdateListener { glow.glow = it.animatedValue as Float }; start()
+        }
+        drawPills(items.map { it to pillStyle(it) }) { s -> if (onTap == null) via = "pill:${pillLabel(s)}"; (onTap ?: { x -> submit(x.replace(Regex("^\\S+\\s{2}"), "")) })(s) }
+    }
+
+    /** After a transient strip (typing hints, a cancelled prompt): back to the page being shown. */
+    private fun restorePills() {
+        val page = pages.current
+        if (page == null) { drawPills(lastPills.map { it to pillStyle(it) }) { s -> (lastPillTap ?: { x -> submit(x.replace(Regex("^\\S+\\s{2}"), "")) })(s) }; return }
+        if (page.pills.isEmpty() && page === pages.latest) { page.pills = lastPills; page.tap = lastPillTap }
+        drawStrip()
+    }
+
+    private fun pillLabel(s: String): String {
+        val raw = Labels.of(s)
+        return if (s.startsWith("▶ ") || s.startsWith("↩ ")) raw else raw.replace(Regex("""^[^\p{L}\p{N}₹$€£@#/+(\[]+\s*"""), "").ifBlank { raw }.trim()
+    }
+    private fun pillStyle(s: String) = if (s.startsWith("▶ ") || s.startsWith("↩ ")) "resume" else ""
+
+    /**
+     * The strip for the page under the cursor: Back (named after the page it returns to), Forward and Latest while an
+     * earlier page is being revisited, that page's own suggestions, and the list of pages.
+     */
+    private fun drawStrip() {
+        val page = pages.current ?: return drawPills(emptyList()) { }
+        val tap = page.tap
+        val items = pages.strip()
+        drawPills(items.map { it ->
+            when (it) {
+                is PageStack.Item.Back -> "‹  ${it.title}" to "nav"
+                is PageStack.Item.Forward -> "${it.title}  ›" to "nav"
+                PageStack.Item.Latest -> "Latest  ⇥" to "nav"
+                is PageStack.Item.Pill -> it.text to pillStyle(it.text)
+                is PageStack.Item.History -> (if (it.at != null) "☰  ${it.at} of ${it.count}" else "☰  ${it.count}") to "nav"
+            }
+        }, onLong = { i -> if (items[i] is PageStack.Item.Back || items[i] is PageStack.Item.History) { pageHistory(); true } else false }) { s ->
+            when (val it = items.firstOrNull { x -> when (x) {
+                is PageStack.Item.Back -> s == "‹  ${x.title}"; is PageStack.Item.Forward -> s == "${x.title}  ›"; PageStack.Item.Latest -> s == "Latest  ⇥"
+                is PageStack.Item.Pill -> s == x.text; is PageStack.Item.History -> s.startsWith("☰  ") } }) {
+                is PageStack.Item.Back -> showPage(pages.back())
+                is PageStack.Item.Forward -> showPage(pages.forward())
+                PageStack.Item.Latest -> showPage(pages.toLatest())
+                is PageStack.Item.History -> pageHistory()
+                is PageStack.Item.Pill -> { if (tap == null) via = "pill:${pillLabel(s)}"; (tap ?: { x -> submit(x.replace(Regex("^\\S+\\s{2}"), "")) })(s) }
+                null -> Unit
             }
         }
     }
 
-    private fun setPills(items: List<String>, remember: Boolean = true, onTap: ((String) -> Unit)? = null) {
-        if (remember) lastPills = items
+    /** Goes to a page: its place in the thread, its suggestions, and its subject as the working context again. */
+    private fun showPage(page: PageStack.Page<View>?) {
+        page ?: return
+        if (phase.busy) return
+        (page.context as? PageCtx)?.let { c ->
+            lastShown = c.shown; lastCall = c.call; lastQuestion = c.question
+            if (c.entities.isNotEmpty()) { activeEntities = c.entities; convo.recordTurn(c.question.orEmpty(), c.entities, c.shown?.name); convo.saveTo(ctxFile()) }
+        }
+        if (page.pills.isEmpty()) {
+            val c = page.context as? PageCtx
+            val asked = Labels.clean(page.question).lowercase()
+            page.pills = ContextPills.build(ContextPills.Ctx(kiteConnected = kite.connected, symbols = kite.knownSymbols, lastTool = c?.shown?.name, lastJson = c?.shown?.resultJson,
+                lastQuestion = page.question, webOn = prefs.webOn, goal = null, entities = c?.entities.orEmpty(), lastAnswer = ""))
+                .filter { Labels.clean(it).lowercase() != asked }.take(6)
+            page.tap = null
+        }
+        drawStrip()
+        val anchor = page.anchor
+        if (page === pages.latest || anchor == null) { scrollToEnd(); return }
+        scroll.post { scroll.smoothScrollTo(0, (anchor.top + list.top - k.dp(10)).coerceAtLeast(0)) }
+        anchor.animate().cancel(); anchor.alpha = 0.35f
+        anchor.animate().alpha(1f).setStartDelay(180).setDuration(520).start()
+    }
+
+    /** The chat's pages, newest first, to jump straight to one. */
+    private fun pageHistory() {
+        val cur = pages.current
+        Sheet.show(context, k, "This chat · ${pages.size} pages", pages.pages.asReversed().take(40).map { p ->
+            Sheet.Item("", p.title, (p.about + listOfNotNull(p.question.takeIf { it.startsWith("/") })).joinToString(" · "),
+                trailing = if (p === cur) "Here" else null, iconName = if (p.question.startsWith("/")) "terminal" else "search") { showPage(pages.jump(p.id)) }
+        })
+    }
+
+    /** [items]: text → style ("" suggestion, "resume" a paused plan, "nav" Back / Forward / pages). */
+    private fun drawPills(items: List<Pair<String, String>>, onLong: (Int) -> Boolean = { false }, onTap: (String) -> Unit) {
         pillRow.removeAllViews()
+        // the strip takes height from the thread when it appears: keep the end of the answer in view
+        val appearing = items.isNotEmpty() && pills.visibility != VISIBLE && scroll.scrollY + scroll.height >= list.bottom - k.dp(48)
         pills.visibility = if (items.isEmpty()) GONE else VISIBLE
-        items.forEachIndexed { i, s ->
-            val p = k.chip(Labels.of(s)) { if (onTap == null) via = "pill:" + Labels.of(s); (onTap ?: { x -> submit(x.replace(Regex("^\\S+\\s{2}"), "")) })(s) }.apply {
-                background = k.press(k.rounded(Pal.BG, 999f, Pal.LINE), 999f); setPadding(k.dp(14), k.dp(9), k.dp(14), k.dp(9))
-                alpha = 0f; translationX = k.dpf(24)
+        if (appearing) scrollToEnd()
+        pills.scrollTo(0, 0)
+        items.forEachIndexed { i, (s, style) ->
+            val label = if (style == "nav") s else pillLabel(s)
+            // Sleek, compact Khayali Pulao capsule pills styled in the app's own brand palette
+            val bg = when (style) {
+                "resume" -> k.rounded(Pal.alpha(Pal.BLUE, 0.14f), 999f, Pal.alpha(Pal.BLUE, 0.55f), 1f)
+                "nav" -> k.rounded(Pal.alpha(Pal.BLUE, 0.07f), 999f, Pal.alpha(Pal.BLUE, 0.38f), 1f)
+                else -> k.rounded(Pal.ELEV, 999f, Pal.LINE, 1f)
             }
-            pillRow.addView(p, k.lp(WRAP_CONTENT).apply { if (i > 0) marginStart = k.dp(8) })
-            p.animate().alpha(1f).translationX(0f).setStartDelay(i * 60L).setDuration(300).setInterpolator(DecelerateInterpolator()).start()
+            val v = k.text(label, 13f, if (style.isEmpty()) Pal.TEXT else Pal.BLUE, if (style.isEmpty()) 500 else 600).apply {
+                maxLines = 1
+                maxWidth = k.dp(if (style == "nav") 190 else 230)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                background = k.press(bg, 999f)
+                setPadding(k.dp(if (style == "nav") 12 else 14), k.dp(8), k.dp(if (style == "nav") 12 else 14), k.dp(8))
+                setOnClickListener { onTap(s) }
+                setOnLongClickListener { onLong(i).also { if (it) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) } }
+                if (style == "nav") contentDescription = when { s.startsWith("‹") -> "Back to ${s.drop(3)}"; s.endsWith("›") -> "Forward to ${s.dropLast(3)}"; s.startsWith("☰") -> "Pages in this chat"; else -> "Latest page" }
+            }
+            v.alpha = 0f; v.translationX = k.dpf(14)
+            pillRow.addView(v, k.lp(WRAP_CONTENT).apply { if (i > 0) marginStart = k.dp(8) })
+            v.animate().alpha(1f).translationX(0f).setStartDelay(i * 35L).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
         }
     }
 
@@ -802,7 +1312,7 @@ class ChatView(
                 showSuggestions(emptyList())
                 // plain words: suggest the next questions worth asking, each running one exact command
                 val asks = if (t.isBlank()) emptyList() else Asks.suggest(t, readyArtifacts() + listOfNotNull(if (kite.connected) "kite" else null, if (prefs.webOn) "web" else null))
-                if (asks.isEmpty()) setPills(lastPills, remember = false)
+                if (asks.isEmpty()) restorePills()
                 else setPills(asks.map { it.text }, remember = false) { pick -> asks.firstOrNull { it.text == pick }?.let { input.setText(""); submit(it.command) } }
             }
         }
@@ -843,13 +1353,14 @@ class ChatView(
             if (i > 0) card.addView(View(context).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.5f)) }, k.lp(MATCH_PARENT, 1))
             card.addView(row(c), k.lp(MATCH_PARENT))
         }
-        if (cmds.isEmpty() && usageOf == null && sections.isEmpty()) { suggestBox.visibility = GONE; return }
+        if (cmds.isEmpty() && usageOf == null && sections.isEmpty()) { suggestBox.visibility = GONE; emitVisualState(); return }
         if (cmds.size > 1) card.addView(k.text("${cmds.size} matching commands", 11f, Pal.DIM).apply { setPadding(k.dp(14), k.dp(6), k.dp(14), k.dp(4)) })
         suggestScroll.addView(card, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        suggestScroll.background = k.rounded(Pal.SURFACE, 14f, Pal.LINE)
+        suggestScroll.background = k.rounded(Pal.SURFACE, 18f, Pal.LINE)
         suggestBox.addView(suggestScroll, k.lp(MATCH_PARENT))
         suggestScroll.scrollTo(0, 0)
         suggestBox.visibility = VISIBLE
+        emitVisualState()
     }
 
     fun showHelp() {
@@ -897,6 +1408,7 @@ class ChatView(
     private fun submit(raw: String) {
         if (phase.busy) return
         val text = raw.trim()
+        if (text.isNotEmpty()) { hideKeyboard(); input.clearFocus() }
         if (live != null && text.isNotEmpty()) {
             // voice is open: whatever was asked (said, or a pill tapped) is answered in the chat and read aloud
             voiceAwaiting = true; lastDoneText = ""; live?.thinking(text)
@@ -904,12 +1416,36 @@ class ChatView(
             post { if (voiceAwaiting && !phase.busy) { voiceAwaiting = false; live?.answer(lastDoneText.ifBlank { "I've put that in the chat for you." }) } }
         }
         showSuggestions(emptyList())
-        WatchStore.symbolsIn(text).forEach { watch.add(it) }
-        val routed = ChatFlow.route(text, env())
-        turnWhy = Methods.why(text, routed, via); via = null
+        // Human-like working memory: resolve mid-flow resume ("continue", "back to Atomberg", "where were we?")
+        // and pronouns/elliptical follow-ups ("its GMP?", "what about its peers?", "chart it 1y", "compare them").
+        val resolved = convo.resolveInput(text)
+        turnPinnedFocus = if (resolved.keepFocus) resolved.referencedEntities.firstOrNull() else null
+        when (val ra = resolved.resumeAction) {
+            is ConversationContext.ResumeAction.ContinuePlan -> {
+                input.setText("")
+                resumeSuspendedPlan(ra.plan, text)
+                return
+            }
+            is ConversationContext.ResumeAction.ReturnToTopic -> {
+                input.setText("")
+                returnToTopic(ra.frame, ra.entity, text)
+                return
+            }
+            is ConversationContext.ResumeAction.Recap -> {
+                input.setText("")
+                say(text, ra.markdown)
+                setPills(ra.pills, remember = true) { submit(it) }
+                return
+            }
+            null -> Unit
+        }
+        val effective = resolved.resolvedText
+        WatchStore.symbolsIn(effective).forEach { watch.add(it) }
+        val routed = ChatFlow.route(effective, env())
+        turnWhy = Methods.why(effective, routed, via) + (resolved.note?.let { " ($it)" } ?: ""); via = null
         when (val a = routed) {
             ChatFlow.Action.Ignore -> return
-            ChatFlow.Action.Clear -> { input.setText(""); newChat() }
+            ChatFlow.Action.Clear -> { input.setText(""); clearCurrentChat() }
             ChatFlow.Action.Setup -> { input.setText(""); showSetup() }
             ChatFlow.Action.Help -> { input.setText(""); showHelp() }
             is ChatFlow.Action.Unknown -> { input.setText(""); showHelp() }
@@ -941,7 +1477,7 @@ class ChatView(
                 if (a.id == "alert" && a.arg.isNotBlank()) askNotifications()
                 if (a.id == "data") { if (a.arg.trim().startsWith("knowledge", true)) watchKnowledge() else watchDownload() } }
             is ChatFlow.Action.NeedArtifact -> { input.setText(""); offerArtifact(a.artifact, a.pending) }
-            is ChatFlow.Action.Plan -> { input.setText(""); runPlan(a.plan, text) }
+            is ChatFlow.Action.Plan -> { input.setText(""); runPlan(a.plan, effective) }
             ChatFlow.Action.ForgetAll -> {
                 input.setText("")
                 dialog().setTitle("Erase memory?").setMessage("Deletes everything the chat has remembered about you and the lessons it learned. This can't be undone.")
@@ -957,24 +1493,37 @@ class ChatView(
         }
     }
 
-    /** /memory — what the chat remembers, shown in the thread itself; the full editor is one tap away. */
+    /** /memory — what the chat remembers (preferences + realized stock/company ontology), shown in the thread itself. */
     private fun showMemory(question: String) {
         val notes = memoryStore.playbook.bullets
-        val body = if (notes.isEmpty()) "Nothing remembered yet. Tell me something about your goals, or add a note with **/remember**, for example */remember I invest for 10+ years*."
+        val learned = StockOntology.realized().take(12)
+        val ontBlock = if (learned.isEmpty()) "" else "\n\n### Remembered Stocks & Companies (${learned.size})\n" +
+            learned.joinToString("\n") { e ->
+                val tag = buildList { add(e.type.label); e.sector?.let { add(it) }; if (e.holding) add("Holding") }.joinToString(" · ")
+                val detail = if (e.note.isNotBlank()) " — ${e.note.take(90)}" else ""
+                "- **${e.name}** ($tag)$detail"
+            }
+        val body = (if (notes.isEmpty()) "### Preferences\nNothing remembered yet. Tell me something about your goals, or add a note with **/remember**, for example */remember I invest for 10+ years*."
             else Ace.Section.entries.mapNotNull { sec ->
                 notes.filter { it.section == sec }.sortedByDescending { it.score }.takeIf { it.isNotEmpty() }
-                    ?.let { rows -> "**${sec.title}**\n" + rows.joinToString("\n") { "- ${it.text}" } }
-            }.joinToString("\n\n") + (if (!memoryStore.enabled) "\n\n> Memory is switched off, so these notes are not being used." else "") +
-                "\n\nAdd a note with **/remember …**. Notes stay on this phone."
+                    ?.let { rows -> "### ${sec.title}\n" + rows.joinToString("\n") { "- ${it.text}" } }
+            }.joinToString("\n\n") + (if (!memoryStore.enabled) "\n\n> Memory is switched off, so these notes are not being used." else "")) +
+            ontBlock + "\n\n### Privacy\nAdd a note with **/remember …**. Tap any company or stock to explore. Everything stays on this phone."
         say(question, body, listOf("Edit memory" to { openMemory() }))
     }
 
     /** /compact, and automatically when the model's context is nearly full. */
     private fun compactNow(question: String?) {
+        val folded = session.peekTurns()
         val summary = session.compact()
-        if (question == null) { if (summary != null) notice("Earlier messages were summarised to keep the model fast. Nothing was deleted from this screen."); return }
+        val learned = if (summary != null && memoryStore.enabled) {
+            val facts = folded.flatMap { Ace.reflectRules(it.user) }.distinctBy { it.text }
+            if (facts.isNotEmpty()) memoryStore.learn(facts) else 0
+        } else 0
+        val savedNote = if (learned > 0) " Saved $learned thing${if (learned > 1) "s" else ""} to memory." else ""
+        if (question == null) { if (summary != null) notice("Earlier messages were summarised to keep the model fast.$savedNote Nothing was deleted from this screen."); return }
         say(question, if (summary == null) "Nothing to compact yet — the chat is still short."
-            else "Compacted. The model now carries this summary instead of the full thread (your messages stay on screen):\n\n$summary")
+            else "Compacted.$savedNote The model now carries this summary instead of the full thread (your messages stay on screen):\n\n$summary")
     }
 
     /** A quiet centred line in the thread, for things the app did on its own. */
@@ -1007,16 +1556,22 @@ class ChatView(
                 val out = try { work() } catch (c: CancellationException) { throw c }
                     catch (t: Throwable) { Outcome("⚠️ " + Net.friendly(t, "the service"), chips = listOf("Try again" to { submit(label) })) }
                 out.event?.let { e ->
+                    if (e.ok) {
+                        val learned = StockOntology.realizeFromTool(e.name, e.resultJson, label)
+                        rememberEntities(label, out.text, learned)
+                    } else {
+                        rememberEntities(label, out.text, emptyList())
+                    }
                     bot.tool(e); lastShown = e
                     lastCall = e.takeIf { it.ok && FollowUps.from(it.name, it.argsJson).isNotEmpty() }
-                }
+                } ?: rememberEntities(label, out.text, emptyList())
                 bot.done(out.text, null, null, question = label, chips = out.chips)
                 lastQuestion = label
                 if (out.event?.ok == true) remember(label, out.text, out.event, seenByModel = false)
                 finishTurn()
                 showFollowUps(useModel = false); scrollToEnd()
             } catch (c: CancellationException) {
-                withContext(NonCancellable) { bot.done("(stopped)", null, null); finishTurn(ChatFlow.Ev.Stopped); setPills(lastPills, remember = false) }
+                withContext(NonCancellable) { bot.done("(stopped)", null, null); finishTurn(ChatFlow.Ev.Stopped); restorePills() }
             }
         }
     }
@@ -1046,10 +1601,12 @@ class ChatView(
     private suspend fun chartOutcome(symbol: String, period: String?, source: ChatFlow.Source, label: String): Outcome {
         val t0 = System.nanoTime()
         val args = """{"symbol":"$symbol","period":"${period ?: "6m"}"}"""
-        var json = if (source == ChatFlow.Source.KITE) kite.history(symbol, period) else web.quote(symbol, period)
-        var tool = if (source == ChatFlow.Source.KITE) "kite_chart" else "web_quote"
+        val isIndex = symbol.uppercase() in setOf("NIFTY", "NIFTY50", "SENSEX", "BANKNIFTY", "^NSEI", "^BSESN", "^NSEBANK")
+        val effectiveSource = if (isIndex && prefs.webOn) ChatFlow.Source.WEB else source
+        var json = if (effectiveSource == ChatFlow.Source.KITE) kite.history(symbol, period) else web.quote(symbol, period)
+        var tool = if (effectiveSource == ChatFlow.Source.KITE) "kite_chart" else "web_quote"
         // Kite can't chart everything (indices, unlisted symbols): try the web feed when it's allowed.
-        if (!ToolJson.ok(json) && source == ChatFlow.Source.KITE && prefs.webOn && !json.contains("\"expired\":true")) {
+        if (!ToolJson.ok(json) && effectiveSource == ChatFlow.Source.KITE && prefs.webOn && !json.contains("\"expired\":true")) {
             web.quote(symbol, period).takeIf { ToolJson.ok(it) }?.let { json = it; tool = "web_quote" }
         }
         if (!ToolJson.ok(json)) return failure(json, label)
@@ -1220,12 +1777,18 @@ class ChatView(
         }
     }
 
-    /** Symbols the tap targets recognise: market history, Kite holdings, the watch list. */
+    private val onTickerTap: (String) -> Unit = { sym -> symbolMenu(sym) }
+    private val onEntityTap: (StockOntology.Entity) -> Unit = { entity -> entityMenu(entity) }
+    private val onActionRun: (String) -> Unit = { c -> runAction(c) }
+
+    /** Symbols the tap targets recognise: market history, Kite holdings, the watch list, and [StockOntology]. */
     private fun refreshTickers() {
         // the snapshot header is a few KB, so this is quick enough to run before the thread renders
-        Tickers.known = com.khayali.pulao.ai.data.MarketPack.get(context).symbols() + kite.knownSymbols.map { it.uppercase() } + watch.symbols.map { it.uppercase() }
-        Tickers.onTap = { sym -> symbolMenu(sym) }
-        Actions.onRun = { c -> runAction(c) }
+        val known = com.khayali.pulao.ai.data.MarketPack.get(context).symbols() + kite.knownSymbols.map { it.uppercase() } + watch.symbols.map { it.uppercase() }
+        Tickers.known = known
+        Tickers.onTap = onTickerTap
+        Tickers.onEntityTap = onEntityTap
+        Actions.onRun = onActionRun
     }
 
     /** A tapped action anywhere in the chat: a command, a fix, or a sentence to finish in the box. */
@@ -1249,15 +1812,28 @@ class ChatView(
 
     /** Tap or long-press a ticker anywhere in the chat: its actions fan out on a wheel around the finger. */
     private fun symbolMenu(sym: String) {
+        val resolved = StockOntology.resolve(sym)
+        if (resolved != null) { entityMenu(resolved); return }
         if (wheel != null) return
         val items = TickerWheel.items(sym, prefs.webOn, "market" in readyArtifacts())
-        val w = TickerWheel(context, k, sym, items, touchX, touchY, onPick = { c ->
+        openWheel(sym, "Stock", items, "ticker:$sym")
+    }
+
+    /** Tap any typed entity (STOCK, IPO, COMPANY, SECTOR, INDEX) anywhere in a reply or card. */
+    private fun entityMenu(entity: StockOntology.Entity) {
+        if (wheel != null) return
+        val items = TickerWheel.itemsFor(entity, prefs.webOn, "market" in readyArtifacts())
+        val label = entity.symbol ?: entity.shortName
+        openWheel(label, entity.type.label, items, "entity:${entity.type.name}:${entity.id}")
+    }
+
+    private fun openWheel(centerLabel: String, badge: String?, items: List<Triple<String, String, String>>, viaTag: String) {
+        val w = TickerWheel(context, k, centerLabel, items, touchX, touchY, onPick = { c ->
             if (c.startsWith("ask:")) { input.setText(c.removePrefix("ask:")); input.setSelection(input.text.length); input.requestFocus() }
-            else { via = "ticker:$sym"; submit(c) }
-        }, onClose = { wheel?.let { removeView(it) }; wheel = null; blurBehind(false) })
+            else { via = viaTag; submit(c) }
+        }, onClose = { wheel?.let { removeView(it) }; wheel = null; blurBehind(false) }, badge = badge)
         wheel = w
         blurBehind(true)
-        // the keyboard would cover the lower half of the ring
         context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
         addView(w, LayoutParams(MATCH_PARENT, MATCH_PARENT)); w.open()
     }
@@ -1267,18 +1843,6 @@ class ChatView(
         if (android.os.Build.VERSION.SDK_INT < 31) return
         for (i in 0 until childCount) { val v = getChildAt(i); if (v !is TickerWheel)
             v.setRenderEffect(if (on) android.graphics.RenderEffect.createBlurEffect(k.dpf(10), k.dpf(10), android.graphics.Shader.TileMode.CLAMP) else null) }
-    }
-
-    /** The old list menu, kept for accessibility services that prefer a plain list. */
-    @Suppress("unused") private fun symbolList(sym: String) {
-        val items = Tickers.menu(sym, prefs.webOn, "market" in readyArtifacts())
-        android.app.AlertDialog.Builder(context, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(sym)
-            .setItems(items.map { it.first }.toTypedArray()) { _, i ->
-                val c = items[i].second
-                if (c.startsWith("ask:")) { input.setText(c.removePrefix("ask:")); input.setSelection(input.text.length); input.requestFocus() }
-                else { via = "ticker:$sym"; submit(c) }
-            }.show()
     }
 
     // ---------------------------------------------------------------- setup agent
@@ -1410,12 +1974,12 @@ class ChatView(
         context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
         val v = LiveVoice(context, k, ask = { text -> voiceAsk(text) }, onInterrupt = { voiceAwaiting = false }, onClose = {
             live?.let { chatCol?.removeView(it) }; live = null; voiceAwaiting = false
-            inputWrap?.visibility = VISIBLE; backOff()
+            inputWrap?.visibility = VISIBLE; backOff(); emitVisualState()
         })
         v.bias = { (kiteHoldings().map { it.name } + watch.symbols).distinct() }
         live = v
         // the dock takes the input bar's place; the conversation stays on screen above it
-        inputWrap?.visibility = GONE
+        inputWrap?.visibility = GONE; modeRow.visibility = GONE
         chatCol?.addView(v, k.lp(MATCH_PARENT)); v.open(); backOn(); scrollToEnd()
     }
 
@@ -1445,8 +2009,8 @@ class ChatView(
         (context as? android.app.Activity)?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(cb); backCb = null
     }
 
-    /** The app went to the background: voice pauses (the microphone closes) until you're back. */
-    fun onPause() { live?.hold() }
+    /** The app went to the background: voice and dictation pause (the microphone closes) until you're back. */
+    fun onPause() { live?.hold(); dictation?.cancel() }
 
     /** Alerts notify after each close; Android 13+ asks once, the first time an alert is set. */
     private fun askNotifications() {
@@ -1475,11 +2039,49 @@ class ChatView(
         else -> null
     }
 
+    /** Returns smoothly to a previously active entity/topic after a mid-flow tangent. */
+    private fun returnToTopic(frame: ConversationContext.TopicFrame, entity: StockOntology.Entity, display: String) {
+        activeEntities = listOf(entity)
+        convo.recordTurn(display, listOf(entity), frame.lastCommand)
+        convo.saveTo(ctxFile())
+        val peers = StockOntology.peersOf(entity, 4)
+        val body = buildString {
+            append("### Back to ${entity.name}\n")
+            append("**${entity.type.label}**")
+            entity.sector?.let { append(" · $it") }
+            append("\n\n### Key Context\n")
+            if (entity.note.isNotBlank()) append("- **Latest remembered:** ${entity.note}\n")
+            if (peers.isNotEmpty()) append("- **Listed peers:** ${peers.joinToString(", ")}\n")
+            append("- Pick any next step below, or tap **${entity.shortName}** for all actions.")
+        }
+        say(display, body)
+        val pills = ContextPills.entityPills(entity, prefs.webOn)
+        setPills(pills, remember = true) { submit(it) }
+    }
+
+    /** Resumes remaining unfinished steps of a paused/interrupted multi-step plan without repeating done steps. */
+    private fun resumeSuspendedPlan(sp: ConversationContext.SuspendedPlan, display: String) {
+        convo.clearSuspendedPlan()
+        sp.entityId?.let { StockOntology.resolve(it) }?.let { ent ->
+            activeEntities = (listOf(ent) + activeEntities.filter { it.id != ent.id }).take(6)
+            convo.recordTurn(sp.originalQuestion, listOf(ent))
+        }
+        convo.saveTo(ctxFile())
+        val plan = Planner.Plan("Resuming: ${sp.goal}", sp.remainingSteps)
+        runPlan(plan, display, priorRan = sp.ranCommands, priorDone = sp.completedSummaries)
+    }
+
     /**
      * Runs a plan as one turn: a plan card whose steps tick off as they run, each step's own card as it lands,
-     * then a wrap-up of what it shows and what to do next. Steps that can't run say why and offer the fix.
+     * then a wrap-up of what it shows and what to do next. If cancelled mid-way, remaining steps are suspended
+     * in [convo] so saying "continue" or tapping Resume picks up right where it stopped.
      */
-    private fun runPlan(plan: Planner.Plan, label: String) {
+    private fun runPlan(
+        plan: Planner.Plan,
+        label: String,
+        priorRan: Set<String> = emptySet(),
+        priorDone: List<Pair<String, String>> = emptyList(),
+    ) {
         startThread(); setPills(emptyList()); addUser(label)
         pillJobCancel()
         dispatch(ChatFlow.Ev.StartApp)
@@ -1498,44 +2100,102 @@ class ChatView(
         list.addView(card, k.lp(MATCH_PARENT).apply { topMargin = k.dp(14) }); scrollToEnd()
         fun mark(i: Int, s: String, c: Int) { marks[i].text = s; marks[i].setTextColor(c) }
         turnJob = scope.launch {
-            val results = mutableListOf<String>(); val done = mutableListOf<Planner.Done>(); val ran = mutableSetOf<String>()
+            val results = mutableListOf<String>()
+            val done = mutableListOf<Planner.Done>()
+            val ran = priorRan.toMutableSet()
+            val completedPairs = priorDone.toMutableList()
+            var nextIndex = 0
             try {
+                val planEntities = mutableListOf<StockOntology.Entity>()
                 for ((i, st) in plan.steps.withIndex()) {
-                    unmet(st.needs)?.let { (why, _) -> mark(i, "–", Pal.DIM); done += Planner.Done(st, null, null, why); continue }
+                    nextIndex = i
+                    unmet(st.needs)?.let { (why, _) -> mark(i, "–", Pal.DIM); done += Planner.Done(st, null, null, why); nextIndex = i + 1; continue }
                     val cmd = Planner.resolve(st.command, results)
-                    if (cmd == null) { mark(i, "–", Pal.DIM); done += Planner.Done(st, null, null, "nothing to look up"); continue }
+                    if (cmd == null) { mark(i, "–", Pal.DIM); done += Planner.Done(st, null, null, "nothing to look up"); nextIndex = i + 1; continue }
                     mark(i, "◔", Pal.BLUE)
                     val e = runForModel(cmd)
                     if (e.ok) {
                         mark(i, "✓", Pal.GREEN); results += e.resultJson; ran += cmd
+                        planEntities += StockOntology.realizeFromTool(e.name, e.resultJson, label)
+                        val sum = ToolJson.summary(e.resultJson).orEmpty()
+                        completedPairs += st.title to sum
                         val bot = newBot(); bot.why = "Step ${i + 1} of ${plan.steps.size} in the plan “${plan.goal}”: ${st.title.replaceFirstChar { it.lowercase() }} — it ran $cmd." +
                             (if (cmd != st.command) " (${st.command} filled in from what earlier steps found.)" else "")
-                        bot.tool(e); bot.done(ToolJson.summary(e.resultJson).orEmpty(), null, null, question = cmd)
-                        remember(cmd, ToolJson.summary(e.resultJson).orEmpty(), e, seenByModel = false)
-                        done += Planner.Done(st, cmd, ToolJson.summary(e.resultJson).orEmpty(), null)
+                        bot.tool(e); bot.done(sum, null, null, question = cmd, step = true)
+                        remember(cmd, sum, e, seenByModel = false, plan = label)
+                        done += Planner.Done(st, cmd, sum, null)
+                    } else if (st.optional) {
+                        mark(i, "–", Pal.DIM); done += Planner.Done(st, cmd, null, ToolJson.error(e.resultJson) ?: "not available")
                     } else {
                         mark(i, "⚠", Pal.SAFFRON); done += Planner.Done(st, cmd, null, ToolJson.error(e.resultJson) ?: "didn't work")
                     }
+                    nextIndex = i + 1
                     scrollToEnd()
                 }
-                val next = Planner.next(results, ran)
-                // next steps and fixes are action links inside the wrap-up itself
-                val wrap = newBot(); wrap.why = "The plan's wrap-up: one line from each step's own summary, steps that couldn't run with their fix, and next steps taken from the cards' suggestions."
-                wrap.done(Planner.wrapUp(plan, done, next), null, null, question = label)
-                remember(label, Planner.wrapUp(plan, done, next), null, seenByModel = false)
+                convo.clearSuspendedPlan()
+                val wrapText = Planner.wrapUp(plan, done, Planner.next(results, ran))
+                rememberEntities(label, wrapText, planEntities)
+                val next = (Planner.next(results, ran) + activeEntities.take(2).flatMap { ContextPills.entityPills(it, prefs.webOn) })
+                    .filter { it.trim().lowercase() !in ran.map { r -> r.trim().lowercase() } }.distinct().take(6)
+                val wrapCard = Planner.wrapUpCard(plan, done, results, next)
+                val wrapEv = ToolEvent("term_plan_verdict", "Executive decision summary", true, wrapCard)
+                val wrap = newBot(); wrap.why = "Executive decision card synthesized from the completed live desk modules above."
+                wrap.tool(wrapEv)
+                wrap.done(wrapText, null, null, question = label)
+                remember(label, wrapText, wrapEv, seenByModel = false)
                 lastQuestion = label
                 finishTurn()
-                setPills(next); scrollToEnd()
+                setPills((convo.resumePills(activeEntities.firstOrNull()?.id).filter { it.startsWith("▶ ") } + next.take(5)).distinct().take(6)); scrollToEnd()
             } catch (c: CancellationException) {
-                withContext(NonCancellable) { finishTurn(ChatFlow.Ev.Stopped); setPills(lastPills, remember = false) }
+                withContext(NonCancellable) {
+                    val remaining = plan.steps.drop(nextIndex)
+                    val primary = StockOntology.findInText(label).firstOrNull()?.entity
+                    if (remaining.isNotEmpty()) {
+                        convo.suspendPlan(plan, label, primary?.id, remaining, completedPairs, ran)
+                        primary?.let { convo.recordTurn(label, listOf(it)) }
+                        convo.saveTo(ctxFile())
+                        notice("⏸ Paused “${plan.goal}” with ${remaining.size} step${if (remaining.size > 1) "s" else ""} left — say “continue” or tap Resume anytime.")
+                    }
+                    finishTurn(ChatFlow.Ev.Stopped)
+                    val resume = convo.resumePills()
+                    setPills((resume + lastPills).distinct().take(6), remember = false) { pill ->
+                        if (pill.startsWith("▶ Resume")) submit("continue")
+                        else if (pill.startsWith("↩ Back to ")) submit("back to ${pill.removePrefix("↩ Back to ")}")
+                        else (lastPillTap ?: { x: String -> submit(x.replace(Regex("^\\S+\\s{2}"), "")) })(pill)
+                    }
+                }
             }
         }
     }
 
     /** A terminal feature: fetch, build its card, show it. Same turn life cycle as every other app-only command. */
     private fun runTerm(id: String, arg: String, label: String) {
-        val feature = com.khayali.pulao.ai.term.Terminal.find(id) ?: return showHelp()
-        appTurn(label, "${feature.help.substringBefore(':').substringBefore(" — ").take(40)}…") { termOutcome(id, arg, label) }
+        if (com.khayali.pulao.ai.term.Terminal.find(id) == null) return showHelp()
+        val status = when (id) {
+            "tape" -> when (arg.lowercase()) {
+                "deals" -> "Scanning bulk, block & delivery flows…"
+                "filings" -> "Reading live NSE & BSE filings…"
+                "folio" -> "Checking signals on your holdings…"
+                else -> "Scanning live market anomalies & signals…"
+            }
+            "deepcompare" -> "Comparing valuation, 5Y CAGR & risk…"
+            "delivery" -> "Reading NSE delivery archive…"
+            "bse" -> "Fetching live NSE & BSE filings…"
+            "amfi" -> "Reading AMFI daily NAV dump…"
+            "sync" -> "Checking & syncing all local data…"
+            "dcf" -> "Running 2-stage DCF & Reverse-DCF…"
+            "fscore" -> "Scoring 9-point quality & momentum…"
+            "montecarlo" -> "Running 1,000-path wealth simulation…"
+            "pairs" -> "Computing statistical spread z-score…"
+            "partoi", "partvol" -> "Reading FII, DII & Pro F&O positioning…"
+            "foban" -> "Checking NSE F&O security ban list…"
+            "cmvolt" -> "Reading NSE clearing volatility data…"
+            "wk52" -> "Scanning adjusted 52-week highs & lows…"
+            "artifacts" -> "Matching best visual artifacts…"
+            "deskindex" -> "Opening 210+ desk tool directory…"
+            else -> "Analyzing ${Labels.clean(label).lowercase()}…"
+        }
+        appTurn(label, status) { termOutcome(id, arg, label) }
     }
 
     private suspend fun termOutcome(id: String, arg: String, label: String): Outcome {
@@ -1579,7 +2239,7 @@ class ChatView(
             ChatFlow.WebKind.SEARCH -> {
                 val json = web.search(query).second
                 if (!ToolJson.ok(json)) return failure(json, label)
-                Outcome(WebData.extract(WebData.resultsOf(json)), ToolEvent("web_search", "Searched the web", true, json, args, ms()))
+                Outcome(WebData.extractBriefing(WebData.resultsOf(json)), ToolEvent("web_search", "Searched the web", true, json, args, ms()))
             }
             ChatFlow.WebKind.PRICE -> {
                 val json = web.quote(query, "6m")
@@ -1610,13 +2270,25 @@ class ChatView(
         }
     }
 
+    private data class CachedTool(val event: ToolEvent, val at: Long)
+    private val toolCache = object : LinkedHashMap<String, CachedTool>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedTool>?) = size > 120
+    }
+    private val nonCacheableCmds = setOf("alert", "data", "remember", "forget", "clear", "compact", "setup")
+
     /**
-     * Runs any data command for the AI model's run_command tool, through the same code as a typed command,
-     * and returns its result (the card is drawn from it). Commands that need the user — connecting Kite,
-     * allowing web access — come back as an error the model can relay.
+     * Runs any data command for the planner or the AI model's run_command tool, reusing fresh cached
+     * results (2-minute TTL) so multi-step plans and follow-ups don't wastefully re-fetch the same feeds.
      */
-    suspend fun runForModel(command: String): ToolEvent {
+    suspend fun runForModel(command: String, bypassCache: Boolean = false): ToolEvent {
         val cmd = command.trim().let { if (it.startsWith("/")) it else "/$it" }
+        val cmdName = cmd.removePrefix("/").substringBefore(' ').lowercase()
+        val cacheKey = cmd.replace(Regex("""\s+"""), " ").lowercase()
+        if (!bypassCache && cmdName !in nonCacheableCmds) {
+            synchronized(toolCache) {
+                toolCache[cacheKey]?.takeIf { System.currentTimeMillis() - it.at <= TOOL_CACHE_TTL_MS }?.event
+            }?.let { return it.copy(ms = 1L) }
+        }
         fun fail(msg: String) = ToolEvent("run_command", cmd, false, com.google.gson.JsonObject().apply { addProperty("error", msg) }.toString(),
             com.google.gson.JsonObject().apply { addProperty("command", cmd) }.toString())
         val outcome = when (val a = ChatFlow.route(cmd, env())) {
@@ -1633,13 +2305,18 @@ class ChatView(
             else -> return fail("$cmd is not a data command. Use one of the commands listed in the tool description.")
         }
         WatchStore.symbolsIn(cmd).forEach { watch.add(it) }
-        return outcome.event ?: fail(outcome.text.removePrefix("⚠️ ").trim())
+        val ev = outcome.event ?: fail(outcome.text.removePrefix("⚠️ ").trim())
+        if (ev.ok && cmdName !in nonCacheableCmds) {
+            StockOntology.realizeFromTool(ev.name, ev.resultJson, cmd)
+            synchronized(toolCache) { toolCache[cacheKey] = CachedTool(ev, System.currentTimeMillis()) }
+        }
+        return ev
     }
 
     private fun sendToModel(display: String, prompt: String, prep: ChatSession.Prep? = null) {
         if (phase.busy) return
         val sym = Commands.mentions(display).firstOrNull()
-        if (sym != null && kite.connected && kiteRows.none { it["symbol"].asString.equals(sym, true) } && sym in kite.knownSymbols) {
+        if (sym != null && kite.connected && kiteRows.none { it["symbol"]?.takeIf { !it.isJsonNull }?.asString.equals(sym, true) } && sym in kite.knownSymbols) {
             // Holding details aren't loaded in this session yet: read them first, then continue.
             dispatch(ChatFlow.Ev.StartApp)
             turnJob = scope.launch {
@@ -1661,9 +2338,11 @@ class ChatView(
         // @mentions: point the tools at that holding, or tell the model which symbol to quote.
         turnStock = null
         Commands.mentions(display).firstOrNull()?.let { sym ->
-            kiteRows.firstOrNull { it["symbol"].asString.equals(sym, true) }?.let { r ->
-                val qty = r["qty"].asDouble; val avg = r["avg_price"].asDouble
-                turnStock = Stock.Holding(sym, qty, avg, qty * avg, r["ltp"].asDouble)
+            kiteRows.firstOrNull { it["symbol"]?.takeIf { !it.isJsonNull }?.asString.equals(sym, true) }?.let { r ->
+                turnStock = runCatching {
+                    val qty = r["qty"].asDouble; val avg = r["avg_price"].asDouble
+                    Stock.Holding(sym, qty, avg, qty * avg, r["ltp"].asDouble)
+                }.getOrNull()
             }
             text += when {
                 turnStock != null -> "\n(@$sym is one of my holdings — call get_current_stock, then the calculators on it.)"
@@ -1691,6 +2370,7 @@ class ChatView(
             override fun onToolStart(label: String) { dispatch(ChatFlow.Ev.ToolCall); bot.status(label) }
             override fun onTool(e: ToolEvent) {
                 dispatch(ChatFlow.Ev.ToolCall); dispatch(ChatFlow.Ev.ToolResult)
+                if (e.ok) StockOntology.realizeFromTool(e.name, e.resultJson, display)
                 if (e.ok && FollowUps.from(e.name, e.argsJson).isNotEmpty()) lastCall = e
                 lastShown = e
                 if (e.name == "kite_account") rememberKite(if (e.resultJson.contains("\"holdings\"")) "holdings" else "", e.resultJson)
@@ -1705,7 +2385,12 @@ class ChatView(
             }
             override fun onDone(full: String, stats: TurnStats) {
                 val answer = composeAnswer(display, full, stats.tools)
-                val redo = { memoryStore.feedback(session.lastMemoryIds, good = false); awaitingFeedback = emptySet(); submit(display) }
+                val toolEntities = stats.tools.filter { it.ok }.flatMap { StockOntology.realizeFromTool(it.name, it.resultJson, display) }
+                rememberEntities(display, answer.text, toolEntities)
+                val redo = {
+                    synchronized(toolCache) { toolCache.clear() }
+                    memoryStore.feedback(session.lastMemoryIds, good = false); awaitingFeedback = emptySet(); submit(display)
+                }
                 bot.done(answer.text, stats, redo, question = display, chips = answer.chips)
                 awaitingFeedback = session.lastMemoryIds
                 reflect(display, full, stats.tools, answer.ungrounded, bot)
@@ -1724,16 +2409,20 @@ class ChatView(
             }
             override fun onError(message: String) {
                 bot.error(message) { submit(display) }
-                finishTurn(ChatFlow.Ev.Failed); setPills(lastPills, remember = false)
+                finishTurn(ChatFlow.Ev.Failed); restorePills()
             }
         })
     }
 
     private class Answer(val text: String, val ungrounded: Boolean, val chips: List<Pair<String, () -> Unit>>)
 
-    private val WEB_ANSWER = "(Answer from these web results only. Start with the answer itself in 2–4 plain sentences — no preamble such as " +
-        "\"according to the results\". Add up to 3 short bullets only if they add something. Put the result's number after each fact, like [1]. " +
-        "Don't list the links — the app shows them under your answer. If the results don't answer the question, say so in one sentence.)\n\nWeb results:\n"
+    private val WEB_ANSWER = "(Answer ONLY from these web results, prioritizing the most recent dated facts. " +
+        "Format cleanly with exact readability sections:\n" +
+        "### Quick Take\n1–2 crisp headline sentences — no preamble like 'according to the results'.\n\n" +
+        "### Key Highlights\n3–5 short, substantive bullets with **bold** lead-ins, dates, figures, catalysts or IPO updates with [1], [2] citations.\n\n" +
+        "### What to Watch\n1–2 concise practical points or gaps in available data.\n\n" +
+        "Use exact company/stock names (e.g. Atomberg, Havells, Crompton) so they become clickable links. " +
+        "Don't list raw URLs — the app displays sources below.)\n\nWeb results:\n"
 
     /**
      * What the user reads. Calculator turns: the tools' exact summaries plus number-free insight from
@@ -1753,15 +2442,15 @@ class ChatView(
         }
         if (search != null) {
             val (kept, dropped) = NumberGuard.grounded(full, tools.joinToString(" ") { it.resultJson })
-            val body = kept.ifBlank { WebData.extract(WebData.resultsOf(search.resultJson)) }
-            return Answer((sums.distinct() + body).joinToString("\n\n").trim(), dropped, chips)
+            val body = kept.ifBlank { WebData.extractBriefing(WebData.resultsOf(search.resultJson)) }
+            return Answer(ResponseFormatter.format((sums.distinct() + body).joinToString("\n\n").trim()), dropped, chips)
         }
-        if (sums.isEmpty() && tools.any { it.ok && it.name.startsWith("term_") }) return Answer(NumberGuard.compose(full, listOf("")).trim(), false, chips)
+        if (sums.isEmpty() && tools.any { it.ok && it.name.startsWith("term_") }) return Answer(ResponseFormatter.format(NumberGuard.compose(full, listOf("")).trim()), false, chips)
         var text = NumberGuard.compose(full, sums)
         if (text.isBlank()) text = tools.lastOrNull { !it.ok }?.let { ToolJson.error(it.resultJson) }?.let { "⚠️ $it" }.orEmpty()
         // Figures with no calculator behind them are the model's own arithmetic: say so plainly.
         if (tools.isEmpty() && ownFigures(question, full)) text += "\n\n> These figures were not checked by a calculator. Ask again with the amounts and I'll run the exact maths."
-        return Answer(text, false, chips)
+        return Answer(ResponseFormatter.format(text), false, chips)
     }
 
     private val AMOUNT = Regex("""₹\s?[\d,]{3,}""")
@@ -1792,22 +2481,60 @@ class ChatView(
 
     private var lastShown: ToolEvent? = null
     private var lastQuestion: String? = null
+    private var activeEntities: List<StockOntology.Entity> = emptyList()
+    private var turnPinnedFocus: StockOntology.Entity? = null
     private fun pillJobCancel() { /* background pill + reflection work is owned by the session and cancelled by the next send */ }
 
+    /** Extracts and stores the active typed entities for the current turn (query + realized tool entities + reply). */
+    private fun rememberEntities(question: String, answer: String, fromTools: List<StockOntology.Entity>) {
+        val pin = turnPinnedFocus
+        turnPinnedFocus = null
+        val found = buildList {
+            if (pin != null) add(pin)
+            StockOntology.findInText(question, Tickers.known).forEach { add(it.entity) }
+            addAll(fromTools)
+            StockOntology.findInText(answer, Tickers.known).forEach { add(it.entity) }
+        }.distinctBy { it.id }.take(6)
+        if (found.isNotEmpty()) {
+            activeEntities = found
+            convo.recordTurn(question, found, lastShown?.name, pinPrimary = pin)
+            convo.saveTo(ctxFile())
+        }
+    }
+
     /**
-     * Pills after an answer, curated from context in three layers:
-     * exact re-runs of the last calculation → context pills (real holdings, last result) →
-     * model-generated follow-ups that slide in when ready.
+     * Pills after an answer, curated from context in four layers:
+     * mid-flow resume / return-from-detour pills → exact re-runs of the last calculation →
+     * ontology & entity-driven context pills → model-generated follow-ups that slide in when ready.
      */
     private fun showFollowUps(useModel: Boolean = true, reflectOn: String? = null, bot: BotMessage? = null) {
+        val resume = convo.resumePills(activeEntities.firstOrNull()?.id)
         val exact = lastCall?.let { c -> FollowUps.from(c.name, c.argsJson).filter { it.args != c.argsJson && it.label != lastQuestion } }.orEmpty()
         val goal = memoryStore.takeIf { it.enabled }?.playbook?.bullets?.firstOrNull { it.text.startsWith("Goal:") }?.text?.removePrefix("Goal:")?.trim()?.trimEnd('.')
-        val ctx = ContextPills.build(ContextPills.Ctx(kite.connected, kite.knownSymbols, lastShown?.name, lastShown?.resultJson, lastQuestion, prefs.webOn, goal))
-        val base = exact.map { "↻  " + it.label } + ctx
-        fun render(extra: List<String>) = setPills((base + extra.map { "✨  $it" }).distinct().take(8), remember = true) { label ->
+        val ctx = ContextPills.build(ContextPills.Ctx(
+            kiteConnected = kite.connected, symbols = kite.knownSymbols,
+            lastTool = lastShown?.name, lastJson = lastShown?.resultJson,
+            lastQuestion = lastQuestion, webOn = prefs.webOn, goal = goal,
+            entities = activeEntities, lastAnswer = lastDoneText,
+        ))
+        val plan = resume.filter { it.startsWith("▶ ") }; val back = emptyList<String>()   // going back is the strip's own Back pill now
+        // never offer the thing that was just run, whether it is spelled as a command or as its label
+        val justRan = lastQuestion?.let { Labels.clean(it).lowercase() }
+        // two charts from the visual catalog that fit what is on screen, from desks this chat has not opened yet
+        val seen = pages.pages.map { it.question.removePrefix("/").substringBefore(' ').lowercase() }.toSet()
+        val stock = activeEntities.firstOrNull()?.takeIf { it.type == StockOntology.EntityType.STOCK }?.let { it.symbol ?: it.id }
+        val allow = { s: com.khayali.pulao.ai.term.ArtifactCatalog.Spec -> kite.connected ||
+            (s.family != com.khayali.pulao.ai.term.ArtifactCatalog.Family.PORTFOLIO && Commands.ALL.none { it.name == s.cmd && it.kiteSection != null }) }
+        val explore = if (!prefs.webOn) emptyList() else if (stock != null) com.khayali.pulao.ai.term.ArtifactCatalog.explore(com.khayali.pulao.ai.term.ArtifactCatalog.Scope.STOCK, stock, seen, pages.size, 2, allow)
+            else com.khayali.pulao.ai.term.ArtifactCatalog.explore(com.khayali.pulao.ai.term.ArtifactCatalog.Scope.MARKET, "", seen, pages.size, 2, allow)
+        val own = (plan + exact.map { "↻  " + it.label } + ctx).filter { Labels.clean(it).lowercase() != justRan }
+        val base = (own.take(4) + explore.filter { e -> own.none { it.substringBefore(' ') == e.substringBefore(' ') } } + own.drop(4)).distinct()
+        fun render(extra: List<String>) = setPills(((base + extra.map { "✨  $it" }).distinct().take(6 - back.size) + back).distinct(), remember = true) { label ->
             when {
+                label.startsWith("▶ Resume") -> submit("continue")
+                label.startsWith("↩ Back to ") -> submit("back to ${label.removePrefix("↩ Back to ")}")
                 label.startsWith("↻  ") -> exact.firstOrNull { "↻  " + it.label == label }?.let { runExact(it) }
-                label == "Try again" -> lastQuestion?.let { submit(it) }
+                label == "Try again" -> lastQuestion?.let { synchronized(toolCache) { toolCache.clear() }; submit(it) }
                 label == "Do this with my real portfolio" -> lastQuestion?.let { submit("$it — use my real Kite portfolio") }
                 else -> submit(label.removePrefix("✨  "))
             }
@@ -1826,12 +2553,12 @@ class ChatView(
     }
 
     private fun addUser(text: String, animate: Boolean = true) {
-        val b = k.text(text, 15.5f, Pal.TEXT).apply {
-            background = GradientDrawable().apply {
-                setColor(Pal.SURFACE); val r = k.dpf(22); cornerRadii = floatArrayOf(r, r, k.dpf(6), k.dpf(6), r, r, r, r)
-            }
-            setPadding(k.dp(16), k.dp(11), k.dp(16), k.dp(11)); setLineSpacing(0f, 1.3f)
-            maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
+        // Show clean human-readable labels in user bubbles when a command is triggered via pill/drawer/action
+        val displayText = if (text.startsWith("/")) Labels.clean(text) else text
+        val b = k.text(displayText, 16f, Pal.TEXT, 400).apply {
+            background = k.rounded(Pal.USER_BUBBLE, 24f, if (Pal.isLight) Pal.LINE else null, 1f)
+            setPadding(k.dp(17), k.dp(12), k.dp(17), k.dp(12)); setLineSpacing(0f, 1.35f)
+            maxWidth = (resources.displayMetrics.widthPixels * 0.80).toInt()
         }
         b.setOnLongClickListener {
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1842,10 +2569,11 @@ class ChatView(
             }.show(); true
         }
         val row = k.row(Gravity.END).apply { addView(b) }
-        list.addView(row, k.lp(MATCH_PARENT).apply { topMargin = k.dp(14) })
+        list.addView(row, k.lp(MATCH_PARENT).apply { topMargin = k.dp(18) })
+        pages.push(displayText, text, row)
         if (!animate) return
-        b.alpha = 0f; b.scaleX = 0.92f; b.scaleY = 0.92f; b.pivotX = 1000f
-        b.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(1.4f)).start()
+        b.alpha = 0f; b.scaleX = 0.94f; b.scaleY = 0.94f; b.pivotX = 1000f
+        b.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator(2f)).start()
     }
 
     private fun scrollToEnd() = scroll.post { scroll.smoothScrollTo(0, list.bottom) }
@@ -1858,10 +2586,10 @@ class ChatView(
 
     private fun toast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
 
-    /** One model turn: sparkle avatar, tool chips, shimmer → streaming text → actions. */
+    /** One model turn: minimal 3-dot expressive thinking row → full-width editorial markdown → Gemini action bar. */
     private inner class BotMessage {
-        val root = k.row(Gravity.TOP)
-        private val avatar = ImageView(context).apply { setImageResource(R.drawable.bubble_icon) }
+        val root = k.column()
+        private val dots = ThinkingDotsView(context, k)
         val body = k.column()
         /** The steps it took (tools, lookups): listed live while it works, folded into one line after. */
         private val steps = k.column().apply { visibility = GONE; setPadding(0, k.dp(4), 0, 0) }
@@ -1874,57 +2602,47 @@ class ChatView(
             setOnClickListener { val open = steps.visibility != VISIBLE; steps.visibility = if (open) VISIBLE else GONE; stepsChevron.animate().rotation(if (open) 180f else 0f).setDuration(180).start() }
         }
         private val cards = k.column()
-        private val status = FlowingGradientText(context).apply { k.style(this, "", 13f, Pal.TEXT, 500) }
-        private val shimmer = ShimmerLines(context, k)
+        private val status = k.text("", 16f, Pal.TEXT, 400).apply { setLineSpacing(0f, 1.35f) }
+        private val thinkingRow = k.row(Gravity.CENTER_VERTICAL).apply { visibility = GONE }
         private val txt = MarkdownView(context, k)
         private val actions = k.row().apply { visibility = GONE }
         private val sources = k.column()
-        private var spin: ValueAnimator? = null
 
         init {
-            // Avatar and status share the top line; everything below uses the full width of the chat,
-            // so cards and charts are not squeezed into a narrow column.
-            root.orientation = LinearLayout.VERTICAL
-            val head = k.row().apply {
-                addView(avatar, k.lp(k.dp(26), k.dp(26)))
-                addView(k.column().apply {
-                    setPadding(k.dp(10), 0, 0, 0)
-                    addView(status)
-                    addView(stepsToggle, k.lp(WRAP_CONTENT).apply { topMargin = k.dp(2) })
-                    addView(steps, k.lp(MATCH_PARENT))
-                }, k.lp(0, WRAP_CONTENT, 1f))
-            }
-            root.addView(head, k.lp(MATCH_PARENT))
+            thinkingRow.addView(dots, k.lp(k.dp(22), k.dp(22)).apply { marginEnd = k.dp(12) })
+            thinkingRow.addView(status, k.lp(0, WRAP_CONTENT, 1f))
+            root.addView(thinkingRow, k.lp(MATCH_PARENT).apply { topMargin = k.dp(4); bottomMargin = k.dp(4) })
+            root.addView(stepsToggle, k.lp(WRAP_CONTENT).apply { bottomMargin = k.dp(4) })
+            root.addView(steps, k.lp(MATCH_PARENT))
             body.addView(cards, k.lp(MATCH_PARENT))
-            body.addView(shimmer, k.lp(MATCH_PARENT).apply { topMargin = k.dp(8) })
             body.addView(txt, k.lp(MATCH_PARENT).apply { topMargin = k.dp(4) })
             body.addView(sources, k.lp(MATCH_PARENT))             // web sources sit under the answer, as short citations
-            body.addView(actions, k.lp(MATCH_PARENT).apply { topMargin = k.dp(8) })
+            body.addView(actions, k.lp(MATCH_PARENT).apply { topMargin = k.dp(14) })
             root.addView(body, k.lp(MATCH_PARENT))
             txt.visibility = GONE
+            root.addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) { stopSpin() }
+            })
         }
 
         fun appear() {
-            root.alpha = 0f; root.translationY = k.dpf(10)
-            root.animate().alpha(1f).translationY(0f).setDuration(250).start()
+            root.alpha = 0f; root.translationY = k.dpf(8)
+            root.animate().alpha(1f).translationY(0f).setDuration(240).start()
         }
 
-        fun thinking(warming: Boolean) = status(if (warming) "Warming up the model…" else pick(THINKING))
+        fun thinking(warming: Boolean) = status(if (warming) "Warming up Gemma 4…" else thinkingPhraseFor(lastQuestion.orEmpty()))
 
-        /** What is happening right now, with the avatar spinning. */
+        /** Expressive 3-dot indicator + live contextual status text (exact Gemini 4 Neon thinking look). */
         fun status(label: String) {
-            status.text = label
-            if (spin?.isRunning == true) return
-            spin?.cancel()
-            spin = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1600; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-                addUpdateListener {
-                    val f = it.animatedValue as Float
-                    avatar.rotation = f * 360f
-                    val s = 1f + 0.08f * kotlin.math.sin(f * Math.PI * 2).toFloat(); avatar.scaleX = s; avatar.scaleY = s
-                }
-                start()
+            if (status.text.toString() != label) {
+                status.alpha = 0.45f
+                status.text = label
+                status.animate().alpha(1f).setDuration(220).start()
             }
+            thinkingRow.visibility = VISIBLE
+            dots.visibility = VISIBLE
+            dots.start()
         }
 
         fun tool(e: ToolEvent) {
@@ -1949,7 +2667,7 @@ class ChatView(
             }
             cardHasSummary = e.name.startsWith("term_")
             ResultCards.build(context, k, e.name, e.resultJson, ::openUrl)?.let { card ->
-                cards.removeAllViews()          // newest result replaces older ones in this turn
+                VizView.destroyIn(cards); cards.removeAllViews()          // newest result replaces older ones in this turn
                 cards.addView(card, k.lp(MATCH_PARENT).apply { topMargin = k.dp(10) })
                 Tickers.wire(card)              // every ticker in any card opens the wheel
             }
@@ -1958,20 +2676,21 @@ class ChatView(
         /** The same question is being answered again (after folding a long chat): clear what this turn had shown. */
         fun restart(label: String) {
             localTools.clear(); steps.removeAllViews(); steps.visibility = GONE; stepsToggle.visibility = GONE
-            cards.removeAllViews(); sources.removeAllViews(); cardHasSummary = false
-            txt.visibility = GONE; shimmer.alpha = 1f; shimmer.visibility = VISIBLE; status.visibility = VISIBLE
+            VizView.destroyIn(cards); cards.removeAllViews(); sources.removeAllViews(); cardHasSummary = false
+            txt.visibility = GONE
             status(label)
         }
 
         /** A quiet line under the answer, e.g. what was just saved to memory. */
         fun note(text: String) {
-            body.addView(k.text(text, 11.5f, Pal.DIM).apply { setPadding(k.dp(8), k.dp(4), k.dp(8), 0); setLineSpacing(0f, 1.3f); alpha = 0f; animate().alpha(1f).setDuration(300).start() })
+            body.addView(k.text(text, 12f, Pal.DIM).apply { setPadding(0, k.dp(6), 0, 0); setLineSpacing(0f, 1.35f); alpha = 0f; animate().alpha(1f).setDuration(300).start() })
         }
 
         fun text(full: String) {
             if (txt.visibility != VISIBLE) {
-                shimmer.animate().alpha(0f).setDuration(150).withEndAction { shimmer.visibility = GONE }.start()
-                txt.visibility = VISIBLE; status.visibility = GONE
+                stopSpin()
+                thinkingRow.visibility = GONE
+                txt.visibility = VISIBLE
             }
             txt.update(full)
         }
@@ -1979,22 +2698,23 @@ class ChatView(
         /** Why this reply exists (see [Methods.why]); shown in its "How this was made" panel. */
         var why: String? = null
 
-        fun done(full: String, stats: TurnStats?, retry: (() -> Unit)?, question: String = "", chips: List<Pair<String, () -> Unit>> = emptyList(), restored: Boolean = false) {
+        fun done(full: String, stats: TurnStats?, retry: (() -> Unit)?, question: String = "", chips: List<Pair<String, () -> Unit>> = emptyList(), restored: Boolean = false, step: Boolean = false) {
             if (!restored) lastDoneText = full
-            stopSpin(); shimmer.visibility = GONE; status.visibility = GONE
+            stopSpin(); thinkingRow.visibility = GONE
             // Always show the final, checked text — what streamed may have contained figures that were since removed.
             // An app-only answer whose card already shows the summary adds nothing as a paragraph.
             val repeat = cardHasSummary && stats == null
             // nothing left to say beside a card (every sentence was unverifiable): the card speaks, and voice reads its summary
             val cardOnly = full.isBlank() && localTools.any { it.ok && ResultCards.hasCard(it.name) }
             if (cardOnly && !restored) lastDoneText = localTools.lastOrNull { it.ok }?.let { ToolJson.summary(it.resultJson) }.orEmpty()
-            txt.visibility = if (repeat || cardOnly) GONE else VISIBLE; if (!repeat && !cardOnly) txt.update(full.ifBlank { "(stopped)" })
+            val formatted = if (!repeat && !cardOnly) ResponseFormatter.format(full).ifBlank { "(stopped)" } else ""
+            txt.visibility = if (repeat || cardOnly) GONE else VISIBLE; if (!repeat && !cardOnly) txt.update(formatted)
             if (chips.isNotEmpty()) {
-                val row = k.row().apply { setPadding(0, k.dp(8), 0, 0) }
+                val row = k.row().apply { setPadding(0, k.dp(10), 0, 0) }
                 chips.forEachIndexed { i, (label, action) ->
-                    row.addView(k.text(label, 13f, Pal.BLUE, 500).apply {
-                        setPadding(k.dp(14), k.dp(8), k.dp(14), k.dp(8))
-                        background = k.press(k.rounded(Pal.alpha(Pal.BLUE, 0.12f), 999f, Pal.alpha(Pal.BLUE, 0.5f)), 999f)
+                    row.addView(k.text(label, 13.5f, Pal.BLUE, 500).apply {
+                        setPadding(k.dp(15), k.dp(8), k.dp(15), k.dp(8))
+                        background = k.press(k.rounded(Pal.SURFACE, 999f, Pal.alpha(Pal.BLUE, 0.45f)), 999f)
                         // a choice is made once: the row goes away so it can't be tapped twice
                         setOnClickListener { if (!phase.busy) { (row.parent as? View)?.visibility = GONE; action() } }
                     }, k.lp(WRAP_CONTENT).apply { if (i > 0) marginStart = k.dp(8) })
@@ -2008,10 +2728,12 @@ class ChatView(
                 stepsToggle.visibility = VISIBLE; steps.visibility = GONE; stepsChevron.rotation = 0f
             }
             val st = stats ?: TurnStats(localMs(), null, null, null, null, localTools)
+            // Exact Gemini post-reply action bar: [ 👍 👎 ↻ ↑ ⧉ •••   (spacer)   🔊 ]
             actions.removeAllViews(); actions.visibility = VISIBLE
             actions.gravity = Gravity.CENTER_VERTICAL
-            val dim = Pal.alpha(Pal.TEXT, 0.62f)
-            fun act(icon: String, desc: String, go: (ImageView) -> Unit) = Icons.button(context, k, icon, dim, desc, 19, 38, go).also { actions.addView(it, k.lp(k.dp(38), k.dp(38))) }
+            val dim = Pal.alpha(Pal.TEXT, 0.78f)
+            fun act(icon: String, desc: String, go: (ImageView) -> Unit) =
+                Icons.button(context, k, icon, dim, desc, 20, 42, go).also { actions.addView(it, k.lp(k.dp(42), k.dp(42))) }
             val memIds = if (stats?.backend != null) session.lastMemoryIds else emptySet()
             if (!restored && question.isNotBlank()) {
                 var up: ImageView? = null; var down: ImageView? = null
@@ -2019,22 +2741,27 @@ class ChatView(
                 down = act("thumb_down", "Bad answer") { rate(false, it, up, memIds) }
             }
             if (retry != null) act("refresh", "Regenerate") { if (!phase.busy) retry() }
-            act("copy", "Copy") { copy(full.ifBlank { lastDoneText }) }
             if (question.isNotBlank()) act("share", "Share") { shareAnswer(body, question) }
-            val spoken = full.ifBlank { localTools.lastOrNull { it.ok }?.let { ToolJson.summary(it.resultJson) }.orEmpty() }
-            if (spoken.isNotBlank()) act("volume", "Read aloud") { listen(spoken, it) }
+            act("copy", "Copy") { copy(full.ifBlank { lastDoneText }) }
             val meta = k.text("⏱ ${secs(st.totalMs)}" + (st.backend?.let { " · $it" } ?: if (st.tools.isNotEmpty() && st.backend == null) " · app" else "") +
-                (st.tokensPerSec?.let { " · ${it.toInt()} tok/s" } ?: "") + " · how this was made  ▾", 11f, Pal.DIM).apply {
-                setPadding(k.dp(8), k.dp(6), k.dp(8), k.dp(6)); maxLines = 1
+                (st.tokensPerSec?.let { " · ${it.toInt()} tok/s" } ?: "") + " · how this was made  ▾", 12f, Pal.DIM).apply {
+                setPadding(0, k.dp(6), k.dp(8), k.dp(6)); maxLines = 1
                 background = k.press(null, 999f)
                 contentDescription = "Response details"
                 setOnClickListener { toggleDetails(st, this) }
             }
             act("more", "More") { more(st, meta, question, stats?.backend != null, full) }
+            val spoken = full.ifBlank { localTools.lastOrNull { it.ok }?.let { ToolJson.summary(it.resultJson) }.orEmpty() }
+            if (spoken.isNotBlank()) {
+                actions.addView(View(context), k.lp(0, 1, 1f))
+                act("volume", "Read aloud") { listen(spoken, it) }
+            }
             if (!restored) { (meta.parent as? android.view.ViewGroup)?.removeView(meta); body.addView(meta, body.indexOfChild(actions) + 1, k.lp(WRAP_CONTENT)) }
-            if (localTools.any { it.name.startsWith("web_") && it.ok }) body.addView(k.text("From the web · check the sources before relying on it", 10.5f, Pal.DIM).apply { setPadding(k.dp(8), 0, 0, 0) })
-            if (stats?.backend != null && persona != Persona.ANALYST) body.addView(k.text("Educational only · not investment advice", 10.5f, Pal.DIM).apply { setPadding(k.dp(8), 0, 0, 0) })
-            if (!restored) { actions.alpha = 0f; actions.animate().alpha(1f).setDuration(300).start() }
+            if (localTools.any { it.name.startsWith("web_") && it.ok }) body.addView(k.text("From the web · check the sources before relying on it", 11.5f, Pal.DIM).apply { setPadding(0, k.dp(2), 0, 0) })
+            if (stats?.backend != null) body.addView(k.text("Khayali Pulao runs on your phone · educational only, not investment advice.", 11.5f, Pal.DIM).apply { setPadding(0, k.dp(4), 0, 0) })
+            if (!restored) { actions.alpha = 0f; actions.animate().alpha(1f).setDuration(280).start() }
+            // one step of a plan: the plan's closing card carries the rating/share/timing bar, not every step
+            if (step) { actions.visibility = GONE; (meta.parent as? android.view.ViewGroup)?.removeView(meta); stepsToggle.visibility = GONE }
         }
 
         private var rated: Boolean? = null
@@ -2142,15 +2869,15 @@ class ChatView(
         }
 
         fun error(message: String, retry: () -> Unit) {
-            stopSpin(); shimmer.visibility = GONE; status.visibility = GONE
+            stopSpin(); thinkingRow.visibility = GONE
             txt.visibility = VISIBLE; txt.update("⚠️ $message")
             actions.removeAllViews(); actions.visibility = VISIBLE
             actions.addView(k.chip("Try again") { if (!phase.busy) retry() })
         }
 
         private fun stopSpin() {
-            spin?.cancel()
-            avatar.animate().rotation(0f).scaleX(1f).scaleY(1f).setDuration(300).start()
+            dots.stop()
+            dots.visibility = GONE
         }
     }
 
@@ -2172,11 +2899,42 @@ class ChatView(
         context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
     }
 
+    private fun thinkingPhraseFor(question: String): String {
+        val q = question.trim()
+        if (q.isBlank()) return pick(THINKING)
+        val vsMatch = Regex("""(?i)(?:compare\s+)?([A-Za-z][A-Za-z0-9&.\- ]{1,24}?)\s+(?:vs\.?|versus|and)\s+([A-Za-z][A-Za-z0-9&.\-]{1,20})""").find(q)
+        if (vsMatch != null && (q.contains("compare", true) || q.contains(" vs", true) || q.contains("versus", true))) {
+            val a = vsMatch.groupValues[1].trim().split(' ').takeLast(2).joinToString(" ")
+            val b = vsMatch.groupValues[2].trim()
+            if (a.isNotBlank() && b.isNotBlank()) return "Comparing $a and $b…"
+        }
+        val ents = StockOntology.findInText(q, Tickers.known).map { it.entity }.distinctBy { it.id }
+        return when {
+            ents.size >= 2 -> "Comparing ${ents[0].shortName} and ${ents[1].shortName}…"
+            ents.size == 1 -> when (ents[0].type) {
+                StockOntology.EntityType.IPO, StockOntology.EntityType.COMPANY -> "Analyzing ${ents[0].shortName} IPO, news & peers…"
+                StockOntology.EntityType.SECTOR -> "Analyzing ${ents[0].name} sector momentum…"
+                StockOntology.EntityType.INDEX -> "Checking ${ents[0].name} tape & breadth…"
+                StockOntology.EntityType.STOCK -> "Analyzing ${ents[0].shortName} market data…"
+            }
+            q.contains("portfolio", true) || q.contains("holding", true) -> "Reviewing your portfolio positions…"
+            q.contains("option", true) || q.contains("pcr", true) || q.contains("f&o", true) -> "Reading option chain & positioning…"
+            q.contains("macro", true) || q.contains("desk", true) || q.contains("global", true) -> "Checking global cues & market pulse…"
+            q.contains("news", true) || q.contains("ipo", true) -> "Scanning latest headlines & filings…"
+            else -> pick(THINKING)
+        }
+    }
+
     private fun pick(l: List<String>) = l.random()
     private fun secs(ms: Long) = if (ms < 1000) "${ms} ms" else String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
 
     companion object {
-        private val THINKING = listOf("Working it out…", "Running the numbers…", "Checking the maths…")
+        private val THINKING = listOf("Analyzing market data…", "Synthesizing key metrics…", "Checking the numbers…")
+        private const val TOOL_CACHE_TTL_MS = 120_000L
+        private const val COMPOSER_BG = 0xE615171C.toInt()
+        private const val LIVE_CHAT_BG = 0xFF1F3370.toInt()
+        private const val LIVE_TASK_BG = 0xFF35237A.toInt()
+        private const val SEND_BTN_BG = 0xFF2F55C8.toInt()
         const val MIC_REQUEST = 7301
         const val NOTIFY_REQUEST = 7302
         const val WEB_EXPLAINER = "Allow Khayali Pulao to use the web?\n- Search DuckDuckGo for news, results and dates, and show its sources\n- Read the latest share price from Yahoo Finance (may be delayed)\n\nOnly the company name or search words are sent. Your holdings, quantities and amounts are stripped from every query and never leave the phone. You're asked once; the switch is in Settings."

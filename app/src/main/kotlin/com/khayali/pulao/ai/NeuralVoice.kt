@@ -130,19 +130,30 @@ object NeuralVoice {
             val clip = playQ.take()
             val item = clip.item
             if (item.gen != gen.get()) continue
+            if (clip.pcm.isEmpty()) {
+                main.post { if (item.gen == gen.get()) item.l.onDone(item.id) }
+                continue
+            }
             val rate = tts?.sampleRate() ?: 24_000
-            val tr = track ?: AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT), rate / 5 * 4))
-                .setTransferMode(AudioTrack.MODE_STREAM).build().also { track = it }
+            val tr = track ?: runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT), rate / 5 * 4))
+                    .setTransferMode(AudioTrack.MODE_STREAM).build()
+            }.getOrNull()?.takeIf { it.state == AudioTrack.STATE_INITIALIZED }?.also { track = it }
+            if (tr == null) {
+                main.post { if (item.gen == gen.get()) item.l.onDone(item.id) }
+                continue
+            }
             if (tr.playState != AudioTrack.PLAYSTATE_PLAYING) { written = 0; tr.play() }
             val start = written
             main.post { if (item.gen == gen.get()) item.l.onStart(item.id) }
             val bounds = wordBounds(item.text)
             var lastWord = -1
             var i = 0
-            val step = rate / 20                                   // 50 ms at a time
+            val step = maxOf(1, rate / 20)                         // 50 ms at a time
+            val pcmLen = clip.pcm.size.toDouble()
             while (i < clip.pcm.size && item.gen == gen.get()) {
                 val n = minOf(step, clip.pcm.size - i)
                 val w = tr.write(clip.pcm, i, n, AudioTrack.WRITE_BLOCKING)
@@ -150,14 +161,21 @@ object NeuralVoice {
                 i += w; written += w
                 // the word being heard: playback position through this clip, mapped onto the caption's words
                 val heard = (tr.playbackHeadPosition.toLong() and 0xFFFFFFFFL) - start
-                val frac = (heard.toDouble() / clip.pcm.size).coerceIn(0.0, 1.0)
+                val frac = (heard.toDouble() / pcmLen).coerceIn(0.0, 1.0)
                 val k = bounds.indexOfLast { it.first <= frac * item.text.length }.coerceAtLeast(0)
                 if (k != lastWord && bounds.isNotEmpty()) { lastWord = k; val b = bounds[k]; main.post { if (item.gen == gen.get()) item.l.onRange(item.id, b.first, b.last + 1) } }
             }
-            // let the last of it play out before saying it's done
-            while (item.gen == gen.get() && (tr.playbackHeadPosition.toLong() and 0xFFFFFFFFL) < written) {
-                val heard = (tr.playbackHeadPosition.toLong() and 0xFFFFFFFFL) - start
-                val frac = (heard.toDouble() / maxOf(1, clip.pcm.size)).coerceIn(0.0, 1.0)
+            // let the last of it play out before saying it's done (break if track pauses or stalls)
+            var lastHead = -1L
+            var stalledAt = System.nanoTime()
+            while (item.gen == gen.get() && tr.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                val head = tr.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                if (head >= written) break
+                val now = System.nanoTime()
+                if (head != lastHead) { lastHead = head; stalledAt = now }
+                else if (now - stalledAt > 800_000_000L) break
+                val heard = head - start
+                val frac = (heard.toDouble() / pcmLen).coerceIn(0.0, 1.0)
                 val k = bounds.indexOfLast { it.first <= frac * item.text.length }.coerceAtLeast(0)
                 if (k != lastWord && bounds.isNotEmpty()) { lastWord = k; val b = bounds[k]; main.post { if (item.gen == gen.get()) item.l.onRange(item.id, b.first, b.last + 1) } }
                 Thread.sleep(25)

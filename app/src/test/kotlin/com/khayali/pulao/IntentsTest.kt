@@ -12,7 +12,7 @@ class IntentsTest {
         val cases = mapOf(
             "show my holdings" to "/holdings", "My holdings?" to "/holdings", "what are my positions" to "/positions",
             "my P&L" to "/pnl", "available margin" to "/margins", "today's orders" to "/orders", "my mutual funds" to "/mf",
-            "market calendar" to "/calendar week", "results calendar tomorrow" to "/calendar tomorrow", "what's happening in the market this week" to "/calendar week",
+            "market calendar" to "/calendar week", "dividend calendar" to "/divcal", "upcoming dividends" to "/divcal", "results calendar tomorrow" to "/calendar tomorrow", "what's happening in the market this week" to "/calendar week",
             "who reports results tomorrow" to "/results tomorrow", "which IPOs are open" to "/ipo", "upcoming IPOs" to "/ipo", "any IPO this week" to "/ipo",
             "GMP of Crystal Crop" to "/gmp Crystal Crop", "grey market premium" to "/gmp",
             "price of infosys" to "/price infosys", "what's the share price of INFY?" to "/price INFY", "how much is TCS trading at" to "/price TCS",

@@ -38,11 +38,15 @@ object NativeBlocks {
     fun pct(v: Double) = (if (v > 0) "+" else if (v < 0) "−" else "") + String.format(Locale.US, "%.2f", abs(v)) + "%"
     fun price(v: Double) = if (v >= 1000) com.khayali.pulao.Fmt.price(v) else String.format(Locale.US, "%.2f", v)
 
-    /** A filled, colour-coded change pill: "+1.24%". */
-    fun pill(k: Kit, change: Double?, size: Float = 12.5f): TextView = k.text(change?.let { pct(it) } ?: "—", size, if (change == null) Pal.MUTED else 0xFFFFFFFF.toInt(), 600).apply {
-        gravity = Gravity.CENTER
-        background = k.rounded(if (change == null) Pal.alpha(Pal.MUTED, 0.15f) else Pal.alpha(toneColor(change), 0.85f), 6f)
-        setPadding(k.dp(6), k.dp(3), k.dp(6), k.dp(3)); minWidth = k.dp(60)
+    /** A refined institutional tonal change pill: "+1.24%" (calm 15% tonal surface + crisp border, never neon). */
+    fun pill(k: Kit, change: Double?, size: Float = 12f): TextView {
+        val col = toneColor(change)
+        val bgAlpha = if (Pal.isLight) 0.12f else 0.16f
+        return k.text(change?.let { pct(it) } ?: "—", size, col, 600).apply {
+            gravity = Gravity.CENTER
+            background = k.rounded(Pal.alpha(col, bgAlpha), 8f, Pal.alpha(col, 0.28f), 1f)
+            setPadding(k.dp(8), k.dp(4), k.dp(8), k.dp(4)); minWidth = k.dp(62)
+        }
     }
 
     fun section(k: Kit, title: String, tone: String): View = k.row().apply {
@@ -192,22 +196,33 @@ object NativeBlocks {
         addView(object : View(context) {
             val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
             val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = Pal.alpha(Pal.LINE, 0.8f) }
-            val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); strokeCap = Paint.Cap.ROUND }
+            val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Pal.TEXT; strokeCap = Paint.Cap.ROUND }
             val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+            val oval = android.graphics.RectF()
+            val colors = intArrayOf(Pal.GREEN, Pal.RED, 0xFFE8875A.toInt(), Pal.SAFFRON, 0xFF8BC34A.toInt(), Pal.GREEN)
+            val stops = floatArrayOf(0f, 0.5f, 0.62f, 0.75f, 0.88f, 1f)
+            var cachedCx = Float.NaN
+            var cachedCy = Float.NaN
             var shown = 0f
             override fun onDraw(c: Canvas) {
-                val w = width.toFloat(); val sw = k.dpf(14); val r = minOf(w / 2f - sw, height - k.dpf(30)); val cx = w / 2f; val cy = r + sw
-                val oval = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+                // leave room under the arc for the end labels, so they are never cut off
+                val w = width.toFloat(); val sw = k.dpf(14); val r = minOf(w / 2f - sw - k.dpf(14), height - sw - k.dpf(26)); val cx = w / 2f; val cy = r + sw
+                if (r <= 0f) return
+                oval.set(cx - r, cy - r, cx + r, cy + r)
                 track.strokeWidth = sw; c.drawArc(oval, 180f, 180f, false, track)
                 arc.strokeWidth = sw
-                arc.shader = android.graphics.SweepGradient(cx, cy, intArrayOf(Pal.GREEN, Pal.RED, 0xFFE8875A.toInt(), Pal.SAFFRON, 0xFF8BC34A.toInt(), Pal.GREEN), floatArrayOf(0f, 0.5f, 0.62f, 0.75f, 0.88f, 1f))
+                if (cachedCx != cx || cachedCy != cy) {
+                    cachedCx = cx; cachedCy = cy
+                    arc.shader = android.graphics.SweepGradient(cx, cy, colors, stops)
+                }
                 c.drawArc(oval, 180f, 180f * shown / 100f, false, arc)
                 val a = Math.toRadians(180.0 + 180.0 * shown / 100.0)
                 needle.strokeWidth = k.dpf(3)
-                c.drawLine(cx, cy, cx + (r - sw * 1.3f) * kotlin.math.cos(a).toFloat(), cy + (r - sw * 1.3f) * kotlin.math.sin(a).toFloat(), needle)
-                c.drawCircle(cx, cy, k.dpf(6), needle)
+                // a short pointer by the arc, so it never crosses the figure in the middle
+                val cos = kotlin.math.cos(a).toFloat(); val sin = kotlin.math.sin(a).toFloat()
+                c.drawLine(cx + r * 0.6f * cos, cy + r * 0.6f * sin, cx + (r - sw * 1.2f) * cos, cy + (r - sw * 1.2f) * sin, needle)
                 txt.textSize = k.dpf(30); txt.color = tone; txt.isFakeBoldText = true
-                c.drawText("%.0f".format(shown), cx, cy - r * 0.32f, txt)
+                c.drawText("%.0f".format(shown), cx, cy - r * 0.14f, txt)
                 txt.textSize = k.dpf(11); txt.color = Pal.MUTED; txt.isFakeBoldText = false
                 c.drawText(b.s("left"), cx - r, cy + k.dpf(20), txt); c.drawText(b.s("right"), cx + r, cy + k.dpf(20), txt)
                 if (shown < v.toFloat() - 0.2f) { shown += (v.toFloat() - shown) * 0.12f; postInvalidateOnAnimation() } else shown = v.toFloat()
@@ -234,5 +249,161 @@ object NativeBlocks {
         }, k.lp(MATCH_PARENT))
         val ratio = if (down > 0) up.toDouble() / down else null
         addView(k.text("Advance/decline ratio ${ratio?.let { String.format(Locale.US, "%.2f", it) } ?: "—"} · ${if (up > down) "more stocks rising than falling" else if (down > up) "more stocks falling than rising" else "evenly split"}", 11.5f, Pal.DIM).apply { setPadding(0, k.dp(3), 0, 0) })
+    }
+
+    private fun semColor(tone: String, fallback: Int = Pal.TEXT): Int = when (tone.lowercase()) {
+        "up", "green", "bull" -> Pal.GREEN
+        "down", "red", "bear" -> Pal.RED
+        "warn", "saffron", "amber" -> Pal.SAFFRON
+        "blue" -> Pal.BLUE
+        "violet" -> Pal.VIOLET
+        else -> fallback
+    }
+
+    /** Crisp institutional multi-column table (Metric | A | B | Edge) with tabular numbers, winner pills & tap actions. */
+    fun table(k: Kit, b: JsonObject): View = k.column().apply {
+        if (b.s("title").isNotBlank()) addView(section(k, b.s("title"), ""))
+        val headers = b.getAsJsonArray("headers")?.map { it.asString }.orEmpty()
+        val rows = b.list("rows")
+        if (headers.isEmpty() || rows.isEmpty()) return@apply
+        val cols = headers.size
+        // two columns where the second is a sentence, not a number: give it the room and read it left-to-right
+        val prose = cols == 2 && rows.any { (it.getAsJsonArray("cells")?.map { c -> c.asString }?.getOrNull(1)?.length ?: 0) > 30 }
+        // three or more columns share the width by what they hold: a column of sentences gets room, a column of badges stays narrow
+        val widest = IntArray(cols) { c -> maxOf((headers[c].length * 0.8f).toInt(), rows.take(16).maxOf { it.getAsJsonArray("cells")?.map { x -> x.asString }?.getOrNull(c)?.length ?: 1 }) }
+        // …measured in the real font, so a figure like "+181.1%" or a header never breaks while another column sits half empty
+        val cellPaint = k.text("", 12.5f, Pal.TEXT, 600).paint
+        val headPaint = k.text("", 10f, Pal.MUTED, 700).apply { letterSpacing = 0.05f }.paint
+        fun headWord(c: Int) = headers[c].uppercase().split(' ').maxOf { headPaint.measureText(it) } * 1.14f + k.dp(5)   // letter-spacing and the column gap
+        val natural = FloatArray(cols) { c ->
+            val cell = rows.take(16).maxOf { cellPaint.measureText(it.getAsJsonArray("cells")?.map { x -> x.asString }?.getOrNull(c) ?: "—") }
+            // a header may wrap at a space, so it needs only its longest word; the last column's cells may sit in a badge
+            val head = headWord(c)
+            maxOf(cell + k.dp(if (c == cols - 1) 18 else 4), head).coerceIn(k.dp(36).toFloat(), k.dp(150).toFloat())
+        }
+        // when the row is too wide for a phone card, the columns that hold words give way together (words can wrap; a figure should not)
+        // the row's real width: the screen less the card, box and row padding and the gaps between columns (measured on a phone)
+        val room = (context.resources.displayMetrics.widthPixels - k.dp(124) - k.dp(6) * (cols - 1)).toFloat()
+        if (cols >= 3) {
+            val wordy = (0 until cols).filter { c -> c == 0 || rows.take(16).any { r -> (r.getAsJsonArray("cells")?.map { x -> x.asString }?.getOrNull(c) ?: "").let { it.length > 12 && ' ' in it } } }
+            val fixed = (0 until cols).filter { it !in wordy }.sumOf { natural[it].toDouble() }.toFloat()
+            val flex = wordy.sumOf { natural[it].toDouble() }.toFloat()
+            // …but never narrower than their longest single word: a ticker like BHARTIARTL can't wrap
+            fun longestWord(c: Int) = rows.take(16).maxOf { r -> (r.getAsJsonArray("cells")?.map { x -> x.asString }?.getOrNull(c) ?: "").split(' ').maxOf { w -> cellPaint.measureText(w) } } + k.dp(4)
+            if (fixed + flex > room && flex > 0f) wordy.forEach { natural[it] = minOf(natural[it], maxOf(k.dp(64).toFloat(), headWord(it), longestWord(it), natural[it] * (room - fixed) / flex)) }
+        }
+        // a row that still can't fit its words and figures whole is set a little smaller instead of breaking one
+        val fit = if (cols >= 3 && !prose) (room / natural.sum()).coerceIn(0.86f, 1f) else 1f
+        val weights = FloatArray(cols) { i ->
+            when {
+                // a name column takes what its longest word-run needs (up to ~40%), the sentence column the rest
+                prose -> natural[0].coerceIn(k.dp(84).toFloat(), k.dp(124).toFloat()).let { first -> if (i == 0) first else k.dp(300) - first }
+                cols == 2 -> if (i == 0) 1.5f else 1.0f
+                else -> natural[i]
+            }
+        }
+        val box = k.column().apply {
+            background = k.rounded(Pal.ELEV, 12f, Pal.alpha(Pal.LINE, 0.8f), 1f)
+            clipToOutline = true
+        }
+        // Header strip
+        box.addView(k.row(Gravity.CENTER_VERTICAL).apply {
+            setBackgroundColor(Pal.alpha(Pal.TEXT, if (Pal.isLight) 0.04f else 0.05f))
+            setPadding(k.dp(11), k.dp(8), k.dp(11), k.dp(8))
+            headers.forEachIndexed { idx, h ->
+                addView(k.text(h.uppercase(), 10f, Pal.MUTED, 700).apply {
+                    letterSpacing = 0.05f
+                    gravity = if (idx == 0 || prose) Gravity.START else Gravity.END
+                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                }, k.lp(0, WRAP_CONTENT, weights[idx]).apply { if (idx > 0) marginStart = k.dp(6) })
+            }
+        }, k.lp(MATCH_PARENT))
+        box.addView(View(context).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.85f)) }, k.lp(MATCH_PARENT, 1))
+
+        rows.take(16).forEachIndexed { ri, r ->
+            if (ri > 0) box.addView(View(context).apply { setBackgroundColor(Pal.alpha(Pal.LINE, 0.45f)) }, k.lp(MATCH_PARENT, 1))
+            val cells = r.getAsJsonArray("cells")?.map { it.asString }.orEmpty()
+            val tones = r.getAsJsonArray("tones")?.map { it.asString }.orEmpty()
+            val action = r.s("action")
+            val hi = r.get("highlight")?.takeIf { !it.isJsonNull }?.asBoolean == true
+            val rowView = k.row(Gravity.CENTER_VERTICAL).apply {
+                setPadding(k.dp(11), k.dp(8), k.dp(11), k.dp(8))
+                if (hi) setBackgroundColor(Pal.alpha(Pal.BLUE, if (Pal.isLight) 0.06f else 0.09f))
+                else if (ri % 2 == 1) setBackgroundColor(Pal.alpha(Pal.TEXT, if (Pal.isLight) 0.018f else 0.022f))
+                if (action.isNotBlank()) { setOnClickListener { Actions.onRun?.invoke(action) } }
+                for (ci in 0 until cols) {
+                    val txt = cells.getOrElse(ci) { "—" }
+                    val tStr = tones.getOrElse(ci) { "" }
+                    val isEdgeBadge = ci == cols - 1 && tStr.isNotBlank() && txt.length <= 14 && cols >= 3
+                    val col = semColor(tStr, if (ci == 0) Pal.TEXT else Pal.alpha(Pal.TEXT, 0.92f))
+                    val tv = k.text(txt, (if (ci == 0) 12.5f else 12f) * fit, col, if (ci == 0 || tStr.isNotBlank() || hi) 600 else 500).apply {
+                        gravity = if (ci == 0 || prose) Gravity.START else Gravity.END
+                        maxLines = if (prose || widest[ci] > 18) 3 else 2; ellipsize = TextUtils.TruncateAt.END
+                        if (isEdgeBadge) {
+                            gravity = Gravity.CENTER; maxLines = 1; textSize = 11f * fit
+                            background = k.rounded(Pal.alpha(col, if (Pal.isLight) 0.12f else 0.16f), 6f, Pal.alpha(col, 0.28f), 1f)
+                            setPadding(k.dp(3), k.dp(2), k.dp(3), k.dp(2))
+                        } else if (ci == 0 && !txt.contains(' ') && Tickers.isSymbol(txt)) {
+                            Tickers.attach(this, txt)
+                        }
+                    }
+                    addView(tv, k.lp(0, WRAP_CONTENT, weights[ci]).apply { if (ci > 0) marginStart = k.dp(6) })
+                }
+            }
+            box.addView(rowView, k.lp(MATCH_PARENT))
+        }
+        addView(box, k.lp(MATCH_PARENT).apply { topMargin = k.dp(4) })
+    }
+
+    /** High-scannability Decision Verdict banner: title + conviction badge + 1-line thesis + compact 2-col factor chips. */
+    fun verdict(k: Kit, b: JsonObject): View {
+        val toneStr = b.s("tone").ifBlank { "blue" }
+        val accent = semColor(toneStr, Pal.BLUE)
+        val badge = b.s("badge")
+        val summary = b.s("summary")
+        val items = b.list("items")
+        return k.column().apply {
+            background = k.rounded(Pal.ELEV, 14f, Pal.alpha(accent, if (Pal.isLight) 0.30f else 0.36f), 1f)
+            setPadding(k.dp(13), k.dp(11), k.dp(13), k.dp(11))
+            addView(k.row(Gravity.CENTER_VERTICAL).apply {
+                addView(View(context).apply { background = k.rounded(accent, 99f) }, k.lp(k.dp(3), k.dp(15)).apply { marginEnd = k.dp(8) })
+                addView(k.text(b.s("title").ifBlank { "Decision Summary" }, 14.5f, Pal.TEXT, 700).apply { maxLines = 2 }, k.lp(0, WRAP_CONTENT, 1f))
+                if (badge.isNotBlank()) {
+                    addView(k.text(badge, 11f, accent, 700).apply {
+                        background = k.rounded(Pal.alpha(accent, if (Pal.isLight) 0.12f else 0.18f), 8f, Pal.alpha(accent, 0.30f), 1f)
+                        setPadding(k.dp(8), k.dp(3), k.dp(8), k.dp(3))
+                    }, k.lp(WRAP_CONTENT).apply { marginStart = k.dp(8) })
+                }
+            }, k.lp(MATCH_PARENT))
+            if (summary.isNotBlank()) {
+                addView(k.text(summary, 13f, Pal.MUTED, 500).apply {
+                    setLineSpacing(0f, 1.32f); setPadding(0, k.dp(6), 0, 0); Tickers.apply(this)
+                }, k.lp(MATCH_PARENT))
+            }
+            if (items.isNotEmpty()) {
+                addView(k.space(8))
+                items.chunked(2).forEach { pair ->
+                    addView(k.row(Gravity.TOP).apply {
+                        setPadding(0, k.dp(3), 0, k.dp(3))
+                        pair.forEachIndexed { idx, it ->
+                            val dotCol = semColor(it.s("tone"), Pal.BLUE)
+                            val chip = k.column().apply {
+                                background = k.rounded(Pal.SURFACE, 10f, Pal.alpha(Pal.LINE, 0.7f), 1f)
+                                setPadding(k.dp(10), k.dp(7), k.dp(10), k.dp(7))
+                                addView(k.row(Gravity.CENTER_VERTICAL).apply {
+                                    addView(View(context).apply { background = k.rounded(dotCol, 99f) }, k.lp(k.dp(6), k.dp(6)).apply { marginEnd = k.dp(6) })
+                                    addView(k.text(it.s("label"), 11f, Pal.MUTED, 600).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                                })
+                                addView(k.text(it.s("detail"), 12.5f, Pal.TEXT, 600).apply {
+                                    setPadding(0, k.dp(2), 0, 0); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                                })
+                            }
+                            addView(chip, k.lp(0, WRAP_CONTENT, 1f).apply { if (idx > 0) marginStart = k.dp(7) })
+                        }
+                        if (pair.size == 1) addView(View(context), k.lp(0, 1, 1f).apply { marginStart = k.dp(7) })
+                    }, k.lp(MATCH_PARENT))
+                }
+            }
+        }
     }
 }

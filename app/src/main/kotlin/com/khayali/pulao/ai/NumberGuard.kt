@@ -79,11 +79,19 @@ object NumberGuard {
      */
     fun grounded(text: String, corpus: String): Pair<String, Boolean> {
         val known = NUM.findAll(corpus).map { norm(it.value) }.toSet()
+        val knownDoubles = known.mapNotNull { it.toDoubleOrNull() }
+        val commonYears = setOf("2023", "2024", "2025", "2026", "2027")
+        fun okNum(n: String): Boolean {
+            if (n in known || n in commonYears) return true
+            val v = n.toDoubleOrNull() ?: return false
+            // Allow 1-decimal rounding of a source number (e.g. 12.4 vs 12.42 in corpus)
+            return knownDoubles.any { k -> k != 0.0 && abs(v - k) / abs(k) <= 0.015 }
+        }
         var dropped = false
         val lines = text.lines().map { line ->
             line.split(Regex("""(?<=[.!?])\s+""")).filter { s ->
                 val nums = NUM.findAll(s.replace(Regex("""\[\d+]"""), " ")).map { norm(it.value) }.filter { it.length > 1 }.toList()
-                (nums.all { it in known }).also { if (!it) dropped = true }
+                (nums.all(::okNum)).also { if (!it) dropped = true }
             }.joinToString(" ")
         }
         return lines.filter { it.isNotBlank() && it.trim() !in setOf("-", "*", "•") }.joinToString("\n").trim() to dropped

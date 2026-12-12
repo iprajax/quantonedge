@@ -9,17 +9,27 @@ object FlowsEtfsFeature : Feature {
     override val usage = "/etfs gold"
     override val help = "Exchange-traded funds: the most traded, with price and day change — add a word to filter"
     override val group = Group.FUNDS
+    override val visuals = listOf(
+        Visual("netbars", "Most traded ETFs by value", ArtifactCatalog.Family.FUNDS,
+            whenToUse = "See which exchange-traded funds are trading the most today, overall or for a theme like gold",
+            decision = "Which ETF has enough trading to get in and out easily",
+            arg = "", keywords = listOf("etf", "most traded", "liquid", "exchange traded fund", "gold etf")),
+        Visual("scatter", "ETFs: one month against one year", ArtifactCatalog.Family.FUNDS,
+            whenToUse = "Compare how the busiest ETFs moved over 30 days and over a year, sized by value traded",
+            decision = "Which ETFs fell this month but are still up on the year, or the reverse",
+            arg = "", keywords = listOf("etf", "returns", "one month", "one year", "performance", "compare")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(top|most traded|most active|active|list of) etfs?\b"""), Regex("""(?i)\betfs? (list|today)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("etf"), arg)
 
-    private class Etf(val symbol: String, val about: String, val price: Double, val change: Double, val traded: Double, val units: Double)
+    private class Etf(val symbol: String, val about: String, val price: Double, val change: Double, val traded: Double, val units: Double, val month: Double?, val year: Double?)
 
     /** Pure: feed JSON → card. [filter] keeps ETFs whose symbol or underlying mentions the word ("gold", "bank", "liquid"). */
     fun build(json: String, filter: String = ""): String {
         val root = J.obj(json)
         val all = J.arr(json, "data").mapNotNull { o -> val p = o.d("ltP"); val c = o.d("per"); if (p == null || c == null || o.s("symbol").isEmpty()) null
-            else Etf(o.s("symbol"), o.s("assets"), p, c, o.d("trdVal") ?: 0.0, o.d("qty") ?: 0.0) }
+            else Etf(o.s("symbol"), o.s("assets"), p, c, o.d("trdVal") ?: 0.0, o.d("qty") ?: 0.0, o.d("perChange30d"), o.d("perChange365d")) }
         if (all.isEmpty()) return Card.error("No ETF data from NSE right now. Try again in a minute.")
         val word = filter.trim().removePrefix("@").lowercase()
         val list = (if (word.isEmpty()) all else all.filter { it.symbol.lowercase().contains(word) || it.about.lowercase().contains(word) }).sortedWith(compareByDescending<Etf> { it.traded }.thenByDescending { it.units })
@@ -34,9 +44,15 @@ object FlowsEtfsFeature : Feature {
             .viz("netbars", 60 + top.size * 26, mapOf("unit" to "₹ Cr", "horizontal" to true, "color" to "blue", "yLabel" to "ETF", "xLabel" to "Traded value (₹ Cr)",
                 "items" to top.map { mapOf("label" to it.symbol, "value" to cr(it.traded), "note" to about(it)) }),
                 "The ${top.size} most traded ETFs by value traded, ₹ crore. Tap a bar.")
-            .viz("netbars", 60 + top.size * 26, mapOf("unit" to "%", "signed" to true, "horizontal" to true, "yLabel" to "ETF", "xLabel" to "Day change (%)",
-                "items" to top.map { mapOf("label" to it.symbol, "value" to it.change, "note" to about(it)) }),
-                "Price change against the previous close for the same ETFs, in %.")
+            .apply {
+                // the day's change is in the list below; the chart adds what the list cannot hold: the month and the year behind today's price
+                val longer = list.filter { it.month != null && it.year != null }.take(12)
+                if (longer.size >= 3) viz("scatter", 230, mapOf("xLabel" to "Change over 30 days (%)", "xShort" to "30 days", "xUnit" to "%", "yLabel" to "Change over 1 year (%)", "yShort" to "1 year", "yUnit" to "%",
+                                        "points" to longer.map { mapOf("label" to it.symbol, "x" to it.month, "y" to it.year, "size" to cr(it.traded), "color" to (if (it.month!! >= 0) "green" else "red"),
+                        "note" to "${Flows.clip(it.about, 40)} · ${Flows.rupees(it.traded)} traded") }),
+                    "The ${longer.size} most traded: price change over 30 days (across) against one year (up), as NSE reports them; bubble area is today's traded value. " +
+                        "Funds tracking the same asset sit on top of each other. Tap a bubble.")
+            }
             .rows("Most traded", top.map { Card.Row(it.symbol, Flows.clip(it.about, 44) + " · " + Flows.rupees(it.traded), "₹${N.num(it.price)} · ${N.pct(it.change, 2)}", N.tone(it.change)) })
             .note("Prices are as of the time shown and may be delayed. An ETF's traded price can differ from the value of what it holds (its NAV), most of all when few units trade.")
             .sources("NSE").pills(*(if (word.isEmpty()) arrayOf("/etfs gold", "/sgb", "/gold", "/indices") else arrayOf("/etfs", "/sgb", "/gold", "/fund")))
@@ -54,6 +70,12 @@ object FlowsSgbFeature : Feature {
     override val usage = "/sgb"
     override val help = "Sovereign gold bonds on NSE: last traded price against issue price, most traded first"
     override val group = Group.FUNDS
+    override val visuals = listOf(
+        Visual("netbars", "Gold bonds: gain over issue price", ArtifactCatalog.Family.FUNDS,
+            whenToUse = "Rank traded sovereign gold bonds by how far the last price sits above or below the issue price",
+            decision = "Which series trades furthest from what it was issued at",
+            arg = "", keywords = listOf("sgb", "gold bond", "premium", "discount", "issue price")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(sgbs?|sovereign gold bonds?|gold bonds?)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("sovereign-gold-bonds"))
@@ -70,13 +92,9 @@ object FlowsSgbFeature : Feature {
         val traded = all.filter { it.units > 0 }
         val top = traded.ifEmpty { all }.take(8); val first = top.first()
         val up = all.count { it.change > 0 }; val down = all.count { it.change < 0 }
-        fun short(b: Bond) = b.symbol.removePrefix("SGB")
         fun vsIssue(b: Bond) = N.pct(kotlin.math.abs(b.gain)).removePrefix("+") + if (b.gain >= 0) " above" else " below"
         return Card("Sovereign gold bonds on NSE" + (if (asOf.isNotEmpty()) " · $asOf" else ""), "saffron")
             .headline("${first.symbol} ₹${N.num(first.price)}", "most traded · ${vsIssue(first)} its issue price of ₹${N.num(first.issue, 0)} · ${N.pct(first.change, 2)} today", N.tone(first.change))
-            .viz("groupbars", 210, mapOf("unit" to "₹ per gram", "xLabel" to "Bond (SGB…)", "series" to listOf("Issue price", "Last price"),
-                "items" to top.take(5).map { mapOf("label" to short(it), "values" to listOf(it.issue, it.price)) }),
-                "Issue price and last traded price, ₹ per gram (one unit = one gram of gold), for the ${top.take(5).size} most traded bonds.")
             .viz("netbars", 60 + top.size * 26, mapOf("unit" to "%", "signed" to true, "horizontal" to true, "yLabel" to "Bond", "xLabel" to "Last price vs issue price (%)",
                 "items" to top.map { mapOf("label" to it.symbol, "value" to Flows.round(it.gain, 1), "note" to "Issue ₹${N.num(it.issue, 0)} · last ₹${N.num(it.price)}") }),
                 "How far each bond's last price is above or below its issue price, in %. Tap a bar.")

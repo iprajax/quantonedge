@@ -52,7 +52,7 @@ class PulseTest {
     @Test fun indices() {
         assertEquals("broad", PulseIndicesFeature.groupOf("")); assertEquals("sectoral", PulseIndicesFeature.groupOf(" Sector ")); assertEquals("thematic", PulseIndicesFeature.groupOf("themes"))
         assertEquals("strategy", PulseIndicesFeature.groupOf("strategy")); assertEquals("bond", PulseIndicesFeature.groupOf("debt"))
-        val json = PulseIndicesFeature.build("", fx("allindices")); wellFormed(json)
+        val json = PulseIndicesFeature.build("", fx("allindices")); wellFormed(json, charts = 2)
         // 6 derivative-eligible + 6 broad indices in the fixture; India VIX is kept out of the ranking
         val bars = items(json, "divbars")
         assertEquals(12, bars.size); assertTrue(bars.none { it["label"].asString.contains("VIX") })
@@ -67,8 +67,17 @@ class PulseTest {
         val r = rows(json); assertEquals(10, r.size)
         assertEquals("P/E 20.6 · 74% of 52-week range", r.first { it["title"].asString == "NIFTY 50" }["sub"].asString)
         assertEquals("up", r.first()["tone"].asString); assertEquals("down", r.last()["tone"].asString)
+        // the second chart places every index in its own 52-week range, nearest the high first; the same 74% for NIFTY 50
+        val range = TermTesting.viz(json, "bullet"); val placed = range.getAsJsonArray("items").map { it.asJsonObject }
+        assertEquals(100.0, range["max"].asDouble, 1e-9); assertEquals(12, placed.size)
+        assertEquals(placed.map { it["value"].asDouble }.sortedDescending(), placed.map { it["value"].asDouble })
+        val nifty = placed.first { it["label"].asString == "NIFTY 50" }
+        assertEquals((25291.1 - 22179.9) / (26373.2 - 22179.9) * 100, nifty["value"].asDouble, 0.01); assertEquals("74%", nifty["text"].asString)
+        assertTrue(nifty["note"].asString, nifty["note"].asString.contains("22,179.90") && nifty["note"].asString.contains("26,373.20"))
 
-        val sect = PulseIndicesFeature.build("sectoral", fx("allindices")); wellFormed(sect)
+        val sect = PulseIndicesFeature.build("sectoral", fx("allindices")); wellFormed(sect, charts = 2)
+        // NIFTY FINANCIAL SERVICES 25/50 has no 52-week range, so it is not placed on the range chart
+        assertEquals(8, TermTesting.viz(sect, "bullet").getAsJsonArray("items").size())
         assertEquals(9, items(sect, "divbars").size); assertEquals("FMCG", items(sect, "divbars").first()["label"].asString)
         // NSE publishes no 52-week range for NIFTY FINANCIAL SERVICES 25/50 (zeros) → only the P/E is shown
         assertEquals("P/E 16.1", rows(sect).first { it["title"].asString == "NIFTY FINANCIAL SERVICES 25/50" }["sub"].asString)
@@ -85,8 +94,15 @@ class PulseTest {
 
     @Test fun sectors() {
         assertEquals("today", PulseSectorsFeature.period("")); assertEquals("30d", PulseSectorsFeature.period("30d")); assertEquals("30d", PulseSectorsFeature.period("month")); assertEquals("1y", PulseSectorsFeature.period("1 year"))
-        val json = PulseSectorsFeature.build("", fx("allindices")); wellFormed(json)
+        val json = PulseSectorsFeature.build("", fx("allindices")); wellFormed(json, charts = 2)
         val d = TermTesting.viz(json, "divbars")
+        // the map: every sector by its 1-year (x) and 30-day (y) change, split at the Nifty 50's own two numbers
+        val map = TermTesting.viz(json, "quadrant"); val dots = map.getAsJsonArray("points").map { it.asJsonObject }
+        assertEquals(9, dots.size); assertEquals(4, map.getAsJsonArray("quads").size())
+        val fmcg = dots.first { it["label"].asString == "FMCG" }
+        assertEquals(-14.31, fmcg["x"].asDouble, 1e-9); assertEquals(6.93, fmcg["y"].asDouble, 1e-9)
+        val n50 = com.khayali.pulao.ai.term.J.arr(fx("allindices"), "data").first { it["index"].asString == "NIFTY 50" }
+        assertEquals(n50["perChange365d"].asDouble, map["xMid"].asDouble, 1e-9); assertEquals(n50["perChange30d"].asDouble, map["yMid"].asDouble, 1e-9)
         assertEquals("%", d["unit"].asString); assertEquals("Today's change (%)", d["xLabel"].asString)
         assertEquals(listOf("FMCG", "PVT BANK", "FINSRV25 50", "PSU BANK", "MEDIA", "IT", "AUTO", "METAL", "PHARMA"), items(json, "divbars").map { it["label"].asString })
         assertEquals(1.87, d.bar("FMCG")["value"].asDouble, 1e-9); assertEquals(-1.53, d.bar("PHARMA")["value"].asDouble, 1e-9)
@@ -98,7 +114,7 @@ class PulseTest {
         assertTrue(TermTesting.card(json).getAsJsonArray("pills").map { it.asString }.contains("/heatmap NIFTY FMCG"))
 
         // ranked by the 1-year change instead: PHARMA +22.87% leads, FMCG −14.31% trails
-        val year = PulseSectorsFeature.build("1y", fx("allindices")); wellFormed(year)
+        val year = PulseSectorsFeature.build("1y", fx("allindices")); wellFormed(year, charts = 2)
         assertEquals("PHARMA", items(year, "divbars").first()["label"].asString); assertEquals(22.87, items(year, "divbars").first()["value"].asDouble, 1e-9)
         assertEquals("FMCG", items(year, "divbars").last()["label"].asString); assertEquals("1-year change (%)", TermTesting.viz(year, "divbars")["xLabel"].asString)
         assertTrue(summary(year), summary(year).contains("over 1 year. Best NIFTY PHARMA +22.87%"))
@@ -189,9 +205,10 @@ class PulseTest {
         val json = PulseStatusFeature.build(fx("status"), fx("turnover")); wellFormed(json)
         assertEquals("Closed", card(json)["headline"].asString); assertEquals("NSE: \"Normal Market has Closed\" · NIFTY 50 25,291.10 (+0.58%)", card(json)["sub"].asString)
         val d = TermTesting.viz(json, "donut")
-        assertEquals("₹ Cr", d["unit"].asString); assertEquals("₹3.33 L Cr", d["centre"].asString)
+        // on a 300 px chart the long segment names were cut to "Stock …": they are shortened, and the unit is named once in the header
+        assertEquals("₹ Cr", d["valueLabel"].asString); assertEquals("₹3.33 L Cr", d["centre"].asString)
         val slices = items(json, "donut")
-        assertEquals(listOf("Stock Futures", "Equities", "Index Options", "Index Futures", "Stock Options", "Other"), slices.map { it["label"].asString })
+        assertEquals(listOf("Stock fut", "Equities", "Index opt", "Index fut", "Stock opt", "Other"), slices.map { it["label"].asString })
         assertEquals(110779.624, slices[1]["value"].asDouble, 0.01)                    // ₹1,107,796,241,968.77 → ₹ crore
         assertEquals(332501.86, slices.sumOf { it["value"].asDouble }, 0.01)           // slices add up to NSE's total
         assertEquals("NSE equity market: Closed (NSE says \"Normal Market has Closed\"); NIFTY 50 25,291.10 (+0.58%). Previous session turnover ₹3,32,502 Cr across segments, equities ₹1,10,780 Cr. Source: NSE.", summary(json))

@@ -9,7 +9,7 @@
     const L = 36, top = 32, legH = 30, gap = foot ? 7 : 0, n = rows.length + (foot ? 1 : 0);
     const cw = (W() - L - 1) / cols.length, ch = Math.min(26, (h - top - legH - gap) / n);
     const lim = Math.max(3, Math.ceil(d3.quantile(vals.map(Math.abs).sort(d3.ascending), 0.9) || 3));
-    const colour = d3.scaleLinear().domain([-lim, 0, lim]).range([C.red, "#3a4656", C.green]).clamp(true);
+    const colour = d3.scaleLinear().domain([-lim, 0, lim]).range([C.red, C.mid, C.green]).clamp(true);
     const sign = v => v > 0 ? "+" : v < 0 ? "−" : "", f = v => sign(v) + Math.abs(v).toFixed(1) + unit;
     s.append("text").attr("class", "axl").attr("x", 2).attr("y", 9).text((d.yLabel || "Row") + " ↓");
     s.append("text").attr("class", "axl").attr("x", W() - 1).attr("y", 9).attr("text-anchor", "end").text((d.xLabel || "Column") + " →");
@@ -31,7 +31,7 @@
     // colour scale with its values
     const lw = Math.min(170, W() - 150), lx = (W() - lw) / 2, ly = h - 8;
     const grad = s.append("defs").append("linearGradient").attr("id", "mxg");
-    [[0, C.red], [0.5, "#3a4656"], [1, C.green]].forEach(([o, c]) => grad.append("stop").attr("offset", o).attr("stop-color", c));
+    [[0, C.red], [0.5, C.mid], [1, C.green]].forEach(([o, c]) => grad.append("stop").attr("offset", o).attr("stop-color", c));
     s.append("rect").attr("x", lx).attr("y", ly - 7).attr("width", lw).attr("height", 7).attr("rx", 3).attr("fill", "url(#mxg)");
     s.append("text").attr("class", "lbl").attr("x", lx - 6).attr("y", ly).attr("text-anchor", "end").text("−" + lim + unit + " or less");
     s.append("text").attr("class", "lbl").attr("x", lx + lw + 6).attr("y", ly).text("+" + lim + unit + " or more");

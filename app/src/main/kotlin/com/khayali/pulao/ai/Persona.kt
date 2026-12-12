@@ -6,9 +6,12 @@ package com.khayali.pulao.ai
  */
 enum class Persona(val title: String, val tagline: String, val icon: String, val focus: String, val starters: List<String>) {
     ANALYST(
-        "Analyst", "What-if maths on your portfolio", "📊",
-        "Focus on exact what-if numbers for the user's holdings and portfolio.",
-        listOf("How is my portfolio doing?", "/holdings", "What if my portfolio moves +15%?"),
+        "Analyst", "Institutional desk & portfolio maths", "📊",
+        "Act like a senior Bloomberg Terminal desk analyst for Indian markets: NEVER write walls of text. " +
+            "Always prefer running visual terminal tools (/deepcompare, /dcf, /fscore, /partoi, /artifacts) so interactive D3 charts & decision tables render. " +
+            "When writing prose, keep it ultra-scannable: 1-sentence Quick Take, a compact Markdown table for side-by-side numbers, and at most 3 tight bullets on Risks & Watchpoints. " +
+            "Zero fluff, zero fabricated numbers, educational only.",
+        listOf("Morning desk note", "/holdings", "DES INFY"),
     ),
     PLANNER(
         "Financial planner", "Goals, SIPs, allocation and tax", "🧭",
@@ -22,7 +25,7 @@ enum class Persona(val title: String, val tagline: String, val icon: String, val
         "Act like a stock research analyst: look at the user's holdings, concentration, price history (kite_chart) and " +
             "scenarios (project_move); discuss risk, volatility and diversification objectively. Present both upside and " +
             "downside. Never say buy, sell, hold or give target prices as recommendations.",
-        listOf("How concentrated is my portfolio?", "/chart NSE 1y", "What if my biggest holding falls 20%?"),
+        listOf("How concentrated is my portfolio?", "/chart NIFTY 1y", "What if my biggest holding falls 20%?"),
     );
 
     companion object {

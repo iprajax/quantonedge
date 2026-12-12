@@ -7,6 +7,15 @@ object GlobalGoldFeature : Feature {
     override val help = "Gold in rupees per 10 grams, derived from the dollar price and USD/INR, with a 1-year chart"
     override val group = Group.FUNDS
     override val triggers = listOf(Regex("""(?i)\bgold (price|rate)s?\b"""), Regex("""(?i)\b(price|rate) of gold\b"""))
+    override val method = "One year of daily closes of the gold future (US$ per troy ounce) and USD/INR from the Yahoo Finance quote feed. Rupees per 10 g = dollar price × USD/INR ÷ 31.1035 × 10, each day at that day's rate (or the latest earlier one). No import duty, GST or making charges."
+    override val visuals = listOf(
+        Visual("sparkgrid", "Gold in rupees per 10 grams, one year", ArtifactCatalog.Family.CROSS_ASSET,
+            whenToUse = "See what 24-carat gold works out to in rupees and how that has moved over a year", decision = "Whether gold is near its high or low for the year in rupee terms",
+            keywords = listOf("gold", "gold price", "gold rate", "10 grams", "rupees")),
+        Visual("multiline", "What moved rupee gold: the metal or the rupee", ArtifactCatalog.Family.CROSS_ASSET,
+            whenToUse = "Split the year's change in rupee gold into the dollar gold price and the USD/INR rate", decision = "Whether the rupee gold price moved because of gold itself or the currency",
+            keywords = listOf("gold", "usd inr", "rupee", "dollar gold", "currency effect")),
+    )
 
     const val GOLD = "GC=F"
     const val USDINR = "USDINR=X"
@@ -26,6 +35,7 @@ object GlobalGoldFeature : Feature {
             while (j + 1 < fx.size && !fx.dates[j + 1].isAfter(gold.dates[i])) j++
             if (fx.dates[j].isAfter(gold.dates[i])) null else Triple(gold.dates[i], per10g(gold.close[i], fx.close[j]), fx.close[j])
         }
+        val usd = gold.dates.zip(gold.close).toMap()
         if (pts.size < 2) return Card.error("Not enough overlapping gold and USD/INR history to work out a rupee price.")
         val last = pts.last(); val prev = pts[pts.size - 2]; val first = pts.first()
         val day = (last.second / prev.second - 1) * 100; val year = (last.second / first.second - 1) * 100
@@ -36,6 +46,9 @@ object GlobalGoldFeature : Feature {
             .viz("sparkgrid", 200, mapOf("cols" to 1, "yLabel" to "Gold (₹ per 10 g, derived) · low & high marked", "xLabel" to "Date", "items" to listOf(mapOf(
                 "label" to "Gold, ₹ per 10 g", "t" to pts.map { it.first.toString() }, "v" to pts.map { Math.round(it.second) }, "digits" to 0, "prefix" to "₹", "change" to year, "changeLabel" to "1 yr", "color" to "saffron"))),
                 "Derived gold price in rupees per 10 grams by date, over one year. Tap the line for a day's figure.")
+            .viz("multiline", 220, GlobalKit.rebased(listOf(Triple("Gold in ₹", "saffron", pts.map { it.first to it.second }), Triple("Gold in US$", "blue", pts.map { it.first to usd.getValue(it.first) }),
+                Triple("USD/INR", "violet", pts.map { it.first to it.third })), "Start of the year shown = 100"),
+                "Rupee gold, dollar gold and USD/INR, each set to 100 a year ago. Rupee gold is the other two multiplied, so the gap between it and dollar gold is the rupee's part. Drag to read a day.")
             .stats("Per gram" to N.inr(last.second / 10), "Gold (US$ per troy ounce)" to GlobalKit.usd(gold.last), "USD/INR used" to "₹" + GlobalKit.num(last.third),
                 "1-year high" to "${N.inr(hi.second)} (${GlobalKit.date(hi.first)})", "1-year low" to "${N.inr(lo.second)} (${GlobalKit.date(lo.first)})",
                 "1-year move: gold in US$ / rupee" to "${N.pct(usdMove)} / ${N.pct(fxMove)}")

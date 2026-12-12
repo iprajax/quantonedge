@@ -12,6 +12,14 @@ object FolioXrayFeature : Feature {
     override val group = Group.PORTFOLIO
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(x-?ray|portfolio (allocation|concentration)|how (concentrated|diversified))\b"""))
+    override val visuals = listOf(
+        Visual("sunburst", "Portfolio allocation sunburst", ArtifactCatalog.Family.PORTFOLIO,
+            "See how your money splits between holdings in profit and in loss, stock by stock", "Whether one holding or one side dominates the portfolio",
+            keywords = listOf("allocation", "concentration", "weights", "xray", "diversification")),
+        Visual("block:table", "Holdings ranked by weight", ArtifactCatalog.Family.PORTFOLIO,
+            "Read each holding's value, share of the portfolio and P&L in one ranked list", "Which holdings carry most of the portfolio",
+            keywords = listOf("weights", "largest holdings", "portfolio")),
+    )
     private const val MAX_SLICES = 12
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.holdings)
@@ -38,13 +46,14 @@ object FolioXrayFeature : Feature {
         val gainW = gainers.sumOf { it.weight } * 100
         return Card("Your portfolio · X-ray · ${pos.size} holdings", "violet")
             .headline("${Folio.f1(effective)} effective stocks", "${pos.size} holdings worth ${Folio.short(total)} · largest ${big.sym} ${Folio.p(big.weight * 100)} · top 3 ${Folio.p(top3)}")
-            .viz("sunburst", 330, mapOf("centre" to "Portfolio value", "unit" to "₹", "inner" to "in profit / in loss", "outer" to "stock", "measure" to "share of portfolio value",
+            .viz("sunburst", 330, mapOf("centre" to "Portfolio value", "unit" to "₹", "inner" to "P&L", "outer" to "stock", "measure" to "share of value",
                 "root" to mapOf("name" to "Portfolio", "children" to groups)),
                 "Inner ring: holdings in profit and in loss. Outer ring: each stock; arc length = its share of today's value (₹). Tap a segment to read it.")
             .stats("Largest holding" to "${big.sym} ${Folio.p(big.weight * 100)}", "Top 3 together" to Folio.p(top3),
                 "Herfindahl index" to Folio.f2(hhi), "Effective stocks" to Folio.f1(effective),
                 "In profit (by value)" to Folio.p(gainW), "In loss (by value)" to Folio.p(100 - gainW))
-            .rows("Weights", pos.take(8).map { Card.Row(it.sym, Folio.short(it.h.current), Folio.p(it.weight * 100), "") })
+            .table("Largest holdings by weight", listOf("Holding", "Value", "Weight", "P&L"), pos.take(8).map {
+                Card.TableRow(listOf(it.sym, Folio.short(it.h.current), Folio.p(it.weight * 100), N.pct(it.h.pnlPct)), listOf("", "", "", N.tone(it.h.pnl)), "/health ${it.sym}") })
             .note("The Herfindahl index adds up the squared weights: 1.00 means everything in one stock, ${Folio.f2(1.0 / pos.size)} would be ${pos.size} equal holdings. " +
                 "\"Effective stocks\" is its inverse: the number of equally weighted stocks that would be just as concentrated. It says nothing about how alike the stocks are — see /correlation.")
             .sources("Your Kite holdings (on this phone)").pills("/pnlflow", "/rebalance", "/risk", "/foliomap")
@@ -62,6 +71,11 @@ object FolioPnlFlowFeature : Feature {
     override val group = Group.PORTFOLIO
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(pnl|p&l|profit and loss|portfolio) (flow|sankey)\b"""))
+    override val visuals = listOf(
+        Visual("sankey", "Invested to value-today money flow", ArtifactCatalog.Family.PORTFOLIO,
+            "Follow the rupees you invested into each stock and out to today's value or a loss", "Which holdings made or lost the most money",
+            keywords = listOf("profit", "loss", "pnl", "sankey", "money flow")),
+    )
     private const val MAX_NODES = 8
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.holdings)
@@ -115,6 +129,11 @@ object FolioRebalanceFeature : Feature {
     override val group = Group.PORTFOLIO
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(rebalanc\w*|equal[ -]weight\w*)\b"""))
+    override val visuals = listOf(
+        Visual("divbars", "Over or under an equal share", ArtifactCatalog.Family.PORTFOLIO,
+            "See how many rupees each holding sits above or below an equal-weight share", "Which holdings have drifted furthest from equal weight",
+            keywords = listOf("rebalance", "equal weight", "drift", "overweight", "underweight")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.holdings)
 
@@ -154,6 +173,11 @@ object FolioMapFeature : Feature {
     override val group = Group.PORTFOLIO
     override val needsWeb = false
     override val triggers = listOf(Regex("""(?i)\b(portfolio|holdings) (mind ?map|map|tree)\b"""))
+    override val visuals = listOf(
+        Visual("mindmap", "Portfolio mind map", ArtifactCatalog.Family.PORTFOLIO,
+            "Walk the portfolio as a tree: total value, then each holding's weight and P&L", "Which holding to open up and look at next",
+            keywords = listOf("mind map", "portfolio tree", "holdings", "overview")),
+    )
     private const val MAX_BRANCHES = 10
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.holdings)
@@ -173,7 +197,7 @@ object FolioMapFeature : Feature {
             mapOf("name" to p.sym, "value" to Folio.r2(p.h.current), "tone" to N.tone(p.h.pnl), "color" to colour(p.h.pnl), "children" to listOfNotNull(
                 leaf("Weight", "${Folio.p(p.weight * 100)} · ${Folio.short(p.h.current)}"),
                 leaf("P&L", "${Folio.signed(p.h.pnl)} (${N.pct(p.h.pnlPct)})", N.tone(p.h.pnl)),
-                if (detailed) leaf("Avg → last", "₹${N.num(p.h.avg)} → ₹${N.num(p.h.ltp)}") else null))
+                if (detailed) leaf("Avg → last", "${N.inr(p.h.avg)} → ${N.inr(p.h.ltp)}") else null))
         } + (if (rest.isEmpty()) emptyList() else listOf(rest.sumOf { it.h.pnl }.let { rp ->
             mapOf("name" to "${rest.size} others", "value" to Folio.r2(rest.sumOf { it.h.current }), "tone" to N.tone(rp), "color" to "blue", "children" to listOf(
                 leaf("Weight", "${Folio.p(rest.sumOf { it.weight } * 100)} · ${Folio.short(rest.sumOf { it.h.current })}"), leaf("P&L", Folio.signed(rp), N.tone(rp))))

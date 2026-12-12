@@ -48,6 +48,8 @@ class ChatSession(
     private val memory: (query: String) -> List<Ace.Bullet> = { emptyList() },
     /** Runs one app command exactly as if the user had typed it (see ChatView.runForModel). */
     private val commands: (suspend (String) -> ToolEvent)? = null,
+    /** Human-like working memory note (current focus, interrupted topics, paused plan). */
+    private val workingMemory: () -> String = { "" },
 ) {
     interface Listener {
         fun onThinking(warming: Boolean)
@@ -88,8 +90,10 @@ class ChatSession(
 
     /** Recent exchanges, used to re-seed a rebuilt conversation. */
     private val turns = ArrayDeque<Turn>()
+    /** Monotonic counter so unseen app-only turns are cleared only after a model turn actually succeeds. */
+    private var turnSeq = 0L
     /** Exchanges the live conversation hasn't seen (app-only commands run between model turns). */
-    private val unseen = mutableListOf<Turn>()
+    private val unseen = mutableListOf<Pair<Long, Turn>>()
     /** Memory bullets already in the live conversation's context. */
     private val shownMemory = mutableSetOf<Int>()
     /** Bullets used for the latest answer — the view reports whether that answer was accepted. */
@@ -98,13 +102,17 @@ class ChatSession(
     /** True when the user's typed percentage replaced a different one from the model this turn. */
     val percentCorrected get() = tools?.percentCorrected == true
 
+    /** Snapshot of the current turns (used to save user facts to memory before compacting). */
+    fun peekTurns(): List<Turn> = synchronized(turns) { turns.toList() }
+
     /** Remember an exchange. [seenByModel] = false for app-only commands the model didn't take part in. */
     fun record(user: String, answer: String, seenByModel: Boolean) {
         val t = Turn(user.take(300), answer.replace(Regex("""\s+"""), " ").take(500))
         if (t.answer.isBlank()) return
         synchronized(turns) {
+            turnSeq++
             turns.addLast(t); while (turns.size > Compact.KEEP) turns.removeFirst()
-            if (!seenByModel) { unseen += t; while (unseen.size > 3) unseen.removeAt(0) }
+            if (!seenByModel) { unseen += turnSeq to t; while (unseen.size > 3) unseen.removeAt(0) }
         }
     }
 
@@ -127,18 +135,22 @@ class ChatSession(
             else "Web access is OFF: for news, results dates or live prices you can't get, say they can switch on Web with the globe pill at the top. Never invent such facts."
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH))
         return """
-            You are Khayali Pulao, a what-if calculator for Indian stock investors, running fully on the user's phone.
-            You help users explore scenarios for their portfolio with exact maths. Today is $today.
+            You are Khayali Pulao, an on-device Bloomberg-grade equity, macro & portfolio desk analyst for Indian market investors, running fully on the user's phone.
+            You combine exact portfolio/market tools with institutional clarity. Today is $today.
             $ctxLine
             $kiteLine
             $webLine
             Rules:
-            - ALWAYS call a tool for any number (moves, FD comparison, goals, compounding, tax, regret) — including follow-ups like "and at 15%?" or "in today's money?". Call the tool again with the new values. Never do maths yourself.
-            - The app automatically shows each tool's exact numbers in a visual card above your reply. So DON'T repeat amounts; add 1–3 sentences of insight (what it means, what to try next). If you must mention one figure, copy it exactly from the tool's "summary".
+            - ALWAYS call a tool for any number (moves, FD comparison, goals, compounding, tax, regret, quotes, financials, options, breadth, flows, news) — including follow-ups like "and at 15%?" or "in today's money?". Never do maths or invent prices yourself.
+            - The app automatically renders each tool's exact numbers in a visual card above your reply. Synthesise what matters (signal, attribution, peer/benchmark context, risk) instead of repeating raw tables. Copy any quoted figure verbatim from the tool's "summary".
             - For "my portfolio / my biggest holding / my best or worst stock", call get_current_stock (or kite_account holdings) and pick from the result — never ask the user for data the tools can fetch. Pass "symbol" to project_move to use a specific holding.
-            - Only if a tool says the data isn't available, ask one short question.
+            - Only if a tool says the data isn't available, state the exact gap in one crisp line.
             - Write amounts in Indian style with ₹ (e.g. ₹1,23,456, ₹12.5 lakh, ₹1.2 crore).
-            - Keep answers short: 2–4 sentences, or up to 4 bullets. Use **bold** sparingly. Never use tables or headings — the app already shows the numbers in a card.
+            - Always format replies with calm, lucid Gemini 4 Neon × Bloomberg Desk clarity:
+              • Open immediately with a sharp, balanced 1–2 sentence synthesis (zero throat-clearing like "Based on the data" or "Here is").
+              • When comparing 2+ stocks, sectors, or options, include a concise Markdown comparison table (`Dimension | A | B`).
+              • Follow with thematic bullets using natural **bold lead-ins** (e.g., **Business strength:**, **For investors:**, **Key risks:**) with exact dated figures and `[1]` citations — never a dense wall of text.
+              • Use exact stock/company names (e.g., Infosys, TCS, Atomberg, Havells, Nifty 50) so they become clickable links.
             - You can change settings and open screens with tools when the user asks. Confirm what you changed.
             - If the market is closed or a live price is missing, use the last traded price / last close the tools give — never apologise or stop; just say it's the last price.
             - You cannot buy, sell or place orders, and you NEVER recommend buying, selling or holding any security, nor give target prices. If asked, explain the scenarios and say you can't give investment advice.
@@ -157,7 +169,20 @@ class ChatSession(
         val summary = synchronized(turns) {
             val text = Compact.summary(turns.toList()) ?: return null
             turns.clear(); unseen.clear()
-            turns.addLast(Turn("Summarise our chat so far.", text))
+            turns.addLast(Turn(Compact.SUMMARY_PROMPT, text))
+            text
+        }
+        stale = true
+        compactions++
+        return summary
+    }
+
+    /** Shrinks context even on a single oversized turn or already-compacted summary after a context overflow. */
+    private fun compactOnOverflow(): String? {
+        val summary = synchronized(turns) {
+            val (text, next) = Compact.forceCompact(turns.toList())
+            turns.clear(); unseen.clear()
+            next.forEach { turns.addLast(it) }
             text
         }
         stale = true
@@ -177,8 +202,8 @@ class ChatSession(
 
     private fun alive(c: Conversation) = !stale && convGeneration == AiEngine.generation && runCatching { c.isAlive }.getOrDefault(false)
 
-    private suspend fun ensure(query: String): Conversation {
-        conversation?.let { c -> if (alive(c)) return c else { conversation = null; withContext(Dispatchers.IO) { runCatching { c.close() } } } }
+    private suspend fun ensure(query: String): Pair<Conversation, Boolean> {
+        conversation?.let { c -> if (alive(c)) return c to false else { conversation = null; withContext(Dispatchers.IO) { runCatching { c.close() } } } }
         val engine = AiEngine.acquire(ctx)
         val tools = AppTools(host).also { this.tools = it }
         tools.onEventSink = { e -> emit(e) }
@@ -190,7 +215,8 @@ class ChatSession(
         } + kiteTools() + webTools() + commandTools()
         val bullets = memory(query)
         needsCompaction = false
-        val seed = synchronized(turns) { unseen.clear(); turns.takeLast(SEED_TURNS) }.flatMap { listOf(Message.user(it.user), Message.model(it.answer)) }
+        val seedTurns = synchronized(turns) { Compact.seed(turns.toList(), SEED_TURNS) }
+        val seed = seedTurns.flatMap { listOf(Message.user(it.user), Message.model(it.answer)) }
         return withContext(Dispatchers.IO) {
             engine.createConversation(
                 ConversationConfig(
@@ -202,7 +228,7 @@ class ChatSession(
         }.also {
             conversation = it; convGeneration = AiEngine.generation; stale = false
             shownMemory.clear(); shownMemory += bullets.map { b -> b.id }
-        }
+        } to true
     }
 
     private fun emit(e: ToolEvent) {
@@ -293,19 +319,17 @@ class ChatSession(
      */
     private fun commandTools(): List<ToolProvider> {
         val run = commands ?: return emptyList()
-        val names = (Commands.ALL.map { it.name }.filter { it !in setOf("clear", "help", "remember", "memory", "forget", "compact") } +
-            com.khayali.pulao.ai.term.Terminal.FEATURES.map { it.id }).distinct()
         val c = object : OpenApiTool {
             override fun getToolDescriptionJsonString() = com.google.gson.JsonObject().apply {
                 addProperty("name", "run_command")
-                addProperty("description", "Run one of the app's commands and show its chart card — the same as the user typing it. " +
-                    "Use for the user's account, prices, charts, the market calendar, IPOs, market reports and every terminal view. " +
-                    "Commands: " + names.joinToString(", ") + ". Examples: 'holdings', 'chart INFY 1y', 'price TCS', 'calendar tomorrow', 'ipo', 'gmp Crystal Crop', " +
-                    "'heatmap NIFTY BANK', 'flow INFY', 'report', 'sip 10000 12% 15y'. " +
-                    "For 'what should I do', 'how can I make profit' or a plan for today, run 'brief' (market regime, the week, hidden patterns, the user's holdings, " +
-                    "what each strategy flags); for strategies use 'strategies', 'screen <id>', 'learn <topic>'; for one stock's trend use 'health SYMBOL'. " +
-                    "These run on the user's own market data on the phone. Explain what the data shows and what to review — never tell the user to buy or sell. " +
-                    "End with 1-3 next steps written as tappable links, e.g. [Check INFY's trend](cmd:/health INFY) or [See today's picks](cmd:/screen sharpe).")
+                addProperty("description", "Run an app command and show its card. " +
+                    "Portfolio: holdings, positions, margins, orders, mf, xray, foliomap, risk, healthscore, harvest, alert, compare, health SYMBOL. " +
+                    "Market: brief, pulse, report, breadth, mood, sectors, sector, sectorboard, heatmap, movers, anomalies, radar, flow, fiidii, optionchain, calendar, ipo, gmp. " +
+                    "Stocks & tech: price, chart, quote, scorecard, why, news, events, peers, results, ta, rsi, macd, levels, returns, drawdown. " +
+                    "Calc & learn: sip, fd, goal, grow, lumpsum, emi, tax, strategies, screen, learn. " +
+                    "Examples: 'holdings', 'chart INFY 1y', 'calendar tomorrow', 'brief', 'health INFY', 'news Atomberg', 'screen sharpe', 'sip 10000 12% 15y'. " +
+                    "For 'what should I do' or a plan for today, run 'brief'. Explain what the data shows — never recommend buying or selling. " +
+                    "End with 1-3 tappable next steps like [Check INFY's trend](cmd:/health INFY).")
                 add("parameters", JsonParser.parseString("""{"type":"object","properties":{"command":{"type":"string","description":"The command without the slash, with its arguments"}},"required":["command"]}"""))
             }.toString()
             override fun execute(paramsJsonString: String): String {
@@ -334,21 +358,31 @@ class ChatSession(
             val sb = StringBuilder()
             var tFirst = 0L      // decode speed is measured from the first token, not from "send"
             var chunks = 0
+            var seenSeq = 0L
+            var freshMemIds: List<Int> = emptyList()
             AiEngine.begin()
             try {
                 stopAux()
                 var prompt = text
+                var prepExtra = ""
                 if (prep != null) {
                     withContext(Dispatchers.Main) { listener.onToolStart(prep.label) }
                     val (extra, events) = withContext(Dispatchers.IO) { prep.get() }
                     events.forEach { emit(it) }
-                    if (extra.isNotBlank()) prompt = "$text\n\n$extra"
+                    prepExtra = extra
                 }
-                val conv = ensure(text)
+                val (conv, rebuilt) = ensure(text)
+                if (prepExtra.isNotBlank()) {
+                    val prepCap = if (AiEngine.maxTokens >= 8192) (if (retried) 1800 else 3200) else (if (retried) 700 else 1200)
+                    prompt = "$text\n\n${prepExtra.take(prepCap)}"
+                }
                 if (!wasLoaded) withContext(Dispatchers.Main) { listener.onEngineReady() }
                 tools?.userPercents = AppTools.percents(text)
                 tools?.percentCorrected = false
-                conv.sendMessageAsync(withContextNotes(prompt)).catch { throw it }.collect { msg ->
+                val prepared = withContextNotes(prompt, includeUnseen = !rebuilt)
+                seenSeq = prepared.maxUnseenSeq
+                freshMemIds = prepared.freshMemoryIds
+                conv.sendMessageAsync(prepared.text).catch { throw it }.collect { msg ->
                     val piece = msg.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                     if (piece.isEmpty()) return@collect
                     // Engine may emit deltas or the full text so far — handle both.
@@ -357,16 +391,21 @@ class ChatSession(
                     chunks++
                     withContext(Dispatchers.Main) { listener.onText(guard(sb.toString())) }
                 }
+                commitContextSeen(seenSeq, freshMemIds)
                 val secs = (System.nanoTime() - tFirst) / 1e9
                 val tps = if (secs > 0.2 && chunks > 3) (chunks - 1) / secs else null   // ≈ tokens/s (one chunk ≈ one token)
                 val ready = AiEngine.state.value as? AiEngine.State.Ready
                 val stats = TurnStats((System.nanoTime() - tSend) / 1_000_000, if (tFirst > 0) (tFirst - tSend) / 1_000_000 else null, tps,
                     ready?.backend, if (!wasLoaded) ready?.loadMs else null, synchronized(turnTools) { turnTools.toList() })
-                if (withContext(Dispatchers.IO) { runCatching { conv.getTokenCount() }.getOrDefault(0) } > ROLL_AT) needsCompaction = true     // compact before the context overflows
+                val tokenCount = withContext(Dispatchers.IO) { runCatching { conv.getTokenCount() }.getOrDefault(0) }
+                val rollAt = if (AiEngine.maxTokens >= 8192) 5600 else ROLL_AT
+                val overBudget = tokenCount > rollAt || (tokenCount == 0 && synchronized(turns) { Compact.estimateTokens(turns.toList()) } > rollAt / 2)
+                if (overBudget) needsCompaction = true     // compact before the context overflows
                 withContext(Dispatchers.Main) { listener.onDone(guard(sb.toString().trim()), stats) }
             } catch (c: CancellationException) {
+                if (chunks > 0) commitContextSeen(seenSeq, freshMemIds)
                 withContext(Dispatchers.Main + NonCancellable) {
-                    listener.onDone(sb.toString().trim(), TurnStats((System.nanoTime() - tSend) / 1_000_000, null, null, null, null, synchronized(turnTools) { turnTools.toList() }))
+                    listener.onDone(guard(sb.toString().trim()), TurnStats((System.nanoTime() - tSend) / 1_000_000, null, null, null, null, synchronized(turnTools) { turnTools.toList() }))
                 }
             } catch (t: Throwable) {
                 if (com.khayali.pulao.BuildConfig.DEBUG) android.util.Log.w("KhayaliAI", "turn failed (retried=$retried, tokens so far=${sb.length})", t)
@@ -374,8 +413,8 @@ class ChatSession(
                 // and answer the same question again on a fresh conversation — instead of asking for a new chat.
                 if (!retried && isContextError(t) && ModelManager.get(ctx).isReady()) {
                     val folded = synchronized(turns) { turns.toList() }
-                    val summary = compact()
-                    conversation?.let { c -> runCatching { c.close() } }; conversation = null
+                    val summary = compactOnOverflow()
+                    closeConversation()
                     job = null
                     withContext(Dispatchers.Main) { listener.onCompacted(summary, folded); send(text, listener, retried = true, prep = prep) }
                     return@launch
@@ -386,7 +425,7 @@ class ChatSession(
                 if (!retried && (nothingShown || fumbledToolCall) && AiEngine.state.value !is AiEngine.State.Failed && ModelManager.get(ctx).isReady()) {
                     // Nothing reached the user yet, so recover silently: a GPU that can't run here falls back to CPU;
                     // anything else (dead conversation after an unload, context overflow) gets a fresh conversation.
-                    conversation?.let { c -> runCatching { c.close() } }; conversation = null
+                    closeConversation()
                     if (AiEngine.onGpu && !isContextError(t) && !fumbledToolCall) AiEngine.fallBackToCpu()
                     job = null
                     // The sampler is seeded, so the same prompt would fumble the same way: say what went wrong.
@@ -394,7 +433,7 @@ class ChatSession(
                     withContext(Dispatchers.Main) { send(again, listener, retried = true, prep = prep) }
                     return@launch
                 }
-                conversation?.let { c -> runCatching { c.close() } }; conversation = null       // never reuse a conversation that just failed
+                closeConversation()       // never reuse a conversation that just failed
                 withContext(Dispatchers.Main) { listener.onError(friendly(t)) }
             } finally {
                 AiEngine.end()
@@ -404,7 +443,7 @@ class ChatSession(
 
     private fun isToolCallError(t: Throwable) = (t.message ?: "").contains("parse tool call", true) || (t.message ?: "").contains("Failed to parse FC", true)
     private fun isContextError(t: Throwable) = !isToolCallError(t) &&
-        Regex("""(?i)(context|tokens?|input).{0,40}(exceed|too long|too large|overflow|limit)|(exceed|maximum).{0,40}(context|tokens?)""").containsMatchIn(t.message ?: "")
+        Regex("""(?i)not enough space|resource_exhausted|max number of tokens|context window|(context|tokens?|input).{0,40}(exceed|too long|too large|overflow|limit)|(exceed|maximum).{0,40}(context|tokens?)""").containsMatchIn(t.message ?: "")
 
     /** Web answers quote snippets (any format); calculator answers may only quote figures the tools produced. */
     private fun guard(text: String): String {
@@ -412,22 +451,34 @@ class ChatSession(
         return if (web) NumberGuard.fix(text) else NumberGuard.verify(text, synchronized(known) { known.toList() })
     }
 
-    /** Prepends what happened since the model's last reply, and any memory it hasn't been shown yet. */
-    private fun withContextNotes(text: String): String {
+    private data class PreparedPrompt(val text: String, val maxUnseenSeq: Long, val freshMemoryIds: List<Int>)
+
+    /** Prepends what happened since the model's last reply, and any memory it hasn't been shown yet. Does not clear unseen until the turn succeeds. */
+    private fun withContextNotes(text: String, includeUnseen: Boolean): PreparedPrompt {
         val notes = StringBuilder()
-        val missed = synchronized(turns) { unseen.toList().also { unseen.clear() } }
-        if (missed.isNotEmpty()) {
+        val missed = synchronized(turns) { unseen.toList() }
+        val maxSeq = missed.maxOfOrNull { it.first } ?: 0L
+        if (includeUnseen && missed.isNotEmpty()) {
             notes.append("(Since your last reply the user ran these in the app:\n")
-            missed.forEach { notes.append("- \"").append(it.user).append("\" → ").append(it.answer.take(240)).append('\n') }
+            missed.forEach { (_, t) -> notes.append("- \"").append(t.user.take(120)).append("\" → ").append(t.answer.take(200)).append('\n') }
             notes.append(")\n")
         }
         val fresh = memory(text).filter { it.id !in shownMemory }
         if (fresh.isNotEmpty()) {
             notes.append("(Also remember about this user: ").append(fresh.joinToString(" ") { it.text }).append(")\n")
-            shownMemory += fresh.map { it.id }
         }
-        lastMemoryIds = shownMemory.toSet()
-        return if (notes.isEmpty()) text else "$notes\n$text"
+        val ont = StockOntology.contextPrompt(text)
+        if (ont.isNotEmpty()) notes.append(ont).append('\n')
+        val wm = workingMemory()
+        if (wm.isNotEmpty()) notes.append(wm).append('\n')
+        val freshIds = fresh.map { it.id }
+        lastMemoryIds = shownMemory + freshIds
+        return PreparedPrompt(if (notes.isEmpty()) text else "$notes\n$text", maxSeq, freshIds)
+    }
+
+    private fun commitContextSeen(maxSeq: Long, freshMemIds: List<Int>) {
+        if (maxSeq > 0L) synchronized(turns) { unseen.removeAll { it.first <= maxSeq } }
+        if (freshMemIds.isNotEmpty()) shownMemory += freshMemIds
     }
 
     // ------------------------------------------------- background model work
@@ -488,22 +539,31 @@ class ChatSession(
     private fun closeConversation() {
         val c = conversation ?: return
         conversation = null
-        // Not on the caller's scope: it may already be cancelled, and the native handle must still be freed.
-        Thread { runCatching { c.close() } }.start()
+        // Serialized off the caller's scope (which may already be cancelled) so native handles are freed safely.
+        closeExec.execute { runCatching { c.close() } }
     }
 
     private fun friendly(t: Throwable): String {
-        val m = t.message.orEmpty()
+        val raw = (t.message ?: t.cause?.message).orEmpty()
+            .replace(Regex("""Status Code:\s*\d+\.\s*Message:\s*"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val tokMatch = Regex("""(\d+)\s+tokens?\s+in\s+the\s+context\s*\+\s*(\d+)\s+input\s+tokens?\s*>=\s*(\d+)""", RegexOption.IGNORE_CASE).find(raw)
         return when {
-            "downloaded" in m -> "The AI model isn't downloaded yet."
-            "memory" in m.lowercase() || t is OutOfMemoryError -> "Not enough memory right now. Close a few apps and try again."
-            isContextError(t) -> "This question needs more room than the on-device model has, even after folding the chat into a summary. Ask it more narrowly, or start a new chat."
-            isToolCallError(t) -> "The on-device model fumbled that calculation twice. Try again, or use a command — type / to see them (for example /move -20)."
-            else -> "Something went wrong running the model on your phone. Try again."
+            "downloaded" in raw -> "The AI model isn't downloaded yet. Open Models & data to install it."
+            "memory" in raw.lowercase() || t is OutOfMemoryError -> "Out of RAM on this phone (${raw.take(90).ifBlank { "OOM" }}). Close a few apps and try again."
+            tokMatch != null -> "On-device model memory full (${tokMatch.groupValues[1]} + ${tokMatch.groupValues[2]} tokens exceeded ${tokMatch.groupValues[3]}-token limit). Tap New chat or ask a narrower follow-up."
+            isContextError(t) -> "On-device model context limit reached (${raw.take(120).ifBlank { "prompt too long for window" }}). Tap New chat or ask more narrowly."
+            isToolCallError(t) -> "The on-device model produced an invalid tool call twice (${raw.take(100)}). Try again, or use a direct command like /compare INFY TCS."
+            raw.isNotBlank() -> "On-device model error: ${raw.take(160)}"
+            else -> "On-device model stopped unexpectedly (${t.javaClass.simpleName}). Try again."
         }
     }
 
     companion object {
+        private val closeExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "khayali-conv-close").apply { isDaemon = true }
+        }
         /** Engine context is 4096 tokens; rebuild the conversation once it is about two-thirds full. */
         const val ROLL_AT = 2700
         const val SEED_TURNS = 3

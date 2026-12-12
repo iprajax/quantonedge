@@ -14,6 +14,12 @@ object PulseMoversFeature : Feature {
     override val usage = "/movers fno"
     override val help = "Top gainers and losers today — NIFTY 50 by default, or bank, next50, fno, all"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("divbars", "Top gainers and losers today", ArtifactCatalog.Family.SCREENER,
+            whenToUse = "See the six biggest risers and fallers in the Nifty 50, Bank Nifty, Next 50 or F&O list",
+            decision = "Which stocks moved most today and are worth a closer look", arg = "fno",
+            keywords = listOf("gainers", "losers", "movers", "top", "today")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(top|biggest|today'?s) (gainers|losers|movers)\b"""), Regex("""(?i)\bgainers (and|&) losers\b"""))
 
     /** Argument → (key in the feed, title). */
@@ -58,13 +64,19 @@ object PulseActiveFeature : Feature {
     override val usage = "/active"
     override val help = "Most active securities today: by traded value (₹ crore) and by number of shares"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("divbars", "Most active securities by value and volume", ArtifactCatalog.Family.MICRO,
+            whenToUse = "Find where today's trading is concentrated, in rupees and in number of shares",
+            decision = "Which counters carry the day's liquidity, and whether they are up or down",
+            keywords = listOf("most active", "traded value", "volume", "liquidity", "turnover")),
+    )
     override val triggers = listOf(Regex("""(?i)\bmost (active|traded) (stocks|shares|securities)\b"""), Regex("""(?i)\b(stocks|shares) most (active|traded)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("live-analysis-most-active-securities?index=volume"), f.nse("live-analysis-most-active-securities?index=value"))
 
-    private class Active(val symbol: String, val price: Double?, val change: Double, val shares: Double, val rupees: Double)
+    private class Active(val symbol: String, val price: Double?, val change: Double?, val shares: Double, val rupees: Double)
     private fun parse(json: String) = J.arr(json, "data").mapNotNull { o ->
-        Active(o.s("symbol").ifEmpty { return@mapNotNull null }, o.d("lastPrice"), o.d("pChange") ?: 0.0, o.d("quantityTraded") ?: o.d("totalTradedVolumecsv") ?: 0.0, o.d("totalTradedValuecsv") ?: 0.0) }.distinctBy { it.symbol }
+        Active(o.s("symbol").ifEmpty { return@mapNotNull null }, o.d("lastPrice"), o.d("pChange"), o.d("quantityTraded") ?: o.d("totalTradedVolumecsv") ?: 0.0, o.d("totalTradedValuecsv") ?: 0.0) }.distinctBy { it.symbol }
 
     /** Pure: the by-volume and by-value feeds → card. Either may be empty, not both. */
     fun build(volumeJson: String, valueJson: String): String {
@@ -73,22 +85,25 @@ object PulseActiveFeature : Feature {
         if (byVol.isEmpty() && byVal.isEmpty()) return Card.error("NSE lists no active securities right now — the market may not have traded yet. Try /status.")
         val asOf = Pulse.asOf(Pulse.stamp(valueJson).ifEmpty { Pulse.stamp(volumeJson) })
         val v = byVal.firstOrNull(); val q = byVol.firstOrNull()
-        val legend = listOf("Price up", "Price down", "Flat")
-        fun tone(a: Active) = if (a.change > 0) "up" else if (a.change < 0) "down" else "flat"
-        fun note(a: Active) = listOfNotNull(a.price?.let { "₹" + N.num(it) }, N.pct(a.change, 2)).joinToString(" · ")
+        // a security whose price change the feed did not send is drawn in the neutral colour, and the legend says so
+        val unknown = (byVal.take(8) + byVol.take(8)).any { it.change == null }
+        val legend = listOf("Price up", "Price down", if (unknown) "Flat / no data" else "Flat")
+        fun tone(a: Active) = a.change?.let { if (it > 0) "up" else if (it < 0) "down" else "flat" } ?: "flat"
+        fun note(a: Active) = listOfNotNull(a.price?.let { "₹" + N.num(it) }, a.change?.let { N.pct(it, 2) }).joinToString(" · ")
+        fun moved(a: Active) = a.change?.let { " (${N.pct(it, 2)})" }.orEmpty()
         val card = Card("Most active on NSE$asOf", "blue")
             .headline(v?.let { "${it.symbol} · ${Pulse.rupees(it.rupees)}" } ?: "${q!!.symbol} · ${Pulse.qty(q.shares)} shares",
                 if (v != null && q != null) "Most traded by value today · most shares traded: ${q.symbol}, ${Pulse.qty(q.shares)}" else if (v != null) "Most traded by value today" else "Most shares traded today")
         if (byVal.isNotEmpty()) card.viz("divbars", Pulse.height(minOf(8, byVal.size)), Pulse.divbars("₹ Cr", "Traded value (₹ crore)", "Security", byVal.take(8).map { Pulse.bar(it.symbol, it.rupees / 1e7, tone(it), note(it)) }, legend, 0),
-            "Bars: rupee value traded today (₹ crore). Colour: whether the price is up or down today (blue = unchanged). Tap a bar.")
+            "Bars: rupee value traded today (₹ crore). Colour: whether the price is up or down today (blue = unchanged${if (unknown) " or not reported" else ""}). Tap a bar.")
         if (byVol.isNotEmpty()) card.viz("divbars", Pulse.height(minOf(8, byVol.size)), Pulse.divbars("lakh", "Shares traded (lakh)", "Security", byVol.take(8).map { Pulse.bar(it.symbol, it.shares / 1e5, tone(it), note(it)) }, legend, 0),
             "Bars: number of shares traded today, in lakh (1 lakh = 100,000). Colour: price up or down today.")
-        return card.rows("By traded value", byVal.take(3).map { Card.Row(it.symbol, note(it), Pulse.rupees(it.rupees), N.tone(it.change)) })
-            .rows("By shares traded", byVol.take(3).map { Card.Row(it.symbol, note(it), Pulse.qty(it.shares), N.tone(it.change)) })
+        return card.rows("By traded value", byVal.take(3).map { Card.Row(it.symbol, note(it), Pulse.rupees(it.rupees), it.change?.let(N::tone).orEmpty()) })
+            .rows("By shares traded", byVol.take(3).map { Card.Row(it.symbol, note(it), Pulse.qty(it.shares), it.change?.let(N::tone).orEmpty()) })
             .note("Activity shows where trading was concentrated, not whether buyers or sellers were in control. Exchange-traded funds are included. ${Pulse.DELAY}")
             .sources("NSE").pills(*listOfNotNull((v ?: q)?.let { "/quote ${it.symbol}" }, "/volume", "/movers", "/deals").toTypedArray())
-            .json("Most active on NSE$asOf: " + listOfNotNull(v?.let { "by value ${it.symbol}, ${Pulse.rupees(it.rupees)} traded (${N.pct(it.change, 2)})" },
-                q?.let { "by volume ${it.symbol}, ${Pulse.qty(it.shares)} shares (${N.pct(it.change, 2)})" }).joinToString("; ") + ". Source: NSE.")
+            .json("Most active on NSE$asOf: " + listOfNotNull(v?.let { "by value ${it.symbol}, ${Pulse.rupees(it.rupees)} traded${moved(it)}" },
+                q?.let { "by volume ${it.symbol}, ${Pulse.qty(it.shares)} shares${moved(it)}" }).joinToString("; ") + ". Source: NSE.")
     }
 }
 
@@ -98,16 +113,26 @@ object PulseHighsFeature : Feature {
     override val usage = "/highs"
     override val help = "Stocks that set a new 52-week high or low today, with the count on each side"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("donut", "New 52-week highs versus lows", ArtifactCatalog.Family.BREADTH,
+            whenToUse = "Compare how many stocks set a new 52-week high with how many set a new low today",
+            decision = "Whether the market's leadership is expanding or breaking down",
+            keywords = listOf("52 week", "highs", "lows", "new high", "new low")),
+        Visual("divbars", "New highs and lows that moved most", ArtifactCatalog.Family.BREADTH,
+            whenToUse = "See which fresh 52-week highs rose most and which fresh lows fell most today",
+            decision = "Which breakouts and breakdowns to look at first",
+            keywords = listOf("breakout", "breakdown", "52 week high", "52 week low")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(new )?52[- ]?(week|wk) (highs|lows)\b"""), Regex("""(?i)\b(stocks|shares) (at|hitting|near) (a |their )?(new )?52[- ]?(week|wk) (high|low)s?\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("live-analysis-data-52weekhighstock"), f.nse("live-analysis-data-52weeklowstock"))
 
-    private class Mark(val symbol: String, val name: String, val price: Double?, val change: Double, val level: Double?)
+    private class Mark(val symbol: String, val name: String, val price: Double?, val change: Double?, val level: Double?)
     // NSE's company-name field really is spelt "comapnyName". The feed repeats some stocks, and one of the copies can carry a
     // stale previous close (seen: a +719% "change" beside the real +1.6%), so of the duplicates the smallest move is kept.
     private fun parse(json: String) = J.arr(json, "data").mapNotNull { o ->
-        Mark(o.s("symbol").ifEmpty { return@mapNotNull null }, o.s("comapnyName").ifEmpty { o.s("companyName") }, o.d("ltp"), o.d("pChange") ?: 0.0, o.d("new52WHL")) }
-        .groupBy { it.symbol }.map { (_, same) -> same.minBy { abs(it.change) } }
+        Mark(o.s("symbol").ifEmpty { return@mapNotNull null }, o.s("comapnyName").ifEmpty { o.s("companyName") }, o.d("ltp"), o.d("pChange"), o.d("new52WHL")) }
+        .groupBy { it.symbol }.map { (_, same) -> same.minBy { it.change?.let { c -> abs(c) } ?: Double.MAX_VALUE } }
 
     /** Pure: the 52-week-high and 52-week-low feeds → card. */
     fun build(highJson: String, lowJson: String): String {
@@ -115,15 +140,15 @@ object PulseHighsFeature : Feature {
         val hi = parse(highJson); val lo = parse(lowJson)
         if (hi.isEmpty() && lo.isEmpty()) return Card.error("NSE lists no new 52-week highs or lows yet today — the market may not have traded. Try /status.")
         val asOf = Pulse.asOf(Pulse.stamp(highJson).ifEmpty { Pulse.stamp(lowJson) })
-        val topHi = hi.sortedByDescending { it.change }.take(5); val topLo = lo.sortedBy { it.change }.take(5)
-        fun row(m: Mark, what: String) = Card.Row(m.symbol, listOfNotNull(m.level?.let { "$what ₹" + N.num(it) }, m.price?.let { "last ₹" + N.num(it) }).joinToString(" · "), N.pct(m.change, 2), N.tone(m.change))
+        val topHi = hi.filter { it.change != null }.sortedByDescending { it.change }.take(5); val topLo = lo.filter { it.change != null }.sortedBy { it.change }.take(5)
+        fun row(m: Mark, what: String) = Card.Row(m.symbol, listOfNotNull(m.level?.let { "$what ₹" + N.num(it) }, m.price?.let { "last ₹" + N.num(it) }).joinToString(" · "), N.pct(m.change!!, 2), N.tone(m.change))
         fun stocks(n: Int) = if (n == 1) "1 stock" else "$n stocks"
         return Card("52-week highs and lows · NSE$asOf", if (hi.size >= lo.size) "green" else "red")
             .headline("${hi.size} highs · ${lo.size} lows", "Stocks that set a new 52-week high or low in the session", N.tone((hi.size - lo.size).toDouble()))
-            .viz("donut", 150, Pulse.donut("${hi.size} : ${lo.size}", "highs : lows", "New 52-week", "Stocks", listOf(Pulse.slice("Highs", hi.size.toDouble(), "green"), Pulse.slice("Lows", lo.size.toDouble(), "red"))),
+            .viz("donut", 150, Pulse.donut("${hi.size} : ${lo.size}", "highs : lows", "52-week", "Stocks", listOf(Pulse.slice("Highs", hi.size.toDouble(), "green"), Pulse.slice("Lows", lo.size.toDouble(), "red"))),
                 "Ring: number of stocks at a new 52-week high versus a new 52-week low today. Tap a slice.")
             .viz("divbars", Pulse.height(topHi.size + topLo.size), Pulse.divbars("%", "Today's change (%)", "Stock",
-                topHi.map { Pulse.bar(it.symbol, it.change, "up", it.level?.let { l -> "new high ₹" + N.num(l) }) } + topLo.reversed().map { Pulse.bar(it.symbol, it.change, "down", it.level?.let { l -> "new low ₹" + N.num(l) }) },
+                topHi.map { Pulse.bar(it.symbol, it.change!!, "up", it.level?.let { l -> "new high ₹" + N.num(l) }) } + topLo.reversed().map { Pulse.bar(it.symbol, it.change!!, "down", it.level?.let { l -> "new low ₹" + N.num(l) }) },
                 listOf("New 52-week high", "New 52-week low")),
                 "Bars: today's price change (%), as reported by NSE, for the new highs that rose most and the new lows that fell most. Tap a bar for the level.")
             .rows("New highs · biggest gains today", topHi.map { row(it, "high") }).rows("New lows · biggest falls today", topLo.map { row(it, "low") })
@@ -140,6 +165,12 @@ object PulseBandsFeature : Feature {
     override val usage = "/bands"
     override val help = "Stocks that hit their upper or lower price band (circuit limit) today"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("donut", "Stocks at their upper and lower price bands", ArtifactCatalog.Family.SURVEILLANCE,
+            whenToUse = "Count the stocks locked at their upper circuit, lower circuit, or both in the session",
+            decision = "Whether circuit hits lean to buying frenzy or to panic selling",
+            keywords = listOf("circuit", "upper circuit", "lower circuit", "price band", "locked")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(stocks|shares) (in|at|on|hitting|hit|locked (in|at)) (the |an? )?(upper|lower) (circuit|band)s?\b"""), Regex("""(?i)\b((upper|lower) circuit (stocks|list)|(price )?band hitters|circuit hitters)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("live-analysis-price-band-hitter"))
@@ -182,30 +213,38 @@ object PulseVolumeFeature : Feature {
     override val usage = "/volume"
     override val help = "Unusual volume: stocks trading at several times their 1-week average volume today"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("divbars", "Volume as a multiple of the 1-week average", ArtifactCatalog.Family.MICRO,
+            whenToUse = "Spot stocks trading several times their usual volume today, and which way the price went",
+            decision = "Which stocks have unusual attention worth investigating",
+            keywords = listOf("unusual volume", "volume spike", "shockers", "spurt", "buzzing")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(unusual volumes?|volume (gainers|shockers|spurts?|buzzers|spikes?))\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("live-analysis-volume-gainers"))
 
-    private class Spurt(val symbol: String, val name: String, val volume: String, val avg: Double?, val times: Double, val price: Double?, val change: Double, val turnover: String)
+    private class Spurt(val symbol: String, val name: String, val volume: String, val avg: Double?, val times: Double, val price: Double?, val change: Double?, val turnover: String)
 
     /** Pure: the volume-gainers feed → card. */
     fun build(json: String): String {
         val rows = J.arr(json, "data").mapNotNull { o ->
-            Spurt(o.s("symbol").ifEmpty { return@mapNotNull null }, o.s("companyName"), o.s("volume"), o.d("week1AvgVolume"), o.d("week1volChange")?.takeIf { it > 0 } ?: return@mapNotNull null, o.d("ltp"), o.d("pChange") ?: 0.0, o.s("turnover")) }
+            Spurt(o.s("symbol").ifEmpty { return@mapNotNull null }, o.s("companyName"), o.s("volume"), o.d("week1AvgVolume"), o.d("week1volChange")?.takeIf { it > 0 } ?: return@mapNotNull null, o.d("ltp"), o.d("pChange"), o.s("turnover")) }
             .distinctBy { it.symbol }.sortedByDescending { it.times }
         if (rows.isEmpty()) return Card.error("NSE lists no volume gainers right now — the market may not have traded yet. Try /status.")
         val asOf = Pulse.asOf(Pulse.stamp(json)); val top = rows.first()
         fun x(v: Double) = Pulse.fixed(v, 1)
-        fun tone(s: Spurt) = if (s.change > 0) "up" else if (s.change < 0) "down" else "flat"
+        val unknown = rows.take(10).any { it.change == null }
+        fun tone(s: Spurt) = s.change?.let { if (it > 0) "up" else if (it < 0) "down" else "flat" } ?: "flat"
+        fun moved(s: Spurt) = s.change?.let { "price " + N.pct(it, 2) }
         return Card("Unusual volume · NSE$asOf", "violet")
             .headline("${top.symbol} · ${x(top.times)}× usual volume", "${rows.size} stocks on NSE's list of volume well above the 1-week average")
             .viz("divbars", Pulse.height(minOf(10, rows.size)), Pulse.divbars("x", "Today's volume ÷ 1-week average (times)", "Stock",
-                rows.take(10).map { Pulse.bar(it.symbol, it.times, tone(it), listOfNotNull(it.volume.takeIf { v -> v.isNotEmpty() }?.let { v -> "$v shares" }, "price " + N.pct(it.change, 2)).joinToString(" · ")) }, listOf("Price up", "Price down", "Flat")),
-                "Bars: today's volume as a multiple of the stock's 1-week average. Colour: price up or down today (blue = unchanged). Tap a bar.")
-            .rows("Highest multiples", rows.take(5).map { Card.Row(it.symbol, listOfNotNull(it.volume.takeIf { v -> v.isNotEmpty() }?.let { v -> "$v shares" }, it.avg?.let { a -> "1-week avg " + Pulse.qty(a) }, it.price?.let { p -> "₹" + N.num(p) }).joinToString(" · "), x(it.times) + "×", N.tone(it.change)) })
+                rows.take(10).map { Pulse.bar(it.symbol, it.times, tone(it), listOfNotNull(it.volume.takeIf { v -> v.isNotEmpty() }?.let { v -> "$v shares" }, moved(it)).joinToString(" · ")) }, listOf("Price up", "Price down", if (unknown) "Flat / no data" else "Flat")),
+                "Bars: today's volume as a multiple of the stock's 1-week average. Colour: price up or down today (blue = unchanged${if (unknown) " or not reported" else ""}). Tap a bar.")
+            .rows("Highest multiples", rows.take(5).map { Card.Row(it.symbol, listOfNotNull(it.volume.takeIf { v -> v.isNotEmpty() }?.let { v -> "$v shares" }, it.avg?.let { a -> "1-week avg " + Pulse.qty(a) }, it.price?.let { p -> "₹" + N.num(p) }).joinToString(" · "), x(it.times) + "×", it.change?.let(N::tone).orEmpty()) })
             .note("Heavy volume shows unusual attention, not its cause or direction; small, thinly traded stocks reach high multiples easily. ${Pulse.DELAY}")
             .sources("NSE").pills("/quote ${top.symbol}", "/active", "/deals", "/bands")
             .json("NSE volume gainers$asOf: ${rows.size} stocks listed; highest ${top.symbol} at ${x(top.times)} times its 1-week average volume" +
-                (top.volume.takeIf { it.isNotEmpty() }?.let { " ($it shares, price ${N.pct(top.change, 2)})" } ?: "") + ". Source: NSE.")
+                (listOfNotNull(top.volume.takeIf { it.isNotEmpty() }?.let { "$it shares" }, moved(top)).takeIf { it.isNotEmpty() }?.joinToString(", ", " (", ")") ?: "") + ". Source: NSE.")
     }
 }

@@ -89,6 +89,8 @@ object ChatFlow {
         data class Unknown(val name: String) : Action()
     }
 
+    private val INDEX_SYMBOLS = setOf("NIFTY", "NIFTY50", "SENSEX", "BANKNIFTY", "^NSEI", "^BSESN", "^NSEBANK")
+
     /** The artifact a feature needs that isn't installed, if any. */
     fun missing(featureId: String, env: Env): String? {
         val need = com.khayali.pulao.ai.term.Terminal.find(featureId)?.requires ?: return null
@@ -121,10 +123,15 @@ object ChatFlow {
             Commands.Parsed.Help -> Action.Help
             is Commands.Parsed.Unknown -> Action.Unknown(c.name)
             is Commands.Parsed.Kite -> if (env.kite == Kite.CONNECTED) Action.KiteRead(c.section) else Action.ConnectKite(text, env.kite == Kite.EXPIRED)
-            is Commands.Parsed.Chart -> when {
-                env.kite == Kite.CONNECTED -> Action.Chart(c.symbol, c.period, Source.KITE)
-                env.webOn -> Action.Chart(c.symbol, c.period, Source.WEB)
-                else -> Action.EnableWeb(text)
+            is Commands.Parsed.Chart -> {
+                val isIndex = c.symbol.uppercase() in INDEX_SYMBOLS
+                when {
+                    isIndex && env.webOn -> Action.Chart(c.symbol, c.period, Source.WEB)
+                    env.kite == Kite.CONNECTED && !isIndex -> Action.Chart(c.symbol, c.period, Source.KITE)
+                    env.webOn -> Action.Chart(c.symbol, c.period, Source.WEB)
+                    env.kite == Kite.CONNECTED -> Action.Chart(c.symbol, c.period, Source.KITE)
+                    else -> Action.EnableWeb(text)
+                }
             }
             is Commands.Parsed.Web -> if (env.webOn) Action.Web(c.kind, c.query) else Action.EnableWeb(text)
             is Commands.Parsed.Tool -> Action.Tool(c.name, c.args)

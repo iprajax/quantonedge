@@ -31,6 +31,7 @@ class TickerWheel(
     /** (icon key, label, command) */
     private val items: List<Triple<String, String, String>>,
     touchX: Float, touchY: Float, private val onPick: (String) -> Unit, private val onClose: () -> Unit,
+    private val badge: String? = null,
 ) : FrameLayout(ctx) {
 
     private val radius = k.dpf(86)
@@ -53,9 +54,14 @@ class TickerWheel(
         background = k.rounded(Pal.alpha(white, 0.08f), 999f, Pal.alpha(white, 0.22f))
         addView(k.text(symbol, 11f, Pal.alpha(white, 0.95f), 600).apply {
             gravity = Gravity.CENTER; maxLines = 1; letterSpacing = 0.02f
-            // long symbols (BANKINDIA, BAJAJFINSV) shrink to fit instead of being cut off
+            // long symbols (BANKINDIA, BAJAJFINSV, Atomberg) shrink to fit instead of being cut off
             setAutoSizeTextTypeUniformWithConfiguration(6, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-        }, k.lp(k.dp(48), WRAP_CONTENT))
+        }, k.lp(k.dp(50), WRAP_CONTENT))
+        if (!badge.isNullOrBlank()) {
+            addView(k.text(badge.uppercase(), 7.5f, Pal.alpha(Pal.BLUE, 0.95f), 700).apply {
+                gravity = Gravity.CENTER; maxLines = 1; letterSpacing = 0.06f
+            }, k.lp(k.dp(48), WRAP_CONTENT))
+        }
         setOnClickListener { close() }
         contentDescription = "Close $symbol actions"
     }
@@ -156,14 +162,32 @@ class TickerWheel(
 
     companion object {
         /** The wheel's actions for a symbol — the same choices as [Tickers.menu], as (icon, label, command). */
-        fun items(sym: String, web: Boolean, market: Boolean): List<Triple<String, String, String>> = Tickers.menu(sym, web, market).map { (label, cmd) ->
+        fun items(sym: String, web: Boolean, market: Boolean): List<Triple<String, String, String>> =
+            mapItems(Tickers.menu(sym, web, market))
+
+        /** The wheel's actions for any typed [StockOntology.Entity] (STOCK, IPO, COMPANY, SECTOR, INDEX). */
+        fun itemsFor(entity: StockOntology.Entity, web: Boolean, market: Boolean): List<Triple<String, String, String>> =
+            mapItems(Tickers.entityMenu(entity, web, market))
+
+        private fun mapItems(menu: List<Pair<String, String>>): List<Triple<String, String, String>> = menu.map { (label, cmd) ->
             val text = label.substringAfter(' ').trim()
             when {
                 text.startsWith("Why") -> Triple("why", "Why", cmd)
-                text.startsWith("Trend") -> Triple("trend", "Trend", cmd); text.startsWith("Chart") -> Triple("chart", "Chart", cmd)
-                text.startsWith("Latest news") -> Triple("news", "News", cmd); text.startsWith("Results") -> Triple("events", "Events", cmd)
-                text.startsWith("Full quote") -> Triple("quote", "Quote", cmd); text.startsWith("Deep dive") -> Triple("dive", "Deep dive", cmd)
-                text.startsWith("Ask") -> Triple("ask", "Ask", cmd); else -> Triple("dot", text.take(10), cmd)
+                text.startsWith("Trend") -> Triple("trend", "Trend", cmd)
+                text.startsWith("Chart") -> Triple("chart", "Chart", cmd)
+                text.startsWith("Latest news") || text.startsWith("Sector news") || text.startsWith("Market news") -> Triple("news", "News", cmd)
+                text.startsWith("Results") -> Triple("events", "Events", cmd)
+                text.startsWith("Full quote") -> Triple("quote", "Quote", cmd)
+                text.startsWith("Deep dive") || text.startsWith("Market wrap") -> Triple("dive", "Deep dive", cmd)
+                text.startsWith("IPO & GMP") -> Triple("quote", "IPO/GMP", cmd)
+                text.startsWith("Web") -> Triple("dive", "Web", cmd)
+                text.startsWith("Compare") || text.startsWith("Sector peers") -> Triple("chart", "Peers", cmd)
+                text.startsWith("Sector") || text.startsWith("All sectors") || text.contains("sector", true) -> Triple("trend", "Sector", cmd)
+                text.startsWith("Market pulse") || text.startsWith("Market report") -> Triple("trend", "Pulse", cmd)
+                text.startsWith("Market mood") -> Triple("why", "Mood", cmd)
+                text.startsWith("Option") -> Triple("chart", "Chain", cmd)
+                text.startsWith("Ask") -> Triple("ask", "Ask", cmd)
+                else -> Triple("dot", text.take(10), cmd)
             }
         }
     }

@@ -24,6 +24,9 @@ class LiveFeedsTest {
         override val webOn = true
         override suspend fun get(url: String): String { require(Hosts.allowed(url)) { "blocked $url" }; return http(url) }
         override suspend fun nse(path: String) = http("https://www.nseindia.in/api/$path")
+        override suspend fun newsItems(query: String) =
+            com.khayali.pulao.ai.data.News.parse(http(com.khayali.pulao.ai.WebData.gnewsUrl(query, days = 30)), com.khayali.pulao.ai.WebData.GNEWS_NAME) +
+                com.khayali.pulao.ai.WebData.parseYahooNewsItems(http(com.khayali.pulao.ai.WebData.newsUrl(query)))
         override suspend fun names() = names
     }
 

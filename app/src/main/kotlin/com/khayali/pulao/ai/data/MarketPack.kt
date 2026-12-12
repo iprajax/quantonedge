@@ -90,7 +90,8 @@ class MarketPack private constructor(private val ctx: Context) {
         val membersDue = System.currentTimeMillis() - prefs.getLong("members_at", 0) > 30L * 86_400_000 || store.members().isEmpty() || store.names().isEmpty()
         if (days.isEmpty() && backfill.isEmpty() && !membersDue) { refresh(); return 0 }
         // extending or updating existing data keeps it usable while new days arrive; a first install downloads
-        _state.value = if (store.lastDay() != null) Artifacts.State.Updating(0, days.size + backfill.size) else Artifacts.State.Downloading(0, days.size.toLong())
+        val estTotal = (days.size * 2 + backfill.size).coerceAtLeast(1)
+        _state.value = if (store.lastDay() != null) Artifacts.State.Updating(0, estTotal) else Artifacts.State.Downloading(0, estTotal.toLong())
         job = scope.launch {
             try {
                 var done = 0
@@ -100,15 +101,16 @@ class MarketPack private constructor(private val ctx: Context) {
                     val got = chunk.map { d -> async { d to com.khayali.pulao.ai.MarketFetcher.fetch(d) } }.awaitAll()
                     for ((d, r) in got.sortedBy { it.first }) when (r) { is com.khayali.pulao.ai.MarketFetcher.Day.Got -> store.add(d, r.bars); com.khayali.pulao.ai.MarketFetcher.Day.NoTrading -> store.markMissing(d) }
                     done += chunk.size
-                    _state.value = Artifacts.next(_state.value, Artifacts.Ev.Progress(done.toLong(), days.size.toLong()))
+                    _state.value = Artifacts.next(_state.value, Artifacts.Ev.Progress(done.toLong(), estTotal.toLong()))
                 }
                 // the same evening's index file comes with each new day; older days get theirs in the backfill
                 val idxDays = (days.filter { it !in store.missingDays() } + backfill).distinct().sorted()
+                val realTotal = (days.size + idxDays.size).coerceAtLeast(done.coerceAtLeast(1))
                 for (chunk in idxDays.chunked(8)) {
                     if (!isActive) return@launch
                     chunk.map { d -> async { d to com.khayali.pulao.ai.MarketFetcher.indices(d) } }.awaitAll().forEach { (d, rows) -> store.addIndices(d, rows) }
                     done += chunk.size
-                    _state.value = Artifacts.next(_state.value, Artifacts.Ev.Progress(done.toLong(), (days.size + idxDays.size).toLong()))
+                    _state.value = Artifacts.next(_state.value, Artifacts.Ev.Progress(done.toLong(), realTotal.toLong()))
                 }
                 if (membersDue) {
                     val got = Sectors.ALL.map { s -> async { s to runCatching { com.khayali.pulao.ai.MarketFetcher.members(s) }
@@ -124,6 +126,8 @@ class MarketPack private constructor(private val ctx: Context) {
                 _state.value = Artifacts.State.Ready(version(), store.bytes(ctx), System.currentTimeMillis(), "${store.dayCount()} days")
                 prefs.edit().putString("market_summary", "${store.firstDay()}|${store.lastDay()}|${store.dayCount()}|${store.bytes(ctx)}").apply()
                 warm()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
             } catch (t: Throwable) {
                 _state.value = Artifacts.State.Failed(com.khayali.pulao.ai.Net.friendly(t, "NSE's archive"))
             }
@@ -143,8 +147,11 @@ class MarketPack private constructor(private val ctx: Context) {
         SectorBook(series, store.indexMeta(names), store.members()).also { sectorBook = it }
     }
 
+    /** Daily close and valuation history of NSE's indices (all of them when [names] is empty), from the phone's own store. */
+    fun indexHistory(names: Collection<String> = emptyList()): Map<String, List<Sectors.IndexDay>> = runCatching { store.indexHistory(names) }.getOrDefault(emptyMap())
+
     fun cancel() { job?.cancel(); cached = null; refresh() }
-    fun delete() { job?.cancel(); cached = null; snapshot.delete(); store.wipe(ctx); prefs.edit().remove("market_summary").apply(); _state.value = Artifacts.State.NotInstalled }
+    fun delete() { job?.cancel(); cached = null; sectorBook = null; snapshot.delete(); store.wipe(ctx); prefs.edit().remove("market_summary").apply(); _state.value = Artifacts.State.NotInstalled }
 
     private val snapshot get() = java.io.File(ctx.filesDir, "market_panel.bin")
 
@@ -169,9 +176,49 @@ class MarketPack private constructor(private val ctx: Context) {
                 store.since(snap.dates.last(), snap.symbols.toSet())?.let { PanelFile.append(snap, it, FULL) }?.also { PanelFile.write(it, snapshot); how = "snapshot extended" }
             else -> null
         } ?: store.panel(FULL)?.let { PanelFile.slim(it) }?.also { PanelFile.write(it, snapshot); how = "built from database" } ?: return null
+        // rights entitlements stored before they were left out of the download are blanked, so no analysis counts them
+        for ((s, sym) in p.symbols.withIndex()) if (Bhavcopy.isEntitlement(sym)) { p.adj[s].fill(Float.NaN); p.ret[s].fill(Float.NaN); p.value[s].fill(Float.NaN); p.volume[s].fill(Float.NaN) }
+        // the snapshot stays NSE's raw closes; corporate actions are applied to this in-memory copy each time it is built
+        val applied = SplitAdjust.apply(p, actions())
         cached = p.days to p
-        android.util.Log.i("KhayaliMarket", "panel ${p.days} days × ${p.symbols.size} stocks $how in ${System.currentTimeMillis() - t0} ms")
+        android.util.Log.i("KhayaliMarket", "panel ${p.days} days × ${p.symbols.size} stocks $how, ${applied.size} corporate actions applied, in ${System.currentTimeMillis() - t0} ms")
         return p
+    }
+
+    private val actionsFile get() = java.io.File(ctx.filesDir, "corp_actions.tsv")
+    fun actions(): List<SplitAdjust.Action> = runCatching { SplitAdjust.decode(actionsFile.readText()) }.getOrDefault(emptyList())
+
+    /** The window of NSE corporate actions still to read, or null when the record already covers the stored history. */
+    fun actionsDue(): Pair<LocalDate, LocalDate>? {
+        val first = store.firstDay() ?: return null
+        val last = store.lastDay() ?: return null
+        // a record read before rights, dividends, demergers and SME stocks were kept is read again from the start, once
+        val through = prefs.getString("actions_through", null)?.takeIf { prefs.getInt("actions_kinds", 1) >= ACTION_KINDS }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val from = if (through == null || !actionsFile.exists()) first else through.minusDays(7)
+        return if (through != null && actionsFile.exists() && through >= last) null else from to last
+    }
+
+    /** Adds corporate actions read from NSE for [from]..[through]; the next panel uses them. */
+    @Synchronized fun saveActions(found: List<SplitAdjust.Action>, through: LocalDate) {
+        val all = (actions() + found).groupBy { Triple(it.symbol, it.exDate, it.subject) }
+            .map { (_, same) -> same.firstOrNull { !it.dayRatio.isNaN() } ?: same.last() }.sortedBy { it.exDate }
+        runCatching { actionsFile.writeText(SplitAdjust.encode(all)) }
+        prefs.edit().putString("actions_through", through.toString()).putInt("actions_kinds", ACTION_KINDS).apply()
+        cached = null
+    }
+
+    /** Demergers in the stored history whose ratio hasn't been read from NSE's daily file yet. */
+    fun demergersToPrice(): List<SplitAdjust.Action> {
+        val first = store.firstDay() ?: return emptyList()
+        return actions().filter { it.isDemerger && it.dayRatio.isNaN() && !it.exDate.isBefore(first) }
+    }
+
+    /** Records a demerger's previous close ÷ ex-date open (the special pre-open session's price); the next panel uses it. */
+    @Synchronized fun saveDayRatio(a: SplitAdjust.Action, ratio: Double) {
+        val all = actions().map { if (it.symbol == a.symbol && it.exDate == a.exDate && it.subject == a.subject) it.copy(dayRatio = ratio) else it }
+        runCatching { actionsFile.writeText(SplitAdjust.encode(all)) }
+        cached = null
     }
 
     /** Builds the snapshot (and warms the backtests) in the background, so the first question after a download is quick. */
@@ -180,6 +227,8 @@ class MarketPack private constructor(private val ctx: Context) {
     companion object {
         /** Five years of trading days: enough for every strategy's warm-up plus four years of testing. */
         const val FULL = 1300
+        /** Version of what the corporate-action record keeps (2: rights, dividends, demergers and SME stocks too). */
+        private const val ACTION_KINDS = 2
         @android.annotation.SuppressLint("StaticFieldLeak") @Volatile private var instance: MarketPack? = null
         fun get(ctx: Context) = instance ?: synchronized(this) { instance ?: MarketPack(ctx.applicationContext).also { instance = it } }
     }

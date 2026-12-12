@@ -104,19 +104,6 @@ class DreamsTest {
         assertEquals(listOf(3.0, 7.0, 7.5, 11.0, 13.0, 6.0), b.map { it.ratePct })
     }
 
-    @Test fun portfolioFromKiteNodes() {
-        // Same node order as Kite's Holdings screen; figures are fictional.
-        val descs = listOf(
-            "Open recent chart", "NIFTY 50\nlast traded price 25,291.10", "Holdings\ntab, contains 1 items.",
-            "Invested", "Current", "3,00,000", "3,62,500", "P&L\n+62,500\n+20.83%", "Search",
-        )
-        val p = KiteParser.portfolio(descs)!!
-        assertEquals(300000.0, p.invested, 0.0)
-        assertEquals(362500.0, p.current, 0.0)
-        assertEquals(20.83, p.pnlPct, 0.01)
-        assertNull(KiteParser.portfolio(listOf("Invested", "3,00,000")))
-    }
-
     @Test fun portfolioProjection() {
         val p = Stock.Portfolio(300000.0, 362500.0)
         val d = Projector.project(p, 10.0, Base.LTP, QtyMode.AMOUNT, 0.0)

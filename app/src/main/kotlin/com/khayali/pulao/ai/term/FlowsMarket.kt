@@ -11,6 +11,16 @@ object FlowsFiiDiiFeature : Feature {
     override val usage = "/fiidii"
     override val help = "FII/FPI and DII buying, selling and net flow in the cash market for the latest day"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("groupbars", "FII and DII: bought vs sold today", ArtifactCatalog.Family.FLOWS,
+            whenToUse = "See how much foreign and domestic institutions each bought and sold in the cash market",
+            decision = "Whether the day's institutional trading was heavy or light on each side",
+            arg = "", keywords = listOf("fii", "dii", "fpi", "institutions", "bought", "sold")),
+        Visual("netbars", "FII, DII and combined net flow", ArtifactCatalog.Family.FLOWS,
+            whenToUse = "Check who was the net buyer today, foreign or domestic institutions, and the combined figure",
+            decision = "Whether domestic buying absorbed foreign selling, or both leaned one way",
+            arg = "", keywords = listOf("fii", "dii", "net flow", "foreign", "domestic", "institutional")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(fii|fpi|dii)s?\b"""), Regex("""(?i)\b(foreign|institutional) (investors?|flows?|buying|selling)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("fiidiiTradeReact"))
@@ -55,6 +65,12 @@ object FlowsDealsFeature : Feature {
     override val usage = "/deals INFY"
     override val help = "Bulk and block deals: who bought or sold, quantity and price — all, or for one stock"
     override val group = Group.MARKET
+    override val visuals = listOf(
+        Visual("netbars", "Bulk and block deals: net by stock", ArtifactCatalog.Family.FLOWS,
+            whenToUse = "See which stocks had the largest disclosed bulk and block deals and whether buying or selling led",
+            decision = "Which large deal to look into, and who was on the other side",
+            arg = "", keywords = listOf("bulk deal", "block deal", "large deals", "who bought", "who sold")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(bulk|block|large) deals?\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String {
@@ -122,13 +138,23 @@ object FlowsOiSpurtsFeature : Feature {
     override val usage = "/oispurts"
     override val help = "Open-interest spurts: derivatives underlyings with the biggest change in open interest"
     override val group = Group.DERIVATIVES
+    override val visuals = listOf(
+        Visual("netbars", "Open-interest spurts by underlying", ArtifactCatalog.Family.DERIVATIVES,
+            whenToUse = "Find the F&O underlyings where open interest rose or fell the most against the previous day",
+            decision = "Which underlying's option chain to open next",
+            arg = "", keywords = listOf("open interest", "oi spurt", "oi change", "futures", "options", "build up")),
+        Visual("scatter", "OI change vs contracts traded", ArtifactCatalog.Family.DERIVATIVES,
+            whenToUse = "Check if a jump in open interest came with heavy trading or on thin volume",
+            decision = "Which OI spurts are backed by real activity",
+            arg = "", keywords = listOf("open interest", "volume", "contracts", "activity", "derivatives")),
+    )
     override val triggers = listOf(Regex("""(?i)\b(oi|open interest) (spurts?|build ?up|change|gainers)\b"""))
 
     override suspend fun run(arg: String, f: Fetch): String = build(f.nse("live-analysis-oi-spurts-underlyings"))
 
     /** Pure: feed JSON → card. */
     fun build(json: String): String {
-        class U(val o: JsonObject, val symbol: String, val pct: Double, val latest: Double, val prev: Double)
+        class U(val o: JsonObject, val symbol: String, val pct: Double, val latest: Double, val prev: Double) { val traded get() = o.d("volume"); val value get() = o.d("total") }
         val rows = J.arr(json, "data").mapNotNull { o -> val p = o.d("avgInOI"); val l = o.d("latestOI"); val pr = o.d("prevOI")
             if (p == null || l == null || pr == null || o.s("symbol").isEmpty()) null else U(o, o.s("symbol"), p, l, pr) }.sortedByDescending { it.pct }
         if (rows.isEmpty()) return Card.error("No open-interest data from NSE right now. It is published while the derivatives market is open and after the close.")
@@ -144,6 +170,15 @@ object FlowsOiSpurtsFeature : Feature {
             .viz("netbars", 60 + shown.size * 26, mapOf("unit" to "%", "signed" to true, "horizontal" to true, "color" to "saffron", "yLabel" to "Underlying", "xLabel" to "Change in open interest (%)",
                 "items" to shown.map { u -> mapOf("label" to u.symbol, "value" to u.pct, "note" to oi(u)) }),
                 "Change in open interest against the previous trading day, in %: the largest rises" + (if (falls.isNotEmpty()) " and the largest falls" else "") + ". One colour on purpose: more open interest is neither good nor bad. Tap a bar.")
+            .apply {
+                // the same underlyings against how many contracts traded: a spurt on thin trading stands apart from one on heavy trading
+                val active = rows.filter { (it.traded ?: 0.0) > 0 }.sortedByDescending { it.traded }.take(12)
+                if (active.size >= 3) viz("scatter", 230, mapOf("xLabel" to "Change in open interest (%)", "xShort" to "OI change", "xUnit" to "%", "yLabel" to "Contracts traded (lakh)", "yShort" to "Traded", "yUnit" to " L",
+                    "points" to active.map { u -> mapOf("label" to u.symbol, "x" to u.pct, "y" to Flows.round(u.traded!! / 1e5), "size" to u.value, "color" to "saffron",
+                        "note" to "${Flows.count(u.traded!!)} contracts" + (u.value?.let { " · ${Flows.rupees(it * 1e5)} traded" } ?: "")) }),
+                    "The ${active.size} most traded of these underlyings: change in open interest (across) against contracts traded today (up, in lakh)" +
+                        (if (active.any { it.value != null }) "; bubble area is the value traded" else "") + ". Tap a bubble.")
+            }
             .rows("Largest rises", rises.take(5).map { u -> Card.Row(u.symbol, oi(u) + (u.o.d("underlyingValue")?.let { " · underlying ₹${N.num(it, 0)}" } ?: ""), N.pct(u.pct)) })
             .rows("Largest falls", falls.reversed().map { u -> Card.Row(u.symbol, oi(u), N.pct(u.pct)) })
             .note("Open interest is the number of futures and options contracts still open. A jump means new positions were opened; it does not show whether they expect a rise or a fall. Figures are as of the time shown and may be delayed.")

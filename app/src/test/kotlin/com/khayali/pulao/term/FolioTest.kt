@@ -39,8 +39,11 @@ class FolioTest {
     private fun summary(json: String) = TermTesting.card(json)["summary"].asString
     private fun headline(json: String) = TermTesting.card(json).getAsJsonObject("card")["headline"].asString
     private fun stat(json: String, label: String) = TermTesting.blocks(json).first { it["type"].asString == "stats" }.getAsJsonArray("items").map { it.asJsonObject }.first { it["label"].asString == label }["value"].asString
+    /** The phone's NSE history for these holdings, built from the same real daily closes. */
+    private val panel = TermTesting.panelFrom(charts)
+    private val actions = TermTesting.fixture("folio_actions.json")      // NSE's corporate actions for the year, trimmed to these five companies
     private fun fake(hs: List<Stock.Holding> = holdings, withCharts: Boolean = true) =
-        TermTesting.Fake(charts = if (withCharts) charts.mapKeys { it.key + ".NS" } + ("^NSEI" to nifty) else emptyMap(), holdings = hs, today = today)
+        TermTesting.Fake(charts = mapOf("^NSEI" to nifty), panel = if (withCharts) panel else null, nse = mapOf("corporates-corporateActions" to actions), holdings = hs, today = today)
 
     @Test fun registeredWithTheExpectedCommands() {
         assertEquals(listOf("xray", "pnlflow", "risk", "correlation", "riskreturn", "stress", "income", "rebalance", "foliomap"), all.map { it.id })
@@ -66,20 +69,27 @@ class FolioTest {
         assertTrue(TermTesting.error(FolioXrayFeature.build(listOf(h("SOLD", 0.0, 100.0, 120.0), h("NOPRICE", 10.0, 100.0, 0.0))))!!.startsWith("Connect Kite"))
     }
 
-    @Test fun onlySymbolsLeaveThePhoneOneAtATime() = runBlocking {
-        val expected = holdings.sortedByDescending { it.current }.map { "chart:${it.name}.NS:1y:1d" }
+    @Test fun noHoldingEverLeavesThePhone() = runBlocking {
         for (f in all) {
             val fake = fake()
             val json = f.run("", fake)
             assertNull("${f.id}: $json", TermTesting.error(json))
             when {
                 !f.needsWeb -> assertTrue("${f.id} is offline", fake.asked.isEmpty())
-                f.id == "correlation" || f.id == "income" -> assertEquals(f.id, expected, fake.asked)
-                else -> assertEquals(f.id, expected + "chart:^NSEI:1y:1d", fake.asked)
+                f.id == "income" -> assertTrue(f.id, fake.asked.isNotEmpty() && fake.asked.all { it.startsWith("nse:corporates-corporateActions?index=equities&from_date=") })
+                f.id == "correlation" -> assertTrue(f.id, fake.asked.isEmpty())
+                else -> assertEquals(f.id, listOf("chart:^NSEI:1y:1d"), fake.asked)
             }
-            // nothing but a symbol, a range and an interval is ever asked for: no quantity, cost or value
-            fake.asked.forEach { assertTrue(it, Regex("""chart:(\^NSEI|[A-Z]+\.NS):1y:1d""").matches(it)) }
+            // not a symbol, quantity, cost or value of the user's is in any request
+            fake.asked.forEach { q -> holdings.forEach { h -> assertFalse("${f.id} sent ${h.name}: $q", q.contains(h.name)) } }
         }
+    }
+
+    @Test fun incomeFromNseMatchesTheDividendHistory() = runBlocking {
+        val json = FolioIncomeFeature.run("", fake())
+        assertEquals("₹13,110 a year", headline(json))
+        assertTrue(summary(json), summary(json).endsWith("Source: NSE corporate actions; your Kite holdings."))
+        assertTrue(TermTesting.error(FolioIncomeFeature.run("", fake().let { TermTesting.Fake(holdings = holdings, today = today) }))!!.contains("corporate actions"))
     }
 
     @Test fun everyCardIsComplete() = runBlocking {
@@ -166,7 +176,7 @@ class FolioTest {
         val kids = root.getAsJsonArray("children").map { it.asJsonObject }
         assertEquals(listOf("HDFCBANK", "ITC", "TATASTEEL", "INFY", "RELIANCE"), kids.map { it["name"].asString })
         assertEquals(listOf("up", "down", "up", "down", "up"), kids.map { it["tone"].asString })
-        assertEquals(listOf("Weight" to "25.2% · ₹1.18 L", "P&L" to "−₹5,960 (−4.8%)", "Avg → last" to "₹310.00 → ₹295.10"), kids[1].getAsJsonArray("children").map { it.asJsonObject["name"].asString to it.asJsonObject["value"].asString })
+        assertEquals(listOf("Weight" to "25.2% · ₹1.18 L", "P&L" to "−₹5,960 (−4.8%)", "Avg → last" to "₹310 → ₹295"), kids[1].getAsJsonArray("children").map { it.asJsonObject["name"].asString to it.asJsonObject["value"].asString })
         assertEquals(listOf("green", "red", "green", "red", "green"), kids.map { it["color"].asString })
         // the same tree is also the data itself, for a renderer that reads name/children at the top level
         assertEquals(root.getAsJsonArray("children"), TermTesting.viz(json, "mindmap").getAsJsonArray("children")); assertEquals("₹4.68 L · +5.2%", TermTesting.viz(json, "mindmap")["sub"].asString)
@@ -202,14 +212,14 @@ class FolioTest {
         assertEquals(1.25, rel["x"].asDouble, 1e-9); assertEquals(27.84, rel["y"].asDouble, 1e-9); assertEquals(14.38, rel["size"].asDouble, 1e-9)
         assertEquals(1.06, pts.first { it["label"].asString == "Portfolio" }["x"].asDouble, 1e-9); assertEquals(1.0, pts.first { it["label"].asString == "Nifty 50" }["x"].asDouble, 1e-9)
         assertEquals("Your portfolio (5 of 5 holdings priced, 89 trading days of daily prices): volatility 15.7% a year, beta 1.06 vs Nifty 50, 1-day 95% value-at-risk ₹7,610 (1.63% of ₹4,67,591). " +
-            "An estimate from past prices, not a limit on losses. Source: Yahoo Finance prices; your Kite holdings.", summary(json))
+            "An estimate from past prices, not a limit on losses. Source: NSE daily closes saved on this phone (Nifty 50 from Yahoo Finance); your Kite holdings.", summary(json))
         // a holding the feed does not know is left out and named; no index → no beta and no beta chart, but volatility and VaR still stand
         val part = FolioRiskFeature.build(holdings + h("UNLISTED", 10.0, 100.0, 100.0), charts + ("UNLISTED" to notFound), "")
         assertTrue(summary(part), summary(part).contains("5 of 6 holdings priced (99.8% of value)") && !summary(part).contains("beta"))
-        assertTrue(TermTesting.blocks(part).none { it["type"].asString == "viz" })
+        assertTrue(TermTesting.blocks(part).none { it["type"].asString == "viz" && it["viz"].asString == "scatter" })
         assertTrue(TermTesting.blocks(part).first { it["type"].asString == "note" }["text"].asString.contains("Not priced and left out: UNLISTED."))
-        assertTrue(TermTesting.error(FolioRiskFeature.build(holdings, emptyMap(), ""))!!.contains("Couldn't get enough price history"))
-        assertTrue(TermTesting.error(FolioRiskFeature.build(holdings, charts.mapValues { "<html>blocked</html>" }, nifty))!!.contains("Couldn't get enough price history"))
+        assertTrue(TermTesting.error(FolioRiskFeature.build(holdings, emptyMap(), ""))!!.contains("Not enough price history for your holdings on this phone"))
+        assertTrue(TermTesting.error(FolioRiskFeature.build(holdings, charts.mapValues { "<html>blocked</html>" }, nifty))!!.contains("Not enough price history for your holdings on this phone"))
     }
 
     @Test fun correlation() {
@@ -223,14 +233,14 @@ class FolioTest {
         for (i in cells.indices) for (j in cells.indices) assertEquals(cells[i][j], cells[j][i], 0.0)          // symmetric, 1 on the diagonal
         assertEquals("0.22 average correlation", headline(json))
         assertEquals("Daily returns of your 5 largest holdings over 89 trading days: average pairwise correlation 0.22. Most alike: TATASTEEL and RELIANCE at 0.47; least alike: TATASTEEL and INFY at 0.03. " +
-            "Source: Yahoo Finance prices; your Kite holdings.", summary(json))
-        // only the 8 largest are asked for and shown
+            "Source: NSE daily closes saved on this phone; your Kite holdings.", summary(json))
+        // only the 8 largest are shown, priced on the phone with nothing asked for
         val many = (1..10).map { h("STK$it", 10.0, 100.0, 100.0 + it) }
-        val fake = TermTesting.Fake(charts = many.associate { it.name + ".NS" to charts.getValue("ITC") }, holdings = many)
+        val fake = TermTesting.Fake(panel = TermTesting.panelFrom(many.associate { it.name to charts.getValue("ITC") }), holdings = many)
         val mj = runBlocking { FolioCorrelationFeature.run("", fake) }
-        assertEquals(8, fake.asked.size); assertEquals(8, TermTesting.viz(mj, "heatgrid").getAsJsonArray("rows").size())
+        assertEquals(emptyList<String>(), fake.asked); assertEquals(8, TermTesting.viz(mj, "heatgrid").getAsJsonArray("rows").size())
         assertTrue(TermTesting.error(FolioCorrelationFeature.build(holdings.take(1), charts))!!.contains("at least two holdings"))
-        assertTrue(TermTesting.error(FolioCorrelationFeature.build(holdings, charts.filterKeys { it == "ITC" }))!!.contains("Couldn't get enough price history"))     // one priced holding is not a matrix
+        assertTrue(TermTesting.error(FolioCorrelationFeature.build(holdings, charts.filterKeys { it == "ITC" }))!!.contains("Not enough price history for your holdings on this phone"))     // one priced holding is not a matrix
         assertEquals("moved closely together", FolioCorrelationFeature.describe(0.8)); assertEquals("little relation", FolioCorrelationFeature.describe(0.03)); assertEquals("tended to move opposite ways", FolioCorrelationFeature.describe(-0.4))
     }
 
@@ -245,10 +255,10 @@ class FolioTest {
         assertEquals(100.0, pts.filter { it.has("size") }.sumOf { it["size"].asDouble }, 0.02)
         assertEquals(12.54, pts.first { it["label"].asString == "Nifty 50" }["x"].asDouble, 1e-9); assertEquals(5.49, pts.first { it["label"].asString == "Nifty 50" }["y"].asDouble, 1e-9)
         assertEquals("Over 89 trading days, today's holdings (5 of 5 holdings priced) returned +3.2% at 15.7% yearly volatility; the Nifty 50 returned +5.5% at 12.5%. " +
-            "Highest return INFY +9.0%, lowest TATASTEEL −3.0%. Price returns, not your own. Source: Yahoo Finance prices; your Kite holdings.", summary(json))
+            "Highest return INFY +9.0%, lowest TATASTEEL −3.0%. Price returns, not your own. Source: NSE daily closes saved on this phone (Nifty 50 from Yahoo Finance); your Kite holdings.", summary(json))
         val noIndex = FolioRiskReturnFeature.build(holdings, charts, notFound)
         assertEquals(6, TermTesting.viz(noIndex, "scatter").getAsJsonArray("points").size()); assertFalse(summary(noIndex).contains("Nifty"))
-        assertTrue(TermTesting.error(FolioRiskReturnFeature.build(holdings, emptyMap(), nifty))!!.contains("Couldn't get enough price history"))
+        assertTrue(TermTesting.error(FolioRiskReturnFeature.build(holdings, emptyMap(), nifty))!!.contains("Not enough price history for your holdings on this phone"))
     }
 
     @Test fun stress() {
@@ -260,13 +270,13 @@ class FolioTest {
         assertEquals("−₹49,524", headline(json)); assertEquals("1.06", stat(json, "Portfolio beta"))
         assertEquals("RELIANCE · beta 1.25", stat(json, "Most sensitive")); assertEquals("TATASTEEL · beta 0.91", stat(json, "Least sensitive"))
         assertEquals("Stress test with betas from 89 trading days (portfolio beta 1.06): if the Nifty 50 fell 10%, your ₹4,67,591 portfolio would be worth about ₹4,18,067 (−₹49,524); " +
-            "at −20% about ₹3,68,544, at −30% about ₹3,19,020. A what-if from past betas, not a forecast. Source: Yahoo Finance prices; your Kite holdings.", summary(json))
+            "at −20% about ₹3,68,544, at −30% about ₹3,19,020. A what-if from past betas, not a forecast. Source: NSE daily closes saved on this phone (Nifty 50 from Yahoo Finance); your Kite holdings.", summary(json))
         // an unpriced holding is assumed to move with the market, and the card says so
         val extra = FolioStressFeature.build(holdings + h("UNLISTED", 100.0, 100.0, 100.0), charts, nifty)
         assertEquals(418067.32 + 9000.0, TermTesting.viz(extra, "groupbars").getAsJsonArray("items")[1].asJsonObject.getAsJsonArray("values")[1].asDouble, 0.01)
         assertTrue(TermTesting.blocks(extra).first { it["type"].asString == "note" }["text"].asString.contains("(UNLISTED) are assumed to fall exactly with the market"))
         assertTrue(TermTesting.error(FolioStressFeature.build(holdings, charts, ""))!!.contains("Couldn't get Nifty 50 prices"))
-        assertTrue(TermTesting.error(FolioStressFeature.build(holdings, emptyMap(), nifty))!!.contains("Couldn't get enough price history"))
+        assertTrue(TermTesting.error(FolioStressFeature.build(holdings, emptyMap(), nifty))!!.contains("Not enough price history for your holdings on this phone"))
     }
 
     @Test fun income() {

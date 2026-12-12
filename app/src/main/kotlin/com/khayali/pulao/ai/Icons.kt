@@ -14,6 +14,8 @@ object Icons {
         "search" to R.drawable.ic_search, "mic" to R.drawable.ic_mic, "live" to R.drawable.ic_live, "edit" to R.drawable.ic_edit, "delete" to R.drawable.ic_delete,
         "pin" to R.drawable.ic_pin, "expand" to R.drawable.ic_expand, "close" to R.drawable.ic_close, "check" to R.drawable.ic_check, "stop" to R.drawable.ic_stop,
         "send" to R.drawable.ic_send, "sparkle" to R.drawable.ic_sparkle,
+        "settings" to R.drawable.ic_settings, "chart" to R.drawable.ic_chart, "layers" to R.drawable.ic_layers,
+        "tune" to R.drawable.ic_tune, "bookmark" to R.drawable.ic_bookmark, "link" to R.drawable.ic_link, "terminal" to R.drawable.ic_terminal,
     )
 
     fun res(name: String) = RES.getValue(name)

@@ -30,7 +30,7 @@ R.gauge = function (d, h) {
     const w = 9 + t.node().getComputedTextLength(); if (kx > L && kx + w > W() - Rg) { kx = L; ky += 15; }
     sw.attr("x", kx).attr("y", ky - 10); t.attr("x", kx + 8).attr("y", ky); kx += w + 14; });
   // the value: a marker that slides in from the low end, labelled above
-  s.append("circle").attr("cx", x(lo)).attr("cy", ty + th / 2).attr("r", 7).attr("fill", C.text).attr("stroke", "#1E2A38").attr("stroke-width", 2).style("pointer-events", "none")
+  s.append("circle").attr("cx", x(lo)).attr("cy", ty + th / 2).attr("r", 7).attr("fill", C.text).attr("stroke", C.bg).attr("stroke-width", 2).style("pointer-events", "none")
     .transition().duration(T).attr("cx", x(v));
   const vt = s.append("text").attr("class", "tag").attr("fill", C.text).attr("y", ty - 12).text((d.valueLabel || "Value") + " " + f(v) + " · " + where + "% up the range");
   const half = vt.node().getComputedTextLength() / 2; vt.attr("text-anchor", "middle").attr("x", Math.max(half + 2, Math.min(W() - half - 2, x(v))));

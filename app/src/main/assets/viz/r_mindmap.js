@@ -1,7 +1,7 @@
 // mind map — a collapsible left-to-right tree: centre → topics → figures. Tap a topic to fold it, a figure for its detail.
 // data: { name, sub?, children: [{ name, color?, children: [{ name, value, tone? ("up" | "down" | "warn"), detail? }] }] }
 R.mindmap = function (d, h) {
-  const s = svg(h), BG = "#1E2A38", D = 350, pal = [C.blue, C.green, C.violet, C.saffron, C.pink], tones = { up: C.green, down: C.red, warn: C.saffron };
+  const s = svg(h), BG = C.bg, D = 350, pal = [C.blue, C.green, C.violet, C.saffron, C.pink], tones = { up: C.green, down: C.red, warn: C.saffron };
   if (!d || !(d.children || []).length) { s.append("text").attr("class", "lbl").attr("x", W() / 2).attr("y", h / 2).attr("text-anchor", "middle").text("Nothing to map"); return; }
   s.append("text").attr("class", "axl").attr("x", 2).attr("y", 9).text("Company → topic → figure");
   s.append("text").attr("class", "axl").attr("x", W() - 2).attr("y", 9).attr("text-anchor", "end").text("Tap a topic to fold");

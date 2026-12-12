@@ -12,8 +12,12 @@ import kotlinx.coroutines.async
 import java.time.format.DateTimeFormatter
 
 internal object Pro {
-    suspend fun flags(f: Fetch): Map<String, List<Surveillance.Flag>> =
-        Surveillance.parse(runCatching { f.nse("reportASM") }.getOrDefault(""), runCatching { f.nse("reportGSM") }.getOrDefault(""), runCatching { f.nse("reportESM") }.getOrDefault(""))
+    suspend fun flags(f: Fetch): Map<String, List<Surveillance.Flag>> = kotlinx.coroutines.coroutineScope {
+        val asm = async { runCatching { f.nse("reportASM") }.getOrDefault("") }
+        val gsm = async { runCatching { f.nse("reportGSM") }.getOrDefault("") }
+        val esm = async { runCatching { f.nse("reportESM") }.getOrDefault("") }
+        Surveillance.parse(asm.await(), gsm.await(), esm.await())
+    }
     fun rupees(v: Double) = "₹" + com.khayali.pulao.Fmt.amount(v)
 }
 
@@ -25,6 +29,11 @@ object RedFlagsFeature : Feature {
         "trade-for-trade settlement or restrictions for unusual moves or weak fundamentals. The phone reads NSE's three lists and checks them against your holdings and " +
         "watched stocks, matched on the phone."
     override val triggers = listOf(Regex("""(?i)^((any |show )?(red flags?|surveillance|asm|gsm|esm)( stocks| list| on my (stocks|holdings|portfolio))?|are any of my stocks (flagged|under surveillance))\??$"""))
+    override val visuals = listOf(
+        Visual("netbars", "Stocks on each surveillance stage", ArtifactCatalog.Family.SURVEILLANCE,
+            "See how many stocks NSE has on each ASM, GSM and ESM list and stage today", "How crowded each surveillance stage is before checking a stock",
+            keywords = listOf("surveillance", "asm", "gsm", "esm", "red flags")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val flags = Pro.flags(f)
@@ -35,21 +44,30 @@ object RedFlagsFeature : Feature {
         if (one != null) {
             val fl = flags[one]
             return Card("$one · surveillance", if (fl == null) "green" else "saffron")
-                .headline(if (fl == null) "Not on any NSE surveillance list" else "On ${fl.size} surveillance list${if (fl.size > 1) "s" else ""}", fl?.joinToString(" · ") { "${it.list} ${it.stage}" } ?: "ASM, GSM and ESM checked")
-                .rows(null, fl.orEmpty().map { Card.Row(it.list + " · " + it.stage, it.desc + "\n" + Surveillance.meaning(it.list), "", "warn") })
-                .sources("NSE surveillance").pills("/why $one", "/redflags").json(if (fl == null) "$one is not on NSE's ASM, GSM or ESM lists." else "$one is on: " + fl.joinToString("; ") { "${it.list} ${it.stage} (${it.desc})" } + ". Source: NSE.")
+                .headline(if (fl == null) "Not on any NSE surveillance list" else "On ${fl.size} surveillance list${if (fl.size > 1) "s" else ""}", fl?.joinToString(" · ") { "${it.list} ${stage(it)}" } ?: "ASM, GSM and ESM checked")
+                .rows(null, fl.orEmpty().map { Card.Row(it.list + " · " + stage(it), it.desc + "\n" + Surveillance.meaning(it.list), "", "warn") })
+                .sources("NSE surveillance").pills("/why $one", "/redflags").json(if (fl == null) "$one is not on NSE's ASM, GSM or ESM lists." else "$one is on: " + fl.joinToString("; ") { "${it.list} ${stage(it)} (${it.desc})" } + ". Source: NSE.")
         }
         val hit = flags.filterKeys { it in mine }
         val c = Card("Red flags · NSE surveillance", if (hit.isEmpty()) "green" else "saffron")
             .headline(if (mine.isEmpty()) "Connect Kite or watch stocks to check yours" else if (hit.isEmpty()) "None of your stocks are flagged" else "${hit.size} of your stocks flagged",
                 "${flags.size} stocks on the lists today · " + byList.entries.joinToString(" · ") { "${it.value} ${it.key}" })
-            .bars("Stocks on each list", byList.entries.sortedByDescending { it.value }.map { Card.Bar(it.key, it.value.toDouble(), "${it.value}") }, "")
-        if (hit.isNotEmpty()) c.rows("Your stocks", hit.map { (s, fl) -> Card.Row("★ $s", fl.joinToString("; ") { "${it.list} ${it.stage}" } + "\n" + Surveillance.meaning(fl.first().list), "", "warn") })
+        val byStage = flags.values.flatten().groupingBy { it.list + " · " + stage(it) }.eachCount().toList().sortedByDescending { it.second }
+        val stages = if (byStage.size > 12) byStage.take(11) + ("${byStage.size - 11} other stages" to byStage.drop(11).sumOf { it.second }) else byStage
+        c.viz("netbars", (52 + stages.size * 22).coerceIn(160, 320), mapOf("unit" to "", "horizontal" to true, "color" to "blue", "yLabel" to "List · stage", "xLabel" to "Stocks",
+            "items" to stages.map { mapOf("label" to it.first.replace("Long-term ", "LT ").replace("Short-term ", "ST "), "value" to it.second) }),
+            "Each bar: how many stocks are on one NSE surveillance list and stage today (LT/ST = long-/short-term ASM). A stock can be on more than one.")
+        if (hit.isNotEmpty()) c.rows("Your stocks", hit.map { (s, fl) -> Card.Row("★ $s", fl.joinToString("; ") { "${it.list} ${stage(it)}" } + "\n" + Surveillance.meaning(fl.first().list), "", "warn") })
         return c.note("Being on a list isn't a verdict on the company — it means the exchange has tightened trading rules. Read NSE's notice before acting.")
             .sources("NSE surveillance").pills(*listOfNotNull(hit.keys.firstOrNull()?.let { "/why $it" }, "/healthscore", "/radar mine").toTypedArray())
             .json(if (mine.isEmpty()) "${flags.size} stocks are on NSE's surveillance lists today (" + byList.entries.joinToString(", ") { "${it.value} ${it.key}" } + "). Connect Kite or look at stocks in the chat to check yours."
-                else if (hit.isEmpty()) "None of your ${mine.size} stocks are on NSE's surveillance lists (${flags.size} stocks listed today)." else "Flagged: " + hit.entries.joinToString("; ") { (s, fl) -> "$s — " + fl.joinToString(", ") { "${it.list} ${it.stage}" } } + ". Source: NSE.")
+                else if (hit.isEmpty()) "None of your ${mine.size} stocks are on NSE's surveillance lists (${flags.size} stocks listed today)." else "Flagged: " + hit.entries.joinToString("; ") { (s, fl) -> "$s — " + fl.joinToString(", ") { "${it.list} ${stage(it)}" } } + ". Source: NSE.")
     }
+
+    /** NSE's GSM "stage" field is a combination code (LXII = IBC disclosure and GSM stage 0); the real GSM stage is in the description. */
+    private fun stage(f: Surveillance.Flag): String = if (f.list != "GSM") f.stage.ifBlank { "—" } else
+        Regex("""(?i)(?:GSM|Graded Surveillance Measure)\s*-?\s*stage\s+([0IVX]+)\b""").find(f.desc)?.let { "Stage " + it.groupValues[1].uppercase() }
+            ?: if (f.stage == "Stage 0" || f.desc.contains("Shortlisted", true)) "Stage 0" else "other"
 }
 
 /** /positioning — who's long and short index futures (FII, DII, Pro, Client), over the last few weeks. */
@@ -59,6 +77,14 @@ object PositioningFeature : Feature {
     override val method = "NSE's daily participant-wise open interest file (fao_participant_oi) for each recent trading day, read by this phone. Long % is index-futures long " +
         "contracts ÷ (long + short) for each participant; options show net call and put positions (long − short)."
     override val triggers = listOf(Regex("""(?i)^((fii|dii|pro|client) (positioning|long short|longs?|shorts?|position)s?|who('s| is) (long|short)( the market| nifty)?|fii (index )?futures?|long short ratio)\??$"""))
+    override val visuals = listOf(
+        Visual("multiline", "Long share of index futures by participant", ArtifactCatalog.Family.FLOWS,
+            "See how much of FII, DII, Pro and Client index-futures positions are long, session by session", "Whether foreign investors are adding to or cutting their shorts",
+            keywords = listOf("fii", "positioning", "long short", "index futures", "participant")),
+        Visual("block:kpis", "Who is long today", ArtifactCatalog.Family.FLOWS,
+            "Read each participant's long share of index futures and its change on the day", "Which side each participant is leaning to today",
+            keywords = listOf("fii long", "positioning", "participants")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val days = generateSequence(f.today) { it.minusDays(1) }.filter { it.dayOfWeek != DayOfWeek.SATURDAY && it.dayOfWeek != DayOfWeek.SUNDAY }.take(30).toList()
@@ -74,7 +100,7 @@ object PositioningFeature : Feature {
             .headline("FIIs are $mood index futures", "FII long ${fii?.longPct?.let { "%.0f%%".format(it) } ?: "—"}" + (ch("FII")?.let { " (${"%+.1f".format(it)} pts on the day)" } ?: ""))
             .kpis(who.mapNotNull { w -> now[w]?.let { r -> Card.Kpi("$w · LONG %", "%.0f%%".format(r.longPct), ch(w), "index futures") } })
             .viz("multiline", 200, mapOf("t" to got.map { it.first.toString() }, "yLabel" to "Long % of index futures", "xLabel" to "Date",
-                "series" to who.mapIndexed { i, w -> mapOf("name" to w, "color" to listOf("blue", "green", "saffron", "violet")[i], "v" to got.map { it.second[w]?.longPct ?: Double.NaN }) }),
+                "series" to who.mapIndexed { i, w -> mapOf("name" to w, "color" to listOf("blue", "green", "saffron", "pink")[i], "v" to got.map { it.second[w]?.longPct ?: Double.NaN }) }),
                 "Share of each participant's index-futures contracts that are long, last ${got.size} sessions.")
             .bars("Net index options (long − short, contracts)", who.flatMap { w -> now[w]?.let { r -> listOf(Card.Bar("$w calls", (r.callLong - r.callShort).toDouble()), Card.Bar("$w puts", (r.putLong - r.putShort).toDouble())) }.orEmpty() }, "")
             .note("Positioning shows who holds which side; it can stay one-sided for weeks. Not a forecast.")
@@ -93,6 +119,14 @@ object FindFeature : Feature {
         "new or near 52-week highs and lows, distance from the high, RSI (14-day), volume against the 20-day median, 60-day volatility, returns over a week to a year, price. " +
         "Every liquid NSE stock (median daily value ≥ ₹5 crore) is checked on the latest day; add a sector name to narrow it. Matches are sorted by 1-month return."
     override val triggers = listOf(Regex("""(?i)^(find|screen for|show me|list) (stocks|shares|companies) (that are |which are |that |which |with )?.{6,}$"""))
+    override val visuals = listOf(
+        Visual("scatter", "Matches: stretch vs 1-month move", ArtifactCatalog.Family.SCREENER,
+            "See how far each match sits above its 200-day average against its 1-month move", "Which matches are already stretched and which are fresh",
+            "above 200 day near 52 week high", listOf("screener", "find", "stocks", "200 day", "52 week high")),
+        Visual("block:movers", "Screener matches by 1-month move", ArtifactCatalog.Family.SCREENER,
+            "List the stocks that pass every check, with a month's sparkline and RSI", "Which matches to open first",
+            "above 200 day near 52 week high", listOf("screener", "matches", "find")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val q = arg.replace(Regex("""(?i)^(stocks|shares|companies) (that are |which are |that |which |with )?"""), "").trim()
@@ -108,6 +142,10 @@ object FindFeature : Feature {
         val c = Card("Screener · ${hits.size} of ${universe.size} stocks · ${p.dates[d]}", "blue")
             .headline(if (hits.isEmpty()) "Nothing matches all of these" else "${hits.size} match", checks.joinToString(" · ") { it.label } + (sector?.let { " · ${it.short} sector" } ?: ""))
             .rows("What I checked", checks.map { Card.Row("✓ " + it.label, "") })
+        val pts = hits.take(15).mapNotNull { (_, fx) -> if (fx.vs200 == null || fx.r1m == null) null else mapOf("label" to fx.sym, "x" to Math.round(fx.vs200 * 1000) / 10.0,
+            "y" to Math.round(fx.r1m * 1000) / 10.0, "color" to if (fx.r1m >= 0) "green" else "red", "note" to listOfNotNull(fx.rsi?.let { "RSI ${it.toInt()}" }, fx.fromHigh?.let { "${Sec.p(it)} from 52-week high" }).joinToString(" · ")) }
+        if (pts.size >= 2) c.viz("scatter", 260, mapOf("xLabel" to "Above 200-day average (%)", "yLabel" to "1-month return (%)", "xShort" to "vs 200-day", "yShort" to "1 month", "xUnit" to "%", "yUnit" to "%", "points" to pts),
+            "Each dot: one match" + (if (hits.size > 15) " (the 15 with the best month)" else "") + ". Across: how far its close is above (or below) its 200-day average. Up: its 1-month return. Far right and high = most stretched.")
         if (hits.isNotEmpty()) c.movers("Matches · by 1-month return", hits.take(15).map { (s, fx) ->
             val spark = (maxOf(0, d - 29)..d).map { p.adj[s][it] }.filter { !it.isNaN() }.map { it.toDouble() }
             Card.Mover(fx.sym, listOfNotNull(fx.r1m?.let { "1M ${Sec.p(it)}" }, fx.rsi?.let { "RSI ${it.toInt()}" }, fx.volX?.let { "vol ${"%.1f".format(it)}×" }).joinToString(" · "), fx.px, fx.r1m?.times(100), spark, spark.firstOrNull(), fx.sym in mine) })
@@ -128,6 +166,14 @@ object HealthScoreFeature : Feature {
         "volatility, weighted distance from 52-week highs and the 1-year return against the Nifty; with web on, the share in stocks on NSE surveillance lists. Each part " +
         "scores 0–100 and the score is their average. It describes risk and spread, not the quality of the companies."
     override val triggers = listOf(Regex("""(?i)^((my |portfolio )?(health ?score|portfolio score|portfolio health)|how healthy is my portfolio|rate my portfolio)\??$"""))
+    override val visuals = listOf(
+        Visual("radar", "Portfolio health by part", ArtifactCatalog.Family.PORTFOLIO,
+            "See the portfolio's spread and risk scored part by part: diversification, sectors, beta, volatility, drawdown", "Which part of the portfolio's risk is weakest",
+            keywords = listOf("health score", "portfolio health", "diversification", "risk")),
+        Visual("block:gauge", "Portfolio health score", ArtifactCatalog.Family.DECISION,
+            "Read the portfolio's overall spread-and-risk score from 0 to 100", "Whether the portfolio needs a closer look at all",
+            keywords = listOf("health score", "portfolio score", "rate my portfolio")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val h = f.holdings.filter { it.current > 0 }
@@ -141,7 +187,12 @@ object HealthScoreFeature : Feature {
         val beta = HashMap<String, Double>(); val vol = HashMap<String, Double>(); val fromHigh = HashMap<String, Double>(); val r1y = HashMap<String, Double>()
         for (sym in weights.keys) { val s = p.of(sym) ?: continue
             Market.vol(p, s, d, 60)?.let { vol[sym] = it }; Market.change(p, s, d, 252)?.let { r1y[sym] = it }
-            (maxOf(0, d - 251)..d).map { p.adj[s][it] }.filter { !it.isNaN() }.maxOrNull()?.let { fromHigh[sym] = p.adj[s][d] / it - 1.0 }
+            val adj = p.adj[s]; val cur = adj[d]
+            if (!cur.isNaN()) {
+                var hi = Float.NEGATIVE_INFINITY
+                for (t in maxOf(0, d - 251)..d) { val x = adj[t]; if (!x.isNaN() && x > hi) hi = x }
+                if (hi > 0f) fromHigh[sym] = cur / hi - 1.0
+            }
             if (nifty != null) { val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
                 for (t in maxOf(1, d - 119)..d) { val y = p.ret[s][t]; if (y.isNaN()) continue; val a = nifty.at(p.dates[t]); val b = nifty.at(p.dates[t - 1])
                     if (a == null || b == null || a.first != p.dates[t]) continue; xs += a.second / b.second - 1; ys += y.toDouble() }
@@ -152,7 +203,8 @@ object HealthScoreFeature : Feature {
         val weakest = r.parts.minBy { it.score }
         return Card("Portfolio health · ${h.size} holdings · ${p.dates[d]}", if (r.score >= 55) "green" else "saffron")
             .gauge("Health score", r.score, label, "weakest part: ${weakest.name.lowercase()} — ${weakest.detail}", "Risky", "Healthy")
-            .bars("The parts · each 0–100 (50 = middling)", r.parts.map { Card.Bar(it.name, it.score - 50, "${it.score.toInt()} · ${it.detail}") }, "pts")
+            .viz("radar", 300, mapOf("max" to 100, "ringLabel" to "score 0–100", "axes" to r.parts.map { mapOf("label" to it.name, "score" to Math.round(it.score * 10) / 10.0, "band" to it.detail) }),
+                "Each spoke: one part of the score, 0 (centre) to 100 (edge); further out is more spread or less risk. Tap a point for what it measured.")
             .bars("By sector", weights.entries.groupBy { sectorOf[it.key] ?: "Other" }.mapValues { e -> e.value.sumOf { it.value } }.entries.sortedByDescending { it.value }
                 .map { Card.Bar(it.key.removePrefix("Nifty "), it.value * 100, "${(it.value * 100).toInt()}%") }, "%")
             .note("A description of spread and risk, not a rating of your stocks or advice to change them.")
@@ -170,6 +222,14 @@ object HarvestFeature : Feature {
         "booked this financial year, the offset is the smaller of that and your total unrealised loss; the saving shown is at 20% (short-term) and at 12.5% on long-term " +
         "gains above the ₹1.25 lakh exemption. Kite doesn't give purchase dates, so whether a loss is short- or long-term isn't known here."
     override val triggers = listOf(Regex("""(?i)^((tax[- ]?loss )?harvest(ing)?|tax harvesting|save tax on (my )?(gains|stocks|shares)|which (stocks|holdings) are in loss)\??$"""))
+    override val visuals = listOf(
+        Visual("divbars", "Unrealised gain or loss by holding", ArtifactCatalog.Family.WEALTH,
+            "See every holding's unrealised gain or loss in rupees, losses on the left", "Which losses could offset gains already booked this year",
+            "80000", listOf("tax loss harvesting", "unrealised loss", "capital gains", "tax")),
+        Visual("block:kpis", "Tax a harvest could save", ArtifactCatalog.Family.WEALTH,
+            "Read how much booked gain your losses could offset and the tax that could save", "Whether harvesting is worth the effort before 31 March",
+            "80000", listOf("tax saving", "harvest", "stcg", "ltcg")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val h = f.holdings
@@ -180,8 +240,12 @@ object HarvestFeature : Feature {
             .headline(if (plan.totalLoss <= 0) "No holdings in loss" else "${Pro.rupees(plan.totalLoss)} of unrealised losses",
                 if (realised > 0) "Against ${Pro.rupees(realised)} booked: up to ${Pro.rupees(plan.saveStcg)} less tax at 20% (short-term)" else "Add the gains you've booked this year, e.g. /harvest 80000, to see the tax it could save")
         if (realised > 0) c.kpis(listOf(Card.Kpi("CAN OFFSET", Pro.rupees(plan.offset)), Card.Kpi("SAVES · STCG 20%", Pro.rupees(plan.saveStcg)), Card.Kpi("SAVES · LTCG 12.5%", Pro.rupees(plan.saveLtcg), null, "above ₹1.25 L")))
-        if (plan.losses.isNotEmpty()) c.bars("Holdings in loss (₹)", plan.losses.take(10).map { Card.Bar(it.symbol, it.pnl, "${"%.1f".format(it.pnl / it.invested * 100)}%") }, "₹")
-        if (plan.gains.isNotEmpty()) c.bars("Holdings in gain (₹)", plan.gains.take(6).map { Card.Bar(it.symbol, it.pnl, "${"%.1f".format(it.pnl / it.invested * 100)}%") }, "₹")
+        fun pctLabel(lot: Harvest.Lot) = if (lot.invested > 0) "${"%.1f".format(lot.pnl / lot.invested * 100)}%" else ""
+        val lots = plan.losses.take(8) + plan.gains.take(14 - minOf(8, plan.losses.size))
+        if (lots.isNotEmpty()) c.viz("divbars", (56 + lots.size * 22).coerceIn(160, 340), mapOf("unit" to "₹", "digits" to 0, "xLabel" to "Unrealised gain or loss, ₹", "yLabel" to "Holding",
+            "legend" to listOf("Gain", "Loss"), "items" to lots.sortedByDescending { it.pnl }.map { mapOf("label" to it.symbol, "value" to Math.round(it.pnl).toDouble(), "note" to pctLabel(it) + " on ₹" + com.khayali.pulao.Fmt.amount(it.invested)) }),
+            "Each bar: a holding's value today minus what you paid (₹). Left of zero: losses that could offset gains you've booked." +
+                if (plan.losses.size + plan.gains.size > lots.size) " Showing the ${lots.size} largest." else "")
         return c.note("Estimates only — not tax advice. Short- or long-term depends on when you bought (not in Kite's holdings). Selling and buying back the same stock may be questioned by the tax department; check with a tax adviser.")
             .sources("Your Kite holdings (on this phone)").pills("/tax", "/healthscore", "/xray")
             .json(if (plan.totalLoss <= 0) "None of your holdings are in loss." else "${plan.losses.size} holdings carry ${Pro.rupees(plan.totalLoss)} of unrealised losses" +
@@ -197,6 +261,11 @@ object ConcallFeature : Feature {
         "last four months and keeps those about calls, transcripts, audio recordings, investor presentations and analyst meets, with NSE's own one-line summary where given. " +
         "Tap one to open the document or audio."
     override val triggers = listOf(Regex("""(?i)^(concall|earnings call|conference call|con call)( transcript| summary| audio)? (of|for) @?([A-Za-z][A-Za-z0-9&\-]{1,19})\??$"""))
+    override val visuals = listOf(
+        Visual("timeline", "Results, calls and investor meets", ArtifactCatalog.Family.EARNINGS,
+            "See when a company filed results, call transcripts or audio, and investor meets over four months", "Whether the latest call material is out and how recent it is",
+            "INFY", listOf("concall", "earnings call", "transcript", "investor meet")),
+    )
 
     override suspend fun run(arg: String, f: Fetch): String {
         val q = arg.replace(Regex("""(?i)^.*\b(of|for)\s+"""), "").trim().removePrefix("@")
@@ -215,8 +284,27 @@ object ConcallFeature : Feature {
         }.orEmpty()
         if (calls.isEmpty()) return Card.error("No call transcripts, audio or presentations filed by $sym in the last four months.", "/radar", "/results $sym")
         val first = calls.first()
-        return Card("$sym · earnings calls · ${calls.size} filings", "violet")
+        val day = DateTimeFormatter.ofPattern("dd-MMM-yyyy", java.util.Locale.ENGLISH)
+        val events = arr?.mapNotNull { e -> val o = runCatching { e.asJsonObject }.getOrNull() ?: return@mapNotNull null
+            fun s(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            val text = s("desc") + " " + s("attchmntText")
+            val lane = when {
+                Regex("(?i)transcript").containsMatchIn(text) -> "Transcript"
+                Regex("(?i)audio|recording").containsMatchIn(text) -> "Audio"
+                Regex("(?i)financial results").containsMatchIn(text) -> "Results"
+                Regex("(?i)presentation").containsMatchIn(text) -> "Presentation"
+                Regex("(?i)analyst|investor (meet|conference|call)|earnings call|conference call|con\\.? ?call").containsMatchIn(text) -> "Investor meet"
+                else -> return@mapNotNull null
+            }
+            val t = runCatching { java.time.LocalDate.parse(s("an_dt").substringBefore(' '), day) }.getOrNull() ?: return@mapNotNull null
+            mapOf("t" to t.toString(), "lane" to lane, "label" to (Regex("""regarding ['"‘’]?([^'"‘’.]{4,60})""").find(s("attchmntText"))?.groupValues?.get(1)?.trim() ?: s("desc")))
+        }.orEmpty()
+        val lanes = listOf("Results", "Transcript", "Audio", "Presentation", "Investor meet").filter { l -> events.any { it["lane"] == l } }
+        val c = Card("$sym · earnings calls · ${calls.size} filings", "violet")
             .headline(first.second.ifBlank { "Latest call filing" }, "filed ${first.first.substringBefore(' ')}")
+        if (events.isNotEmpty()) c.viz("timeline", (64 + lanes.size * 34).coerceIn(150, 260), mapOf("lanes" to lanes, "yLabel" to "Filing", "xLabel" to "Filed on", "points" to events),
+            "Each dot: one filing by $sym with NSE in the last four months, by kind — results, call transcript or audio, presentation, investor or analyst meet. Tap a dot for its subject.")
+        return c
             .rows(null, calls.take(10).map { (at, desc, x) -> Card.Row(desc.ifBlank { "Filing" }, at.substringBefore(' ') + "\n" + x.first, "", "", action = x.second) })
             .note("Straight from the company's filings with NSE. Tap one to open the transcript, audio or slides.")
             .sources("NSE filings").put("links", calls.take(10).map { it.third.second })

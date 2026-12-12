@@ -55,6 +55,9 @@ class DerivChain(val symbol: String, val expiry: LocalDate, val spot: Double, va
     val isIndex get() = symbol in INDICES
     val callOi get() = all.sumOf { it.ce.oi }
     val putOi get() = all.sumOf { it.pe.oi }
+    /** Day change (%) in each option's last price, by strike: call to put (null where the feed gives none). Filled by [parse]; empty for a hand-built chain. */
+    var premiumChange: Map<Double, Pair<Double?, Double?>> = emptyMap()
+        private set
 
     /** "expiry 23 Nov 2026". */
     val expiryText: String get() = "expiry " + date(expiry)
@@ -110,7 +113,10 @@ class DerivChain(val symbol: String, val expiry: LocalDate, val spot: Double, va
             val spot = rec.d("underlyingValue")?.takeIf { it > 0 } ?: data.firstNotNullOfOrNull { (it.o("CE") ?: it.o("PE"))?.d("underlyingValue")?.takeIf { v -> v > 0 } } ?: return null
             val expiry = data.firstNotNullOfOrNull { parseDate(it.s("expiryDates")) } ?: return null
             if (rows.isEmpty()) return null
-            return DerivChain(symbol, expiry, spot, rec.s("timestamp"), rows)
+            // the feed gives the change in rupees against the previous close; as a share of that close it compares across strikes
+            fun move(o: com.google.gson.JsonObject?): Double? { val now = o?.d("lastPrice") ?: return null; val by = o.d("change") ?: return null; return if (now - by > 0) by / (now - by) * 100 else null }
+            val moves = data.mapNotNull { r -> r.d("strikePrice")?.let { it to (move(r.o("CE")) to move(r.o("PE"))) } }.toMap()
+            return DerivChain(symbol, expiry, spot, rec.s("timestamp"), rows).also { it.premiumChange = moves }
         }
 
         /** Why a chain reply could not be used, in words for the user. */

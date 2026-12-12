@@ -145,12 +145,18 @@ class TechTest {
         val d = TermTesting.viz(json, "overlay")
         assertEquals(60, d.getAsJsonArray("price").size())
         val lv = d.getAsJsonArray("levels").map { it.asJsonObject }.associate { it["label"].asString to it }
-        assertEquals(setOf("R2", "R1", "P", "S1", "S2", "52-wk high", "52-wk low"), lv.keys)
-        assertEquals(1147.73, lv["P"]!!["value"].asDouble, 1e-9); assertEquals(1728.0, lv["52-wk high"]!!["value"].asDouble, 1e-9); assertFalse(lv["52-wk high"]!!["fit"].asBoolean)
+        // the 52-week extremes (1,728.00 and 980.40) lie outside the 60 sessions drawn, so the price chart leaves them to the ladder
+        assertEquals(setOf("R2", "R1", "P", "S1", "S2"), lv.keys)
+        assertEquals(1147.73, lv["P"]!!["value"].asDouble, 1e-9); assertEquals(1169.43, lv["R2"]!!["value"].asDouble, 1e-9)
         val zones = d.getAsJsonArray("zones").map { it.asJsonObject }
         assertEquals(listOf(1126.03, 1135.57), listOf(zones[0]["lo"].asDouble, zones[0]["hi"].asDouble)); assertEquals(listOf(1157.27, 1169.43), listOf(zones[1]["lo"].asDouble, zones[1]["hi"].asDouble))
-        val rows = TermTesting.blocks(json).first { it["type"].asString == "rows" }.getAsJsonArray("rows").map { it.asJsonObject }
-        assertEquals(9, rows.size); assertEquals("R3 · resistance", rows[0]["title"].asString); assertEquals("₹1,178.97", rows[0]["value"].asString)       // H + 2(P − L)
+        val ladder = TermTesting.viz(json, "pivotladder"); val rungs = ladder.getAsJsonArray("rungs").map { it.asJsonObject }
+        assertEquals(listOf("S3", "S2", "S1", "P", "R1", "R2", "R3"), rungs.map { it["label"].asString }); assertEquals(1178.97, rungs.last()["value"].asDouble, 1e-9)       // H + 2(P − L)
+        assertEquals(1145.1, ladder["last"].asDouble, 1e-9); assertEquals("res", rungs.last()["kind"].asString); assertEquals("pivot", rungs[3]["kind"].asString)
+        // the 52-week extremes are far outside S3–R3: named at the edges with their gap, not drawn to scale
+        assertEquals(listOf("52-week high" to 1728.0, "52-week low" to 980.4), ladder.getAsJsonArray("edges").map { it.asJsonObject["label"].asString to it.asJsonObject["value"].asDouble })
+        val stats = TermTesting.blocks(json).first { it["type"].asString == "stats" }.getAsJsonArray("items").map { it.asJsonObject }.associate { it["label"].asString to it["value"].asString }
+        assertEquals("Pivot ₹1,147.73 · +0.23%", stats["Nearest above"]); assertEquals("S1 ₹1,135.57 · −0.83%", stats["Nearest below"])
         // while a session is on, pivots come from the last finished one: 110 / 100 / 105 → pivot 105
         val live = summary(TechLevelsFeature.build(infy, three(1794890700)))
         assertTrue(live, live.startsWith("INFY was at ₹111.00 on 17 Nov 2026; classic pivots from the session of 16 Nov 2026: pivot ₹105.00, support ₹100.00 and ₹95.00, resistance ₹110.00 and ₹115.00."))
@@ -224,22 +230,27 @@ class TechTest {
             "Nifty 50 over the same periods: 1W +0.6%, 1M +9.3%, 3M +3.8%, 6M +7.0%, 1Y −2.4%, 3Y +28.2%, 5Y +42.4%. Source: Yahoo Finance.", summary(json))
         assertEquals("−23.8%", head(json)["headline"].asString); assertEquals("down", head(json)["tone"].asString)
         assertTrue(head(json)["sub"].asString, head(json)["sub"].asString.startsWith("1 year price return · Nifty 50 −2.4% · behind by 21.4 points"))
-        val charts = TermTesting.blocks(json).filter { it["type"].asString == "viz" }.map { it.getAsJsonObject("data") }
-        assertEquals(2, charts.size)
-        assertEquals(listOf("1W", "1M", "3M", "6M"), charts[0].getAsJsonArray("items").map { it.asJsonObject["label"].asString })
-        assertEquals(listOf("1Y", "3Y", "5Y"), charts[1].getAsJsonArray("items").map { it.asJsonObject["label"].asString })
-        assertEquals(listOf("INFY", "Nifty 50"), charts[0].getAsJsonArray("series").map { it.asString })
-        val fiveY = charts[1].getAsJsonArray("items").last().asJsonObject.getAsJsonArray("values").map { it.asDouble }
-        assertEquals(2, fiveY.size); assertEquals(-35.6, fiveY[0], 0.05); assertEquals(42.4, fiveY[1], 0.05)
-        val rows = TermTesting.blocks(json).first { it["type"].asString == "rows" }.getAsJsonArray("rows").map { it.asJsonObject }
-        assertEquals(9, rows.size); assertEquals("5-year CAGR", rows.last()["title"].asString); assertEquals("−8.4% a year", rows.last()["value"].asString)
+        fun vizzes(j: String) = TermTesting.blocks(j).filter { it["type"].asString == "viz" }
+        fun items(b: com.google.gson.JsonObject) = b.getAsJsonObject("data").getAsJsonArray("items").map { it.asJsonObject }
+        val charts = vizzes(json)
+        assertEquals(listOf("netbars", "divbars"), charts.map { it["viz"].asString })
+        assertEquals(listOf("1 week", "1 month", "3 months", "6 months", "1 year", "3 years", "5 years"), items(charts[0]).map { it["label"].asString })
+        assertEquals(-35.6, items(charts[0]).last()["value"].asDouble, 0.05); assertEquals("Nifty 50 +42.4%", items(charts[0]).last()["note"].asString)
+        // calendar years, newest first: 2021 is only the base, 2026 runs to the last close
+        assertEquals(listOf("2026 so far", "2025", "2024", "2023", "2022"), items(charts[1]).map { it["label"].asString })
+        val table = TermTesting.blocks(json).first { it["type"].asString == "table" }
+        assertEquals(listOf("Period", "INFY", "Nifty 50", "Gap"), table.getAsJsonArray("headers").map { it.asString })
+        val rows = table.getAsJsonArray("rows").map { r -> r.asJsonObject.getAsJsonArray("cells").map { it.asString } }
+        assertEquals(9, rows.size); assertEquals("5-year CAGR", rows.last()[0]); assertEquals("−8.4% a year", rows.last()[1])
+        assertEquals(listOf("1 year", "−23.8%", "−2.4%", "−21.4 pts"), rows[4]); assertEquals(listOf("5 years", "−35.6%", "+42.4%", "−78.0 pts"), rows[6])
         // no benchmark reply → the symbol alone; the index itself is never compared with itself
         val alone = TechReturnsFeature.build(infy, fx("tech_infy_5y_1wk.json"), "")
-        assertFalse(summary(alone).contains("Nifty")); assertEquals(listOf("INFY"), TermTesting.viz(alone, "groupbars").getAsJsonArray("series").map { it.asString })
+        assertFalse(summary(alone).contains("Nifty")); assertEquals(listOf("netbars", "divbars"), vizzes(alone).map { it["viz"].asString })
+        assertEquals(listOf("Period", "INFY"), TermTesting.blocks(alone).first { it["type"].asString == "table" }.getAsJsonArray("headers").map { it.asString })
         assertFalse(summary(TechReturnsFeature.build(TechFeed.NIFTY, fx("tech_nsei_5y_1wk.json"), fx("tech_nsei_5y_1wk.json"))).contains("same periods"))
         // six months of history: only the periods that fit are shown
         val shortHist = TechReturnsFeature.build(tcs, fx("tech_tcs_6mo.json"), "")
-        assertEquals(listOf("1W", "1M", "3M"), TermTesting.viz(shortHist, "groupbars").getAsJsonArray("items").map { it.asJsonObject["label"].asString })
+        assertEquals(listOf("1 week", "1 month", "3 months"), TermTesting.viz(shortHist, "netbars").getAsJsonArray("items").map { it.asJsonObject["label"].asString })
         assertTrue(TermTesting.error(TechReturnsFeature.build(infy, "", fx("tech_nsei_5y_1wk.json")))!!.contains("No price history"))
     }
 
@@ -349,7 +360,7 @@ class TechTest {
             val s = c["summary"].asString
             assertTrue("$id: $s", s.endsWith("Source: Yahoo Finance.") && s.length < 420)
             val blocks = TermTesting.blocks(json); val charts = blocks.filter { it["type"].asString == "viz" }
-            assertTrue(id, charts.size in 1..2 && charts.all { it["caption"].asString.length > 30 && it["height"].asInt in 150..330 })
+            assertTrue(id, charts.size in 1..3 && charts.all { it["caption"].asString.length > 30 && it["height"].asInt in 150..330 })
             assertTrue(id, blocks.filter { it["type"].asString == "rows" }.all { it.getAsJsonArray("rows").size() <= 10 })
             assertTrue(id, blocks.any { it["type"].asString == "note" && it["text"].asString.contains("can be delayed") })
             val words = h.toString() + s
