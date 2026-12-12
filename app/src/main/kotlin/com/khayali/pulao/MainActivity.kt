@@ -513,7 +513,14 @@ open class MainActivity : Activity() {
         // the request is used up only when it runs: if the screen is recreated first (the theme settling on a cold start),
         // the queued run is dropped with the old screen and the new one finds the request still there
         fun consume() = listOf(EXTRA_CHAT_ID, EXTRA_PROMPT, EXTRA_VOICE, EXTRA_EVAL_200, EXTRA_EVAL_COUNT, EXTRA_EVAL_WEB, EXTRA_AUDIT).forEach { intent.removeExtra(it) }
-        if (act == null) consume() else chat.post { if (!isFinishing && !isDestroyed) { consume(); act() } }
+        if (act == null) { consume(); return }
+        // it also waits while the chat is still busy starting up (restoring the last chat), for up to three minutes
+        fun attempt(tries: Int) {
+            if (isFinishing || isDestroyed) return
+            if (chat.isBusy && tries < 360) { chat.postDelayed({ attempt(tries + 1) }, 500); return }
+            consume(); act()
+        }
+        chat.post { attempt(0) }
     }
 
     private fun openTarget(target: String): Boolean {

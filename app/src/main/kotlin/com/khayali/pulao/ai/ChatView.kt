@@ -229,6 +229,7 @@ class ChatView(
         emitVisualState()
     }
 
+    val isBusy get() = phase.busy
     fun currentVisualState() = VisualState(inThread = messageCount > 0, loading = phase.busy, taskMode = taskMode)
 
     private fun emitVisualState() {
