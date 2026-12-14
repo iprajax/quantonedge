@@ -495,9 +495,12 @@ open class MainActivity : Activity() {
 
     private fun handleLaunchIntent(intent: Intent?) {
         intent ?: return
-        val chatId = intent.getStringExtra(EXTRA_CHAT_ID)
-        val prompt = intent.getStringExtra(EXTRA_PROMPT)
-        val voice = intent.getBooleanExtra(EXTRA_VOICE, false)
+        // this screen is the launcher, so any app can start it: a command, a chat or the microphone is opened only for
+        // the app's own requests (debug builds also take them from adb)
+        val trusted = BuildConfig.DEBUG || isOwnRequest(intent)
+        val chatId = if (trusted) intent.getStringExtra(EXTRA_CHAT_ID) else null
+        val prompt = if (trusted) intent.getStringExtra(EXTRA_PROMPT) else null
+        val voice = trusted && intent.getBooleanExtra(EXTRA_VOICE, false)
         val eval200 = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_EVAL_200, false)
         val evalCount = if (BuildConfig.DEBUG) intent.getIntExtra(EXTRA_EVAL_COUNT, if (eval200) 200 else 0) else 0
         val evalWeb = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_EVAL_WEB, false)
@@ -512,7 +515,7 @@ open class MainActivity : Activity() {
         }
         // the request is used up only when it runs: if the screen is recreated first (the theme settling on a cold start),
         // the queued run is dropped with the old screen and the new one finds the request still there
-        fun consume() = listOf(EXTRA_CHAT_ID, EXTRA_PROMPT, EXTRA_VOICE, EXTRA_EVAL_200, EXTRA_EVAL_COUNT, EXTRA_EVAL_WEB, EXTRA_AUDIT).forEach { intent.removeExtra(it) }
+        fun consume() = listOf(EXTRA_CHAT_ID, EXTRA_PROMPT, EXTRA_VOICE, EXTRA_EVAL_200, EXTRA_EVAL_COUNT, EXTRA_EVAL_WEB, EXTRA_AUDIT, EXTRA_TOKEN).forEach { intent.removeExtra(it) }
         if (act == null) { consume(); return }
         // it also waits while the chat is still busy starting up (restoring the last chat), for up to three minutes
         fun attempt(tries: Int) {
@@ -572,5 +575,12 @@ open class MainActivity : Activity() {
         const val EXTRA_EVAL_COUNT = "eval_count"
         const val EXTRA_EVAL_WEB = "eval_web"
         const val EXTRA_AUDIT = "audit"
+        private const val EXTRA_TOKEN = "kp_token"
+        /** Made fresh in each process and never leaves it, so only the app itself can put it on a request. */
+        private val token: String = java.util.UUID.randomUUID().toString()
+
+        /** [intent], marked as the app's own request so its prompt, chat or voice extras are honoured. */
+        fun own(intent: Intent): Intent = intent.putExtra(EXTRA_TOKEN, token)
+        internal fun isOwnRequest(intent: Intent) = intent.getStringExtra(EXTRA_TOKEN) == token
     }
 }

@@ -1,6 +1,6 @@
 # Data safety & App content — Play Console answers
 
-> Play Console → **Policy and programs → App content**. Answers are based on the code: only INTERNET (one-time model download), nothing uploaded, no analytics SDKs, no backup.
+> Play Console → **Policy and programs → App content**. Answers are based on the code (0.12): INTERNET, RECORD_AUDIO (on-device speech recognition only) and POST_NOTIFICATIONS; nothing about the user is uploaded, no analytics SDKs, no backup, no Accessibility service.
 
 ## Data safety
 | Question | Answer |
@@ -18,11 +18,10 @@ Why "No" (0.7 and earlier): on-screen values are processed only in memory on the
 |---|---|
 | Privacy policy | https://github.com/iprajax/khayali-pulao/blob/main/PRIVACY.md |
 | Ads | **No ads** |
-| App access | **All functionality available without special access.** Note for reviewers: "Use *Try the demo* on the home screen to see every feature with fictional data; the overlay itself needs the Zerodha Kite app." |
+| App access | **All functionality available without special access.** Note for reviewers: "Every command works without an account. Open the side drawer → *What-If calculator* for the portfolio maths on fictional data; Kite is optional and read-only." |
 | Content rating | Complete the IARC questionnaire → no violence/sex/gambling/UGC → expected **Everyone / 3+** |
 | Target audience | **18+** (finance) |
 | News app | No |
 | Government app | No |
 | Financial features | **None of the listed** (no loans, trading, payments, crypto). It's a calculator; it does not provide brokerage or advisory services. |
 | Health | No |
-| Accessibility API | See `accessibility-declaration.md` |

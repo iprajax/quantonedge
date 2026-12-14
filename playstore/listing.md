@@ -5,42 +5,40 @@
 
 ## App name (≤ 30)
 ```
-Khayali Pulao: Stock Daydream
+Khayali Pulao: Market AI
 ```
 
 ## Short description (≤ 80)
 ```
-What if your stock moves 5%? Beat an FD? What does the profit buy? Daydream it.
+On-device AI and 1,000+ real-data charts for Indian markets. Nothing uploaded.
 ```
 
 ## Full description (≤ 4000)
 ```
-Khayali pulao (ख़याली पुलाव) is Hindi for daydreaming — literally "imaginary pulao", rice you cook only in your head. Every investor does it. Khayali Pulao does the maths properly.
+Khayali pulao (ख़याली पुलाव) is Hindi for daydreaming — "imaginary pulao", rice you cook only in your head. Every investor does it. Khayali Pulao does the maths properly, privately, on your phone.
 
-A small bubble floats over your broker app (works with the Zerodha Kite app). Switch it on, tap a holding or a watchlist stock, and a sheet shows:
+ASK IN PLAIN WORDS
+"What should I do today?", "Why did Infosys fall?", "How is my portfolio doing?" — it makes a plan, runs each step on your phone with your own copy of NSE's market data, shows its working, and ends with next steps you can tap. The AI (Gemma 4) runs entirely on the phone.
 
-• MOVE % — What if it moves +0.5%, +5%, +15% or doubles? A ladder in 0.5% steps up to 5%, then 7, 10, 12, 15, 20 and beyond. Slider, step buttons and "target price → %". From your average price or today's price.
-• VS FD — Did you actually beat a bank fixed deposit? Your real yearly return and inflation-adjusted gain, compared with savings, FD, PPF, gold, Nifty 50 and inflation. Every rate is yours to set.
-• SPEND IT — Your profit in hand after estimated LTCG / STCG, STT and charges, and what it means: FD interest per month, months of expenses covered, 4%-rule income.
-• GOAL — "I want ₹50 lakh." The rise and price needed, and roughly how many years at 8–25% a year.
-• YEARS — Compounding over 1 to 30 years.
-• REGRET — "Agar tab liya hota": what if you had bought cheaper?
-• WHOLE PORTFOLIO — Daydream your total invested / current value at once.
-• PULAO MATHS — Gains in cutting chais, Bhrigu Express tickets, a bhains for the village or a plot in Ballia — or your own dream.
-• TONE — Serious (numbers only), Light, or Masala.
+A MARKET TERMINAL WITH OVER 1,000 REAL-DATA VISUALS
+More than 400 commands: indices, sectors, breadth, movers, option chains and open interest, volatility, technicals, results and earnings, shareholding, insider and bulk deals, corporate actions, IPOs, surveillance lists, mutual funds, global markets, macro, and calculators for SIP, EMI and retirement. Every number comes from a public source the card names — NSE, BSE, SEBI, AMFI, NSE Indices, World Bank — and price history is adjusted for splits, bonuses, rights and demergers from NSE's own records.
 
-No broker app? Tap "Try the demo" for a fictional portfolio.
+TALK TO IT
+Live voice inside the chat, recognised by Android's on-device recognizer and answered with an offline voice.
+
+YOUR PORTFOLIO, READ-ONLY
+Connect your Zerodha Kite account (optional) through Zerodha's official, read-only connection to review your holdings' trend, risk and concentration. The What-If calculator shows what a holding would be worth at +5% or 2×, whether you beat an FD, and what the profit buys in hand after tax.
 
 PRIVACY — YOUR PORTFOLIO NEVER LEAVES YOUR PHONE
-• Internet is used only for things you switch on: the one-time AI model download, a read-only connection to your broker's official API, and web lookups that send search words only — never your holdings.
-• The AI chat (Gemma 4) runs entirely on your phone.
-• It uses Android's Accessibility Service only to read the prices and quantities your broker app already shows on screen, only while that app is open, and only to calculate projections on your phone.
-• It never taps Buy or Sell and never places orders.
-• No account, no login, no analytics, no ads. Nothing is collected or shared.
+• The AI, your data and every calculation stay on the phone. There is no server and no account.
+• Internet is used only for things you switch on: the one-time AI model download, NSE's public market files, public exchange and regulator feeds, and a read-only Kite connection. Your holdings, amounts, questions and voice are never sent.
+• The microphone is used only for live voice, recognised on the phone.
+• It never places, changes or cancels orders, and never says buy or sell.
+• No analytics, no ads, no trackers. Nothing is collected or shared.
 • Open source: github.com/iprajax/khayali-pulao
 
 DISCLAIMER
-Khayali Pulao is a calculator for daydreaming, not investment, tax or financial advice. Projections are hypothetical; tax and charges are estimates. Not affiliated with, endorsed by or sponsored by Zerodha. "Zerodha" and "Kite" are trademarks of their respective owner, used only to describe compatibility.
+Educational only — not investment, tax or financial advice. Khayali Pulao is not a SEBI-registered adviser. Backtests and projections are hypothetical. Not affiliated with, endorsed by or sponsored by Zerodha. "Zerodha" and "Kite" are trademarks of their respective owner, used only to describe compatibility.
 ```
 
 ## Category & tags
@@ -59,4 +57,4 @@ Khayali Pulao is a calculator for daydreaming, not investment, tax or financial 
 | Feature graphic | `graphics/feature-1024x500.png` | 1024×500 |
 | Phone screenshots (8) | `screenshots/01-move.png` … `08-settings.png` | 2–8, 9:16, 1080×1920 |
 
-All screenshots are from the in-app Demo with fictional data.
+Screenshots must use fictional data (the What-If calculator's demo portfolio or public stocks) — never a real account.

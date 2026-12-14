@@ -6,7 +6,7 @@ Card JSON = what a Feature returns (PackTesting.assertVisuals writes them to app
 import json, os, sys, glob, shutil, subprocess, tempfile, re
 import html as html_lib
 WIDTH = 300   # CSS px a chart gets inside a card on the phone
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 viz = os.path.join(root, "app/src/main/assets/viz")
 src, out = sys.argv[1], sys.argv[2]

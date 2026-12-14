@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0
+
+A market terminal with over a thousand real-data visuals — and still nothing about you leaves the phone.
+
+- **1,012 real-data visuals across 26 families** (Technical, Risk, Flows, Derivatives, Ownership, Earnings, IPOs, Funds, Breadth, Sectors, Liquidity, Seasonality, Cross-asset and more), 720 of them D3 charts in 119 chart types. 19 new data packs: corporate actions, earnings, ownership and insiders, options and open interest, volatility, delivery, bulk and block deals, primary market, surveillance, sector rotation, index valuation, funds, cross-asset macro, price patterns, breadth, company profile, news and filings "acts", and a deeper portfolio. Every number comes from NSE, BSE, SEBI, AMFI, NSE Indices, World Bank, mfapi.in or the public quote feed, and every visual is tested against responses recorded from its real source. `/artifacts <topic>` finds the right one.
+- **Your holdings never leave the phone — now proven.** Holdings and the watch list are priced from NSE closes already on the phone and are never put into a request, not even a price lookup. A test runs every command with unusual held and watched names and fails if one reaches a request.
+- **No Accessibility service.** The floating bubble over Kite is gone; the daydream maths lives on as the **What-If calculator** in the side drawer, on a fictional portfolio. The app reads no other app.
+- **Price history adjusted for corporate actions** from NSE's own records (equities and SME): splits and bonuses, rights issues (by the theoretical ex-rights price), large dividends and demergers (by the exchange's own previous close ÷ opening price). Rights entitlements are no longer mistaken for shares, and a record whose ex-date NSE logged a few days late still lines up.
+- **`/epstrend` restates earlier quarters** for a later bonus or split, so per-share earnings compare like for like, and says which action it restated for.
+- **Back and Forward pills** step through the answers you've opened, like a browser; overlapping views (`/fx` · `/fxboard` · `/dollarpulse`, `/breadth` · `/adline` …) offer each other as pills.
+- Charts follow the light and dark theme, with decluttered axes.
+- **Security:** only the app itself can ask its launcher screen to run a command, open a chat or start live voice; other apps can no longer.
+- Docs: a new ARCHITECTURE.md; the README's command list and SECURITY.md's host list are checked against the code by a test; CI checks generated files are current.
+
 ## 0.11.0
 
 The chat, redesigned around how the best AI assistants feel to use — and still entirely on the phone.

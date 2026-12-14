@@ -36,11 +36,11 @@ object SettingsPanel {
 
         col.addView(k.section("Data sync & chats") {
             addView(k.button("Sync all data now", primary = true) {
-                ctx.startActivity(
+                ctx.startActivity(MainActivity.own(
                     android.content.Intent(ctx, MainActivity::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         .putExtra(MainActivity.EXTRA_PROMPT, "/sync"),
-                )
+                ))
             }, k.lp(MATCH_PARENT))
             addView(k.space(8))
             addView(k.button("Models, 3-year NSE pack & knowledge bank", primary = false) {

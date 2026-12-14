@@ -5,8 +5,8 @@ Everything Play asks for is in this folder. Steps marked **you** need your Googl
 ## 0. Before you start
 - [ ] **you** — Google Play developer account (one-time US$25, identity verification) at https://play.google.com/console. Personal accounts created after Nov 2023 must run a **closed test with 12 testers for 14 days** before production access.
 - [x] Target API 36 (Android 16) — required for new apps. Done (`app/build.gradle.kts`).
-- [x] Prominent disclosure for the Accessibility API — `Disclosure.kt`, shown before enabling.
-- [x] Only INTERNET (one-time model download), nothing uploaded — Data safety answer is "No data collected".
+- [x] No Accessibility service (removed in 0.12), so no Accessibility API declaration is needed.
+- [x] Permissions: INTERNET, RECORD_AUDIO (live voice, on-device recognition) and POST_NOTIFICATIONS (price alerts); nothing about the user is uploaded — see [`data-safety.md`](data-safety.md).
 
 ## 1. Create an upload key (once, keep it safe, never commit it)
 ```bash
@@ -24,20 +24,21 @@ read -s KP_KEYSTORE_PASSWORD; export KP_KEYSTORE_PASSWORD; export KP_KEY_PASSWOR
 ```
 
 ## 3. Play Console
-1. **Create app** → name `Khayali Pulao: Stock Daydream`, App, Free, accept declarations.
+1. **Create app** → name `Khayali Pulao: Market AI`, App, Free, accept declarations.
 2. **Store listing** → paste from [`listing.md`](listing.md); upload `graphics/` and `screenshots/`.
-3. **App content** → answers in [`data-safety.md`](data-safety.md); Accessibility API → [`accessibility-declaration.md`](accessibility-declaration.md) (needs the video).
+3. **App content** → answers in [`data-safety.md`](data-safety.md); declare the microphone use (live voice, recognised on the device).
 4. **Testing → Closed testing** → upload the `.aab`, add 12+ testers (Google Group or emails), roll out, keep it running 14 days.
 5. **Apply for production** → answer the questions → upload to Production → Review.
 
 ## 4. GitHub release (APK for everyone else)
 ```bash
 ./gradlew assembleRelease     # with the KP_* env vars set → app-release.apk (signed)
-gh release create v0.4.0 app/build/outputs/apk/release/app-release.apk#khayali-pulao-0.4.0.apk \
-  --title "Khayali Pulao 0.4.0" --notes-file CHANGELOG.md
+V=$(grep -m1 versionName app/build.gradle.kts | cut -d'"' -f2)
+gh release create "v$V" "app/build/outputs/apk/release/app-release.apk#khayali-pulao-$V.apk" \
+  --title "Khayali Pulao $V" --notes-file CHANGELOG.md
 ```
 Use the **same** upload key for GitHub APKs only if you're fine with that; otherwise users installing from GitHub can't later update from Play (signatures differ) — they'd uninstall first.
 
 ## Risks to know
-- Google may reject non-accessibility use of the Accessibility API even with the disclosure. GitHub Releases remain the fallback.
+- Finance apps get extra review; the app gives no buy/sell advice and places no orders (Kite is read-only). GitHub Releases remain the fallback.
 - Trademark: the listing avoids "Zerodha"/"Kite" in the title and icon and states non-affiliation.
