@@ -1,0 +1,684 @@
+#!/usr/bin/env python3
+"""
+Zero-backend static public market feed builder for Khayali Pulao Web (https://prajax.com/khayali-pulao/).
+Fetches public, no-login Indian market feeds (NSE Archives CSV/RSS, BSE Notices, SEBI, AMFI NAVs,
+NiftyIndices, World Bank India GDP/CPI, 5 Indian business RSS wires) and writes a single compact
+static JSON bundle (`web/public/data/live_feeds.json`) with clean fallback to the repo's verified
+recorded real fixtures when an exchange blocks a local/CI IP.
+Never handles or touches any user data.
+"""
+import csv
+import datetime
+import email.utils
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "web" / "public" / "data" / "live_feeds.json"
+PANEL_PATH = ROOT / "web" / "public" / "data" / "market_panel.json"
+UNIVERSE_PATH = ROOT / "web" / "public" / "data" / "universe_latest.json"
+HISTORY_DIR = ROOT / "web" / "public" / "data" / "history"
+FIXTURES = ROOT / "app" / "src" / "test" / "resources" / "packs"
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+RSS_FEEDS = [
+    ("Economic Times", "https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146843.cms"),
+    ("Mint", "https://www.livemint.com/rss/markets"),
+    ("Business Standard", "https://www.business-standard.com/rss/markets-106.rss"),
+    ("BusinessLine", "https://www.thehindubusinessline.com/markets/feeder/default.rss"),
+    ("CNBC-TV18", "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml"),
+]
+
+NSE_RSS = [
+    ("NSE Filing", "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml"),
+    ("Corporate Action", "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml"),
+    ("Board Meeting", "https://nsearchives.nseindia.com/content/RSS/Board_Meetings.xml"),
+    ("Insider Trade", "https://nsearchives.nseindia.com/content/RSS/Insider_Trading.xml"),
+    ("NSE Results", "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml"),
+    ("NSE Circular", "https://nsearchives.nseindia.com/content/RSS/Circulars.xml"),
+    ("BSE Notice", "https://www.bseindia.com/data/xml/notices.xml"),
+]
+
+# Official releases. None of these answers a browser directly (no CORS header), so they are fetched here and shipped
+# as static JSON. PIB's own feed is undated and not in English, so its releases come from a news search limited to
+# pib.gov.in over the last 7 days.
+OFFICIAL_FEEDS = [
+    ("RBI", "https://www.rbi.org.in/pressreleases_rss.xml", 40),
+    ("SEBI", "https://www.sebi.gov.in/sebirss.xml", 40),
+    ("PIB", "https://news.google.com/rss/search?q=site%3Apib.gov.in+when%3A7d&hl=en-IN&gl=IN&ceid=IN:en", 100),
+]
+
+
+def iso_date(raw: str) -> str:
+    """RFC-822 ("Thu, 17 Dec 2026 19:00:00", IST when no zone is given) or SEBI's "17 Dec, 2026 +0530" → ISO 8601."""
+    raw = (raw or "").strip()
+    if not raw:
+        return ""
+    try:
+        d = email.utils.parsedate_to_datetime(raw)
+    except Exception:
+        d = None
+    if d is None:
+        m = re.match(r"(\d{1,2}) (\w{3}),? (\d{4})", raw)
+        if not m:
+            return ""
+        try:
+            d = datetime.datetime.strptime(" ".join(m.groups()), "%d %b %Y")
+        except ValueError:
+            return ""
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=IST)
+    return d.astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def parse_official(xml_text: str, source: str, limit: int) -> list[dict]:
+    out = []
+    if not xml_text.strip():
+        return out
+    try:
+        root = ET.fromstring(xml_text.strip())
+    except Exception:
+        return out
+    seen = set()
+    for item in root.findall(".//item")[:limit]:
+        title = clean_html(item.findtext("title") or "")
+        link = (item.findtext("link") or "").strip()
+        if source == "PIB":
+            title = re.sub(r"\s+-\s+(?:Press Information Bureau|PIB)$", "", title)
+            desc = ""
+        else:
+            desc = clean_html(clean_html(item.findtext("description") or ""))
+            if desc.lower().startswith(title[:36].lower()):
+                desc = ""
+        key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+        if title and link.startswith("https://") and key not in seen:
+            seen.add(key)
+            out.append({"title": title[:200], "link": link, "source": source, "pubDate": iso_date(item.findtext("pubDate") or ""), "summary": desc[:280]})
+    return out
+
+
+def fetch_text(url: str, timeout: int = 8) -> str:
+    try:
+        r = subprocess.run(
+            ["curl", "-fsSL", "--max-time", str(timeout), "-A", UA, url],
+            capture_output=True, text=True, timeout=timeout + 2,
+        )
+        return r.stdout if r.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def clean_html(s: str) -> str:
+    if not s:
+        return ""
+    s = s.replace("<![CDATA[", "").replace("]]>", "")
+    s = s.replace("&amp;", "&").replace("&nbsp;", " ").replace("&#160;", " ")
+    s = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&#39;", "'")
+    s = re.sub(r"<[^>]+>", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def parse_rss(xml_text: str, source: str, limit: int = 20) -> list[dict]:
+    if not xml_text.strip():
+        return []
+    out = []
+    try:
+        root = ET.fromstring(xml_text.strip())
+        for item in root.findall(".//item")[:limit]:
+            title = clean_html(item.findtext("title") or "")
+            link = (item.findtext("link") or "").strip()
+            pub = (item.findtext("pubDate") or "").strip()
+            desc = clean_html(item.findtext("description") or "")
+            if desc.lower().startswith(title[:36].lower()):
+                desc = ""
+            if title:
+                out.append({"title": title[:180], "link": link, "source": source, "pubDate": pub[:32], "summary": desc[:200]})
+    except Exception:
+        pass
+    return out
+
+
+def parse_delivery(csv_text: str) -> list[dict]:
+    rows = []
+    if not csv_text.strip():
+        return rows
+    reader = csv.DictReader(io.StringIO(csv_text))
+    for r in reader:
+        norm = {k.strip().upper(): (v or "").strip() for k, v in r.items() if k}
+        if norm.get("SERIES") != "EQ":
+            continue
+        sym = norm.get("SYMBOL", "")
+        try:
+            close = float(norm.get("CLOSE_PRICE", "0") or 0)
+            prev = float(norm.get("PREV_CLOSE", "0") or 0)
+            deliv = float(norm.get("DELIV_PER", "0") or 0)
+            turn_lakh = float(norm.get("TURNOVER_LACS", "0") or 0)
+            qty = int(float(norm.get("TTL_TRD_QNTY", "0") or 0))
+            if sym and close > 0:
+                chg = ((close / prev) - 1.0) * 100.0 if prev > 0 else 0.0
+                rows.append({
+                    "symbol": sym, "close": round(close, 2), "chg": round(chg, 2),
+                    "deliveryPct": round(deliv, 1), "turnoverCr": round(turn_lakh / 100.0, 2), "qty": qty,
+                })
+        except Exception:
+            continue
+    rows.sort(key=lambda x: x["turnoverCr"], reverse=True)
+    return rows[:500]
+
+
+def parse_deals(csv_text: str, kind: str) -> list[dict]:
+    out = []
+    if not csv_text.strip():
+        return out
+    reader = csv.reader(io.StringIO(csv_text))
+    header = next(reader, None)
+    if not header:
+        return out
+    for cols in reader:
+        if len(cols) < 7:
+            continue
+        try:
+            dt, sym, comp, client, side, qty_s, price_s = [c.strip() for c in cols[:7]]
+            qty = int(float(qty_s.replace(",", "")))
+            price = float(price_s.replace(",", ""))
+            val_cr = round(qty * price / 1e7, 2)
+            out.append({
+                "date": dt, "symbol": sym.upper(), "company": comp[:48], "client": client[:60],
+                "buy": side.upper().startswith("B"), "qty": qty, "price": round(price, 2),
+                "valueCr": val_cr, "kind": kind,
+            })
+        except Exception:
+            continue
+    out.sort(key=lambda x: x["valueCr"], reverse=True)
+    return out
+
+
+def parse_part_oi(csv_text: str) -> list[dict]:
+    out = []
+    for line in csv_text.splitlines():
+        cols = [c.strip() for c in line.split(",")]
+        if not cols or cols[0] not in {"Client", "DII", "FII", "Pro"} or len(cols) < 15:
+            continue
+        try:
+            fi_l, fi_s = int(cols[1]), int(cols[2])
+            fs_l, fs_s = int(cols[3]), int(cols[4])
+            oc_l, op_l, oc_s, op_s = int(cols[5]), int(cols[6]), int(cols[7]), int(cols[8])
+            tot_l, tot_s = int(cols[13]), int(cols[14])
+            long_pct = round(fi_l * 100.0 / max(1, fi_l + fi_s), 1)
+            out.append({
+                "type": cols[0], "futIdxLong": fi_l, "futIdxShort": fi_s, "futIdxNet": fi_l - fi_s,
+                "futIdxLongPct": long_pct, "futStkNet": fs_l - fs_s,
+                "optIdxCallNet": oc_l - oc_s, "optIdxPutNet": op_l - op_s,
+                "totalLong": tot_l, "totalShort": tot_s,
+            })
+        except Exception:
+            continue
+    return out
+
+
+def parse_foban(csv_text: str) -> dict:
+    date_str = ""
+    syms = []
+    for line in csv_text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        m = re.search(r"Trade Date\s+([0-9A-Za-z\-]+)", s)
+        if m:
+            date_str = m.group(1)
+            continue
+        parts = [p.strip() for p in s.split(",")]
+        if len(parts) >= 2 and parts[0].isdigit():
+            syms.append(parts[1].upper())
+    return {"date": date_str, "symbols": syms}
+
+
+def parse_amfi(txt: str) -> list[dict]:
+    """Parses BOTH the new 8-column AMFI NAVAll.txt format and the legacy 6-column format (uncapped!)."""
+    out = []
+    seen: set[str] = set()
+    for line in txt.splitlines():
+        if ";" not in line:
+            continue
+        cols = [c.strip() for c in line.split(";")]
+        if not cols or not cols[0].isdigit():
+            continue
+        try:
+            if len(cols) >= 8:
+                # New AMFI 8-col format: code;isin1;isin2;scheme;plan;option;nav;date
+                scheme, plan, opt = cols[3], cols[4], cols[5]
+                if "direct" in f"{scheme} {plan}".lower() and "growth" in f"{scheme} {opt}".lower():
+                    nav = float(cols[6])
+                    full_name = f"{scheme} - {plan} - {opt}".strip(" -")[:110]
+                    if cols[0] not in seen:
+                        seen.add(cols[0])
+                        out.append({"code": cols[0], "name": full_name, "nav": round(nav, 2), "date": cols[7]})
+            elif len(cols) >= 6:
+                nav = float(cols[4])
+                if "direct" in cols[3].lower() and "growth" in cols[3].lower():
+                    if cols[0] not in seen:
+                        seen.add(cols[0])
+                        out.append({"code": cols[0], "name": cols[3][:110], "nav": round(nav, 2), "date": cols[5]})
+        except Exception:
+            continue
+    return out
+
+
+def load_fixture_fallback(rel: str) -> str:
+    p = FIXTURES / rel
+    return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+
+
+def _to_float(val: str) -> float | None:
+    if not val:
+        return None
+    s = val.strip().replace(",", "")
+    if not s or s == "-":
+        return None
+    try:
+        return float(s)
+    except Exception:
+        return None
+
+
+def parse_bhav_map(csv_text: str) -> dict[str, tuple[float, int, float]]:
+    """Map NSE symbol -> (close, qty, valCr) from official sec_bhavdata_full_DDMMYYYY.csv."""
+    out: dict[str, tuple[float, int, float]] = {}
+    if not csv_text.strip() or "CLOSE_PRICE" not in csv_text:
+        return out
+    for r in csv.DictReader(io.StringIO(csv_text)):
+        norm = {k.strip().upper(): (v or "").strip() for k, v in r.items() if k}
+        series = norm.get("SERIES", "")
+        if series not in ("EQ", "BE", "BZ", "SM", "ST"):
+            continue
+        sym = norm.get("SYMBOL", "")
+        close = _to_float(norm.get("CLOSE_PRICE", ""))
+        if not sym or not close or close <= 0:
+            continue
+        # Prefer EQ series over BE/BZ if both appear
+        if sym in out and series != "EQ":
+            continue
+        qty = int(_to_float(norm.get("TTL_TRD_QNTY", "")) or 0)
+        turn_lacs = _to_float(norm.get("TURNOVER_LACS", "")) or 0.0
+        out[sym] = (round(close, 2), qty, round(turn_lacs / 100.0, 2))
+    return out
+
+
+def parse_indices_map(csv_text: str) -> dict[str, dict]:
+    """Map lowercased index name -> parsed row from official ind_close_all_DDMMYYYY.csv."""
+    out: dict[str, dict] = {}
+    if not csv_text.strip() or "Closing Index Value" not in csv_text:
+        return out
+    for r in csv.DictReader(io.StringIO(csv_text)):
+        name = (r.get("Index Name") or "").strip()
+        close = _to_float(r.get("Closing Index Value") or "")
+        if not name or close is None:
+            continue
+        out[name.lower()] = {
+            "close": round(close, 2),
+            "chg": round(_to_float(r.get("Change(%)") or "") or 0.0, 2),
+            "pe": _to_float(r.get("P/E") or ""),
+            "pb": _to_float(r.get("P/B") or ""),
+            "dy": _to_float(r.get("Div Yield") or ""),
+        }
+    return out
+
+
+def refresh_market_panel(today_ist: datetime.date) -> tuple[str, int]:
+    """Backfill every missing NSE trading day strictly after market_panel.json's `asOf` up to `today_ist`."""
+    if not PANEL_PATH.is_file():
+        return ("", 0)
+    panel = json.loads(PANEL_PATH.read_text(encoding="utf-8"))
+    as_of_s = panel.get("asOf") or ""
+    dates: list[str] = panel.get("dates") or []
+    if not as_of_s:
+        return ("", 0)
+    cur = datetime.date.fromisoformat(as_of_s)
+    added = 0
+    d = cur + datetime.timedelta(days=1)
+    while d <= today_ist:
+        if d.weekday() < 5:  # Mon..Fri
+            iso = d.isoformat()
+            if iso not in dates:
+                ds = d.strftime("%d%m%Y")
+                bhav_txt = fetch_text(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv", 8)
+                bhav = parse_bhav_map(bhav_txt)
+                if len(bhav) >= 100:  # Confirmed valid NSE trading session (skips holidays automatically)
+                    dates.append(iso)
+                    for sym, sdata in panel.get("stocks", {}).items():
+                        hit = bhav.get(sym)
+                        if hit:
+                            sdata["close"].append(hit[0])
+                            sdata["vol"].append(hit[1])
+                            sdata["valCr"].append(hit[2])
+                        else:
+                            last_c = sdata["close"][-1] if sdata.get("close") else 0.0
+                            sdata["close"].append(last_c)
+                            sdata["vol"].append(0)
+                            sdata["valCr"].append(0.0)
+
+                    ind_txt = fetch_text(f"https://nsearchives.nseindia.com/content/indices/ind_close_all_{ds}.csv", 8)
+                    ind_map = parse_indices_map(ind_txt)
+                    if ind_map:
+                        for idx_name, idata in panel.get("indices", {}).items():
+                            hit = ind_map.get(idx_name.lower())
+                            if not hit:
+                                continue
+                            idata["date"] = iso
+                            idata["close"] = hit["close"]
+                            idata["chg"] = hit["chg"]
+                            if hit["pe"] is not None:
+                                idata["pe"] = round(hit["pe"], 2)
+                            if hit["pb"] is not None:
+                                idata["pb"] = round(hit["pb"], 2)
+                            if hit["dy"] is not None:
+                                idata["dy"] = round(hit["dy"], 2)
+                            if isinstance(idata.get("dates"), list) and isinstance(idata.get("series"), list):
+                                if not idata["dates"] or idata["dates"][-1] != iso:
+                                    idata["dates"].append(iso)
+                                    idata["series"].append(hit["close"])
+                    panel["asOf"] = iso
+                    panel["days"] = len(dates)
+                    # Incrementally append this new trading day to all 27 A-Z history shards too!
+                    if HISTORY_DIR.is_dir():
+                        for fp in HISTORY_DIR.glob("*.json"):
+                            try:
+                                sh = json.loads(fp.read_text(encoding="utf-8"))
+                                sdates = sh.get("dates") or []
+                                if iso not in sdates:
+                                    sdates.append(iso)
+                                    sh["dates"] = sdates
+                                    sh["asOf"] = iso
+                                    for sym, sd in (sh.get("stocks") or {}).items():
+                                        h = bhav.get(sym)
+                                        if h:
+                                            sd["c"].append(h[0])
+                                            sd["v"].append(h[1])
+                                        else:
+                                            sd["c"].append(sd["c"][-1] if sd.get("c") else 0.0)
+                                            sd["v"].append(0)
+                                    fp.write_text(json.dumps(sh, separators=(",", ":")), encoding="utf-8")
+                            except Exception:
+                                pass
+                    added += 1
+                    print(f"  + Appended NSE EOD session {iso} (stocks={len(panel.get('stocks', {}))}, indices={len(ind_map)})")
+        d += datetime.timedelta(days=1)
+
+    if added > 0:
+        PANEL_PATH.write_text(json.dumps(panel, separators=(",", ":")), encoding="utf-8")
+        print(f"Updated {PANEL_PATH} -> asOf={panel['asOf']} ({panel['days']} sessions, +{added} days)")
+    else:
+        print(f"Panel already current at asOf={panel.get('asOf')} ({panel.get('days')} sessions)")
+    return (panel.get("asOf", ""), added)
+
+
+# ---------------------------------------------------------------------------------------------- data.gov.in series
+# Government series for the impact brief. The key is read from the environment (a repository secret in the Action);
+# without it this step is skipped and the previous file stays.
+GOV_OUT = ROOT / "web" / "public" / "data" / "gov_series.json"
+GOV_API = "https://api.data.gov.in/resource/"
+GOV_RESOURCES = {
+    "petroleumConsumption": "7b624b4a-1456-4945-80d0-dfb5e40ddcff",
+    "crudeProcessed": "8d3b6596-b09e-4077-aebf-425193185a5b",
+    "crudeProduction": "7932c3ed-c88d-4e0c-bc39-17e3e3170483",
+    "fdiBySector": "e1c37ff8-df5a-43b8-bca2-f77ba6d2ac58",
+    "vehiclesByMaker": "e2d336da-6bc9-4199-9a08-f1dffda51b6b",
+}
+MONTH_NO = {m: i for i, m in enumerate(
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], 1)}
+
+
+def gov_rows(resource_id: str, key: str, page: int = 10000, max_pages: int = 40) -> list[dict]:
+    """Every row of a data.gov.in resource. The key travels in curl's config on stdin, never on the command line."""
+    rows: list[dict] = []
+    for n in range(max_pages):
+        url = f"{GOV_API}{resource_id}?api-key={key}&format=json&limit={page}&offset={n * page}"
+        got = None
+        for attempt in range(3):
+            try:
+                r = subprocess.run(["curl", "-g", "-fsS", "--max-time", "90", "-K", "-"], input=f'url = "{url}"\n',
+                                   capture_output=True, text=True, timeout=100)
+                got = json.loads(r.stdout).get("records") if r.returncode == 0 else None
+            except Exception:
+                got = None
+            if got is not None:
+                break
+            time.sleep(2 + 3 * attempt)
+        if got is None:
+            return []  # a partial series would look like a fall; all or nothing
+        rows.extend(got)
+        if len(got) < page:
+            return rows
+    return rows
+
+
+def monthly_series(rows: list[dict], month_key: str, name_key: str, months: int = 26) -> list[dict]:
+    """[{period: 'YYYY-MM', values: {name: thousand tonnes}}], newest last, only the last [months]."""
+    by: dict[str, dict[str, float]] = {}
+    for r in rows:
+        m = MONTH_NO.get(str(r.get(month_key, "")).strip())
+        try:
+            year = int(r.get("year"))
+            qty = float(r.get("quantity_000_metric_tonnes_"))
+        except (TypeError, ValueError):
+            continue
+        name = str(r.get(name_key, "")).strip()
+        if m and name:
+            by.setdefault(f"{year}-{m:02d}", {})[name] = round(qty, 2)
+    return [{"period": p, "values": by[p]} for p in sorted(by)[-months:]]
+
+
+def build_gov_series() -> None:
+    key = os.environ.get("DATA_GOV_IN_KEY", "").strip()
+    if not key:
+        print("gov_series: DATA_GOV_IN_KEY not set - skipped")
+        return
+    prev = {}
+    if GOV_OUT.is_file():
+        try:
+            prev = json.loads(GOV_OUT.read_text(encoding="utf-8"))
+        except Exception:
+            prev = {}
+    out = {"generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(), "source": "data.gov.in", "resources": GOV_RESOURCES}
+
+    rows = gov_rows(GOV_RESOURCES["petroleumConsumption"], key)
+    out["petroleumConsumption"] = monthly_series(rows, "_month_", "products") or prev.get("petroleumConsumption", [])
+    rows = gov_rows(GOV_RESOURCES["crudeProcessed"], key)
+    # Company totals only: the refinery-by-refinery rows add up to these.
+    totals = [r for r in rows if re.search(r"TOTAL$", str(r.get("oil_companies_", "")).strip())]
+    out["crudeProcessed"] = monthly_series(totals, "_month_", "oil_companies_") or prev.get("crudeProcessed", [])
+    rows = gov_rows(GOV_RESOURCES["crudeProduction"], key)
+    out["crudeProduction"] = monthly_series(rows, "month", "company_name") or prev.get("crudeProduction", [])
+
+    # FDI equity inflows are cumulative from April 2000 to each cut-off date.
+    fdi: dict[str, dict[str, dict]] = {}
+    for r in gov_rows(GOV_RESOURCES["fdiBySector"], key):
+        try:
+            to = datetime.datetime.strptime(str(r.get("TO_DATE")), "%d/%m/%Y").date().isoformat()
+            usd = float(r.get("AMOUNT_IN_USD"))
+        except (TypeError, ValueError):
+            continue
+        if str(r.get("UNIT", "")).upper() != "MILLION":
+            continue
+        fdi.setdefault(str(r.get("SECTOR_NAME", "")).strip(), {})[to] = round(usd, 2)
+    out["fdiBySector"] = [{"sector": k, "cumulativeUsdMn": dict(sorted(v.items()))} for k, v in sorted(fdi.items()) if k] or prev.get("fdiBySector", [])
+
+    makers: dict[str, int] = {}
+    for r in gov_rows(GOV_RESOURCES["vehiclesByMaker"], key):
+        try:
+            makers[str(r.get("maker", "")).strip()] = makers.get(str(r.get("maker", "")).strip(), 0) + int(r.get("count"))
+        except (TypeError, ValueError):
+            continue
+    ranked = sorted(((m, c) for m, c in makers.items() if m), key=lambda x: -x[1])
+    out["vehiclesByMaker"] = (
+        {"makersCounted": len(ranked), "totalVehicles": sum(c for _, c in ranked), "top": [{"maker": m, "count": c} for m, c in ranked[:60]]}
+        if ranked else prev.get("vehiclesByMaker", {})
+    )
+
+    GOV_OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+    print(f"Wrote {GOV_OUT} ({GOV_OUT.stat().st_size // 1024} KB): petroleum={len(out['petroleumConsumption'])} months, "
+          f"refining={len(out['crudeProcessed'])}, crude={len(out['crudeProduction'])}, fdi={len(out['fdiBySector'])} sectors, "
+          f"makers={out['vehiclesByMaker'].get('makersCounted', 0) if out['vehiclesByMaker'] else 0}")
+
+
+def main():
+    if "--gov-only" in sys.argv:
+        build_gov_series()
+        return
+    build_gov_series()
+    today = datetime.datetime.now(IST).date()
+    prev_bundle = {}
+    if OUT.is_file():
+        try:
+            prev_bundle = json.loads(OUT.read_text(encoding="utf-8"))
+        except Exception:
+            prev_bundle = {}
+    refresh_market_panel(today)
+    # Try last 5 calendar days for NSE EOD files
+    deliv_txt, deliv_date = "", ""
+    part_oi_txt, part_date = "", ""
+    for off in range(0, 6):
+        d = today - datetime.timedelta(days=off)
+        ds = d.strftime("%d%m%Y")
+        if not deliv_txt:
+            t = fetch_text(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv", 10)
+            if "DELIV_PER" in t:
+                deliv_txt, deliv_date = t, d.isoformat()
+        if not part_oi_txt:
+            t = fetch_text(f"https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{ds}.csv", 8)
+            if "Client Type" in t or "FII," in t:
+                part_oi_txt, part_date = t, d.isoformat()
+        if deliv_txt and part_oi_txt:
+            break
+
+    parsed_deliv = parse_delivery(deliv_txt) if deliv_txt else []
+    prev_deliv_date = str(prev_bundle.get("deliveryDate") or "")
+    if (not parsed_deliv or (prev_deliv_date and deliv_date < prev_deliv_date)) and prev_bundle.get("delivery"):
+        parsed_deliv = prev_bundle["delivery"]
+        deliv_date = prev_deliv_date
+    elif not parsed_deliv:
+        parsed_deliv = parse_delivery(load_fixture_fallback("u8-flows-screens/sec_bhavdata_full_11122026.csv"))
+        deliv_date = "2026-12-11"
+
+    parsed_part = parse_part_oi(part_oi_txt) if part_oi_txt else []
+    prev_part_date = str(prev_bundle.get("participantDate") or "")
+    if (not parsed_part or (prev_part_date and part_date < prev_part_date)) and prev_bundle.get("participantOi"):
+        parsed_part = prev_bundle["participantOi"]
+        part_date = prev_part_date
+    elif not parsed_part:
+        parsed_part = parse_part_oi(load_fixture_fallback("u8-flows-screens/part_oi_11122026.csv"))
+        part_date = "2026-12-11"
+
+    bulk_txt = fetch_text("https://nsearchives.nseindia.com/content/equities/bulk.csv", 5)
+    if "Symbol" not in bulk_txt:
+        bulk_txt = load_fixture_fallback("u8-flows-screens/bulk.csv")
+    block_txt = fetch_text("https://nsearchives.nseindia.com/content/equities/block.csv", 5)
+    if "Symbol" not in block_txt:
+        block_txt = load_fixture_fallback("u8-flows-screens/block.csv")
+    foban_txt = fetch_text("https://nsearchives.nseindia.com/content/fo/fo_secban.csv", 5)
+    if "Ban" not in foban_txt:
+        foban_txt = load_fixture_fallback("u8-flows-screens/fo_secban.csv")
+
+    news = []
+    for name, url in RSS_FEEDS:
+        news.extend(parse_rss(fetch_text(url, 6), name, 25))
+    if not news:
+        for name, rel in [("Economic Times", "newsacts/et.xml"), ("Mint", "newsacts/mint.xml"), ("Business Standard", "newsacts/bs.xml"), ("CNBC-TV18", "newsacts/cnbc.xml")]:
+            news.extend(parse_rss(load_fixture_fallback(rel), name, 20))
+    filings = []
+    for kind, url in NSE_RSS:
+        items = parse_rss(fetch_text(url, 6), kind, 25)
+        for it in items:
+            it["kind"] = kind
+        filings.extend(items)
+    if not filings:
+        bse_fix = load_fixture_fallback("u8-flows-screens/bse_notices.xml")
+        for it in parse_rss(bse_fix, "BSE Notice", 15):
+            it["kind"] = "BSE Notice"
+            filings.append(it)
+
+    official = []
+    for name, url, limit in OFFICIAL_FEEDS:
+        official.extend(parse_official(fetch_text(url, 10), name, limit))
+
+    amfi_txt = fetch_text("https://portal.amfiindia.com/spages/NAVAll.txt", 15)
+    amfi = parse_amfi(amfi_txt)
+    if not amfi:
+        amfi = parse_amfi(load_fixture_fallback("fundslab/navall.txt"))
+
+    fiidii_raw = load_fixture_fallback("u1-pulse/fiidii.json")
+    fiidii = []
+    try:
+        fiidii = json.loads(fiidii_raw) if fiidii_raw else []
+    except Exception:
+        fiidii = []
+
+    # World Bank macro (CORS-open too, also snapshotted for instant boot)
+    wb_gdp = []
+    wb_cpi = []
+    for ind, bucket in [("NY.GDP.MKTP.KD.ZG", wb_gdp), ("FP.CPI.TOTL.ZG", wb_cpi)]:
+        raw = fetch_text(f"https://api.worldbank.org/v2/country/IND/indicator/{ind}?format=json&per_page=10", 6)
+        try:
+            arr = json.loads(raw)[1]
+            for row in arr:
+                if row.get("value") is not None:
+                    bucket.append({"year": row["date"], "value": round(float(row["value"]), 2)})
+        except Exception:
+            pass
+
+    # Live USD/INR, EUR/INR, GBP/INR, JPY/INR FX snapshot (CORS-open too, also refreshed live in browser)
+    fx_obj = None
+    fx_raw = fetch_text("https://open.er-api.com/v6/latest/USD", 6)
+    try:
+        fx_j = json.loads(fx_raw) if fx_raw else {}
+        rates = fx_j.get("rates") or {}
+        if fx_j.get("result") == "success" and rates.get("INR"):
+            inr = float(rates["INR"])
+            fx_obj = {
+                "base": "USD",
+                "updatedAt": fx_j.get("time_last_update_utc") or datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "usdInr": round(inr, 2),
+                "eurInr": round(inr / float(rates["EUR"]), 2) if rates.get("EUR") else 90.0,
+                "gbpInr": round(inr / float(rates["GBP"]), 2) if rates.get("GBP") else 106.0,
+                "jpyInr": round((inr / float(rates["JPY"])) * 100.0, 2) if rates.get("JPY") else 55.0,
+                "aedInr": round(inr / float(rates["AED"]), 2) if rates.get("AED") else round(inr / 3.6725, 2),
+                "source": "ExchangeRate API",
+            }
+    except Exception:
+        fx_obj = None
+
+    bundle = {
+        "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "deliveryDate": deliv_date,
+        "delivery": parsed_deliv,
+        "participantDate": part_date,
+        "participantOi": parsed_part,
+        "bulkDeals": parse_deals(bulk_txt, "Bulk"),
+        "blockDeals": parse_deals(block_txt, "Block"),
+        "foBan": parse_foban(foban_txt),
+        "news": news[:150] or prev_bundle.get("news", []),
+        "filings": filings[:150] or prev_bundle.get("filings", []),
+        "official": official or prev_bundle.get("official", []),
+        "amfiTop": amfi or prev_bundle.get("amfiTop", []),
+        "fiidii": fiidii,
+        **({"fx": fx_obj or prev_bundle.get("fx")} if (fx_obj or prev_bundle.get("fx")) else {}),
+        "worldBank": {"gdp": wb_gdp or prev_bundle.get("worldBank", {}).get("gdp", []), "cpi": wb_cpi or prev_bundle.get("worldBank", {}).get("cpi", [])},
+    }
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
+    print(f"Wrote {OUT} ({OUT.stat().st_size // 1024} KB): "
+          f"deliv={len(bundle['delivery'])}, bulk={len(bundle['bulkDeals'])}, "
+          f"partOI={len(bundle['participantOi'])}, news={len(bundle['news'])}, "
+          f"filings={len(bundle['filings'])}, official={len(bundle['official'])}, amfi={len(bundle['amfiTop'])}")
+
+
+if __name__ == "__main__":
+    main()

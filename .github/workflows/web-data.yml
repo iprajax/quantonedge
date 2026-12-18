@@ -1,0 +1,37 @@
+name: Refresh Web Static Market Snapshot
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekdays 13:30 UTC (7:00 PM IST, after NSE EOD bhavcopy & delivery archives publish)
+    - cron: '30 13 * * 1-5'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-web-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Refresh zero-backend market_panel.json & live_feeds.json snapshots
+        env:
+          # Free data.gov.in key (Settings → Secrets → Actions). Without it the government series are left as they are.
+          DATA_GOV_IN_KEY: ${{ secrets.DATA_GOV_IN_KEY }}
+        run: python3 scripts/kp/build-web-data.py
+
+      - name: Commit updated static snapshots if changed
+        run: |
+          if ! git diff --quiet web/public/data/; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add web/public/data/live_feeds.json web/public/data/gov_series.json web/public/data/market_panel.json web/public/data/universe_latest.json web/public/data/history/
+            git commit -m "chore(web): refresh EOD NSE/BSE full universe, shards & live feeds"
+            git push
+          fi

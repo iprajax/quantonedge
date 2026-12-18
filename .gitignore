@@ -37,3 +37,13 @@ Thumbs.db
 window_dump.xml
 *.uix
 screenshots-raw/
+
+# --- Web app build & synced outputs ---
+web/node_modules/
+web/dist/
+web/public/viz/
+web/public/wasm/
+
+# --- Python caches ---
+__pycache__/
+*.pyc

@@ -670,6 +670,26 @@ Open it from the side drawer (**What-If calculator**): Move %, vs FD (savings, F
 
 Everything in that picture runs on the phone. The router, planner, engine and explanations are plain, unit-tested Kotlin; the model only writes text around tool results, and any figure it writes that isn't in a result is removed.
 
+## 🌐 Web App (`/khayali-pulao`) & Monorepo Layout
+
+Khayali Pulao now lives as a unified monorepo housing both the **Android app** (`app/`) and the **Zero-Backend WebGPU Web App** (`web/`, hosted at `https://prajax.com/khayali-pulao/`), sharing the exact same 119 offline D3 chart engines, 429 commands, 1,012 real-data visuals, state machines (`ChatFlow`, `VoiceFlow`, `PageStack`, `ConversationContext`), and `StockOntology`:
+
+```text
+khayali-pulao/
+├── app/                     # Android app (Kotlin, Jetpack Compose, LiteRT-LM Gemma 4)
+│   └── src/main/assets/viz/ # Single-source 119 offline D3 charts shared with web/
+├── web/                     # Zero-backend PWA & Desktop 3-Pane Workstation (React + Vite + LiteRT-LM WebGPU)
+│   ├── src/                 # State machines, StockOntology, personalization, terminal engine, WebGPU AI & UI
+│   ├── public/data/         # Exported catalog, 740d NSE panel, 436 verified pack cards & EOD feeds
+│   └── README.md            # Web dev, WebGPU, data refresh & /publish deployment guide
+├── scripts/kp/              # Static EOD snapshot builder (build-web-data.py)
+└── docs/                    # Project website & offline What-If calculator
+```
+
+- **Mobile Web (`<960px`)** replicates the native Android app look, feel, slide-over drawer, `PageStack` navigation, expressive glow, and capsule pills.
+- **Desktop / Laptop (`≥1240px`)** expands into a 3-pane Bloomberg-style workstation with a collapsible left rail, `⌘K` 429-command palette, and a right-hand **Live Artifact Canvas** for side-by-side D3 chart pinning.
+- **Zero Backend**: your Zerodha CSV portfolio, watchlist, personalization profile, chat memory, and Gemma 4 E2B WebGPU model stay strictly in browser-local storage. See [web/README.md](web/README.md) for local commands and static deployment.
+
 ## Build from source
 
 ```bash

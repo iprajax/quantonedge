@@ -1,0 +1,30 @@
+{
+  "name": "QuantOnEdge — Private On-Edge Finance AI",
+  "short_name": "QuantOnEdge",
+  "description": "Private browser-local Indian finance & learning desk: 5,798 NSE & BSE stocks, 652 anomaly detectors, NSE IPO valuation desk, ACE evolving memory & 1,012 live visuals. Zero backend.",
+  "start_url": "/quantonedge/",
+  "scope": "/quantonedge/",
+  "display": "standalone",
+  "background_color": "#101312",
+  "theme_color": "#101312",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

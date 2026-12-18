@@ -1,0 +1,199 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  BarChart3,
+  Calendar,
+  HelpCircle,
+  Newspaper,
+  Radar,
+  Scale,
+  ShieldAlert,
+  Star,
+  Target,
+  TrendingUp,
+} from 'lucide-react';
+import type { OntologySeed } from '../types';
+
+interface TickerWheelProps {
+  entity: OntologySeed;
+  peerSymbol?: string;
+  watched: boolean;
+  anchor?: { x: number; y: number } | null;
+  onRun: (cmd: string) => void;
+  onToggleWatch: (sym: string) => void;
+  onClose: () => void;
+}
+
+interface SpokeAction {
+  label: string;
+  title: string;
+  cmd: string;
+  icon: React.ReactNode;
+}
+
+/**
+ * 1:1 Web replication of Android's signature circular frosted Radial TickerWheel (TickerWheel.kt):
+ * Opens right around the tapped/clicked coordinates with a luminous glass disc, hairline rings,
+ * centered ticker hub + entity badge, and 360° radiating thin-line icon spokes.
+ */
+export const TickerWheel: React.FC<TickerWheelProps> = ({
+  entity,
+  peerSymbol,
+  watched,
+  anchor,
+  onRun,
+  onToggleWatch,
+  onClose,
+}) => {
+  const [openAnim, setOpenAnim] = useState(false);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setOpenAnim(true));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      cancelAnimationFrame(id);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const sym = entity.symbol || entity.shortName;
+  const peer = peerSymbol && peerSymbol !== sym ? peerSymbol : sym === 'BSE' ? 'MCX' : 'BSE';
+
+  const spokes: SpokeAction[] =
+    entity.type === 'SECTOR'
+      ? [
+          { label: 'Sector', title: `${entity.name} Overview`, cmd: `/sector ${entity.name}`, icon: <BarChart3 size={17} /> },
+          { label: 'Rotation', title: 'Sector Rotation RRG', cmd: '/niftyrot', icon: <Activity size={17} /> },
+          { label: 'Board', title: 'All NSE Sectors Ranked', cmd: '/sectorboard', icon: <Scale size={17} /> },
+          { label: 'News', title: `${entity.name} Headlines`, cmd: `/news ${entity.name}`, icon: <Newspaper size={17} /> },
+          { label: 'Pulse', title: 'Market Pulse & Mood', cmd: '/pulse', icon: <TrendingUp size={17} /> },
+          { label: 'Screen', title: 'Minervini Stage-2', cmd: '/minervini', icon: <Target size={17} /> },
+        ]
+      : entity.type === 'INDEX'
+        ? [
+            { label: 'Pulse', title: 'Market Pulse & Mood', cmd: '/pulse', icon: <Activity size={17} /> },
+            { label: 'FII OI', title: 'Participant F&O OI', cmd: '/partoi', icon: <BarChart3 size={17} /> },
+            { label: 'Chain', title: 'Option Chain OI Walls', cmd: '/optionchain NIFTY', icon: <Target size={17} /> },
+            { label: 'Sectors', title: 'Sector Leaderboard', cmd: '/sectorboard', icon: <Scale size={17} /> },
+            { label: 'Tape', title: 'Live Signal Tape', cmd: '/tape', icon: <TrendingUp size={17} /> },
+            { label: 'News', title: 'Indian Market Headlines', cmd: '/news', icon: <Newspaper size={17} /> },
+          ]
+        : entity.type === 'IPO'
+          ? [
+              { label: 'IPO', title: 'IPO Desk & Bid Window', cmd: `/ipo ${entity.shortName}`, icon: <Target size={17} /> },
+              { label: 'GMP', title: 'Grey Market Premium', cmd: `/gmp ${entity.shortName}`, icon: <TrendingUp size={17} /> },
+              { label: 'News', title: 'Latest IPO Headlines', cmd: `/news ${entity.shortName}`, icon: <Newspaper size={17} /> },
+              { label: 'Calendar', title: 'Market Calendar', cmd: '/calendar', icon: <Calendar size={17} /> },
+            ]
+          : [
+              { label: 'Trend', title: `Technicals & Bands · ${sym}`, cmd: `/ta ${sym}`, icon: <TrendingUp size={17} /> },
+              { label: '652 Algos', title: `Run all 652 time-series & valuation anomaly algos on ${sym}`, cmd: `/anomalies ${sym}`, icon: <Radar size={17} /> },
+              { label: 'DCF', title: `2-Stage Valuation Football Field · ${sym}`, cmd: `/dcf ${sym}`, icon: <Target size={17} /> },
+              { label: 'F-Score', title: `9-Point Quality F-Score · ${sym}`, cmd: `/fscore ${sym}`, icon: <BarChart3 size={17} /> },
+              { label: `vs ${peer.slice(0, 5)}`, title: `Head-to-Head Compare vs ${peer}`, cmd: `/deepcompare ${sym} ${peer}`, icon: <Scale size={17} /> },
+              { label: 'VaR Risk', title: `Historical VaR Tail Risk · ${sym}`, cmd: `/var ${sym}`, icon: <ShieldAlert size={17} /> },
+              { label: 'News', title: `Latest Headlines & Filings · ${sym}`, cmd: `/news ${sym}`, icon: <Newspaper size={17} /> },
+              { label: 'Why?', title: `Why is ${sym} moving?`, cmd: `/why ${sym}`, icon: <HelpCircle size={17} /> },
+            ];
+
+  // Clamp wheel center cleanly inside viewport so zero spokes ever clip off-screen
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const radius = vw < 420 ? 104 : 114;
+  const margin = radius + 48;
+  const hasAnchor = Boolean(anchor && (anchor.x > 0 || anchor.y > 0));
+  const cx = Math.max(margin, Math.min(vw - margin, hasAnchor ? anchor!.x : vw / 2));
+  const cy = Math.max(margin, Math.min(vh - margin, hasAnchor ? anchor!.y : vh / 2));
+  const discSize = radius * 2 + 86;
+
+  return (
+    <div
+      className={`kp-radial-backdrop ${openAnim ? 'open' : ''}`}
+      onClick={onClose}
+      role="dialog"
+      aria-label={`${entity.name} radial menu`}
+    >
+      {/* Frosted Circular Disc */}
+      <div
+        className="kp-radial-disc"
+        style={{
+          left: cx,
+          top: cy,
+          width: discSize,
+          height: discSize,
+          marginLeft: -discSize / 2,
+          marginTop: -discSize / 2,
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="kp-radial-inner-ring" />
+
+        {/* Center Glass Hub (tap to close; star toggles watchlist) */}
+        <button
+          type="button"
+          className="kp-radial-hub"
+          onClick={onClose}
+          title={`${entity.name} — tap to close`}
+        >
+          <span className="kp-radial-sym" style={{ fontSize: sym.length > 8 ? 10 : 12 }}>
+            {sym}
+          </span>
+          <span className="kp-radial-badge">{entity.type}</span>
+        </button>
+
+        {/* Radiating 360° Spokes */}
+        {spokes.map((sp, i) => {
+          const angleDeg = -90 + (i * 360) / spokes.length;
+          const rad = (angleDeg * Math.PI) / 180;
+          const x = discSize / 2 + radius * Math.cos(rad);
+          const y = discSize / 2 + radius * Math.sin(rad);
+          const dx = -radius * 0.28 * Math.cos(rad);
+          const dy = -radius * 0.28 * Math.sin(rad);
+          return (
+            <button
+              key={sp.label}
+              type="button"
+              className="kp-radial-spoke"
+              title={sp.title}
+              style={
+                {
+                  left: x,
+                  top: y,
+                  transitionDelay: `${45 + i * 22}ms`,
+                  '--dx': `${dx}px`,
+                  '--dy': `${dy}px`,
+                } as React.CSSProperties
+              }
+              onClick={() => {
+                onRun(sp.cmd);
+                onClose();
+              }}
+            >
+              <span className="kp-radial-icon">{sp.icon}</span>
+              <span className="kp-radial-lbl">{sp.label}</span>
+            </button>
+          );
+        })}
+
+        {/* Floating Subtle Action Bar below disc for Entity Name + Watchlist Star */}
+        <div className="kp-radial-caption">
+          <span>{entity.name}</span>
+          {entity.type === 'STOCK' && entity.symbol && (
+            <button
+              type="button"
+              className={`kp-radial-watch ${watched ? 'on' : ''}`}
+              onClick={() => onToggleWatch(entity.symbol!)}
+              title={watched ? 'Remove from local watchlist' : 'Add to local watchlist'}
+            >
+              <Star size={12} fill={watched ? 'currentColor' : 'none'} />
+              {watched ? 'Watched' : 'Watch'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

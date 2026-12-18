@@ -1,0 +1,352 @@
+import type { OntologySeed } from '../types';
+import type { UniverseIndex } from './universeLoader';
+
+export interface EntityMention {
+  start: number;
+  end: number;
+  entity: OntologySeed;
+}
+
+const STOP_SYMBOLS = new Set([
+  'THE', 'AND', 'FOR', 'ARE', 'NOT', 'YOU', 'ALL', 'CAN', 'HER', 'WAS', 'ONE', 'OUR', 'OUT',
+  'DAY', 'GET', 'HAS', 'HIM', 'HIS', 'HOW', 'ITS', 'MAY', 'NEW', 'NOW', 'OLD', 'SEE', 'TWO',
+  'WAY', 'WHO', 'NSE', 'SEBI', 'RBI', 'IPO', 'GMP', 'SIP', 'LTP', 'NAV', 'ETF', 'CAGR',
+  'ROE', 'ROA', 'EPS', 'PAT', 'GDP', 'CPI', 'FII', 'DII', 'PRO', 'PCR', 'VIX', 'ATR', 'ADX',
+  'RSI', 'OBV', 'MFI', 'ROC', 'CCI', 'DCF', 'DDM', 'WACC', 'VAR', 'CVAR', 'USD', 'INR', 'EUR',
+  'GBP', 'JPY', 'FD', 'PE', 'PB', 'VS', 'OR', 'IN', 'ON', 'AT', 'TO', 'BY', 'OF', 'UP', 'AI',
+  'LLM', 'GPU', 'WEB', 'PWA', 'CSV', 'PDF', 'MAX', 'MIN', 'AVG', 'STD', 'VOL', 'BUY', 'SELL',
+  'HOLD', 'PASS', 'MISS', 'DONE', 'LIVE', 'EVEN', 'TIE', 'HIGH', 'LOW', 'BULL', 'BEAR', 'BASE',
+]);
+
+const AMBIGUOUS_SINGLE = new Set([
+  'it', 'auto', 'bank', 'banks', 'metal', 'metals', 'media', 'energy', 'oil', 'gas', 'realty', 'infra',
+  'pharma', 'power', 'steel', 'gold', 'silver', 'credit', 'cred', 'boat', 'grow', 'watch', 'alert',
+  'idea', 'page', 'star', 'sun', 'titan', 'delta', 'metro', 'prime', 'first', 'hero', 'force', 'blue',
+  'green', 'red', 'white', 'black', 'india', 'indian', 'global', 'national', 'united', 'state', 'central',
+  'general', 'modern', 'smart', 'royal', 'supreme', 'advance', 'premier', 'standard', 'vision', 'world',
+  'future', 'capital', 'finance', 'markets', 'market', 'stock', 'stocks', 'share', 'shares', 'price',
+  'news', 'today', 'latest', 'chart', 'report', 'plan', 'brief', 'health', 'trend', 'score', 'risk',
+  'nse', 'bse', 'ipo', 'gmp', 'sip', 'fd', 'pe', 'pb', 'roe', 'fii', 'dii', 'etf', 'rbi', 'sebi',
+]);
+
+export function normKey(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/'s\b/g, '')
+    .replace(/[^a-z0-9&+\- ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function compactKey(s: string): string {
+  return normKey(s).replace(/[\s-]/g, '');
+}
+
+function stripCorp(s: string): string {
+  return normKey(s)
+    .replace(/\b(limited|ltd|private|pvt|corporation|corp|company|co|india|ind|industries|inds|enterprises|technologies|tech|holdings|the)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 1:1 port of Android's StockOntology.kt (including alias-hijack protection & auto-healing).
+ * Runs 100% in-browser; learns newly queried IPOs/companies into IndexedDB.
+ */
+export class StockOntology {
+  private entities = new Map<string, OntologySeed>();
+  private bySymbol = new Map<string, string>();
+  private byNorm = new Map<string, string>();
+  private byCompact = new Map<string, string>();
+  private phraseIndex: [string, string][] = [];
+  private dirty = true;
+
+  seed(list: OntologySeed[], names: Record<string, string> = {}, holdings: string[] = []): void {
+    const holdSet = new Set(holdings.map((h) => h.toUpperCase()));
+    for (const e of list) {
+      this.register({ ...e, holding: e.holding || (e.symbol ? holdSet.has(e.symbol.toUpperCase()) : false) });
+    }
+    for (const [rawSym, rawName] of Object.entries(names)) {
+      const sym = rawSym.trim().toUpperCase();
+      if (!sym || STOP_SYMBOLS.has(sym)) continue;
+      const existing = this.entities.get(sym);
+      const cleanName = rawName.trim() || sym;
+      const stripped = stripCorp(cleanName);
+      const extra = stripped.length >= 4 ? [stripped] : [];
+      if (existing) {
+        this.register({
+          ...existing,
+          type: existing.type === 'IPO' ? 'STOCK' : existing.type,
+          symbol: existing.symbol || sym,
+          status: existing.type === 'IPO' ? 'LISTED' : existing.status,
+          name: existing.name === sym ? cleanName : existing.name,
+          holding: existing.holding || holdSet.has(sym),
+          aliases: Array.from(new Set([...existing.aliases, normKey(cleanName), ...extra])),
+        });
+      } else {
+        this.register({
+          id: sym,
+          type: 'STOCK',
+          name: cleanName,
+          shortName: cleanName.replace(/\b(Limited|Ltd\.?|Private|Pvt\.?)\b/gi, '').trim() || sym,
+          symbol: sym,
+          aliases: Array.from(new Set([normKey(cleanName), ...extra])),
+          sector: null,
+          peers: [],
+          status: 'LISTED',
+          holding: holdSet.has(sym),
+        });
+      }
+    }
+    // Seed BSE Limited cleanly with peers (remains in AMBIGUOUS_SINGLE so prose "NSE & BSE" doesn't over-link)
+    if ('BSE' in names) {
+      this.register({
+        id: 'BSE',
+        type: 'STOCK',
+        name: names.BSE || 'BSE Limited',
+        shortName: 'BSE Ltd',
+        symbol: 'BSE',
+        aliases: ['bse limited', 'bse ltd'],
+        sector: 'Capital Markets',
+        peers: ['MCX', 'HDFCBANK'],
+        status: 'LISTED',
+        holding: holdSet.has('BSE'),
+      });
+    }
+    // Reconcile Tata Motors -> TMPV if TMPV is in panel names
+    if ('TMPV' in names && !('TATAMOTORS' in names)) {
+      this.byNorm.set('tata motors', 'TMPV');
+      this.byCompact.set('tatamotors', 'TMPV');
+      this.bySymbol.set('TATAMOTORS', 'TMPV');
+    }
+    this.rebuildIndex();
+  }
+
+  /**
+   * Registers the full 5,798+ NSE & BSE ticker directory (including BSE scrip codes) for instant O(1)
+   * resolve() and @SYMBOL lookup without bloating multi-word prose scanning.
+   */
+  registerUniverse(universe: UniverseIndex): void {
+    for (const u of universe.list) {
+      const sym = u.sym.toUpperCase();
+      if (!sym || STOP_SYMBOLS.has(sym)) continue;
+      if (!this.entities.has(sym)) {
+        const cleanName = u.name || sym;
+        const shortName = cleanName.replace(/\b(Limited|Ltd\.?|Private|Pvt\.?)\b/gi, '').trim() || sym;
+        const ent: OntologySeed = {
+          id: sym,
+          type: 'STOCK',
+          name: cleanName,
+          shortName,
+          symbol: sym,
+          aliases: u.bseCode ? [u.bseCode] : [],
+          sector: u.sector || null,
+          peers: [],
+          status: 'LISTED',
+          holding: false,
+        };
+        this.entities.set(sym, ent);
+        if (!this.bySymbol.has(sym)) this.bySymbol.set(sym, sym);
+        const nk = normKey(cleanName);
+        if (nk.length >= 4 && !this.byNorm.has(nk)) this.byNorm.set(nk, sym);
+        const stripped = stripCorp(cleanName);
+        if (stripped.length >= 4 && !this.byNorm.has(stripped)) this.byNorm.set(stripped, sym);
+        const ck = compactKey(cleanName);
+        if (ck.length >= 4 && !this.byCompact.has(ck)) this.byCompact.set(ck, sym);
+      }
+      if (u.bseCode && !this.bySymbol.has(u.bseCode)) {
+        this.bySymbol.set(u.bseCode, this.bySymbol.get(sym) || sym);
+      }
+    }
+  }
+
+  markHoldings(symbols: string[]): void {
+    const set = new Set(symbols.map((s) => s.toUpperCase()));
+    for (const [id, ent] of this.entities) {
+      const isHold = !!(ent.symbol && set.has(ent.symbol.toUpperCase()));
+      if (ent.holding !== isHold) {
+        this.entities.set(id, { ...ent, holding: isHold });
+      }
+    }
+  }
+
+  register(e: OntologySeed): void {
+    // Auto-heal: never let a bare stub overwrite a seeded canonical stock alias (e.g. INFOSYS -> INFY)
+    const isStub = e.name.toUpperCase() === e.id.toUpperCase() && !e.sector && (!e.peers || e.peers.length === 0);
+    if (isStub && e.type === 'STOCK' && !this.entities.has(e.id)) {
+      const canon = this.resolve(e.id);
+      if (canon && canon.type === 'STOCK' && canon.id !== e.id) return;
+    }
+    const existing = this.entities.get(e.id);
+    const merged: OntologySeed = existing
+      ? {
+          ...existing,
+          ...e,
+          name: existing.name !== existing.id ? existing.name : e.name,
+          symbol: existing.symbol || e.symbol,
+          sector: existing.sector || e.sector,
+          peers: Array.from(new Set([...(existing.peers || []), ...(e.peers || [])])).slice(0, 8),
+          aliases: Array.from(new Set([...(existing.aliases || []), ...(e.aliases || [])].map(normKey).filter(Boolean))),
+          holding: !!(existing.holding || e.holding),
+        }
+      : e;
+    this.entities.set(merged.id, merged);
+    const bind = (m: Map<string, string>, k: string) => {
+      if (!isStub || !m.has(k)) m.set(k, merged.id);
+    };
+    if (merged.symbol) {
+      const sym = merged.symbol.toUpperCase();
+      bind(this.bySymbol, sym);
+      if (!this.byNorm.has(normKey(sym))) this.byNorm.set(normKey(sym), merged.id);
+      if (!this.byCompact.has(compactKey(sym))) this.byCompact.set(compactKey(sym), merged.id);
+    }
+    const keys = [merged.name, merged.shortName, ...(merged.aliases || [])];
+    for (const raw of keys) {
+      const n = normKey(raw);
+      if (n.length >= 2) bind(this.byNorm, n);
+      const c = compactKey(raw);
+      if (c.length >= 3) bind(this.byCompact, c);
+    }
+    this.dirty = true;
+  }
+
+  resolve(raw?: string | null): OntologySeed | undefined {
+    if (!raw) return undefined;
+    const q = raw.trim().replace(/^[@★]+/, '').trim().replace(/[?!.,]+$/, '').trim();
+    if (!q) return undefined;
+    const up = q.toUpperCase();
+    const symId = this.bySymbol.get(up);
+    if (symId) return this.entities.get(symId);
+    const n = normKey(q);
+    if (!n) return undefined;
+    const nId = this.byNorm.get(n);
+    if (nId) return this.entities.get(nId);
+    const c = compactKey(q);
+    if (c.length >= 3) {
+      const cId = this.byCompact.get(c);
+      if (cId) return this.entities.get(cId);
+    }
+    const stripped = stripCorp(q);
+    if (stripped.length >= 3) {
+      const sId = this.byNorm.get(stripped) || this.byCompact.get(compactKey(stripped));
+      if (sId) return this.entities.get(sId);
+    }
+    const base = n.replace(/\b(ipo|gmp|stock|stocks|share|shares|sector|index|news|price|chart|ltd|limited)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    if (base.length >= 3 && base !== n) {
+      const bId = this.byNorm.get(base) || this.byCompact.get(compactKey(base));
+      if (bId) return this.entities.get(bId);
+    }
+    if (base.length >= 5) {
+      let best: [string, string] | null = null;
+      for (const [k, v] of this.byNorm) {
+        if (k.startsWith(base + ' ') || (base.length >= 6 && k.startsWith(base))) {
+          if (!best || k.length < best[0].length) best = [k, v];
+        }
+      }
+      if (best) return this.entities.get(best[1]);
+    }
+    return undefined;
+  }
+
+  peersOf(e: OntologySeed, limit = 5): string[] {
+    const out = new Set<string>();
+    for (const p of e.peers || []) if (p !== e.symbol) out.add(p);
+    if (out.size < limit && e.sector) {
+      const sec = this.resolve(e.sector);
+      for (const p of sec?.peers || []) if (p !== e.symbol) out.add(p);
+    }
+    return Array.from(out).slice(0, limit);
+  }
+
+  all(): OntologySeed[] {
+    return Array.from(this.entities.values());
+  }
+
+  private rebuildIndex(): void {
+    const pairs: [string, string][] = [];
+    for (const [phrase, id] of this.byNorm) {
+      const e = this.entities.get(id);
+      if (!e) continue;
+      const single = !phrase.includes(' ');
+      if (single) {
+        if (phrase.length < 4 || AMBIGUOUS_SINGLE.has(phrase)) continue;
+        if (e.type === 'STOCK' && phrase === e.symbol?.toLowerCase() && !e.aliases.includes(phrase) && !e.holding) continue;
+      } else if (phrase.length < 5) continue;
+      pairs.push([phrase, id]);
+    }
+    pairs.sort((a, b) => b[0].length - a[0].length);
+    this.phraseIndex = pairs;
+    this.dirty = false;
+  }
+
+  /** Finds all clickable typed entity mentions in prose/headlines (longest non-overlapping first). */
+  findInText(text: string): EntityMention[] {
+    if (!text) return [];
+    if (this.dirty) this.rebuildIndex();
+    const low = text.toLowerCase();
+    const used = new Uint8Array(text.length);
+    const hits: EntityMention[] = [];
+    const isWord = (c: string) => /[A-Za-z0-9&]/.test(c);
+    const claim = (start: number, end: number, entity: OntologySeed) => {
+      for (let i = start; i < end; i++) if (used[i]) return;
+      for (let i = start; i < end; i++) used[i] = 1;
+      hits.push({ start, end, entity });
+    };
+
+    for (const [phrase, id] of this.phraseIndex) {
+      const len = phrase.length;
+      if (len > low.length) continue;
+      let from = 0;
+      while (from <= low.length - len) {
+        const idx = low.indexOf(phrase, from);
+        if (idx < 0) break;
+        const end = idx + len;
+        const leftOk = idx === 0 || !isWord(text[idx - 1]);
+        const rightOk = end === text.length || !isWord(text[end]);
+        if (leftOk && rightOk) {
+          const e = this.entities.get(id);
+          if (e) {
+            const single = !phrase.includes(' ');
+            const ok = !single || phrase.length >= 6 || /[A-Z]/.test(text[idx]) || e.type === 'IPO' || e.type === 'COMPANY';
+            if (ok) claim(idx, end, e);
+          }
+        }
+        from = idx + 1;
+      }
+    }
+
+    const caps = /(?<![A-Za-z0-9@&-])@?([A-Z][A-Z0-9&-]{1,14})(?![A-Za-z0-9&-])/g;
+    let m: RegExpExecArray | null;
+    while ((m = caps.exec(text)) !== null) {
+      const sym = m[1];
+      if (STOP_SYMBOLS.has(sym)) continue;
+      if (AMBIGUOUS_SINGLE.has(sym.toLowerCase()) && !m[0].startsWith('@')) continue;
+      const id = this.bySymbol.get(sym);
+      if (id) {
+        const e = this.entities.get(id);
+        if (e) claim(m.index, m.index + m[0].length, e);
+      }
+    }
+    return hits.sort((a, b) => a.start - b.start);
+  }
+
+  contextPrompt(query: string, maxEntities = 3): string {
+    const seen = new Set<string>();
+    const found = this.findInText(query)
+      .map((m) => m.entity)
+      .filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)))
+      .slice(0, maxEntities);
+    if (!found.length) return '';
+    return (
+      '(On-device entity graph:\n' +
+      found
+        .map((e) => {
+          const peers = this.peersOf(e, 4);
+          return `- ${e.name} [${e.type}${e.symbol ? `, NSE:${e.symbol}` : ''}${e.holding ? ', USER HOLDING' : ''}${e.sector ? `, sector:${e.sector}` : ''}${peers.length ? `, peers:${peers.join(',')}` : ''}]`;
+        })
+        .join('\n') +
+      ')'
+    );
+  }
+}

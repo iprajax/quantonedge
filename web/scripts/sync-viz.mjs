@@ -1,0 +1,461 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const webDir = path.resolve(here, '..');
+const srcViz = path.resolve(webDir, '../app/src/main/assets/viz');
+const dstViz = path.resolve(webDir, 'public/viz');
+
+if (!fs.existsSync(srcViz)) {
+  console.error('Missing single-source D3 viz directory:', srcViz);
+  process.exit(1);
+}
+fs.rmSync(dstViz, { recursive: true, force: true });
+fs.mkdirSync(dstViz, { recursive: true });
+
+let count = 0;
+for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const srcFile = path.join(srcViz, entry.name);
+  const dstFile = path.join(dstViz, entry.name);
+  if (entry.name === 'viz.html') {
+    let html = fs.readFileSync(srcFile, 'utf8');
+    // Replace Android custom-scheme ticker redirect with clean parent postMessage bridge (with exact click coords!)
+    html = html.replace(
+      'location.href = "kp://ticker/" + encodeURIComponent(t);',
+      'try { parent.postMessage({ __kpTicker: t, x: e.clientX, y: e.clientY }, "*"); } catch (err) {}',
+    );
+
+    // HyperLend Smoked-Sage / Ice-Mint (#DDF2EE) / Chartreuse-Lime (#E6FA94) Chart Overhaul
+    // Applied cleanly to web/public/viz/viz.html only (Android assets stay 100% untouched).
+    const hyperlendSkin = `
+<style>
+  :root {
+    --text: #EFF5F3;
+    --muted: #8C9B97;
+    --dim: #5F6F6B;
+    --line: rgba(255, 255, 255, 0.075);
+    --blue: #DDF2EE;
+    --green: #4ADE9B;
+    --red: #E57A7A;
+    --saffron: #E6FA94;
+    --violet: #95B0A8;
+    --tipbg: rgba(34, 41, 39, 0.94);
+  }
+  body.light {
+    --text: #131B18;
+    --muted: #52635D;
+    --dim: #798A84;
+    --line: rgba(19, 27, 24, 0.09);
+    --blue: #1C2D27;
+    --green: #0F8A5F;
+    --red: #CC4B4B;
+    --saffron: #6B8E1C;
+    --violet: #4D6860;
+    --tipbg: rgba(255, 255, 255, 0.96);
+  }
+  html, body {
+    background: transparent !important;
+    color-scheme: dark;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif !important;
+  }
+  body.light { color-scheme: light; }
+  .lbl { fill: var(--muted); font-size: 11px; font-weight: 500; }
+  .val { fill: var(--text); font-size: 12px; font-weight: 600; }
+  .axl { fill: var(--dim); font-size: 9.5px; letter-spacing: .07em; text-transform: uppercase; font-weight: 600; }
+  .tip {
+    background: var(--tipbg);
+    color: var(--text);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  svg g.t rect, svg circle.p, svg rect[rx], svg g text.val { cursor: pointer; }
+  body.light .tip {
+    border-color: rgba(19, 27, 24, 0.12);
+    box-shadow: 0 10px 26px rgba(19, 27, 24, 0.12);
+  }
+</style>
+<script>
+// HyperLend Web Chart Theme + Bespoke Capsule Candlestick & Pill Tooltip Overhaul
+(function () {
+  var DARK_PAL = {
+    text: "#EFF5F3",
+    muted: "#8C9B97",
+    dim: "#5F6F6B",
+    line: "rgba(255,255,255,0.08)",
+    blue: "#DDF2EE",
+    green: "#4ADE9B",
+    red: "#E27878",
+    saffron: "#E6FA94",
+    violet: "#91ACA4",
+    pink: "#BFE89C",
+    bg: "#1D2321",
+    mid: "#4D5C58",
+    onMid: "#EFF5F3"
+  };
+  var LIGHT_PAL = {
+    text: "#141D1A",
+    muted: "#54655F",
+    dim: "#7D8E88",
+    line: "rgba(20,29,26,0.09)",
+    blue: "#1E322B",
+    green: "#0E8A5E",
+    red: "#C94A4A",
+    saffron: "#6E9118",
+    violet: "#4B685F",
+    pink: "#3B8B6C",
+    bg: "#FFFFFF",
+    mid: "#C7D3CE",
+    onMid: "#141D1A"
+  };
+
+  // Override applyTheme so ALL 119 D3 chart plugins automatically inherit the HyperLend Obsidian-Sage/Ice-Mint/Lime palette
+  var origApply = window.applyTheme;
+  window.applyTheme = function (t) {
+    if (typeof origApply === "function") origApply(t);
+    var light = t === "light";
+    document.body.classList.toggle("light", light);
+    document.documentElement.style.colorScheme = light ? "light" : "dark";
+    if (typeof C === "object") Object.assign(C, light ? LIGHT_PAL : DARK_PAL);
+  };
+
+  // Bespoke HyperLend-signature Rounded Capsule Candlestick renderer with dot ticks & glowing chartreuse-lime crosshair pill!
+  if (typeof R === "object") {
+    R.candles = function (d, h) {
+      var pts = (d.points || []).map(function (p) {
+        return { t: new Date(p.t), o: +p.o, h: +p.h, l: +p.l, c: +p.c, v: +p.v || 0 };
+      }).filter(function (p) { return !isNaN(p.c) && !isNaN(p.t); });
+      var s = svg(h);
+      if (pts.length < 2) return R.history(d, h);
+      var light = document.body.classList.contains("light");
+      var upCol = light ? "#192B25" : "#E2F6F2";
+      var dnCol = light ? "#8EA19B" : "#62736F";
+      var wickCol = light ? "rgba(25,43,37,0.34)" : "rgba(226,246,242,0.38)";
+      var lime = light ? "#6D9414" : "#E6FA94";
+      var ml = 54, mr = 16, mt = 14, mb = 30;
+      var x = d3.scaleBand().domain(pts.map(function (_, i) { return i; })).range([ml, W() - mr]).padding(0.38);
+      var lo = d3.min(pts, function (p) { return p.l; });
+      var hi = d3.max(pts, function (p) { return p.h; });
+      var pad = (hi - lo) * 0.08 || 1;
+      var y = d3.scaleLinear().domain([lo - pad, hi + pad]).range([h - mb, mt]);
+
+      // Minimal HyperLend dot-marked Y-axis ticks (no harsh axis spine or box grid)
+      var yTicks = y.ticks(5);
+      var yg = s.append("g");
+      yTicks.forEach(function (tv) {
+        var yy = y(tv);
+        yg.append("text").attr("class", "lbl").attr("x", ml - 14).attr("y", yy + 3.5).attr("text-anchor", "end").text(px(tv));
+        yg.append("circle").attr("cx", ml - 7).attr("cy", yy).attr("r", 1.6).attr("fill", C.muted).attr("opacity", 0.75);
+      });
+
+      // Minimal dot-marked X-axis dates
+      var fmt = d3.timeFormat("%d %b");
+      var xCount = Math.min(4, Math.max(2, Math.floor((W() - ml) / 130)));
+      var xg = s.append("g");
+      for (var k = 0; k < xCount; k++) {
+        var idx = Math.round((k + 0.12) * (pts.length - 1) / Math.max(1, xCount - 0.5));
+        idx = Math.max(0, Math.min(pts.length - 1, idx));
+        var xx = x(idx) + x.bandwidth() / 2;
+        xg.append("circle").attr("cx", xx).attr("cy", h - mb + 8).attr("r", 1.6).attr("fill", C.muted).attr("opacity", 0.75);
+        xg.append("text").attr("class", "lbl").attr("x", xx).attr("y", h - 5).attr("text-anchor", "middle").text(fmt(pts[idx].t));
+      }
+
+      var bw = Math.max(3, Math.min(10, x.bandwidth()));
+      var rx = bw / 2;
+
+      var g = s.selectAll("g.hc").data(pts).join("g").attr("class", "hc")
+        .attr("transform", function (p, i) { return "translate(" + (x(i) + (x.bandwidth() - bw) / 2) + ",0)"; })
+        .style("opacity", 0);
+      g.transition().duration(360).delay(function (_, i) { return Math.min(360, i * 8); }).style("opacity", 1);
+
+      // Thin vertical wick stem
+      g.append("line")
+        .attr("x1", bw / 2).attr("x2", bw / 2)
+        .attr("y1", function (p) { return y(p.h); })
+        .attr("y2", function (p) { return y(p.l); })
+        .attr("stroke", wickCol).attr("stroke-width", 1.15);
+
+      // Pill-rounded capsule body
+      g.append("rect")
+        .attr("width", bw).attr("rx", rx).attr("ry", rx)
+        .attr("y", function (p) { return y(Math.max(p.o, p.c)); })
+        .attr("height", function (p) { return Math.max(bw, Math.abs(y(p.o) - y(p.c))); })
+        .attr("fill", function (p) { return p.c >= p.o ? upCol : dnCol; });
+
+      // Default focal marker + interactive dashed lime crosshair with frosted pill tooltip
+      var focusIdx = Math.max(0, Math.min(pts.length - 1, Math.round(pts.length * 0.62)));
+      var vline = s.append("line").attr("y1", mt).attr("y2", h - mb).attr("stroke", C.muted).attr("stroke-opacity", 0.45).attr("stroke-dasharray", "3 4");
+      var pin = s.append("circle").attr("r", 3.5).attr("fill", lime).attr("stroke", C.bg).attr("stroke-width", 1.5);
+      var pillG = s.append("g");
+      var pillBg = pillG.append("rect").attr("rx", 9).attr("height", 28).attr("fill", light ? "rgba(255,255,255,0.95)" : "rgba(48,57,54,0.92)").attr("stroke", light ? "rgba(20,29,26,0.12)" : "rgba(255,255,255,0.14)");
+      var pillDot = pillG.append("circle").attr("cx", 13).attr("cy", 14).attr("r", 2.8).attr("fill", lime);
+      var pillTxt = pillG.append("text").attr("x", 22).attr("y", 18).attr("fill", C.text).style("font-size", "11.5px").style("font-weight", "600");
+
+      function fmtVal(v) {
+        if (!isFinite(v)) return "";
+        if (Math.abs(v) >= 1000) return "₹" + (+v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return "₹" + (+v).toFixed(2);
+      }
+
+      function focusAt(i) {
+        var p = pts[i];
+        var cx = x(i) + x.bandwidth() / 2;
+        var cy = y(p.c);
+        vline.attr("x1", cx).attr("x2", cx);
+        pin.attr("cx", cx).attr("cy", cy);
+        var label = (d.labelPrefix ? d.labelPrefix + " " : "Close ") + fmtVal(p.c);
+        pillTxt.text(label);
+        var tw = Math.max(108, pillTxt.node().getComputedTextLength() + 34);
+        pillBg.attr("width", tw);
+        var pxPos = cx + tw + 18 < W() ? cx + 10 : Math.max(ml, cx - tw - 10);
+        var pyPos = Math.max(mt, Math.min(h - mb - 32, cy - 14));
+        pillG.attr("transform", "translate(" + pxPos + "," + pyPos + ")");
+      }
+      focusAt(focusIdx);
+
+      s.append("rect").attr("width", W()).attr("height", h).attr("fill", "transparent")
+        .on("pointermove pointerdown", function (e) {
+          var mx = d3.pointer(e)[0];
+          var i = Math.max(0, Math.min(pts.length - 1, Math.floor((mx - ml) / x.step())));
+          focusAt(i);
+        });
+    };
+  }
+
+  // Web iframe bridge: allows parent app to push render(spec), keep transparent theme, responsive resize,
+  // AND forward any clicked chart ticker (treemap tiles, scatter dots, quadrant points, bars, heatgrids)
+  // to the parent's 360° Radial TickerWheel with exact click coordinates!
+  var __kpLastSpec = null;
+  var __kpLastId = null;
+  var __kpLastClick = { x: 0, y: 0, ts: 0 };
+  var __kpLastTipSentTs = 0;
+
+  function __kpEmitChartTicker(raw, cx, cy) {
+    if (!raw) return;
+    var clean = String(raw).replace(/<[^>]+>/g, " ").replace(/[★•]/g, " ").trim();
+    if (!clean || clean.length > 42) return;
+    try {
+      parent.postMessage({
+        __kpChartTicker: clean,
+        x: typeof cx === "number" && isFinite(cx) ? cx : __kpLastClick.x,
+        y: typeof cy === "number" && isFinite(cy) ? cy : __kpLastClick.y,
+        id: __kpLastId
+      }, "*");
+    } catch (e) {}
+  }
+
+  document.addEventListener("pointerdown", function (ev) {
+    __kpLastClick = { x: ev.clientX, y: ev.clientY, ts: Date.now() };
+  }, true);
+
+  // Forward wheel/trackpad scrolling to parent container so hovering over any D3 iframe NEVER traps scrolling!
+  window.addEventListener("wheel", function (ev) {
+    if (Math.abs(ev.deltaY) > 0.5 || Math.abs(ev.deltaX) > 0.5) {
+      try {
+        parent.postMessage({
+          __kpVizWheel: { dx: ev.deltaX, dy: ev.deltaY, mode: ev.deltaMode },
+          id: __kpLastId
+        }, "*");
+      } catch (e) {}
+    }
+  }, { passive: true });
+
+  function __kpExtractFromDatum(d) {
+    if (!d || typeof d !== "object") return "";
+    if (typeof d.symbol === "string" && d.symbol) return d.symbol;
+    if (typeof d.ticker === "string" && d.ticker) return d.ticker;
+    if (typeof d.label === "string" && d.label) return d.label;
+    if (d.data && typeof d.data === "object") {
+      if (typeof d.data.symbol === "string" && d.data.symbol) return d.data.symbol;
+      if (typeof d.data.ticker === "string" && d.data.ticker) return d.data.ticker;
+      if (typeof d.data.label === "string" && d.data.label) return d.data.label;
+      if (typeof d.data.name === "string" && d.data.name) return d.data.name;
+    }
+    if (typeof d.r === "string" && d.r) return d.r;
+    return "";
+  }
+
+  // Intercept showTip across ALL 119 D3 chart plugins so clicking a treemap tile, scatter bubble,
+  // quadrant point, heatgrid cell, or bar sends the bolded entity label straight to the 360° Radial Wheel!
+  var __kpOrigShowTip = window.showTip;
+  if (typeof __kpOrigShowTip === "function") {
+    window.showTip = function (html, x, y) {
+      __kpOrigShowTip.apply(this, arguments);
+      var rawHtml = String(html || "");
+      var m = new RegExp("<b>([^<]+)</b>", "i").exec(rawHtml);
+      var cand = m ? m[1] : rawHtml.split(new RegExp("<br|·|₹|\\\\s{2,}", "i"))[0];
+      if (cand) {
+        __kpLastTipSentTs = Date.now();
+        var px = (Date.now() - __kpLastClick.ts < 1200 && __kpLastClick.x) ? __kpLastClick.x : x;
+        var py = (Date.now() - __kpLastClick.ts < 1200 && __kpLastClick.y) ? __kpLastClick.y : y;
+        __kpEmitChartTicker(cand, px, py);
+      }
+    };
+  }
+
+  // Universal D3 datum + label click interceptor across all 119 chart types (handles truncated tiles like ADANIPOW -> ADANIPOWER!)
+  document.addEventListener("click", function (ev) {
+    if (Date.now() - __kpLastTipSentTs < 120) return;
+    var el = ev.target;
+    if (!el) return;
+    if (el.closest && el.closest("#tip")) {
+      var tipEl = el.closest("#tip");
+      var bEl = tipEl.querySelector("b");
+      var txt = bEl ? bEl.textContent : tipEl.textContent;
+      if (txt) __kpEmitChartTicker(txt, ev.clientX, ev.clientY);
+      return;
+    }
+    // Walk up 3 ancestors looking for D3's bound __data__ (exact full symbol/label even when clipped!)
+    var cur = el;
+    for (var depth = 0; depth < 4 && cur; depth++, cur = cur.parentNode) {
+      if (cur.__data__) {
+        var fromDatum = __kpExtractFromDatum(cur.__data__);
+        if (fromDatum) {
+          __kpEmitChartTicker(fromDatum, ev.clientX, ev.clientY);
+          return;
+        }
+      }
+    }
+    var txtCand = "";
+    if (el.tagName && el.tagName.toLowerCase() === "text") {
+      txtCand = el.textContent || "";
+    } else if (el.closest) {
+      var g = el.closest("g");
+      if (g) {
+        var firstTxt = g.querySelector("text.val, text.lbl, text");
+        if (firstTxt) txtCand = firstTxt.textContent || "";
+      }
+    }
+    if (txtCand) __kpEmitChartTicker(txtCand, ev.clientX, ev.clientY);
+  }, false);
+
+  function __kpNotifyHeight() {
+    if (!__kpLastSpec) return;
+    var svgEl = document.querySelector("#c svg");
+    var h = Math.max(svgEl ? Math.ceil(svgEl.getBoundingClientRect().height) : 0, __kpLastSpec.height || 180) + 12;
+    try { parent.postMessage({ __kpVizHeight: h, id: __kpLastId }, "*"); } catch (e) {}
+  }
+  window.addEventListener("message", function (ev) {
+    if (ev.data && ev.data.__kpHideTip && typeof window.hideTip === "function") {
+      window.hideTip();
+      return;
+    }
+    if (ev.data && ev.data.__kpViz && ev.data.spec) {
+      __kpLastSpec = ev.data.spec;
+      __kpLastId = ev.data.id;
+      document.documentElement.style.colorScheme = ev.data.spec.theme === "light" ? "light" : "dark";
+      window.render(ev.data.spec);
+      setTimeout(__kpNotifyHeight, 80);
+      setTimeout(__kpNotifyHeight, 320);
+    }
+  });
+  var __kpResizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (!__kpLastSpec) return;
+    clearTimeout(__kpResizeTimer);
+    __kpResizeTimer = setTimeout(function () {
+      window.render(__kpLastSpec);
+      setTimeout(__kpNotifyHeight, 120);
+    }, 120);
+  });
+})();
+</script>`;
+    html = html.replace('</body>', hyperlendSkin + '\n</body>');
+    fs.writeFileSync(dstFile, html, 'utf8');
+  } else {
+    fs.copyFileSync(srcFile, dstFile);
+  }
+  count++;
+}
+console.log(`Synced ${count} single-source D3 chart assets (HyperLend skin) -> web/public/viz`);
+
+// DO NOT copy 123 MB of @litert-lm/core WASM into GCS static deploy!
+// LiteRT-LM WASM loads on-demand from jsDelivr CDN only if a user opts into Gemma 4,
+// saving 123 MB per deploy (-72% GCS footprint & zero 36 MB WASM egress bills).
+const dstWasm = path.resolve(webDir, 'public/wasm');
+if (fs.existsSync(dstWasm)) {
+  fs.rmSync(dstWasm, { recursive: true, force: true });
+  console.log('Removed legacy 123 MB web/public/wasm (LiteRT-LM loads from jsDelivr CDN on demand)');
+}
+
+// Generate ultra-light krera-style Stage-1 boot bundle (`landing_core.json` ~30 KB raw / ~8 KB Brotli)
+// so Landing Page renders Hero, Nifty/Bank & top-6 NSE/BSE candles in <150 ms without fetching 7.6 MB market_panel.json!
+const panelPath = path.resolve(webDir, 'public/data/market_panel.json');
+const landingCorePath = path.resolve(webDir, 'public/data/landing_core.json');
+if (fs.existsSync(panelPath)) {
+  const fullPanel = JSON.parse(fs.readFileSync(panelPath, 'utf8'));
+  const dates = Array.isArray(fullPanel.dates) ? fullPanel.dates : [];
+  const sliceLen = Math.min(260, dates.length);
+  const offset = Math.max(0, dates.length - sliceLen);
+  const SHOWCASE = ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'SBIN'];
+  const stocks = {};
+  const names = {};
+  for (const sym of SHOWCASE) {
+    const st = fullPanel.stocks?.[sym];
+    if (!st) continue;
+    stocks[sym] = {
+      close: (st.close || []).slice(offset).map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null)),
+      vol: (st.vol || []).slice(offset),
+    };
+    if (fullPanel.names?.[sym]) names[sym] = fullPanel.names[sym];
+  }
+  const indices = {};
+  for (const k of ['Nifty 50', 'Nifty Bank', 'Nifty Midcap 150', 'India VIX']) {
+    if (fullPanel.indices?.[k]) indices[k] = fullPanel.indices[k];
+  }
+  const core = {
+    asOf: fullPanel.asOf,
+    days: fullPanel.days || dates.length,
+    universeCount: fullPanel.universeCount || 5798,
+    dates: dates.slice(offset),
+    indices,
+    stocks,
+    names,
+    _isLandingCore: true,
+  };
+  fs.writeFileSync(landingCorePath, JSON.stringify(core));
+  console.log(
+    `Generated Stage-1 landing_core.json (${Math.round(fs.statSync(landingCorePath).size / 1024)} KB) -> web/public/data/landing_core.json`,
+  );
+}
+
+// Preserve bespoke QuantOnEdge Nano Banana app icon in web/public/icon.png (do not overwrite with Android icon).
+
+// Extract 500+ public screener.in Knowledge Bank rules
+const kbPath = path.resolve(webDir, '../docs/knowledge/screens-v1.kb');
+const dstKb = path.resolve(webDir, 'public/data/knowledge_bank.json');
+if (fs.existsSync(kbPath)) {
+  const raw = fs.readFileSync(kbPath);
+  const start = raw.indexOf(Buffer.from('{"model"'));
+  if (start >= 0) {
+    let depth = 0, inStr = false, esc = false, end = start;
+    for (let i = start; i < raw.length; i++) {
+      const ch = raw[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === 92) esc = true;
+        else if (ch === 34) inStr = false;
+      } else {
+        if (ch === 34) inStr = true;
+        else if (ch === 123) depth++;
+        else if (ch === 125) {
+          depth--;
+          if (depth === 0) { end = i + 1; break; }
+        }
+      }
+    }
+    const parsed = JSON.parse(raw.subarray(start, end).toString('utf8'));
+    fs.mkdirSync(path.dirname(dstKb), { recursive: true });
+    fs.writeFileSync(dstKb, JSON.stringify({ source: parsed.source, count: parsed.screens?.length || 0, screens: parsed.screens || [] }));
+    console.log(`Extracted ${parsed.screens?.length || 0} Knowledge Bank screens -> web/public/data/knowledge_bank.json`);
+  }
+}

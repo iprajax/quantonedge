@@ -1,0 +1,29 @@
+{
+  "name": "quantonedge-web",
+  "version": "0.12.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:viz": "node scripts/sync-viz.mjs",
+    "dev": "npm run sync:viz && vite --port 5173",
+    "build": "npm run sync:viz && tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "publish:plan": "node scripts/publish-gcs.mjs dist",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@litert-lm/core": "^0.20.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

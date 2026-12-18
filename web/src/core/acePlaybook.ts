@@ -1,0 +1,518 @@
+/**
+ * ACE — Agentic Context Engineering (Generator -> Reflector -> Curator)
+ * Browser-local implementation of the ACE Playbook architecture (Zhang et al., 2025):
+ *   1. Structured Evolving Playbook Bullets with section tags, helpful/harmful counters,
+ *      and executable Tool-Rewiring rules (prevents brevity bias & context collapse).
+ *   2. Generator: ranks & injects relevant bullets into local LLM prompts + applies learned
+ *      tool-rewiring rules before routing commands.
+ *   3. Reflector: inspects 👍 Like / 👎 Dislike feedback, stale-data misses, and user tool
+ *      overrides to produce atomic delta updates + instant Rewired Tool suggestions.
+ *   4. Curator: merges delta updates incrementally with Jaccard token deduplication and
+ *      controlled pruning — 100% browser-local (zero server uploads).
+ */
+import type { ChatTurn } from '../types';
+
+export type AceSection =
+  | 'TOOL_ROUTING'
+  | 'STRATEGY_HEURISTIC'
+  | 'VALUATION_RULE'
+  | 'RISK_GUARD'
+  | 'USER_PREFERENCE'
+  | 'AVOID_PITFALL';
+
+export interface AceBullet {
+  id: string;
+  section: AceSection;
+  content: string;
+  helpful: number;
+  harmful: number;
+  /** Optional trigger keyword/command prefix (e.g. "stock", "/ta", "ipo") for executable tool rewiring */
+  rewireTrigger?: string;
+  /** Commands to chain or substitute when trigger matches (e.g. ["/dcf", "/var"]) */
+  rewireTools?: string[];
+  source: 'seed' | 'reflector' | 'curator' | 'user_feedback' | 'user_rewire';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AceDeltaOp {
+  op: 'ADD' | 'INCREMENT_HELPFUL' | 'INCREMENT_HARMFUL' | 'PRUNE';
+  bulletId?: string;
+  section?: AceSection;
+  content?: string;
+  rewireTrigger?: string;
+  rewireTools?: string[];
+  source?: AceBullet['source'];
+  reason: string;
+}
+
+export interface AceReflectionResult {
+  sentiment: 'up' | 'down';
+  diagnosis: string;
+  deltas: AceDeltaOp[];
+  rewireSuggestions: { label: string; command: string; why: string }[];
+}
+
+export interface AcePlaybookState {
+  version: number;
+  bullets: AceBullet[];
+  reflectionsCount: number;
+  curationsCount: number;
+  lastUpdated: number;
+}
+
+export interface ParsedToolRewire {
+  kind: 'chain_now' | 'persist_rule';
+  commands: string[];
+  trigger?: string;
+  ruleSummary: string;
+}
+
+const LS_ACE_KEY = 'kp_web_v1_ace_playbook';
+const MAX_BULLETS = 60;
+
+export const ACE_SECTION_LABELS: Record<AceSection, string> = {
+  TOOL_ROUTING: 'Tool Routing & Rewire',
+  STRATEGY_HEURISTIC: 'Strategy Heuristic',
+  VALUATION_RULE: 'Valuation & IPO Rule',
+  RISK_GUARD: 'Risk & Recency Guard',
+  USER_PREFERENCE: 'User Preference',
+  AVOID_PITFALL: 'Avoid Pitfall',
+};
+
+function makeId(prefix = 'ace'): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function tokenize(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9/]+/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2),
+  );
+}
+
+function jaccardSim(a: string, b: string): number {
+  const sa = tokenize(a);
+  const sb = tokenize(b);
+  if (!sa.size || !sb.size) return 0;
+  let inter = 0;
+  for (const t of sa) if (sb.has(t)) inter++;
+  const union = sa.size + sb.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+export function createSeedAcePlaybook(): AcePlaybookState {
+  const now = Date.now();
+  const seeds: AceBullet[] = [
+    {
+      id: 'ace_seed_val',
+      section: 'VALUATION_RULE',
+      content: 'Always pair Indian stock price moves with 52W drawdown, valuation margin-of-safety (/dcf) and 9-point F-Score (/fscore) before framing conviction.',
+      helpful: 3,
+      harmful: 0,
+      source: 'seed',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'ace_seed_ipo',
+      section: 'VALUATION_RULE',
+      content: 'For Indian IPOs (/ipo), weigh QIB institutional subscription against Retail froth, lot allotment odds (1/Retail×), and NSE 180-day board median (+13.9% Mainboard vs -6.3% SME).',
+      helpful: 3,
+      harmful: 0,
+      source: 'seed',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'ace_seed_recency',
+      section: 'RISK_GUARD',
+      content: 'Distinguish live EOD panel data from archived CORS-blocked packs; quote exact market close date & sync time whenever citing ₹ figures.',
+      helpful: 4,
+      harmful: 0,
+      source: 'seed',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'ace_seed_anom',
+      section: 'STRATEGY_HEURISTIC',
+      content: 'Combine statistical structural breaks (CUSUM, Hurst flip) with today’s NSE delivery % conviction rather than relying on static indicator crossovers alone.',
+      helpful: 3,
+      harmful: 0,
+      source: 'seed',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'ace_seed_visual',
+      section: 'AVOID_PITFALL',
+      content: 'Avoid walls of unstructured prose when a D3 visual, decision verdict, or compact comparison table answers the investor question faster.',
+      helpful: 2,
+      harmful: 0,
+      source: 'seed',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  return {
+    version: 1,
+    bullets: seeds,
+    reflectionsCount: 0,
+    curationsCount: 0,
+    lastUpdated: now,
+  };
+}
+
+export function loadAcePlaybook(): AcePlaybookState {
+  try {
+    const raw = localStorage.getItem(LS_ACE_KEY);
+    if (!raw) return createSeedAcePlaybook();
+    const parsed = JSON.parse(raw) as Partial<AcePlaybookState>;
+    if (!Array.isArray(parsed.bullets) || parsed.bullets.length === 0) {
+      return createSeedAcePlaybook();
+    }
+    return {
+      version: parsed.version || 1,
+      bullets: parsed.bullets,
+      reflectionsCount: parsed.reflectionsCount || 0,
+      curationsCount: parsed.curationsCount || 0,
+      lastUpdated: parsed.lastUpdated || Date.now(),
+    };
+  } catch {
+    return createSeedAcePlaybook();
+  }
+}
+
+export function saveAcePlaybook(state: AcePlaybookState): void {
+  try {
+    localStorage.setItem(LS_ACE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+/**
+ * ACE CURATOR: Incrementally merges delta operations into the evolving Playbook
+ * with semantic deduplication (never rewrites/collapses the whole context!).
+ */
+export function curateAceDeltas(state: AcePlaybookState, deltas: AceDeltaOp[]): AcePlaybookState {
+  const now = Date.now();
+  let bullets = state.bullets.map((b) => ({ ...b }));
+
+  for (const d of deltas) {
+    if (d.op === 'INCREMENT_HELPFUL' && d.bulletId) {
+      const hit = bullets.find((b) => b.id === d.bulletId);
+      if (hit) {
+        hit.helpful += 1;
+        hit.updatedAt = now;
+      }
+    } else if (d.op === 'INCREMENT_HARMFUL' && d.bulletId) {
+      const hit = bullets.find((b) => b.id === d.bulletId);
+      if (hit) {
+        hit.harmful += 1;
+        hit.updatedAt = now;
+      }
+    } else if (d.op === 'PRUNE' && d.bulletId) {
+      bullets = bullets.filter((b) => b.id !== d.bulletId);
+    } else if (d.op === 'ADD' && d.content && d.section) {
+      const cleanContent = d.content.trim();
+      if (!cleanContent) continue;
+      // Semantic deduplication across same section
+      const existing = bullets.find(
+        (b) =>
+          b.section === d.section &&
+          (jaccardSim(b.content, cleanContent) >= 0.62 ||
+            (d.rewireTrigger && b.rewireTrigger === d.rewireTrigger && JSON.stringify(b.rewireTools) === JSON.stringify(d.rewireTools))),
+      );
+      if (existing) {
+        existing.helpful += 1;
+        existing.updatedAt = now;
+        if (d.rewireTools?.length) existing.rewireTools = d.rewireTools;
+      } else {
+        bullets.unshift({
+          id: makeId('ace'),
+          section: d.section,
+          content: cleanContent,
+          helpful: d.source === 'user_rewire' ? 2 : 1,
+          harmful: 0,
+          rewireTrigger: d.rewireTrigger,
+          rewireTools: d.rewireTools,
+          source: d.source || 'curator',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+  }
+
+  // Soft-prune consistently harmful bullets (harmful >= 3 and helpful === 0) & respect MAX_BULLETS cap
+  bullets = bullets.filter((b) => !(b.harmful >= 3 && b.helpful === 0 && b.source !== 'seed'));
+  if (bullets.length > MAX_BULLETS) {
+    bullets.sort((a, b) => b.helpful - b.harmful * 2 - (a.helpful - a.harmful * 2) || b.updatedAt - a.updatedAt);
+    bullets = bullets.slice(0, MAX_BULLETS);
+  }
+
+  return {
+    ...state,
+    bullets,
+    curationsCount: state.curationsCount + (deltas.length > 0 ? 1 : 0),
+    lastUpdated: now,
+  };
+}
+
+/**
+ * ACE GENERATOR CONTEXT: Ranks top Playbook bullets for the current user query
+ * and formats a compact, structured context block for the local LLM prompt.
+ */
+export function selectAceBulletsForQuery(state: AcePlaybookState, query: string, limit = 6): AceBullet[] {
+  const qToks = tokenize(query);
+  return [...state.bullets]
+    .map((b) => {
+      const bToks = tokenize(`${b.content} ${b.rewireTrigger || ''} ${(b.rewireTools || []).join(' ')}`);
+      let overlap = 0;
+      for (const t of qToks) if (bToks.has(t)) overlap++;
+      const net = b.helpful - b.harmful * 1.8;
+      const rewireBonus = b.rewireTools?.length ? 2.5 : 0;
+      return { b, score: overlap * 4 + net * 0.7 + rewireBonus };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((x) => x.b);
+}
+
+export function buildAcePlaybookPrompt(state: AcePlaybookState, query: string): string {
+  const top = selectAceBulletsForQuery(state, query, 6);
+  if (!top.length) return '';
+  const lines = top.map(
+    (b) => `[${b.section} · +${b.helpful}/-${b.harmful}] ${b.content}`,
+  );
+  return `ACE EVOLVING PLAYBOOK (Learned Context Rules — Follow Strictly):\n${lines.join('\n')}`;
+}
+
+/**
+ * ACE REFLECTOR: Runs on 👍 Like or 👎 Dislike of any chat turn.
+ * Diagnoses what succeeded or missed, emits incremental Curator deltas, and
+ * generates concrete Rewired Tool alternatives on 👎 Dislike!
+ */
+export function reflectOnTurn(
+  state: AcePlaybookState,
+  turn: ChatTurn,
+  sentiment: 'up' | 'down',
+  fallbackSymbol?: string,
+): AceReflectionResult {
+  const cmd = (turn.command || turn.card?.provenance?.command || '').trim();
+  const cmdId = cmd.startsWith('/') ? cmd.slice(1).split(/\s+/)[0].toLowerCase() : '';
+  const sym =
+    turn.card?.symbols?.[0] ||
+    turn.provenance?.entities?.[0] ||
+    fallbackSymbol ||
+    'BSE';
+  const cleanSym = /^[A-Z0-9&-]{2,14}$/.test(sym.toUpperCase()) ? sym.toUpperCase() : 'BSE';
+  const isArchived = Boolean(turn.provenance && /archived/i.test(`${turn.provenance.originLabel} ${turn.provenance.pulledFrom}`));
+  const isProseOnly = !turn.card?.card?.blocks?.length;
+
+  // Find already-related bullets to credit or penalize
+  const related = selectAceBulletsForQuery(state, `${cmd} ${turn.text.slice(0, 120)}`, 2);
+  const deltas: AceDeltaOp[] = [];
+
+  if (sentiment === 'up') {
+    for (const b of related.slice(0, 1)) {
+      deltas.push({ op: 'INCREMENT_HELPFUL', bulletId: b.id, reason: 'User liked turn using this heuristic' });
+    }
+    const content = cmd
+      ? `User validated ${cmd} (${turn.card?.card?.headline ? 'visual decision card' : 'reply'}) — keep prioritizing this tool & visual depth for similar queries.`
+      : `User liked concise local AI synthesis (${turn.via || 'desk'}) grounded with exact ₹ numbers and recency badges.`;
+    deltas.push({
+      op: 'ADD',
+      section: cmd ? 'TOOL_ROUTING' : 'USER_PREFERENCE',
+      content,
+      rewireTrigger: cmdId || undefined,
+      rewireTools: cmd ? [cmd.split(/\s+/)[0]] : undefined,
+      source: 'user_feedback',
+      reason: 'Captured positive signal from 👍 Like',
+    });
+
+    return {
+      sentiment: 'up',
+      diagnosis: cmd
+        ? `ACE Reflector reinforced ${cmd} (+1 helpful) in your evolving Playbook.`
+        : 'ACE Reflector recorded this answer style (+1 helpful) in your evolving Playbook.',
+      deltas,
+      rewireSuggestions: [],
+    };
+  }
+
+  // 👎 Dislike: diagnose root gap & offer instant Rewired Tools!
+  for (const b of related.slice(0, 1)) {
+    deltas.push({ op: 'INCREMENT_HARMFUL', bulletId: b.id, reason: 'User disliked turn' });
+  }
+
+  let diagnosis = 'User flagged this answer as incomplete — curating a corrective tool-rewiring rule.';
+  const rewireSuggestions: { label: string; command: string; why: string }[] = [];
+
+  if (isArchived) {
+    diagnosis = `Reply relied on an archived snapshot (${turn.provenance?.dataDate}). Rewiring toward live 2026-12-16 tools & live sync.`;
+    deltas.push({
+      op: 'ADD',
+      section: 'AVOID_PITFALL',
+      content: `Avoid relying solely on archived pack ${cmd || 'snapshot'} without offering live 2026-12-16 NSE panel tools (/anomalies, /pulse, /sync).`,
+      source: 'reflector',
+      reason: 'Disliked stale archive snapshot',
+    });
+    rewireSuggestions.push(
+      { label: '↻ Sync Live Data (/sync)', command: '/sync', why: 'Check fresh post-market & MFAPI feeds' },
+      { label: '↻ Live 652-Algo Scan', command: '/anomalies', why: 'Computed live on 2026-12-16 NSE data' },
+      { label: '↻ Live Market Pulse', command: '/pulse', why: 'Live 2026-12-16 breadth & treemap' },
+    );
+  } else if (isProseOnly) {
+    diagnosis = 'Text-only AI reply lacked structured decision charts & valuation tables. Rewiring toward visual quant cards.';
+    deltas.push({
+      op: 'ADD',
+      section: 'AVOID_PITFALL',
+      content: 'When answering finance questions, pair text reasoning with interactive D3 visual cards (/ta, /dcf, /anomalies, /ipo) instead of prose alone.',
+      source: 'reflector',
+      reason: 'Disliked prose-only output',
+    });
+    rewireSuggestions.push(
+      { label: `↻ Rewire: Technicals · ${cleanSym}`, command: `/ta ${cleanSym}`, why: 'Interactive price + SMA/Bollinger chart' },
+      { label: `↻ Rewire: Valuation · ${cleanSym}`, command: `/dcf ${cleanSym}`, why: 'Reverse-DCF valuation football field' },
+      { label: `↻ Rewire: 652 Algos · ${cleanSym}`, command: `/anomalies ${cleanSym}`, why: 'Full 652-detector anomaly audit' },
+    );
+  } else if (cmdId === 'ipo' || cmdId === 'gmp') {
+    diagnosis = 'Rewiring IPO analysis toward deeper demand books, 136-IPO listing gains & issue sizing.';
+    deltas.push({
+      op: 'ADD',
+      section: 'VALUATION_RULE',
+      content: 'When inspecting IPOs, follow /ipo with /ipodemand and /ipogains to cross-check institutional demand and post-listing median returns.',
+      rewireTrigger: 'ipo',
+      rewireTools: ['/ipo', '/ipogains'],
+      source: 'reflector',
+      reason: 'Deepen IPO valuation flow',
+    });
+    rewireSuggestions.push(
+      { label: '↻ Live Demand Book (/ipodemand)', command: '/ipodemand', why: 'QIB vs Retail subscription split' },
+      { label: '↻ 136-IPO Gains (/ipogains)', command: '/ipogains', why: 'Mainboard +13.9% vs SME -6.3% reality' },
+      { label: '↻ Issue Sizes (/iposize)', command: '/iposize', why: 'Compare ₹22,403 Cr issue sizing' },
+    );
+  } else {
+    diagnosis = `Reflector noted ${cmd || 'this view'} missed the angle you wanted — saved a corrective bullet and suggested deeper tools below.`;
+    deltas.push({
+      op: 'ADD',
+      section: 'TOOL_ROUTING',
+      content: `After ${cmd || 'initial check'}, offer complementary valuation (/dcf), tail risk (/var), or 652-algo anomaly scan (/anomalies) for full decision depth.`,
+      rewireTrigger: cmdId || undefined,
+      rewireTools: cmdId === 'dcf' ? ['/fscore', '/var'] : ['/dcf', '/anomalies'],
+      source: 'reflector',
+      reason: 'Expand tool routing after dislike',
+    });
+    rewireSuggestions.push(
+      { label: `↻ Rewire: DCF Valuation · ${cleanSym}`, command: `/dcf ${cleanSym}`, why: 'Add intrinsic valuation angle' },
+      { label: `↻ Rewire: 652-Algo Audit · ${cleanSym}`, command: `/anomalies ${cleanSym}`, why: 'Run all 652 anomaly detectors' },
+      { label: `↻ Rewire: Tail Risk VaR · ${cleanSym}`, command: `/var ${cleanSym}`, why: 'Inspect 95%/99% downside risk' },
+    );
+  }
+
+  return {
+    sentiment: 'down',
+    diagnosis,
+    deltas,
+    rewireSuggestions,
+  };
+}
+
+/**
+ * CHAT TOOL REWIRING PARSER:
+ * Detects natural instructions to dynamically chain, swap, or persist tool pipelines inside chat!
+ * Examples:
+ *   - "rewire with /dcf BSE and /var BSE"
+ *   - "chain /ipo with /anomalies"
+ *   - "also run /fscore and /delivery"
+ *   - "always add /dcf when I check a stock"
+ */
+export function parseToolRewireIntent(text: string, activeSymbol?: string): ParsedToolRewire | null {
+  const t = text.trim();
+  if (!t || t.startsWith('/')) return null;
+
+  const explicitCmds = Array.from(t.matchAll(/(\/[a-z][a-z0-9]*(?:\s+[A-Z0-9&-]{2,14})?)/gi)).map((m) => m[1].trim());
+  const isRewireVerb = /\b(?:rewire|chain|combine|pipe|swap|switch\s+to|also\s+(?:run|add|check)|always\s+(?:run|add|check|include|use))\b/i.test(t);
+  if (!isRewireVerb) return null;
+
+  const sym = activeSymbol && /^[A-Z0-9&-]{2,14}$/.test(activeSymbol) ? activeSymbol : '';
+  const stockArgCmds = new Set(['ta', 'dcf', 'fscore', 'var', 'fib', 'drawdown', 'delivery', 'anomalies', 'quote']);
+  const normalizeCmd = (raw: string): string => {
+    const parts = raw.trim().split(/\s+/);
+    const id = parts[0].toLowerCase();
+    if (parts.length === 1 && sym && stockArgCmds.has(id.slice(1))) {
+      return `${id} ${sym}`;
+    }
+    return raw.trim();
+  };
+
+  if (/\balways\s+(?:run|add|check|include|use)\b/i.test(t)) {
+    const tools = explicitCmds.length
+      ? explicitCmds.map((c) => c.split(/\s+/)[0].toLowerCase())
+      : /\bdcf|valuation\b/i.test(t)
+        ? ['/dcf']
+        : /\bvar|risk\b/i.test(t)
+          ? ['/var']
+          : /\bdelivery\b/i.test(t)
+            ? ['/delivery']
+            : /\banomal/i.test(t)
+              ? ['/anomalies']
+              : /\bipo\b/i.test(t)
+                ? ['/ipo']
+                : [];
+    if (!tools.length) return null;
+    const trigger = /\bipo\b/i.test(t) ? 'ipo' : /\bsector\b/i.test(t) ? 'sector' : 'stock';
+    return {
+      kind: 'persist_rule',
+      commands: tools.map(normalizeCmd),
+      trigger,
+      ruleSummary: `Always chain ${tools.join(' + ')} when analyzing ${trigger} queries.`,
+    };
+  }
+
+  if (explicitCmds.length >= 1) {
+    const chained = explicitCmds.slice(0, 4).map(normalizeCmd);
+    return {
+      kind: 'chain_now',
+      commands: chained,
+      ruleSummary: `Rewired tool chain: ${chained.join(' → ')}`,
+    };
+  }
+
+  // Natural concept rewiring without explicit slashes (e.g. "also add valuation and risk")
+  const inferred: string[] = [];
+  if (/\b(?:dcf|valuation|intrinsic)\b/i.test(t)) inferred.push(normalizeCmd('/dcf'));
+  if (/\b(?:fscore|quality|piotroski)\b/i.test(t)) inferred.push(normalizeCmd('/fscore'));
+  if (/\b(?:var|(?:tail\s*)?risk|downside)\b/i.test(t)) inferred.push(normalizeCmd('/var'));
+  if (/\b(?:anomal|algo)\b/i.test(t)) inferred.push(normalizeCmd('/anomalies'));
+  if (/\b(?:delivery)\b/i.test(t)) inferred.push(normalizeCmd('/delivery'));
+  if (/\b(?:ipo|gmp)\b/i.test(t)) inferred.push('/ipo');
+  if (/\b(?:partoi|fii|dii)\b/i.test(t)) inferred.push('/partoi');
+  if (inferred.length >= 1) {
+    return {
+      kind: 'chain_now',
+      commands: inferred.slice(0, 4),
+      ruleSummary: `Rewired tool chain: ${inferred.slice(0, 4).join(' → ')}`,
+    };
+  }
+  return null;
+}
+
+/** Looks up any user-persisted ACE TOOL_ROUTING bullets that want to append extra tool(s) to a query. */
+export function getActiveRewireToolsForTrigger(state: AcePlaybookState, trigger: string): string[] {
+  const out: string[] = [];
+  for (const b of state.bullets) {
+    if (b.section === 'TOOL_ROUTING' && b.rewireTrigger === trigger && b.rewireTools?.length && b.helpful >= b.harmful) {
+      for (const cmd of b.rewireTools) {
+        if (!out.includes(cmd)) out.push(cmd);
+      }
+    }
+  }
+  return out.slice(0, 2);
+}
