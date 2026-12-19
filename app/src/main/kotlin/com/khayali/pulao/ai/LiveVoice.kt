@@ -282,7 +282,7 @@ class LiveVoice(
     private var language = "en-IN"
     /** The user's stocks and words to help the recognizer (set by the chat). */
     var bias: () -> List<String> = { emptyList() }
-    private val BIAS = listOf("Nifty", "Sensex", "Bank Nifty", "Khayali Pulao", "SEBI", "FII", "DII", "IPO", "GMP", "brief", "strategies", "sector", "pulse", "mood", "filings", "holdings")
+    private val BIAS = listOf("Nifty", "Sensex", "Bank Nifty", "QuantOnEdge", "SEBI", "FII", "DII", "IPO", "GMP", "brief", "strategies", "sector", "pulse", "mood", "filings", "holdings")
 
     /** The installed on-device English pack: Indian English first, then British, then US (API 33+). */
     private fun pickLanguage(then: () -> Unit) {

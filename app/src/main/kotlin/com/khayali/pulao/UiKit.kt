@@ -44,7 +44,7 @@ object Privacy {
 }
 
 /**
- * Khayali Pulao Executive Color System (60–30–10 color harmony):
+ * QuantOnEdge Executive Color System (60–30–10 color harmony):
  *  - Dark ("Executive Slate"): deep cool ink-slate canvas, refined Steel-Blue accent, muted Mint-Emerald & Rose-Coral market semantics.
  *  - Light ("Executive Paper"): gallery porcelain canvas, crisp white cards, Royal Blue accent, Pine-Emerald & Crimson semantics.
  * Switched live via [apply] according to Dark / Light / System setting.

@@ -5,7 +5,7 @@
 
 ## App name (≤ 30)
 ```
-Khayali Pulao: Market AI
+QuantOnEdge: Market AI
 ```
 
 ## Short description (≤ 80)
@@ -15,7 +15,7 @@ On-device AI and 1,000+ real-data charts for Indian markets. Nothing uploaded.
 
 ## Full description (≤ 4000)
 ```
-Khayali pulao (ख़याली पुलाव) is Hindi for daydreaming — "imaginary pulao", rice you cook only in your head. Every investor does it. Khayali Pulao does the maths properly, privately, on your phone.
+Every investor daydreams about what a stock could do. QuantOnEdge does the maths properly, privately, on your phone.
 
 ASK IN PLAIN WORDS
 "What should I do today?", "Why did Infosys fall?", "How is my portfolio doing?" — it makes a plan, runs each step on your phone with your own copy of NSE's market data, shows its working, and ends with next steps you can tap. The AI (Gemma 4) runs entirely on the phone.
@@ -38,7 +38,7 @@ PRIVACY — YOUR PORTFOLIO NEVER LEAVES YOUR PHONE
 • Open source: github.com/iprajax/khayali-pulao
 
 DISCLAIMER
-Educational only — not investment, tax or financial advice. Khayali Pulao is not a SEBI-registered adviser. Backtests and projections are hypothetical. Not affiliated with, endorsed by or sponsored by Zerodha. "Zerodha" and "Kite" are trademarks of their respective owner, used only to describe compatibility.
+Educational only — not investment, tax or financial advice. QuantOnEdge is not a SEBI-registered adviser. Backtests and projections are hypothetical. Not affiliated with, endorsed by or sponsored by Zerodha. "Zerodha" and "Kite" are trademarks of their respective owner, used only to describe compatibility.
 ```
 
 ## Category & tags

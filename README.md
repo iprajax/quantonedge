@@ -33,7 +33,7 @@
 
 | | **In your browser** | **On Android** |
 |---|---|---|
-| Get it | [prajax.com/quantonedge](https://prajax.com/quantonedge/) — nothing to install | [APK from Releases](https://github.com/iprajax/khayali-pulao/releases/latest) — installs as *Khayali Pulao*, its earlier name |
+| Get it | [prajax.com/quantonedge](https://prajax.com/quantonedge/) — nothing to install | [APK from Releases](https://github.com/iprajax/khayali-pulao/releases/latest) — the current release, 0.12.0, still installs as *Khayali Pulao*; the next one carries the new name |
 | The AI | A choice of 11 models that run in the browser tab; Gemma 4 E2B by default on a desktop with WebGPU and 8 GB of memory | Gemma 4 E2B on the phone |
 | Works without the AI | Yes — 429 commands and 1,012 real-data visuals run straight away | Yes — commands work before the model arrives |
 | Your portfolio | Not asked for, not stored | Read-only through Kite, if you connect it; never sent anywhere |
@@ -54,7 +54,7 @@ Most of this README describes the Android app, the older and deeper of the two. 
     <td align="center"><sub>Every stock is a wheel</sub></td><td align="center"><sub>Explains itself</sub></td>
   </tr>
 </table>
-<p align="center"><sub>The Android app, rendered from the website's replay of the chat — fictional stocks and data. The app's title bar still reads Khayali Pulao.</sub></p>
+<p align="center"><sub>The Android app, rendered from the website's replay of the chat — fictional stocks and data. These pictures predate the rename, so the title bar reads Khayali Pulao.</sub></p>
 
 ## Why it exists
 
@@ -62,7 +62,7 @@ Money apps want your portfolio on their servers. AI assistants want your questio
 
 It is also built to be *useful*, not just private: ask "what should I do today?" and it doesn't do one lookup — it plans, runs each step, shows its working, and ends with what to look at next. It shows what the data and each rule say. It never tells you to buy or sell.
 
-> **About the name.** The project began as *Khayali Pulao* — Hindi for daydreaming. The Android app, its package and this repository still carry that name; the product is now QuantOnEdge.
+> **About the name.** The project began as *Khayali Pulao* — Hindi for daydreaming. The product is now QuantOnEdge; the Android package (`com.khayali.pulao`) and this repository keep the old name so that existing installs and links go on working.
 
 ## 🔒 Nothing leaves your phone
 
@@ -664,7 +664,7 @@ Open it from the side drawer (**What-If calculator**): Move %, vs FD (savings, F
 ## Install
 
 1. Download the APK from [Releases](https://github.com/iprajax/khayali-pulao/releases) and install it.
-2. Open the app — it appears as **Khayali Pulao** on your phone — and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them. Commands work even before the AI arrives.
+2. Open the app and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them. Commands work even before the AI arrives.
 3. Ask **"What should I do today?"**
 
 ## How it works

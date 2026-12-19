@@ -30,7 +30,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The expressive Khayali Pulao accent spectrum: burnished saffron → emerald → peacock teal → warm copper. */
+/** The expressive QuantOnEdge accent spectrum: burnished saffron → emerald → peacock teal → warm copper. */
 object Gem {
     val VIOLET get() = Pal.VIOLET
     val PINK get() = Pal.SAFFRON

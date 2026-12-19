@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /**
- * Try Khayali Pulao without Kite: a fictional portfolio and watchlist.
+ * Try QuantOnEdge without Kite: a fictional portfolio and watchlist.
  * Every name and number here is made up — safe for screenshots and demos.
  */
 class DemoActivity : Activity() {

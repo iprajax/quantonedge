@@ -1,10 +1,10 @@
 # Security
 
-Khayali Pulao handles your portfolio and runs an AI on your phone, so its safety properties matter more than usual. These are the guarantees the code is built around, each enforced by a test — please report anything that breaks them.
+The QuantOnEdge Android app handles your portfolio and runs an AI on your phone, so its safety properties matter more than usual. These are the guarantees the code is built around, each enforced by a test — please report anything that breaks them.
 
 ## Design guarantees
 
-1. **No server, no upload.** There is no Khayali Pulao server. Permissions: `INTERNET`; `RECORD_AUDIO` for live voice (asked only when you tap 🎤); `POST_NOTIFICATIONS` for price alerts (asked when you set the first one). There is **no Accessibility service** and the app never reads other apps. It only ever fetches — it never sends your holdings, amounts, questions, chat or memory anywhere. Each use is switched on by you. These are every host the app can reach (`DocsInSyncTest` fails if the code can reach one this table doesn't name):
+1. **No server, no upload.** The app has no server behind it. Permissions: `INTERNET`; `RECORD_AUDIO` for live voice (asked only when you tap 🎤); `POST_NOTIFICATIONS` for price alerts (asked when you set the first one). There is **no Accessibility service** and the app never reads other apps. It only ever fetches — it never sends your holdings, amounts, questions, chat or memory anywhere. Each use is switched on by you. These are every host the app can reach (`DocsInSyncTest` fails if the code can reach one this table doesn't name):
 
    | Host | Why | When |
    |---|---|---|

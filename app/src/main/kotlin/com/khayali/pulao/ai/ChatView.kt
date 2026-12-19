@@ -287,7 +287,7 @@ class ChatView(
     private fun hint() = when {
         phase == ChatFlow.Phase.NEEDS_MODEL -> "Type / for commands"
         taskMode -> "Describe a task…"
-        else -> "Ask Khayali Pulao"
+        else -> "Ask QuantOnEdge"
     }
 
     private fun env() = ChatFlow.Env(mm.isReady(), kite.link, prefs.webOn, readyArtifacts())
@@ -799,7 +799,7 @@ class ChatView(
             shownState = key
             list.removeAllViews(); list.gravity = Gravity.NO_GRAVITY
             list.addView(k.space(if (compact) 8 else 32))
-            list.addView(FlowingGradientText(context).apply { k.style(this, "Meet your pulao AI", if (compact) 24f else 30f, Pal.TEXT, 600) })
+            list.addView(FlowingGradientText(context).apply { k.style(this, "Meet your QuantOnEdge AI", if (compact) 24f else 30f, Pal.TEXT, 600) })
             list.addView(k.text("A small Google model that runs entirely on your phone. It uses the app's own calculators, so the numbers are exact — and your questions are answered on the phone, not by a cloud AI.",
                 14f, Pal.MUTED).apply { setLineSpacing(0f, 1.35f); setPadding(0, k.dp(8), 0, k.dp(18)) })
             (modelCard.parent as? android.view.ViewGroup)?.removeView(modelCard)
@@ -1254,7 +1254,7 @@ class ChatView(
         pills.scrollTo(0, 0)
         items.forEachIndexed { i, (s, style) ->
             val label = if (style == "nav") s else pillLabel(s)
-            // Sleek, compact Khayali Pulao capsule pills styled in the app's own brand palette
+            // Sleek, compact QuantOnEdge capsule pills styled in the app's own brand palette
             val bg = when (style) {
                 "resume" -> k.rounded(Pal.alpha(Pal.BLUE, 0.14f), 999f, Pal.alpha(Pal.BLUE, 0.55f), 1f)
                 "nav" -> k.rounded(Pal.alpha(Pal.BLUE, 0.07f), 999f, Pal.alpha(Pal.BLUE, 0.38f), 1f)
@@ -1969,7 +1969,7 @@ class ChatView(
         if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val a = context as? android.app.Activity
             if (a != null) a.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MIC_REQUEST)
-            else say("", "Open Khayali Pulao from your home screen once to allow the microphone, then voice works here too.")
+            else say("", "Open QuantOnEdge from your home screen once to allow the microphone, then voice works here too.")
             return
         }
         context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
@@ -2025,7 +2025,7 @@ class ChatView(
         if (granted && dictateAfterPermission) { dictateAfterPermission = false; dictate(); return }
         dictateAfterPermission = false
         if (granted) startLive()
-        else say("", "Voice needs the microphone. Your speech is recognised on the phone by Android and never leaves it. You can allow it any time in Settings → Apps → Khayali Pulao → Permissions.")
+        else say("", "Voice needs the microphone. Your speech is recognised on the phone by Android and never leaves it. You can allow it any time in Settings → Apps → QuantOnEdge → Permissions.")
     }
 
     /** Whether a terminal step used the network (for the privacy line). */
@@ -2759,7 +2759,7 @@ class ChatView(
             }
             if (!restored) { (meta.parent as? android.view.ViewGroup)?.removeView(meta); body.addView(meta, body.indexOfChild(actions) + 1, k.lp(WRAP_CONTENT)) }
             if (localTools.any { it.name.startsWith("web_") && it.ok }) body.addView(k.text("From the web · check the sources before relying on it", 11.5f, Pal.DIM).apply { setPadding(0, k.dp(2), 0, 0) })
-            if (stats?.backend != null) body.addView(k.text("Khayali Pulao runs on your phone · educational only, not investment advice.", 11.5f, Pal.DIM).apply { setPadding(0, k.dp(4), 0, 0) })
+            if (stats?.backend != null) body.addView(k.text("QuantOnEdge runs on your phone · educational only, not investment advice.", 11.5f, Pal.DIM).apply { setPadding(0, k.dp(4), 0, 0) })
             if (!restored) { actions.alpha = 0f; actions.animate().alpha(1f).setDuration(280).start() }
             // one step of a plan: the plan's closing card carries the rating/share/timing bar, not every step
             if (step) { actions.visibility = GONE; (meta.parent as? android.view.ViewGroup)?.removeView(meta); stepsToggle.visibility = GONE }
@@ -2892,7 +2892,7 @@ class ChatView(
     }
 
     private fun copy(s: String) {
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Khayali Pulao", s))
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("QuantOnEdge", s))
         performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
@@ -2938,7 +2938,7 @@ class ChatView(
         private const val SEND_BTN_BG = 0xFF2F55C8.toInt()
         const val MIC_REQUEST = 7301
         const val NOTIFY_REQUEST = 7302
-        const val WEB_EXPLAINER = "Allow Khayali Pulao to use the web?\n- Search DuckDuckGo for news, results and dates, and show its sources\n- Read the latest share price from Yahoo Finance (may be delayed)\n\nOnly the company name or search words are sent. Your holdings, quantities and amounts are stripped from every query and never leave the phone. You're asked once; the switch is in Settings."
+        const val WEB_EXPLAINER = "Allow QuantOnEdge to use the web?\n- Search DuckDuckGo for news, results and dates, and show its sources\n- Read the latest share price from Yahoo Finance (may be delayed)\n\nOnly the company name or search words are sent. Your holdings, quantities and amounts are stripped from every query and never leave the phone. You're asked once; the switch is in Settings."
     }
 
 }

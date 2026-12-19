@@ -1,6 +1,6 @@
 # Third-party notices
 
-Khayali Pulao is MIT-licensed ([LICENSE](LICENSE)). It ships or downloads the following, each under its own licence.
+QuantOnEdge is MIT-licensed ([LICENSE](LICENSE)). It ships or downloads the following, each under its own licence.
 
 ## Bundled in the app
 

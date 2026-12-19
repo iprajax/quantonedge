@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for wanting to cook some khayali pulao! 🍚 Read [ARCHITECTURE.md](ARCHITECTURE.md) first: it maps the code in one page.
+Thanks for wanting to work on QuantOnEdge! Read [ARCHITECTURE.md](ARCHITECTURE.md) first: it maps the code in one page.
 
 ## Build and test
 

@@ -2,7 +2,7 @@
 
 **Short version: your portfolio, your questions and your voice never leave your phone.** The internet is used only for things you switch on yourself: the AI model download (Hugging Face), market history from NSE's public archive and the strategy knowledge bank from the project site (when you ask for them), a read-only Kite connection (Zerodha's MCP), and web lookups (exchange, regulator and open-data feeds, DuckDuckGo search, public prices) that send search words or a symbol you typed — never your holdings. The app has no Accessibility service and never reads other apps.
 
-Khayali Pulao is a calculator. It runs on your Android device ("on the edge"). There is no Khayali Pulao server: the developer receives nothing.
+This policy covers the QuantOnEdge Android app (earlier named Khayali Pulao). It runs on your Android device ("on the edge"). The app has no server behind it: the developer receives nothing.
 
 ## What the app can access
 
@@ -34,7 +34,7 @@ No login, no account, no analytics, no crash reporting, no ads, no trackers, no 
 
 ## Deleting your data
 
-Uninstall the app, or Android Settings → Apps → Khayali Pulao → Storage → Clear data.
+Uninstall the app, or Android Settings → Apps → QuantOnEdge → Storage → Clear data.
 
 ## Contact
 

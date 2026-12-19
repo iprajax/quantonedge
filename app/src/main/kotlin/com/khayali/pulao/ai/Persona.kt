@@ -29,7 +29,7 @@ enum class Persona(val title: String, val tagline: String, val icon: String, val
     );
 
     companion object {
-        const val DISCLAIMER = "Educational only — not investment, tax or financial advice. Khayali Pulao is not a " +
+        const val DISCLAIMER = "Educational only — not investment, tax or financial advice. QuantOnEdge is not a " +
             "SEBI-registered investment adviser. Projections are hypothetical; please consult a registered adviser before investing."
         fun of(name: String?) = entries.firstOrNull { it.name == name } ?: ANALYST
     }

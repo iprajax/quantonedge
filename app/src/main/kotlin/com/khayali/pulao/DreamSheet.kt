@@ -203,12 +203,12 @@ class DreamSheet(
         val r = k.row().apply { setPadding(k.dp(16), 0, k.dp(6), k.dp(4)) }
         r.addView(ImageView(ctx).apply { setImageResource(R.drawable.bubble_icon) }, k.lp(k.dp(26), k.dp(26)))
         r.addView(k.space(1, 10))
-        r.addView(k.text("Khayali Pulao", 16f, Pal.TEXT, 500))
+        r.addView(k.text("QuantOnEdge", 16f, Pal.TEXT, 500))
         r.addView(k.space(1, 10))
         liveDot = k.tag("● LIVE", Pal.GREEN)
         r.addView(liveDot)
         r.addView(View(ctx), k.lp(0, 1, 1f))
-        askBtn = k.iconButton("✨", 18f) { toggleChat() }.apply { contentDescription = "Ask Khayali Pulao" }
+        askBtn = k.iconButton("✨", 18f) { toggleChat() }.apply { contentDescription = "Ask QuantOnEdge" }
         if (live) r.addView(askBtn)   // no AI chat on the fictional demo
         gear = k.iconButton("⚙") { if (chatOpen) toggleChat(); toggleSettings() }
         r.addView(gear)
@@ -328,7 +328,7 @@ class DreamSheet(
         body.addView(k.space(14))
         body.addView(tabBody, k.lp(MATCH_PARENT))
         body.addView(k.space(24))
-        body.addView(k.text("${Privacy.BADGE}\nKhayali pulao — sapne dekhna free hai, aur data bhi phone se bahar nahi jaata. 🍚", 11f, Pal.DIM).apply {
+        body.addView(k.text("${Privacy.BADGE}\nQuantOnEdge — sapne dekhna free hai, aur data bhi phone se bahar nahi jaata.", 11f, Pal.DIM).apply {
             gravity = Gravity.CENTER; setLineSpacing(0f, 1.4f)
         }, k.lp(MATCH_PARENT))
         buildTab(current)
@@ -1042,7 +1042,7 @@ class DreamSheet(
                 return@r
             }
             (if (isProfit) quip(gain, if (d.cost > 0) gain / d.cost * 100 else 0.0) else null)?.let {
-                idea(if (prefs.tone == Tone.MASALA) "🤭" else "💬", if (prefs.tone == Tone.MASALA) "says the khayali pulao" else "a thought", it, Pal.SAFFRON)
+                idea(if (prefs.tone == Tone.MASALA) "🤭" else "💬", if (prefs.tone == Tone.MASALA) "says the daydream" else "a thought", it, Pal.SAFFRON)
             }
             val m = prefs.monthlyExpense
             idea("🧾", "interest if parked in a ${x1(prefs.fdRate)}% FD (before tax on interest)", rupees(net * prefs.fdRate / 100 / 12) + " / month", Pal.GREEN)

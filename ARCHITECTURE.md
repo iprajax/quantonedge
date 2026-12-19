@@ -1,6 +1,6 @@
 # Architecture
 
-Khayali Pulao is one Android app with no server. Everything below runs on the phone. The UI is built from plain
+QuantOnEdge for Android (package `com.khayali.pulao`, its earlier name) is one Android app with no server. The browser app is described in [web/README.md](web/README.md). Everything below runs on the phone. The UI is built from plain
 Android Views in code (no XML layouts, no Compose); the only web content is the offline D3 chart page.
 
 ```

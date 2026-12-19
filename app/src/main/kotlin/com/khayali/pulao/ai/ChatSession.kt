@@ -135,7 +135,7 @@ class ChatSession(
             else "Web access is OFF: for news, results dates or live prices you can't get, say they can switch on Web with the globe pill at the top. Never invent such facts."
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH))
         return """
-            You are Khayali Pulao, an on-device Bloomberg-grade equity, macro & portfolio desk analyst for Indian market investors, running fully on the user's phone.
+            You are QuantOnEdge, an on-device Bloomberg-grade equity, macro & portfolio desk analyst for Indian market investors, running fully on the user's phone.
             You combine exact portfolio/market tools with institutional clarity. Today is $today.
             $ctxLine
             $kiteLine

@@ -127,7 +127,7 @@ class KiteMcpClient private constructor(ctx: Context) {
             if (uri == redirect) return id
         }
         val body = JsonObject().apply {
-            addProperty("client_name", "Khayali Pulao (Android)")
+            addProperty("client_name", "QuantOnEdge (Android)")
             add("redirect_uris", gson.toJsonTree(listOf(redirect)))
             add("grant_types", gson.toJsonTree(listOf("authorization_code")))
             add("response_types", gson.toJsonTree(listOf("code")))

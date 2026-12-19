@@ -186,7 +186,7 @@
     const q = Pulao.quip(gain, d.cost > 0 ? (gain / d.cost) * 100 : 0, S.tone);
     if (net <= 0) idea("—", "₹0", "Nothing to spend yet. Try Dream profit or a bigger Move %.");
     else {
-      if (q) idea(S.tone === "MASALA" ? "🤭" : "💬", q, S.tone === "MASALA" ? "says the khayali pulao" : "a thought", "saffron");
+      if (q) idea(S.tone === "MASALA" ? "🤭" : "💬", q, S.tone === "MASALA" ? "says the daydream" : "a thought", "saffron");
       const m = S.r.expense;
       idea("🧾", rs((net * S.r.fd) / 100 / 12) + " / month", `interest if parked in a ${Fmt.rate(S.r.fd)}% FD (before tax on interest)`, "pos");
       idea("🛋️", net / m < 12 ? (net / m).toFixed(1) + " months" : Dreams.years(net / m / 12), `of your ₹${money(m)} / month expenses covered`);
@@ -252,7 +252,7 @@
     const sheet = $("#play-sheet"); const y = sheet.scrollTop;
     sheet.innerHTML = "";
     const body = { MOVE: moveTab, VSFD: vsFdTab, SPEND: spendTab, GOAL: goalTab, YEARS: yearsTab, REGRET: regretTab }[S.tab]();
-    sheet.append(h("div", { class: "sh-bar" }, h("img", { src: "media/icon.png", alt: "" }), h("b", {}, "Khayali Pulao")), header(), tabs(), h("div", { class: "sh-body" }, body),
+    sheet.append(h("div", { class: "sh-bar" }, h("img", { src: "media/quantonedge-icon.png", alt: "" }), h("b", {}, "QuantOnEdge")), header(), tabs(), h("div", { class: "sh-body" }, body),
       h("div", { class: "tiny c" }, "🔒 Calculated in your browser · not advice"));
     sheet.scrollTop = y;
   }

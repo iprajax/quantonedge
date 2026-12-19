@@ -17,7 +17,7 @@ object Pronounce {
     /** Market words the voice doesn't know, respelled with words it does. */
     private val RESPELL = mapOf(
         "rupees" to "rue peas", "rs" to "rupees", "inr" to "rupees", "sensex" to "sen sex", "infosys" to "info sis", "sebi" to "say bee",
-        "tata" to "ta ta", "khayali" to "kia lee", "pulao" to "pull ow", "ltd" to "limited", "vs" to "versus", "yoy" to "year on year",
+        "tata" to "ta ta", "khayali" to "kia lee", "pulao" to "pull ow", "quantonedge" to "quant on edge", "ltd" to "limited", "vs" to "versus", "yoy" to "year on year",
         "qoq" to "quarter on quarter", "ytd" to "year to date", "approx" to "about", "etc" to "et cetera", "eg" to "for example",
         "ie" to "that is", "mf" to "mutual fund", "mfs" to "mutual funds", "pe" to "P E", "eps" to "E P S", "nav" to "N A V",
     )

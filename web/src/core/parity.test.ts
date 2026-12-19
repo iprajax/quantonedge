@@ -60,7 +60,7 @@ function makeContext(overrides: Partial<RunContext> = {}): RunContext {
   };
 }
 
-describe('Khayali Pulao Web — State Machines & Core Parity', () => {
+describe('QuantOnEdge Web — State Machines & Core Parity', () => {
   it('ChatFlow enforces legal lifecycle transitions and queues prompts while busy', () => {
     let s = INITIAL_CHAT_FLOW;
     s = reduceChatFlow(s, { type: 'Send', text: '/pulse' });
@@ -194,7 +194,7 @@ describe('Khayali Pulao Web — State Machines & Core Parity', () => {
   });
 });
 
-describe('Khayali Pulao Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', () => {
+describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', () => {
   it('Catalog & market datasets maintain full Android feature parity counts', () => {
     expect(catalog.counts.commands).toBe(429);
     expect(catalog.counts.visuals).toBe(1012);

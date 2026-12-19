@@ -82,7 +82,7 @@ class ModelManager private constructor(private val app: Context) {
         if (free < need) { _state.value = State.NotEnoughSpace(need, free); return }
         file.delete(); verifiedMarker.delete()
         val req = DownloadManager.Request(Uri.parse(ModelSpec.URL))
-            .setTitle("Khayali Pulao — AI model")
+            .setTitle("QuantOnEdge — AI model")
             .setDescription("${ModelSpec.DISPLAY_NAME} · ${DownloadText.bytes(ModelSpec.SIZE_BYTES)} · runs on your phone")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationUri(Uri.fromFile(partFile))

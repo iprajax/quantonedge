@@ -24,7 +24,7 @@ read -s KP_KEYSTORE_PASSWORD; export KP_KEYSTORE_PASSWORD; export KP_KEY_PASSWOR
 ```
 
 ## 3. Play Console
-1. **Create app** → name `Khayali Pulao: Market AI`, App, Free, accept declarations.
+1. **Create app** → name `QuantOnEdge: Market AI`, App, Free, accept declarations.
 2. **Store listing** → paste from [`listing.md`](listing.md); upload `graphics/` and `screenshots/`.
 3. **App content** → answers in [`data-safety.md`](data-safety.md); declare the microphone use (live voice, recognised on the device).
 4. **Testing → Closed testing** → upload the `.aab`, add 12+ testers (Google Group or emails), roll out, keep it running 14 days.
@@ -34,8 +34,8 @@ read -s KP_KEYSTORE_PASSWORD; export KP_KEYSTORE_PASSWORD; export KP_KEY_PASSWOR
 ```bash
 ./gradlew assembleRelease     # with the KP_* env vars set → app-release.apk (signed)
 V=$(grep -m1 versionName app/build.gradle.kts | cut -d'"' -f2)
-gh release create "v$V" "app/build/outputs/apk/release/app-release.apk#khayali-pulao-$V.apk" \
-  --title "Khayali Pulao $V" --notes-file CHANGELOG.md
+gh release create "v$V" "app/build/outputs/apk/release/app-release.apk#quantonedge-$V.apk" \
+  --title "QuantOnEdge $V" --notes-file CHANGELOG.md
 ```
 Use the **same** upload key for GitHub APKs only if you're fine with that; otherwise users installing from GitHub can't later update from Play (signatures differ) — they'd uninstall first.
 

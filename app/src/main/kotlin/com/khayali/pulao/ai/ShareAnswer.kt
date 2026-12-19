@@ -40,7 +40,7 @@ object ShareAnswer {
             c.drawBitmap(Bitmap.createScaledBitmap(it, k.dp(36), k.dp(36), true), pad.toFloat(), k.dpf(22), p)
         }
         p.color = Pal.TEXT; p.textSize = k.dpf(16); p.isFakeBoldText = true
-        c.drawText("Khayali Pulao", pad + k.dpf(46), k.dpf(38), p)
+        c.drawText("QuantOnEdge", pad + k.dpf(46), k.dpf(38), p)
         p.isFakeBoldText = false; p.color = Pal.MUTED; p.textSize = k.dpf(13)
         val q = if (question.length > 70) question.take(67) + "…" else question
         c.drawText("“$q”", pad + k.dpf(46), k.dpf(58), p)
@@ -49,19 +49,19 @@ object ShareAnswer {
         // Footer
         p.color = Pal.LINE; c.drawRect(pad.toFloat(), (head + h + k.dp(10)).toFloat(), (w + pad).toFloat(), (head + h + k.dp(11)).toFloat(), p)
         p.color = Pal.DIM; p.textSize = k.dpf(12)
-        c.drawText("Daydreamed on-device with Khayali Pulao · not investment advice", pad.toFloat(), (head + h + k.dp(36)).toFloat(), p)
+        c.drawText("Made on-device with QuantOnEdge · not investment advice", pad.toFloat(), (head + h + k.dp(36)).toFloat(), p)
         p.color = Pal.BLUE
         c.drawText("github.com/iprajax/khayali-pulao", pad.toFloat(), (head + h + k.dp(54)).toFloat(), p)
 
         val dir = File(ctx.cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val f = File(dir, "khayali-pulao-${System.currentTimeMillis()}.png")
+        val f = File(dir, "quantonedge-${System.currentTimeMillis()}.png")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bmp.recycle()
         val uri = Uri.parse("content://$AUTHORITY/${f.name}")
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "Daydreaming with Khayali Pulao 🍚 — https://iprajax.github.io/khayali-pulao/")
+            putExtra(Intent.EXTRA_TEXT, "Made with QuantOnEdge — https://iprajax.github.io/khayali-pulao/")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(send, "Share this daydream").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

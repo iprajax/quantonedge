@@ -792,7 +792,7 @@ object MacroWealthDeskFeatures {
         override suspend fun run(arg: String, f: Fetch): String {
             val all = Terminal.FEATURES
             val byGroup = Group.entries.mapNotNull { g -> all.filter { it.group == g }.takeIf { it.isNotEmpty() }?.let { g to it } }
-            return Card("Khayali Pulao · ${all.size} commands", "blue")
+            return Card("QuantOnEdge · ${all.size} commands", "blue")
                 .headline("${all.size} commands in ${byGroup.size} desks", "Each draws its card on the phone from public NSE, BSE, AMFI, index and quote feeds, or from your Kite data")
                 .rows("Desks", byGroup.map { (g, list) ->
                     Card.Row(g.title, list.take(10).joinToString(" · ") { "/${it.id}" } + if (list.size > 10) " +${list.size - 10} more" else "",

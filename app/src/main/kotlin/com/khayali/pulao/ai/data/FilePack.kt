@@ -51,7 +51,7 @@ class FilePack(private val ctx: Context, val spec: Spec) {
         if (ready() || prefs.getLong(key, -1) >= 0) return refresh()
         part.delete()
         val req = DownloadManager.Request(Uri.parse(spec.url))
-            .setTitle("Khayali Pulao — ${spec.title}")
+            .setTitle("QuantOnEdge — ${spec.title}")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationUri(Uri.fromFile(part))
             .setAllowedOverRoaming(false)

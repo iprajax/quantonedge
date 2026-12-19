@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+The app is now **QuantOnEdge**.
+
+- **New name and icon** everywhere you see them: the launcher, the chat, the side drawer, the What-If calculator, shared answers, download notifications and the voice.
+- **Nothing to redo.** The app updates in place: your settings, downloaded model, market history, watch list and Kite connection are kept. Under the hood the package is still `com.khayali.pulao`.
+- **Also in your browser**, with nothing to install: [prajax.com/quantonedge](https://prajax.com/quantonedge/).
+
 ## 0.12.0
 
 A market terminal with over a thousand real-data visuals — and still nothing about you leaves the phone.

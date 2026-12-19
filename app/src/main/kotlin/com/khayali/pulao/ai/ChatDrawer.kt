@@ -23,7 +23,7 @@ import com.khayali.pulao.Pal
 
 /**
  * Full-screen OLED black left sidebar matching Gemini's Material 3 Expressive navigation:
- *  - Clean top header ("Khayali Pulao" + inline search toggle + close)
+ *  - Clean top header ("QuantOnEdge" + inline search toggle + close)
  *  - Monochrome-icon utility rows (Kite, Market pulse, What-If calculator, Models & data, Memory, Commands)
  *  - Pinned & recent chats (long-press to pin, rename or delete)
  *  - Pinned bottom bar: circular #1E1F22 Settings gear button on bottom-left + expressive blue "✎ Chat" pill FAB on bottom-right
@@ -71,7 +71,7 @@ class ChatDrawer(
         // ---- 1. Top Header Bar (matches Gemini: title left, search + close right) ----
         titleHeader.apply {
             setPadding(k.dp(24), k.dp(12), k.dp(12), k.dp(14))
-            addView(k.text("Khayali Pulao", 23f, Pal.TEXT, 500), k.lp(0, WRAP_CONTENT, 1f))
+            addView(k.text("QuantOnEdge", 23f, Pal.TEXT, 500), k.lp(0, WRAP_CONTENT, 1f))
             addView(Icons.button(ctx, k, "search", Pal.TEXT, "Search chats", 23, 46) { setSearchMode(true) })
             addView(Icons.button(ctx, k, "close", Pal.TEXT, "Close", 23, 46) { close() }.apply {
                 layoutParams = k.lp(k.dp(46), k.dp(46)).apply { marginStart = k.dp(4) }

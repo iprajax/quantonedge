@@ -319,7 +319,7 @@ object Planner {
         val recViz = com.khayali.pulao.ai.term.ArtifactCatalog.pickForIntent(plan.goal)
         val pillSet = (next + recViz.map { it.command }).filter { it.startsWith("/") }.distinct().take(5)
         if (pillSet.isNotEmpty()) card.pills(*pillSet.toTypedArray())
-        return card.sources("Khayali Desk").json(wrapUp(plan, done, next))
+        return card.sources("QuantOnEdge Desk").json(wrapUp(plan, done, next))
     }
 
     /** The wrap-up: what was done, what it shows, and what to do next — structured with clean readability sections. */

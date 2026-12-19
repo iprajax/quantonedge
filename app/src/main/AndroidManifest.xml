@@ -58,7 +58,7 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false"
-            android:label="Ask Khayali Pulao"
+            android:label="Ask QuantOnEdge"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
@@ -85,7 +85,7 @@
         <activity
             android:name=".DemoActivity"
             android:exported="false"
-            android:label="Khayali Pulao demo" />
+            android:label="QuantOnEdge demo" />
 
         <!-- Serves only the share image from cache/share, read-only, via a one-time URI grant. -->
         <provider
