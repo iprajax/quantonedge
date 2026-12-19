@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://prajax.com/quantonedge/"><b>Open in your browser</b></a> ·
-  <a href="https://github.com/iprajax/quantonedge/releases/latest">Download the Android APK</a> ·
+  <a href="https://github.com/iprajax/quantonedge/releases">Android releases</a> ·
   <a href="https://iprajax.github.io/quantonedge/">Website</a> ·
   <a href="#-nothing-leaves-your-phone">Privacy</a> ·
   <a href="CHANGELOG.md">What's new</a> ·
@@ -33,7 +33,7 @@
 
 | | **In your browser** | **On Android** |
 |---|---|---|
-| Get it | [prajax.com/quantonedge](https://prajax.com/quantonedge/) — nothing to install | [APK from Releases](https://github.com/iprajax/quantonedge/releases/latest) — 0.13.0, the first release under this package name, is not published yet; until then, build from source |
+| Get it | [prajax.com/quantonedge](https://prajax.com/quantonedge/) — nothing to install | [APK from Releases](https://github.com/iprajax/quantonedge/releases) — 0.13.0, the first release under this package name, is not published yet; until then, build from source |
 | The AI | A choice of 11 models that run in the browser tab; Gemma 4 E2B by default on a desktop with WebGPU and 8 GB of memory | Gemma 4 E2B on the phone |
 | Works without the AI | Yes — 429 commands and 1,012 real-data visuals run straight away | Yes — commands work before the model arrives |
 | Your portfolio | Not asked for, not stored | Read-only through Kite, if you connect it; never sent anywhere |
@@ -647,7 +647,7 @@ Open it from the side drawer (**What-If calculator**): Move %, vs FD (savings, F
 
 ## Install
 
-1. Download the APK from [Releases](https://github.com/iprajax/quantonedge/releases) and install it.
+1. Download the APK from [Releases](https://github.com/iprajax/quantonedge/releases) and install it. No release is published yet under this name; until one is, build it from source (below).
 2. Open the app and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them. Commands work even before the AI arrives.
 3. Ask **"What should I do today?"**
 
