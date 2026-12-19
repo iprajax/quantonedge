@@ -1,32 +1,46 @@
 <p align="center">
-  <img src="docs/media/icon.png" width="112" alt="Khayali Pulao icon: a bowl of pulao whose steam becomes a rising chart">
+  <img src="docs/media/quantonedge-icon.png" width="112" alt="QuantOnEdge icon: a rising price line inside a glass hexagon">
 </p>
 
-<h1 align="center">Khayali Pulao</h1>
+<h1 align="center">QuantOnEdge</h1>
 
 <p align="center">
-  <b>Your private market advisor. Nothing leaves your phone.</b><br>
-  Ask in plain words. It makes a plan, runs every step on your phone with your own copy of NSE's market data, and hands you next steps you can tap.<br>
-  The AI runs on the phone too — no account, no server, no analytics.
+  <b>Your private market advisor. The AI runs on your own device.</b><br>
+  Ask about the Indian market in plain words. It makes a plan, runs every step on your device against real NSE and BSE data, and hands you next steps you can tap.<br>
+  In your browser or on Android — no account, and no server of ours reading your questions.
 </p>
 
 <p align="center">
   <a href="https://github.com/iprajax/khayali-pulao/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/iprajax/khayali-pulao/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Runs in the browser" src="https://img.shields.io/badge/browser-WebGPU-4ADE9B">
   <img alt="Android 9+" src="https://img.shields.io/badge/Android-9%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Server: none" src="https://img.shields.io/badge/server-none-5282EB">
-  <img alt="Analytics: none" src="https://img.shields.io/badge/analytics-none-5282EB">
   <img alt="AI: on-device" src="https://img.shields.io/badge/AI-on--device-67AD5B">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-lightgrey"></a>
 </p>
 
 <p align="center">
+  <a href="https://prajax.com/quantonedge/"><b>Open in your browser</b></a> ·
+  <a href="https://github.com/iprajax/khayali-pulao/releases/latest">Download the Android APK</a> ·
   <a href="https://iprajax.github.io/khayali-pulao/">Website</a> ·
-  <a href="https://github.com/iprajax/khayali-pulao/releases/latest">Download APK</a> ·
   <a href="#-nothing-leaves-your-phone">Privacy</a> ·
   <a href="CHANGELOG.md">What's new</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
+
+## Two ways to use it
+
+| | **In your browser** | **On Android** |
+|---|---|---|
+| Get it | [prajax.com/quantonedge](https://prajax.com/quantonedge/) — nothing to install | [APK from Releases](https://github.com/iprajax/khayali-pulao/releases/latest) — installs as *Khayali Pulao*, its earlier name |
+| The AI | A choice of 11 models that run in the browser tab; Gemma 4 E2B by default on a desktop with WebGPU and 8 GB of memory | Gemma 4 E2B on the phone |
+| Works without the AI | Yes — 429 commands and 1,012 real-data visuals run straight away | Yes — commands work before the model arrives |
+| Your portfolio | Not asked for, not stored | Read-only through Kite, if you connect it; never sent anywhere |
+| What leaves the device | Search words, when web search is on (`/web off` stops it). The page also loads Google Analytics and Google's ad script; the app sends them no question, prompt or stock symbol | Only what you switch on, and never your holdings or questions — [details](#-nothing-leaves-your-phone) |
+| Source | [`web/`](web/) | [`app/`](app/) |
+
+Most of this README describes the Android app, the older and deeper of the two. The browser app has its own guide in [web/README.md](web/README.md).
 
 <table>
   <tr>
@@ -40,15 +54,15 @@
     <td align="center"><sub>Every stock is a wheel</sub></td><td align="center"><sub>Explains itself</sub></td>
   </tr>
 </table>
-<p align="center"><sub>Rendered from the website's replay of the chat — fictional stocks and data.</sub></p>
+<p align="center"><sub>The Android app, rendered from the website's replay of the chat — fictional stocks and data. The app's title bar still reads Khayali Pulao.</sub></p>
 
 ## Why it exists
 
-Money apps want your portfolio on their servers. AI assistants want your questions in their cloud. For something as personal as your money, Khayali Pulao takes the opposite route: **the AI, your data and every calculation stay on your phone.** There is no Khayali Pulao server, so there is nothing to sign up for and nowhere for your data to go.
+Money apps want your portfolio on their servers. AI assistants want your questions in their cloud. For something as personal as your money, QuantOnEdge takes the opposite route: **the AI, your data and every calculation stay on your phone.** There is no QuantOnEdge server holding your data, so there is nothing to sign up for and nowhere for your data to go.
 
 It is also built to be *useful*, not just private: ask "what should I do today?" and it doesn't do one lookup — it plans, runs each step, shows its working, and ends with what to look at next. It shows what the data and each rule say. It never tells you to buy or sell.
 
-> **ख़याली पुलाव (khayali pulao)** — *"imaginary pulao"*, rice you cook only in your head: Hindi for daydreaming. Every investor does it — this app does the maths properly.
+> **About the name.** The project began as *Khayali Pulao* — Hindi for daydreaming. The Android app, its package and this repository still carry that name; the product is now QuantOnEdge.
 
 ## 🔒 Nothing leaves your phone
 
@@ -650,7 +664,7 @@ Open it from the side drawer (**What-If calculator**): Move %, vs FD (savings, F
 ## Install
 
 1. Download the APK from [Releases](https://github.com/iprajax/khayali-pulao/releases) and install it.
-2. Open Khayali Pulao and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them. Commands work even before the AI arrives.
+2. Open the app — it appears as **Khayali Pulao** on your phone — and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them. Commands work even before the AI arrives.
 3. Ask **"What should I do today?"**
 
 ## How it works
@@ -670,25 +684,27 @@ Open it from the side drawer (**What-If calculator**): Move %, vs FD (savings, F
 
 Everything in that picture runs on the phone. The router, planner, engine and explanations are plain, unit-tested Kotlin; the model only writes text around tool results, and any figure it writes that isn't in a result is removed.
 
-## 🌐 Web App (`/khayali-pulao`) & Monorepo Layout
+## 🌐 The browser app and how the repository is laid out
 
-Khayali Pulao now lives as a unified monorepo housing both the **Android app** (`app/`) and the **Zero-Backend WebGPU Web App** (`web/`, hosted at `https://prajax.com/khayali-pulao/`), sharing the exact same 119 offline D3 chart engines, 429 commands, 1,012 real-data visuals, state machines (`ChatFlow`, `VoiceFlow`, `PageStack`, `ConversationContext`), and `StockOntology`:
+QuantOnEdge in the browser lives in [`web/`](web/) and is served as static files at [prajax.com/quantonedge](https://prajax.com/quantonedge/). It shares the Android app's 429 commands, 1,012 real-data visuals and offline chart engines, and adds web search with source-checked answers.
 
 ```text
 khayali-pulao/
-├── app/                     # Android app (Kotlin, Jetpack Compose, LiteRT-LM Gemma 4)
-│   └── src/main/assets/viz/ # Single-source 119 offline D3 charts shared with web/
-├── web/                     # Zero-backend PWA & Desktop 3-Pane Workstation (React + Vite + LiteRT-LM WebGPU)
-│   ├── src/                 # State machines, StockOntology, personalization, terminal engine, WebGPU AI & UI
-│   ├── public/data/         # Exported catalog, 740d NSE panel, 436 verified pack cards & EOD feeds
-│   └── README.md            # Web dev, WebGPU, data refresh & /publish deployment guide
-├── scripts/kp/              # Static EOD snapshot builder (build-web-data.py)
-└── docs/                    # Project website & offline What-If calculator
+├── app/                     # Android app (Kotlin, LiteRT-LM Gemma 4)
+│   └── src/main/assets/viz/ # The offline chart engines, shared with web/
+├── web/                     # Browser app (React, TypeScript, Vite) — no backend
+│   ├── src/                 # Chat, terminal engine, on-device AI, web search
+│   ├── public/data/         # Market data files the page loads
+│   └── README.md            # Developing, testing, refreshing data and publishing
+├── scripts/kp/              # Builds the browser app's data files from public sources
+├── .github/workflows/       # CI, and the twice-daily data refresh
+└── docs/                    # This project's website and the What-If calculator
 ```
 
-- **Mobile Web (`<960px`)** replicates the native Android app look, feel, slide-over drawer, `PageStack` navigation, expressive glow, and capsule pills.
-- **Desktop / Laptop (`≥1240px`)** expands into a 3-pane Bloomberg-style workstation with a collapsible left rail, `⌘K` 429-command palette, and a right-hand **Live Artifact Canvas** for side-by-side D3 chart pinning.
-- **Zero Backend**: your Zerodha CSV portfolio, watchlist, personalization profile, chat memory, and Gemma 4 E2B WebGPU model stay strictly in browser-local storage. See [web/README.md](web/README.md) for local commands and static deployment.
+- **No backend.** The page is static files. The model is downloaded once from Hugging Face and runs in the tab; answers are computed there.
+- **Real data.** Prices for 520 liquid stocks and 169 NSE indices over 745 sessions, a directory of 5,798 NSE and BSE stocks, exchange and regulator feeds, and government series from data.gov.in. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
+- **Refreshed on a schedule.** A GitHub job rebuilds the data files on weekdays at 7 PM and 9 PM IST and commits them.
+- **No tips.** It shows what the data and the coverage say, with the source of each line. It never tells you to buy or sell.
 
 ## Build from source
 
@@ -697,19 +713,23 @@ git clone https://github.com/iprajax/khayali-pulao.git && cd khayali-pulao
 ./gradlew testDebugUnitTest lintDebug   # 800+ tests: every visual against recorded real data, privacy guards, maths
 node docs/khayali.test.mjs              # the website's calculator matches the app's maths
 ./gradlew assembleDebug                 # app/build/outputs/apk/debug/app-debug.apk
+
+cd web && npm install && npm test && npm run build   # the browser app
 ```
 
-Requires JDK 17 and Android SDK 36 (Node 18+ for the website check). Release signing reads `KP_KEYSTORE`, `KP_KEYSTORE_PASSWORD`, `KP_KEY_ALIAS`, `KP_KEY_PASSWORD` from the environment — keys never live in the repo. Without them `assembleRelease` builds an unsigned APK.
+Requires JDK 17 and Android SDK 36 (Node 18+ for the website check and the browser app). Release signing reads `KP_KEYSTORE`, `KP_KEYSTORE_PASSWORD`, `KP_KEY_ALIAS`, `KP_KEY_PASSWORD` from the environment — keys never live in the repo. Without them `assembleRelease` builds an unsigned APK.
 
 How the code fits together is in [ARCHITECTURE.md](ARCHITECTURE.md); how to add a command or a visual, and the rules every change must keep, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## FAQ
 
+*These answers are about the Android app. For the browser app, see the table at the top and [web/README.md](web/README.md).*
+
 **Does anything I ask leave my phone?** No. The AI runs on the phone. The only network use is what you switch on (table above), and it never includes your holdings, amounts, questions or chat.
 
-**Does it need a computer or a server?** No. There is no Khayali Pulao server, and everything runs on the phone.
+**Does it need a computer or a server?** No. The app has no server behind it, and everything runs on the phone.
 
-**Is this investment advice?** No. It shows what the data and each rule say, and suggests what to look at — never buy or sell. Khayali Pulao is not a SEBI-registered adviser; backtests ignore costs and taxes, and past results don't promise future ones.
+**Is this investment advice?** No. It shows what the data and each rule say, and suggests what to look at — never buy or sell. QuantOnEdge is not a SEBI-registered adviser; backtests ignore costs and taxes, and past results don't promise future ones.
 
 **Is it made by Zerodha?** No. It's an independent, open-source project. The Kite connection uses Zerodha's official, public Kite MCP, read-only.
 
@@ -727,7 +747,7 @@ Educational only — not investment, tax or financial advice. Projections and ba
 
 ## Credits
 
-App icon generated with ChatGPT image generation, then edited. Colours follow Kite's dark theme. Strategy-screen thresholds counted from public screens on [screener.in](https://www.screener.in/screens/), each credited by link in the knowledge bank.
+Android app icon generated with ChatGPT image generation, then edited. Colours follow Kite's dark theme. Strategy-screen thresholds counted from public screens on [screener.in](https://www.screener.in/screens/), each credited by link in the knowledge bank.
 
 ## License
 

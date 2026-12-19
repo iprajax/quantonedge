@@ -1,66 +1,94 @@
-# Khayali Pulao Web (`/khayali-pulao`)
+# QuantOnEdge — the browser app
 
-**Zero-backend, on-device Indian Market Terminal & WebGPU Gemma 4 AI** — 100% feature replica of the Android app in a mobile-first PWA and desktop 3-pane Bloomberg Workstation, engineered to deploy statically to `https://prajax.com/khayali-pulao/`.
+A market desk for Indian stocks that runs in a browser tab. The page is static files; the AI model runs on your own device; there is no backend.
 
-## Architecture (Zero Backend)
+**Live:** [prajax.com/quantonedge](https://prajax.com/quantonedge/)
 
-- **Single-Source Visualizations (`119` offline D3 charts + `1,012` real-data visuals)**: `npm run sync:viz` mirrors `../app/src/main/assets/viz/` cleanly into `public/viz/` (no symlinks, full `/publish` compatibility) and wires a zero-network `postMessage` iframe bridge for interactive theme switching, height auto-fit, and ticker tap inspection.
-- **429 Terminal Commands & Multi-Step Planner**:
-  - `public/data/catalog.json` — Exported directly from Android's `Terminal`, `VisualCatalog`, and `StockOntology` via `KP_EXPORT_WEB=1 ./gradlew testDebugUnitTest --tests '*ExportWebBundleTest*'`.
-  - `public/data/market_panel.json` — 740 real NSE trading sessions across 97 liquid equities + 169 real NSE indices with P/E, P/B, Dividend Yield, and official sector rosters.
-  - `public/data/packs/*.json` — 436 real-data verified cards from all 19 Kotlin desk packs.
-  - `public/data/live_feeds.json` — Refreshable via `python3 ../scripts/kp/build-web-data.py` (NSE delivery %, bulk/block deals, participant F&O OI, F&O ban list, Indian business news, exchange filings, World Bank macro).
-  - Direct CORS-open live browser fetches to `api.mfapi.in` (mutual funds), `api.worldbank.org` (India macro), and `huggingface.co` (Gemma 4 weights).
-- **On-Device AI (`@litert-lm/core` WebGPU)**:
-  - Loads **Gemma 4 E2B** (`~1.6 GB INT4`) or **Gemma 4 E4B** directly in the browser GPU via self-hosted LiteRT-LM WASM (`public/wasm/`).
-  - Weights are streamed from Hugging Face directly to the browser and cached locally via the Cache API (or loaded from a local `.litertlm` file).
-  - Uses `Conversation.clone()` checkpoints so Stop / Barge-in never corrupts the KV cache, plus `NumberGuard` verification against live desk numbers.
-  - Instant boot ("Gemma First Access"): all 429 commands and 1,012 visuals execute locally with zero wait even before WebGPU Gemma 4 is enabled.
-- **4 Finite State Machines (1:1 Android Parity)**:
-  - `ChatFlow` (`Idle | Thinking | Generating | Error`) with queued prompt drain.
-  - `VoiceFlow` (`Off | Listening | Hearing | Thinking | Speaking | Paused`) + Indian financial pronunciation (`pronounceIndian`).
-  - `PageStack` (`← Back`, `Forward →`, `Latest`, `History` jump modal).
-  - `ConversationContext` (entity focus stack, mid-flow `"back to <stock>"` & `"continue"` resume).
-- **Production Personalization & Private Local Portfolio**:
-  - Investor profile (Name, Persona, Risk Style, Age, Horizon, Tax Slab/Regime, Monthly SIP, FIRE Expense, Preferred Sectors, Custom Instructions) + natural-language chat memory extraction.
-  - 100%-local Zerodha Console / Kite CSV importer (`parseHoldingsCsv`) + 8-stock Demo Portfolio.
-  - All personal state stays strictly in browser storage; GA4 telemetry (`src/core/telemetry.ts`) NEVER sends prompts, holdings, symbols, or amounts.
+## What it does
 
-## Responsive Layout
+- **Answers without waiting for a model.** 429 commands and 1,012 real-data visuals work as soon as the page loads.
+- **Runs the AI locally.** Eleven models to choose from. Gemma 4 E2B and E4B run through LiteRT-LM; the other nine run through transformers.js. Nine of the eleven need WebGPU; SmolLM2 360M and SmolLM2 135M also run on CPU.
+- **Picks a sensible default.** A desktop with WebGPU and 8 GB of memory starts on Gemma 4 E2B; other WebGPU devices start on Qwen3.5 0.8B; a browser without WebGPU starts on SmolLM2 360M.
+- **Searches the web for current events.** Ask what a trade deal, the Budget or a rate decision means for the market and it returns an impact brief: the sectors and listed companies the coverage names, the line that names each, and the matching moves from the data on the device. Every line carries its source.
+- **Never gives a tip.** It reports what the data and the coverage say. It does not tell you to buy or sell.
 
-- **Mobile (`< 960px`)**: Native app shell (`100dvh`, `viewport-fit=cover`, safe-area insets, slide-over left drawer, floating `Gemma 4 Analyst ▾` selector, bottom composer with `+` sheet / `/` slash autocomplete / `@` holdings autocomplete / live voice bar, sticky `PageStack` + capsule pills, expressive ambient bottom glow + top aurora, fullscreen artifact expand modal).
-- **Desktop / Laptop (`≥ 960px` / `≥ 1240px`)**: 3-pane Institutional Workstation — collapsible persistent left rail + centered chat workspace (`⌘K` command palette) + toggleable right **Live Artifact Canvas** (`Canvas`, `Pinned`, `Watchlist` tabs) for side-by-side D3 chart inspection.
+## What leaves the device
 
-## Local Development & Verification
+| | |
+|---|---|
+| Your questions and the model's answers | Stay in the tab |
+| Web search (on by default) | Only the cleaned search words go to public search and news services. `/web off` stops it |
+| Portfolio | Never asked for; there is nothing to upload |
+| Analytics and ads | The page loads Google Analytics and Google's ad script. The app sends them no question, prompt or stock symbol (`src/core/telemetry.ts`) |
+| Settings, chat memory, downloaded models | Browser storage on your device |
+
+## Data
+
+Files under `public/data/`, built from public sources — listed with their limits in [DATA_SOURCES.md](DATA_SOURCES.md).
+
+| File | What it holds |
+|---|---|
+| `market_panel.json` | Daily closes, volume and traded value for 520 liquid stocks and 169 NSE indices over 745 sessions |
+| `history/*.json` | Price history for the wider list, split by first letter |
+| `universe_latest.json` | Directory of 5,798 stocks: 3,450 on NSE and 2,348 on BSE only |
+| `live_feeds.json` | Delivery, bulk and block deals, participant open interest, F&O ban list, news, exchange filings, official releases, fund values, exchange rates |
+| `gov_series.json` | Government series from data.gov.in: petroleum, crude, FDI by sector, vehicle registrations |
+| `catalog.json`, `packs/` | The command and visual catalogue and 436 pre-built cards, exported from the Android app's code |
+
+The counts above are as of the 18 December 2026 data build.
+
+### Refreshing it
+
+A GitHub job (`.github/workflows/web-data.yml`) runs on weekdays at 7 PM and 9 PM IST. It rebuilds the files and commits them. It does not upload to the site; publishing is a separate step.
+
+To run it by hand, from the repository root:
+
+```bash
+DATA_GOV_IN_KEY=... python3 scripts/kp/build-web-data.py   # prices, feeds, government series
+python3 scripts/kp/build-universe-3y.py                      # the full stock directory
+```
+
+`DATA_GOV_IN_KEY` is a free key from data.gov.in. Keep it in the environment or in the repository's Actions secrets — never in a file here. Without it the government series are left as they are. When a source cannot be reached, the script keeps the last real values; it never substitutes test data.
+
+## Developing
 
 ```bash
 cd web
-npm install          # if behind a corporate root CA on macOS: NODE_USE_SYSTEM_CA=1 npm install
-npm run dev          # http://localhost:5173/khayali-pulao/
-npm test             # Vitest parity, state machines, ontology, terminal engine & privacy tests
-npm run build        # syncs D3 charts & WASM -> tsc --noEmit -> vite build -> dist/
-npm run preview      # http://localhost:4173/khayali-pulao/
+npm install
+npm run dev        # http://localhost:5173/quantonedge/
+npm test           # Vitest: answers, web search, model rules, data freshness
+npm run build      # copies the chart engines, type-checks, builds dist/
+npm run preview    # http://localhost:4173/quantonedge/
 ```
 
-## Refreshing Static Data Snapshots
+Tests use recorded real responses, kept in `src/core/__fixtures__/`. Nothing in them is invented.
+
+The chart engines are copied from `../app/src/main/assets/viz/` by `npm run sync:viz`, so the Android app and the browser draw the same charts.
+
+## Publishing
+
+The build is plain static files with the base path `/quantonedge/`.
 
 ```bash
-# Re-export catalog, 740-day market panel, and all 436 verified pack cards from Kotlin source:
-KP_EXPORT_WEB=1 ./gradlew testDebugUnitTest --tests '*ExportWebBundleTest*'
-
-# Refresh live NSE delivery, bulk deals, participant OI, news & exchange filings snapshot:
-python3 scripts/kp/build-web-data.py
+npm run build
+node scripts/publish-gcs.mjs dist --bucket <bucket> --path /quantonedge        # prints the plan only
+node scripts/publish-gcs.mjs dist --bucket <bucket> --path /quantonedge --go   # uploads
 ```
 
-## Publishing to `https://prajax.com/khayali-pulao/`
+The uploader stores text files Brotli-compressed and sets cache headers per file type, which cuts what leaves the bucket by about two thirds. Notes on caching in front of the bucket are in [CLOUDFLARE_OPTIMIZATION.md](CLOUDFLARE_OPTIMIZATION.md).
 
-Built specifically for the `/publish` static GCS + Cloudflare workflow (`base: '/khayali-pulao/'`, managed `<!-- publish:ga:start -->` GA4 block `G-SKL9F72CRZ`, AdSense `ca-pub-9338664150963158` in desktop sidebar footer only, zero symlinks):
+## Layout
 
-```bash
-cd web && npm run build
-# Then publish web/dist to /khayali-pulao with GA G-SKL9F72CRZ
+```text
+web/
+├── src/
+│   ├── ai/           # Local model engines, the worker, voice
+│   ├── core/         # Web search, impact briefs, data loading, storage, checks on numbers
+│   ├── term/         # The command engine
+│   ├── components/   # UI
+│   └── state/        # Chat and runtime state
+├── public/data/      # The data files above
+└── scripts/          # sync-viz.mjs, publish-gcs.mjs
 ```
 
-## Web Search and Current Affairs
-
-Web search is on by default (`/web off` stops it). A question about what an event means for the market — a trade deal, the Budget, a scheme, a rate decision — gets an impact brief: the sectors and listed companies the coverage names, the line that names each, and the matching moves from the data on the device. How it works and its rules are in `../HANDOFF_CLAUDE.md`; every free source checked for browser access is in `DATA_SOURCES.md`.
+Educational only — not investment, tax or financial advice.
