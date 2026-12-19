@@ -5,6 +5,8 @@ on:
   schedule:
     # Weekdays 13:30 UTC (7:00 PM IST, after NSE EOD bhavcopy & delivery archives publish)
     - cron: '30 13 * * 1-5'
+    # And 15:30 UTC (9:00 PM IST): some indices and, on some days, the price file itself arrive after 7 PM
+    - cron: '30 15 * * 1-5'
 
 permissions:
   contents: write
