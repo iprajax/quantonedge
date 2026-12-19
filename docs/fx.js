@@ -10,7 +10,7 @@
   // Aurora: soft colour fields drifting behind the hero.
   var au = $("#aurora");
   if (au && au.getContext) {
-    var cx = au.getContext("2d"), t0 = 0, blobs = [["82,130,235", .55, .25, .42], ["142,124,240", .25, .55, .36], ["103,173,91", .78, .7, .3], ["255,111,165", .4, .9, .26]];
+    var cx = au.getContext("2d"), t0 = 0, blobs = [["74,222,155", .55, .25, .42], ["221,242,238", .25, .55, .30], ["74,222,155", .78, .7, .3], ["230,250,148", .4, .9, .24]];
     var size = function () { au.width = au.offsetWidth; au.height = au.offsetHeight; }; size(); window.addEventListener("resize", size);
     var draw = function (t) {
       var w = au.width, h = au.height; cx.clearRect(0, 0, w, h); cx.globalCompositeOperation = "lighter";
@@ -91,7 +91,7 @@
     var loop = function () {
       c.clearRect(0, 0, cv.width, cv.height);
       for (var y = 12; y < cv.height; y += 22) for (var x = 12; x < cv.width; x += 22) {
-        var d = Math.hypot(x - mx, y - my), a = d < 140 ? .5 - d / 280 : .08; c.fillStyle = "rgba(82,130,235," + Math.max(.08, a) + ")"; c.beginPath(); c.arc(x, y, d < 140 ? 1.9 : 1.2, 0, 7); c.fill();
+        var d = Math.hypot(x - mx, y - my), a = d < 140 ? .5 - d / 280 : .08; c.fillStyle = "rgba(74,222,155," + Math.max(.08, a) + ")"; c.beginPath(); c.arc(x, y, d < 140 ? 1.9 : 1.2, 0, 7); c.fill();
       }
       requestAnimationFrame(loop);
     };

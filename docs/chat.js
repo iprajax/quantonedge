@@ -42,7 +42,7 @@
   function spark(pts, up) {
     var mn = Math.min.apply(null, pts), mx = Math.max.apply(null, pts), w = 54, h = 20;
     var d = pts.map(function (p, i) { return (i * w / (pts.length - 1)).toFixed(1) + "," + (h - (p - mn) / (mx - mn || 1) * h).toFixed(1); }).join(" ");
-    return '<svg class="cd-spark" viewBox="0 0 ' + w + " " + h + '"><polyline points="' + d + '" fill="none" stroke="' + (up ? "#67AD5B" : "#CF5B52") + '" stroke-width="1.6"/></svg>';
+    return '<svg class="cd-spark" viewBox="0 0 ' + w + " " + h + '"><polyline points="' + d + '" fill="none" stroke="' + (up ? "#4ADE9B" : "#E57A7A") + '" stroke-width="1.6"/></svg>';
   }
   function tick(sym) { return '<a class="cd-tick" data-sym="' + sym + '">' + sym + "</a>"; }
   function act(label, cmd) { return '<a class="cd-act" data-cmd="' + esc(cmd) + '">▸ ' + label + "</a>"; }
@@ -134,7 +134,7 @@
     var mn = Math.min.apply(null, pts), mx = Math.max.apply(null, pts);
     var d = pts.map(function (p, i) { return (i * 300 / 47).toFixed(1) + "," + (90 - (p - mn) / (mx - mn) * 80).toFixed(1); }).join(" ");
     return card('<div class="cd-kick">BALLIA · 1 YEAR</div><div class="cd-big up">+41.2%</div>' +
-      '<svg class="cd-chart" viewBox="0 0 300 100"><polygon points="0,100 ' + d + ' 300,100" fill="rgba(103,173,91,.18)"/><polyline points="' + d + '" fill="none" stroke="#67AD5B" stroke-width="2"/></svg>' +
+      '<svg class="cd-chart" viewBox="0 0 300 100"><polygon points="0,100 ' + d + ' 300,100" fill="rgba(74,222,155,.18)"/><polyline points="' + d + '" fill="none" stroke="#4ADE9B" stroke-width="2"/></svg>' +
       '<div class="cd-axis"><span>Nov</span><span>Feb</span><span>May</span><span>Aug</span><span>Nov</span></div>');
   }
   function sipCard() {
@@ -159,7 +159,7 @@
   // ---------------------------------------------------------------- scenes
   function greet() {
     body.innerHTML = ""; setPills([]); sheet.classList.remove("on"); wheel.classList.remove("on"); phone.querySelector(".cd-live").classList.remove("on"); hideFinger();
-    var g = el("div", "cd-greet", '<div class="cd-logo"><img src="media/quantonedge.svg" alt="" width="44" height="44"></div><div class="cd-hi">What shall we look at today?</div><div class="cd-sub2">Ask anything — or start with a task</div>');
+    var g = el("div", "cd-greet", '<div class="cd-logo"><img src="media/quantonedge.svg" alt="" style="width:44px;height:44px;display:inline-block"></div><div class="cd-hi">What shall we look at today?</div><div class="cd-sub2">Ask anything — or start with a task</div>');
     var tasks = [["🧭", "Plan my day — what should I do today?"], ["📰", "What's happening with INFRA — trend, news and results"], ["💼", "Review my portfolio — trend, concentration, risk"],
       ["🎯", "Find a strategy that's working right now"], ["📅", "What's coming up this week — results, dividends, IPOs"], ["🔎", "Find quality companies with low debt"]];
     tasks.forEach(function (t) { g.appendChild(el("div", "cd-task", "<span>" + t[0] + "</span>" + t[1])); });
