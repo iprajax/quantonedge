@@ -420,8 +420,8 @@ export function measureDynamicFreshness(
 }
 
 const MIRROR_BASES = [
-  'https://raw.githubusercontent.com/iprajax/khayali-pulao/main/web/public/data',
-  'https://cdn.jsdelivr.net/gh/iprajax/khayali-pulao@main/web/public/data',
+  'https://raw.githubusercontent.com/iprajax/quantonedge/main/web/public/data',
+  'https://cdn.jsdelivr.net/gh/iprajax/quantonedge@main/web/public/data',
 ];
 
 const LIVE_BROWSER_RSS_FEEDS: Array<{ source: string; url: string; kind?: string }> = [

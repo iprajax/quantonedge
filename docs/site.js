@@ -1,8 +1,8 @@
-/* Interactive "Try it" playground for the landing page. All maths from khayali.js; runs locally. */
+/* Interactive "Try it" playground for the landing page. All maths from whatif.js; runs locally. */
 (function () {
   "use strict";
-  const K = window.Khayali;
-  const { Fmt, Levels, Projector, Dreams, Bench, Costs, Pulao } = K;
+  const K = window.WhatIf;
+  const { Fmt, Levels, Projector, Dreams, Bench, Costs, Desi } = K;
   const $ = (s, el = document) => el.querySelector(s);
   const h = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
@@ -43,7 +43,7 @@
     const lbl = k === "LTCG" ? "LTCG 12.5% over ₹1.25L" : k === "STCG" ? "STCG 20%" : "30% slab";
     return `≈ ${sMoney(net)} in hand if sold — after ${lbl}, STT & charges`;
   }
-  const fun = (amt) => (S.tone === "SERIOUS" ? null : Pulao.describe(amt));
+  const fun = (amt) => (S.tone === "SERIOUS" ? null : Desi.describe(amt));
 
   // ---- inputs panel ----
   function inputsPanel() {
@@ -117,7 +117,7 @@
       S.kind === "WATCH" ? (d.qty <= 0 ? h("div", { class: "muted" }, "Amount too small for 1 share") : null) : h("div", { class: "muted " + (d.vsNow < 0 ? "neg" : "") }, `${sMoney(d.vsNow)} vs today's ${rs(d.now)}`),
       S.taxOn && d.profit > 0 ? h("div", { class: "muted" }, inHandLine(d.profit, d.value)) : null,
       fun(vsGain) ? h("div", { class: "saffron" }, fun(vsGain)) : null,
-      quipEl(Pulao.quip(d.profit, d.profitPct, S.tone))));
+      quipEl(Desi.quip(d.profit, d.profitPct, S.tone))));
     const slider = h("input", { type: "range", min: -50, max: 100, step: 0.5, value: S.pct, "aria-label": "Move percent",
       oninput: (e) => { S.pct = parseFloat(e.target.value); live(); }, onchange: () => render(false) });
     out.push(h("div", { class: "slider" },
@@ -160,7 +160,7 @@
     const emoji = S.tone === "SERIOUS" ? "" : diff >= 0 ? " 🎉" : " 😬";
     out.push(h("div", { class: "card" },
       h("div", { class: "verdict " + cls(diff) }, diff >= 0 ? `You beat a ${Fmt.rate(S.r.fd)}% FD by ${rs(diff)}${emoji}` : `A ${Fmt.rate(S.r.fd)}% FD would have given ${rs(-diff)} more${emoji}`),
-      quipEl(Pulao.fdLine(diff >= 0, S.tone)),
+      quipEl(Desi.fdLine(diff >= 0, S.tone)),
       h("div", { class: "muted" }, `Your ${rs(inv)} → ${rs(cur)}` + (cagr != null ? ` • ${Fmt.pct1(cagr)} a year` : "")),
       h("div", { class: "muted" }, `In today's money (after ${Fmt.rate(S.r.inflation)}% inflation): ${rs(real)} (${sMoney(real - inv)} real gain)`),
       benchTable(inv, S.held, cur, false)));
@@ -183,7 +183,7 @@
     const net = isProfit && gain > 0 ? Costs.inHand(gain, sell, taxKind()) : gain;
     const ideas = [];
     const idea = (e, v, t, c = "") => ideas.push(h("div", { class: "idea" }, h("span", { class: "em" }, e), h("div", {}, h("div", { class: "iv " + c }, v), h("div", { class: "muted" }, t))));
-    const q = Pulao.quip(gain, d.cost > 0 ? (gain / d.cost) * 100 : 0, S.tone);
+    const q = Desi.quip(gain, d.cost > 0 ? (gain / d.cost) * 100 : 0, S.tone);
     if (net <= 0) idea("—", "₹0", "Nothing to spend yet. Try Dream profit or a bigger Move %.");
     else {
       if (q) idea(S.tone === "MASALA" ? "🤭" : "💬", q, S.tone === "MASALA" ? "says the daydream" : "a thought", "saffron");
@@ -192,7 +192,7 @@
       idea("🛋️", net / m < 12 ? (net / m).toFixed(1) + " months" : Dreams.years(net / m / 12), `of your ₹${money(m)} / month expenses covered`);
       idea("🌴", rs((net * 0.04) / 12) + " / month", "for life with the 4% rule — spend 4% a year, let the rest grow");
       idea("📈", rs(Dreams.compound(net, S.cagr, S.years)), `if left to compound at ${S.cagr}% for ${S.years} years`);
-      if (S.tone !== "SERIOUS") for (const it of [...Pulao.ITEMS].reverse()) { const n = Math.floor(net / it.price); if (n >= 1) idea(it.emoji, Fmt.amount(n), n === 1 ? it.one : it.many); }
+      if (S.tone !== "SERIOUS") for (const it of [...Desi.ITEMS].reverse()) { const n = Math.floor(net / it.price); if (n >= 1) idea(it.emoji, Fmt.amount(n), n === 1 ? it.one : it.many); }
     }
     return [h("div", { class: "seg" }, srcs.map(([k, l]) => h("button", { class: S.spendSrc === k ? "on" : "", onclick: () => { S.spendSrc = k; render(); } }, l))),
       S.spendSrc === "DREAM" ? h("div", { class: "muted" }, `Dream profit uses your Move % pick: ${Fmt.pct(S.pct)}`) : null,
@@ -263,7 +263,7 @@
   render = function (rebuild = true) { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => _render(rebuild)); };
 
   // Feature cards deep-link into the playground: <a data-try="GOAL">
-  window.KhayaliPlay = {
+  window.WhatIfPlay = {
     go(tab, kind) {
       if (kind) S.kind = kind;
       if (tab === "REGRET" && S.kind === "PORTFOLIO") S.kind = "HOLDING";
@@ -273,7 +273,7 @@
   };
   document.addEventListener("click", (e) => {
     const a = e.target.closest("[data-try]");
-    if (a) { e.preventDefault(); window.KhayaliPlay.go(a.dataset.try, a.dataset.kind); }
+    if (a) { e.preventDefault(); window.WhatIfPlay.go(a.dataset.try, a.dataset.kind); }
   });
   document.addEventListener("DOMContentLoaded", () => { if ($("#play-sheet")) _render(true); });
 })();

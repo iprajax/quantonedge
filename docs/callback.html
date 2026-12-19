@@ -25,7 +25,7 @@
       var pass = new URLSearchParams();
       ["code", "state", "error", "error_description"].forEach(function (k) { if (q.get(k)) pass.set(k, q.get(k)); });
       var intent = "intent://kite/callback?" + pass.toString() +
-        "#Intent;scheme=khayalipulao;package=com.khayali.pulao;end";
+        "#Intent;scheme=quantonedge;package=com.quantonedge.app;end";
       document.getElementById("open").href = intent;
       if (q.get("error")) {
         document.getElementById("t").textContent = "Kite login didn't finish";

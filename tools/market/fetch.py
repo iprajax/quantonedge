@@ -3,7 +3,7 @@
 Download NSE's public daily bhavcopy (every listed stock's daily prices) into YOUR OWN local cache.
 This project never redistributes the data: each user runs this (or the app) to fetch their own copy.
 
-  python3 tools/market/fetch.py --from 2006-01-01 --to today --dir ~/.khayali/bhav [--workers 4]
+  python3 tools/market/fetch.py --from 2006-01-01 --to today --dir ~/.quantonedge/bhav [--workers 4]
 
 Resumable: files already on disk are skipped; days with no file (weekends, holidays) are remembered
 in .missing so they aren't asked for again. Polite: a few parallel requests, retries with back-off.
@@ -41,7 +41,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="start", default="2000-01-03")
     ap.add_argument("--to", dest="end", default="today")
-    ap.add_argument("--dir", default=os.path.expanduser("~/.khayali/bhav"))
+    ap.add_argument("--dir", default=os.path.expanduser("~/.quantonedge/bhav"))
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     start = dt.date.fromisoformat(a.start); end = dt.date.today() if a.end == "today" else dt.date.fromisoformat(a.end)

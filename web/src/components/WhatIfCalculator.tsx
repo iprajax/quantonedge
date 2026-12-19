@@ -16,7 +16,7 @@ import {
   yearsToGoal,
   type QuipTone,
   type TaxKind,
-} from '../core/khayaliMath';
+} from '../core/whatIfMath';
 import { VizFrame } from './VizFrame';
 import { track } from '../core/telemetry';
 

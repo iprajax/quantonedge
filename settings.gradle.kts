@@ -9,5 +9,5 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") { content { includeGroup("com.github.k2-fsa.sherpa-onnx") } }
     }
 }
-rootProject.name = "khayali-pulao"
+rootProject.name = "quantonedge"
 include(":app")

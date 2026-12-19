@@ -34,7 +34,7 @@ import {
   quipFor,
   sanitizeWebQuery,
   yearsToGoal,
-} from '../core/khayaliMath';
+} from '../core/whatIfMath';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from '../core/playbook';
 import { loadKnowledgeBank, searchKnowledgeScreens } from '../core/knowledgeBank';
 import { ALGO_BY_ID, ALGO_FAMILY_MAP, ALGO_LIBRARY } from '../core/algoLibrary';

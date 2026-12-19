@@ -39,15 +39,15 @@
         { id: "tax", label: "Tax", col: 3, color: "red" }, { id: "profit", label: "Net profit", col: 3, color: "green" }],
         links: [{ from: "sales", to: "income", value: 4072 }, { from: "other", to: "income", value: 170 }, { from: "income", to: "staff", value: 1910 }, { from: "income", to: "oth", value: 1242 },
           { from: "income", to: "pbt", value: 1090 }, { from: "pbt", to: "tax", value: 301 }, { from: "pbt", to: "profit", value: 789 }] }],
-      treemap: ["PULAO 30 · HEATMAP · 30 STOCKS", "19 up · 11 down", "Tile size: traded value · colour: today's change · ★ your holding", 300, { items: (function () {
-        var n = ["INFRA","CHAICO","BALLIA","JHUMRI","PULAO","THALI","KADHAI","TADKA","MASALA","BIRYANI","ROTI","DAL","SABZI","LASSI","CHAI","SAMOSA","JALEBI","PARATHA","IDLI","DOSA","VADA","UPMA","POHA","KHEER","HALWA","LADDU","BARFI","PEDA","RABRI","KULFI"], out = [], seed = 11;
+      treemap: ["POHA 30 · HEATMAP · 30 STOCKS", "19 up · 11 down", "Tile size: traded value · colour: today's change · ★ your holding", 300, { items: (function () {
+        var n = ["INFRA","CHAICO","BALLIA","JHUMRI","POHA","THALI","KADHAI","TADKA","MASALA","BIRYANI","ROTI","DAL","SABZI","LASSI","CHAI","SAMOSA","JALEBI","PARATHA","IDLI","DOSA","VADA","UPMA","POHA","KHEER","HALWA","LADDU","BARFI","PEDA","RABRI","KULFI"], out = [], seed = 11;
         function r() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
         n.forEach(function (x) { out.push({ label: x, value: (2 + r() * 88) * 1e8, change: (r() - 0.4) * 8, price: Math.round(100 + r() * 3900), mine: x === "INFRA" }); }); return out; })() }],
       agenda: ["MARKET CALENDAR · NEXT 7 DAYS", "48 events", "Results, dividends, splits, bonus, AGMs, IPOs and holidays, by day · fictional counts", 210, { from: "2026-11-17", to: "2026-11-24", today: "2026-11-17", events: (function () {
         var plan = { "2026-11-17": { Dividend: 6, Results: 1, "Board meeting": 2 }, "2026-11-18": { Dividend: 6, Results: 3, "Board meeting": 3, Buyback: 2, "IPO opens": 1 }, "2026-11-19": { Results: 2, Dividend: 4, "IPO opens": 1, Bonus: 1 },
           "2026-11-20": { Dividend: 3, "IPO closes": 1, "Stock split": 1 }, "2026-11-21": { Dividend: 2, "AGM / EGM": 1 }, "2026-11-23": { Dividend: 2, "IPO closes": 1, "Rights issue": 1 }, "2026-11-24": { "Market holiday": 1 } }, out = [];
         Object.keys(plan).forEach(function (d) { Object.keys(plan[d]).forEach(function (k) { for (var i = 0; i < plan[d][k]; i++) out.push({ date: d, kind: k }); }); }); return out; })() }],
-      gmp: ["PULAO FOODS · MAIN BOARD IPO · GREY MARKET", "₹13  +4.8%", "Unofficial premium by date — it fell from ₹40 · fictional issue", 210, { yLabel: "GMP (₹ a share)", points: [
+      gmp: ["POHA FOODS · MAIN BOARD IPO · GREY MARKET", "₹13  +4.8%", "Unofficial premium by date — it fell from ₹40 · fictional issue", 210, { yLabel: "GMP (₹ a share)", points: [
         { t: "2026-11-11", c: 40 }, { t: "2026-11-12", c: 36 }, { t: "2026-11-13", c: 31 }, { t: "2026-11-14", c: 27 }, { t: "2026-11-15", c: 15 }, { t: "2026-11-16", c: 13 }, { t: "2026-11-17", c: 13 }] }],
       holdings: ["YOUR KITE HOLDINGS · 4", "₹5,88,320", "+₹68,320 (+13.1%) on ₹5,20,000", 330, { holdings: [
         { symbol: "INFRA", current: 362500, pnl: 62500, pnl_percent: 20.8 }, { symbol: "BALLIA", current: 120000, pnl: 20000, pnl_percent: 20 },
@@ -108,12 +108,12 @@
       balance: ["Withdrawal plan (SWP)", "/swp 50 lakh 30000 8%", 210, { x: "year", unit: "inr", xLabel: "Years from start", yLabel: "Balance (₹)", marker: { value: 5000000, label: "Starting corpus" },
         series: [{ name: "Balance", color: "green", points: (function () { var out = [], b = 5e6; for (var y = 0; y <= 25; y++) { out.push([y, Math.round(b)]); for (var m = 0; m < 12; m++) b = b * (1 + 0.08 / 12) - 30000; } return out; })() }] }],
       groupbars: ["Quarterly results trend", "/flow INFRA", 200, { unit: "₹ Cr", series: ["Income", "Net profit"], items: [["Q2 FY26", 3917, 776], ["Q3 FY26", 4027, 736], ["Q4 FY26", 3970, 798], ["Q1 FY27", 4083, 725], ["Q2 FY27", 4242, 789]].map(function (r) { return { label: r[0], values: [r[1], r[2]] }; }) }],
-      listing: ["IPO: implied listing", "/gmp PULAO", 130, { issue: 272, expected: 285, low: 285, high: 312 }],
-      ipo: ["IPO bid windows", "/ipo", 160, { today: "2026-11-17", ipos: [{ name: "Pulao Foods Limited", opens: "2026-11-18", closes: "2026-11-20", status: "Forthcoming" }, { name: "Thali Rentals Limited", opens: "2026-11-19", closes: "2026-11-23", status: "Forthcoming" }, { name: "Kadhai Coal Limited", opens: "2026-11-13", closes: "2026-11-17", status: "Open" }] }],
-      percentbars: ["Grey-market premium", "/gmp", 140, { label: "Premium over issue price (%)", items: [{ label: "Thali Rentals", value: 10.2 }, { label: "Pulao Foods", value: 4.8 }, { label: "Kadhai Coal", value: 2.6 }, { label: "Masala Tech", value: -1.5 }] }],
+      listing: ["IPO: implied listing", "/gmp POHA", 130, { issue: 272, expected: 285, low: 285, high: 312 }],
+      ipo: ["IPO bid windows", "/ipo", 160, { today: "2026-11-17", ipos: [{ name: "Poha Foods Limited", opens: "2026-11-18", closes: "2026-11-20", status: "Forthcoming" }, { name: "Thali Rentals Limited", opens: "2026-11-19", closes: "2026-11-23", status: "Forthcoming" }, { name: "Kadhai Coal Limited", opens: "2026-11-13", closes: "2026-11-17", status: "Open" }] }],
+      percentbars: ["Grey-market premium", "/gmp", 140, { label: "Premium over issue price (%)", items: [{ label: "Thali Rentals", value: 10.2 }, { label: "Poha Foods", value: 4.8 }, { label: "Kadhai Coal", value: 2.6 }, { label: "Masala Tech", value: -1.5 }] }],
     };
     // Which feature each of the gallery's original charts belongs to, and its command.
-    var CMD = { sankey: "/flow INFRA", treemap: "/heatmap", agenda: "/calendar", gmp: "/gmp PULAO", holdings: "/holdings", allocation: "/xray", history: "/chart INFRA 1y", candles: "/chart INFRA 1m",
+    var CMD = { sankey: "/flow INFRA", treemap: "/heatmap", agenda: "/calendar", gmp: "/gmp POHA", holdings: "/holdings", allocation: "/xray", history: "/chart INFRA 1y", candles: "/chart INFRA 1m",
       scenario: "/move -20", growth: "/grow 1 lakh 12% 10y", versus: "/fd 3", paths: "/goal 1 crore", waterfall: "/tax", calendar: "/events INFRA", margins: "/margins", orders: "/orders",
       mindmap: "/mindmap INFRA", stream: "/shareholding INFRA", radar: "/scorecard INFRA", butterfly: "/optionchain", sunburst: "/xray", matrix: "/seasonality INFRA", sparkgrid: "/global", stackarea: "/sip 10000 12% 15y" };
     var TITLE = { sankey: "Results money flow", treemap: "Index heatmap", agenda: "Market calendar", gmp: "IPO grey-market trend", holdings: "Your holdings", allocation: "Allocation",

@@ -68,7 +68,7 @@ import {
   regretCalc,
   sanitizeWebQuery,
   yearsToGoal,
-} from './khayaliMath';
+} from './whatIfMath';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './playbook';
 import { searchKnowledgeScreens, type KnowledgeBankData } from './knowledgeBank';
 import {
@@ -708,7 +708,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(count).toBe(50);
   });
 
-  it('Category 10 (100 scenarios): What-If / Tax / Khayali Math edge cases + Zero-INFY NSE/BSE Example Audit across UI', () => {
+  it('Category 10 (100 scenarios): What-If / Tax / What-If Math edge cases + Zero-INFY NSE/BSE Example Audit across UI', () => {
     let count = 0;
 
     // 40 projectMove & tax boundary permutations (including losses, LTCG ₹1.25L free cap, STCG 20%, Slab 30%)

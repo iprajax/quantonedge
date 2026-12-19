@@ -4,7 +4,7 @@
 #        fixture.sh nse '<api path?query>' <out-file>    NSE API (https://www.nseindia.in/api/<path>) with cookie warm-up; throttled across agents
 set -uo pipefail
 # the throttle lock and NSE cookie jar; shared by every copy of the repo that records fixtures at the same time
-KP="${KP_ROOT:-${TMPDIR:-/tmp}/khayali-fixtures}"
+KP="${KP_ROOT:-${TMPDIR:-/tmp}/quantonedge-fixtures}"
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
 mode="$1"; target="$2"; out="$3"; mkdir -p "$(dirname "$out")"
 if [ "$mode" = "nse" ]; then

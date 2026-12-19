@@ -39,7 +39,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Kite OAuth return: the HTTPS callback page opens khayalipulao://kite/callback -->
+        <!-- Kite OAuth return: the HTTPS callback page opens quantonedge://kite/callback -->
         <activity
             android:name=".ai.KiteCallbackActivity"
             android:exported="true"
@@ -49,7 +49,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="khayalipulao" android:host="kite" android:path="/callback" />
+                <data android:scheme="quantonedge" android:host="kite" android:path="/callback" />
             </intent-filter>
         </activity>
 
@@ -90,7 +90,7 @@
         <!-- Serves only the share image from cache/share, read-only, via a one-time URI grant. -->
         <provider
             android:name=".ai.ShareProvider"
-            android:authorities="com.khayali.pulao.share"
+            android:authorities="com.quantonedge.app.share"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

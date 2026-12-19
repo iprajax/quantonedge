@@ -35,7 +35,7 @@ PRIVACY — YOUR PORTFOLIO NEVER LEAVES YOUR PHONE
 • The microphone is used only for live voice, recognised on the phone.
 • It never places, changes or cancels orders, and never says buy or sell.
 • No analytics, no ads, no trackers. Nothing is collected or shared.
-• Open source: github.com/iprajax/khayali-pulao
+• Open source: github.com/iprajax/quantonedge
 
 DISCLAIMER
 Educational only — not investment, tax or financial advice. QuantOnEdge is not a SEBI-registered adviser. Backtests and projections are hypothetical. Not affiliated with, endorsed by or sponsored by Zerodha. "Zerodha" and "Kite" are trademarks of their respective owner, used only to describe compatibility.
@@ -47,14 +47,14 @@ Educational only — not investment, tax or financial advice. QuantOnEdge is not
 
 ## Contact details
 - **Email:** *(your developer email — required)*
-- **Website:** https://iprajax.github.io/khayali-pulao/
-- **Privacy policy URL:** https://github.com/iprajax/khayali-pulao/blob/main/PRIVACY.md
+- **Website:** https://iprajax.github.io/quantonedge/
+- **Privacy policy URL:** https://github.com/iprajax/quantonedge/blob/main/PRIVACY.md
 
 ## Graphics (in `playstore/`)
 | Asset | File | Play requirement |
 |---|---|---|
 | App icon | `graphics/icon-512.png` | 512×512 PNG |
-| Feature graphic | `graphics/feature-1024x500.png` | 1024×500 |
-| Phone screenshots (8) | `screenshots/01-move.png` … `08-settings.png` | 2–8, 9:16, 1080×1920 |
+| Feature graphic | not made yet | 1024×500 |
+| Phone screenshots | not taken yet | 2–8, 9:16, 1080×1920 |
 
 Screenshots must use fictional data (the What-If calculator's demo portfolio or public stocks) — never a real account.

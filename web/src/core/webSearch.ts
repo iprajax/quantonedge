@@ -17,7 +17,7 @@
  */
 import { govFacts, type GovSeries } from './govSeries';
 import type { CardPayload } from '../types';
-import { sanitizeWebQuery } from './khayaliMath';
+import { sanitizeWebQuery } from './whatIfMath';
 import { GENERIC, MOVE_STEMS, salientTerms, salientWords, stemSet, stemWord, wordsOf, type WebIntentKind } from './webIntent';
 
 import { impactRichness, namesSectorRisk, readImpact, sectorSearchWord, STANCE_LABEL, STANCE_TONE, type ImpactRead } from './eventImpact';

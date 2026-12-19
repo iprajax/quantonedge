@@ -3,12 +3,12 @@ plugins {
 }
 
 android {
-    namespace = "com.khayali.pulao"
+    namespace = "com.quantonedge.app"
     compileSdk = 36
 
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        applicationId = "com.khayali.pulao"
+        applicationId = "com.quantonedge.app"
         minSdk = 28
         targetSdk = 36
         versionCode = 18

@@ -2,10 +2,7 @@
 
 ## 0.13.0
 
-The app is now **QuantOnEdge**.
-
-- **New name and icon** everywhere you see them: the launcher, the chat, the side drawer, the What-If calculator, shared answers, download notifications and the voice.
-- **Nothing to redo.** The app updates in place: your settings, downloaded model, market history, watch list and Kite connection are kept. Under the hood the package is still `com.khayali.pulao`.
+- **New icon and a new package name**, `com.quantonedge.app`. Because the package name changed, this installs as a new app: it does not update an earlier install, and settings, the downloaded model, market history and the Kite connection are set up again.
 - **Also in your browser**, with nothing to install: [prajax.com/quantonedge](https://prajax.com/quantonedge/).
 
 ## 0.12.0
@@ -187,7 +184,7 @@ Built from a survey of 19 finance apps and AI agents (Perplexity Finance, Robinh
 
 ## 0.6.0
 
-- **Ask Khayali Pulao** — on-device AI chat (Gemma 4 E2B via LiteRT-LM) with tool calling over every calculator, settings and screens; Gemini-style motion; in the app and in the bubble sheet ("✨").
+- **Ask QuantOnEdge** — on-device AI chat (Gemma 4 E2B via LiteRT-LM) with tool calling over every calculator, settings and screens; Gemini-style motion; in the app and in the bubble sheet ("✨").
 - One-time model download from Hugging Face: resumable, Wi-Fi option, ETA/speed, SHA-256 verified; delete anytime.
 - Visual result cards (growth curve, FD bars, goal ring, tax stack, holdings) built from tool output; number guard removes any ₹ figure the model didn't get from a tool.
 - Understands "10 lakh / 1.5 crore / 50k".
@@ -210,6 +207,6 @@ Built from a survey of 19 finance apps and AI agents (Perplexity Finance, Robinh
 - **vs FD** — your real CAGR and real (inflation-adjusted) gain vs savings, FD, PPF, gold, Nifty and inflation; all rates editable.
 - **Spend it** — in-hand after LTCG (₹1.25L exemption) / STCG, STT & DP charges; FD income, months of expenses, 4% rule.
 - **Goal**, **Years** (compounding), **Regret** ("agar tab liya hota").
-- Pulao maths in desi units + your own dream unit. Tone: Serious / Light / Masala.
+- Desi maths in desi units + your own dream unit. Tone: Serious / Light / Masala.
 - Demo mode with fictional data.
 - On-device only: zero permissions, no backup, guarded by tests and CI.

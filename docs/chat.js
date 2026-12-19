@@ -159,7 +159,7 @@
   // ---------------------------------------------------------------- scenes
   function greet() {
     body.innerHTML = ""; setPills([]); sheet.classList.remove("on"); wheel.classList.remove("on"); phone.querySelector(".cd-live").classList.remove("on"); hideFinger();
-    var g = el("div", "cd-greet", '<div class="cd-logo">🍲</div><div class="cd-hi">What shall we cook today?</div><div class="cd-sub2">Ask anything — or start with a task</div>');
+    var g = el("div", "cd-greet", '<div class="cd-logo"><img src="media/quantonedge.svg" alt="" width="44" height="44"></div><div class="cd-hi">What shall we look at today?</div><div class="cd-sub2">Ask anything — or start with a task</div>');
     var tasks = [["🧭", "Plan my day — what should I do today?"], ["📰", "What's happening with INFRA — trend, news and results"], ["💼", "Review my portfolio — trend, concentration, risk"],
       ["🎯", "Find a strategy that's working right now"], ["📅", "What's coming up this week — results, dividends, IPOs"], ["🔎", "Find quality companies with low debt"]];
     tasks.forEach(function (t) { g.appendChild(el("div", "cd-task", "<span>" + t[0] + "</span>" + t[1])); });

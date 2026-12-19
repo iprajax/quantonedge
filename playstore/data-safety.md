@@ -16,7 +16,7 @@ Why "No" (0.7 and earlier): on-screen values are processed only in memory on the
 ## Other App content declarations
 | Section | Answer |
 |---|---|
-| Privacy policy | https://github.com/iprajax/khayali-pulao/blob/main/PRIVACY.md |
+| Privacy policy | https://github.com/iprajax/quantonedge/blob/main/PRIVACY.md |
 | Ads | **No ads** |
 | App access | **All functionality available without special access.** Note for reviewers: "Every command works without an account. Open the side drawer → *What-If calculator* for the portfolio maths on fictional data; Kite is optional and read-only." |
 | Content rating | Complete the IARC questionnaire → no violence/sex/gambling/UGC → expected **Everyone / 3+** |

@@ -8,7 +8,7 @@ Requirements: JDK 17, the Android SDK (platform 36) and Node 18+. Point `local.p
 
 ```bash
 ./gradlew testDebugUnitTest lintDebug   # every unit test + lint (what CI runs)
-node docs/khayali.test.mjs              # the website's calculator matches the app's maths
+node docs/whatif.test.mjs              # the website's calculator matches the app's maths
 ./gradlew assembleDebug                 # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -16,8 +16,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 A debug build also takes test requests from adb (release builds ignore them):
 
 ```bash
-adb shell am start -n com.khayali.pulao/.MainActivity --es prompt "/epstrend INFY"   # run one command
-adb shell am start -n com.khayali.pulao/.MainActivity --es audit all                # every visual, live → files/artifact_audit.json
+adb shell am start -n com.quantonedge.app/.MainActivity --es prompt "/epstrend INFY"   # run one command
+adb shell am start -n com.quantonedge.app/.MainActivity --es audit all                # every visual, live → files/artifact_audit.json
 ```
 
 ## Ground rules (CI enforces each one)
@@ -67,7 +67,7 @@ adb shell am start -n com.khayali.pulao/.MainActivity --es audit all            
 
 | Path | What |
 |---|---|
-| `app/src/main/kotlin/com/khayali/pulao/MainActivity.kt` | The app's one screen: chat, drawer, launch requests |
+| `app/src/main/kotlin/com/quantonedge/app/MainActivity.kt` | The app's one screen: chat, drawer, launch requests |
 | `…/ai/` | Chat, planner, model, voice, cards, networking (`WebClient.kt`, `KiteMcpClient.kt`) |
 | `…/ai/term/` | The terminal: `Feature`, `Card`, `Terminal` (registry, hosts, see-also), core commands |
 | `…/ai/term/packs/` | Data packs, one topic each; `PackRegistry.kt` is generated |

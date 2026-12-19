@@ -1,6 +1,6 @@
 # Architecture
 
-QuantOnEdge for Android (package `com.khayali.pulao`, its earlier name) is one Android app with no server. The browser app is described in [web/README.md](web/README.md). Everything below runs on the phone. The UI is built from plain
+QuantOnEdge for Android (package `com.quantonedge.app`) is one Android app with no server. The browser app is described in [web/README.md](web/README.md). Everything below runs on the phone. The UI is built from plain
 Android Views in code (no XML layouts, no Compose); the only web content is the offline D3 chart page.
 
 ```
@@ -79,7 +79,7 @@ Android Views in code (no XML layouts, no Compose); the only web content is the 
   (`scripts/kp/fixture.sh`, saved under `app/src/test/resources/packs/<unit>/`) and `PackTesting.assertVisuals`
   fails unless each declared visual is in the card with data in it.
 - **On the phone.** A debug build runs the whole catalogue live with
-  `adb shell am start -n com.khayali.pulao/.MainActivity --es audit all` and writes `files/artifact_audit.json`.
+  `adb shell am start -n com.quantonedge.app/.MainActivity --es audit all` and writes `files/artifact_audit.json`.
 - **Charts by eye.** `scripts/kp/viz-shot.py` draws every chart in a set of cards in headless Chrome at the phone's width.
 - **Docs.** The README's command list is generated from the code (`DocsInSyncTest`).
 

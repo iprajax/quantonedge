@@ -39,7 +39,7 @@ import {
   inHandAfterTax,
   projectMove,
   sanitizeWebQuery,
-} from '../core/khayaliMath';
+} from '../core/whatIfMath';
 import { VizFrame } from './VizFrame';
 import { HexVizHero } from './HexVizHero';
 import { NativeBlocks } from './NativeBlocks';

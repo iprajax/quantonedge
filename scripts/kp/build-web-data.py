@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Zero-backend static public market feed builder for Khayali Pulao Web (https://prajax.com/khayali-pulao/).
+Zero-backend static public market feed builder for QuantOnEdge Web (https://prajax.com/quantonedge/).
 Fetches public, no-login Indian market feeds (NSE Archives CSV/RSS, BSE Notices, SEBI, AMFI NAVs,
 NiftyIndices, World Bank India GDP/CPI, 5 Indian business RSS wires) and writes a single compact
 static JSON bundle (`web/public/data/live_feeds.json`) with clean fallback to the repo's verified

@@ -389,7 +389,7 @@ export type LlmStatus =
   | { state: 'ready'; preset: ModelPresetId; cached: boolean; device: 'webgpu' | 'wasm' }
   | { state: 'error'; preset?: ModelPresetId; message: string };
 
-const LITERT_CACHE_NAME = 'khayali-pulao-litert-models-v1';
+const LITERT_CACHE_NAME = 'quantonedge-litert-models-v1';
 const TFJS_CACHE_NAME = 'transformers-cache';
 const LS_DEFAULT_MODEL = 'kp_web_v1_default_model';
 const LS_AUTO_REUSE = 'kp_web_v1_auto_reuse_model';
@@ -536,6 +536,10 @@ export async function getCachedModelMap(): Promise<Partial<Record<ModelPresetId,
   }
   if (typeof caches === 'undefined') return out;
   try {
+    // A model cache left by an earlier cache name can never be read again; free the disk space it holds.
+    for (const name of await caches.keys()) {
+      if (name !== LITERT_CACHE_NAME && name.endsWith('-litert-models-v1')) await caches.delete(name);
+    }
     const litertCache = await caches.open(LITERT_CACHE_NAME);
     for (const p of MODEL_PRESET_LIST) {
       if (p.runtime === 'litert' && p.url) {

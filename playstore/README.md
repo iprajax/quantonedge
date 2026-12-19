@@ -10,14 +10,14 @@ Everything Play asks for is in this folder. Steps marked **you** need your Googl
 
 ## 1. Create an upload key (once, keep it safe, never commit it)
 ```bash
-keytool -genkeypair -v -keystore ~/keys/khayali-upload.jks -alias upload \
+keytool -genkeypair -v -keystore ~/keys/quantonedge-upload.jks -alias upload \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 Back it up somewhere safe (password manager). Play App Signing holds the real app-signing key; this is only the upload key.
 
 ## 2. Build the signed App Bundle (.aab)
 ```bash
-export KP_KEYSTORE=~/keys/khayali-upload.jks KP_KEY_ALIAS=upload
+export KP_KEYSTORE=~/keys/quantonedge-upload.jks KP_KEY_ALIAS=upload
 read -s KP_KEYSTORE_PASSWORD; export KP_KEYSTORE_PASSWORD; export KP_KEY_PASSWORD=$KP_KEYSTORE_PASSWORD
 ./gradlew clean bundleRelease
 # → app/build/outputs/bundle/release/app-release.aab
@@ -25,7 +25,7 @@ read -s KP_KEYSTORE_PASSWORD; export KP_KEYSTORE_PASSWORD; export KP_KEY_PASSWOR
 
 ## 3. Play Console
 1. **Create app** → name `QuantOnEdge: Market AI`, App, Free, accept declarations.
-2. **Store listing** → paste from [`listing.md`](listing.md); upload `graphics/` and `screenshots/`.
+2. **Store listing** → paste from [`listing.md`](listing.md); upload the icon from `graphics/`, plus a feature graphic and phone screenshots (not made yet).
 3. **App content** → answers in [`data-safety.md`](data-safety.md); declare the microphone use (live voice, recognised on the device).
 4. **Testing → Closed testing** → upload the `.aab`, add 12+ testers (Google Group or emails), roll out, keep it running 14 days.
 5. **Apply for production** → answer the questions → upload to Production → Review.

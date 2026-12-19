@@ -6,8 +6,8 @@
 Strategy research on YOUR OWN copy of NSE daily data, searched by meaning with EmbeddingGemma 2.
 
   python3 tools/market/fetch.py --from 2016-01-01        # first: your own copy of the data
-  uv run tools/research/research.py build --bhav ~/.khayali/bhav --out ~/.khayali/research
-  uv run tools/research/research.py ask "breakout to a new high on very heavy volume" --out ~/.khayali/research
+  uv run tools/research/research.py build --bhav ~/.quantonedge/bhav --out ~/.quantonedge/research
+  uv run tools/research/research.py ask "breakout to a new high on very heavy volume" --out ~/.quantonedge/research
 
 build: turns every liquid stock's month-end situation into a plain sentence (trend, momentum,
        distance from high, volume, volatility), embeds the sentences with google/embeddinggemma-2
@@ -166,10 +166,10 @@ def export(a):
     print(f"exported {len(rows)} screens, {q.nbytes // 1024} KB of int8 vectors; neighbour recall@10 vs float32: {rec:.2f}")
 
 ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd", required=True)
-b = sub.add_parser("build"); b.add_argument("--bhav", default="~/.khayali/bhav"); b.add_argument("--out", default="~/.khayali/research")
+b = sub.add_parser("build"); b.add_argument("--bhav", default="~/.quantonedge/bhav"); b.add_argument("--out", default="~/.quantonedge/research")
 b.add_argument("--dim", type=int, default=256, choices=[128, 256, 512, 768]); b.add_argument("--device", default="mps")
-q = sub.add_parser("ask"); q.add_argument("question"); q.add_argument("--out", default="~/.khayali/research"); q.add_argument("-k", type=int, default=200); q.add_argument("--device", default="mps")
-kb = sub.add_parser("bank"); kb.add_argument("bank"); kb.add_argument("--out", default="~/.khayali/research"); kb.add_argument("--dim", type=int, default=256, choices=[128, 256, 512, 768]); kb.add_argument("--device", default="mps")
-fd = sub.add_parser("find"); fd.add_argument("question"); fd.add_argument("--out", default="~/.khayali/research"); fd.add_argument("-k", type=int, default=6); fd.add_argument("--device", default="mps")
-ex = sub.add_parser("export"); ex.add_argument("--out", default="~/.khayali/knowledge"); ex.add_argument("--app", default="docs/knowledge")
+q = sub.add_parser("ask"); q.add_argument("question"); q.add_argument("--out", default="~/.quantonedge/research"); q.add_argument("-k", type=int, default=200); q.add_argument("--device", default="mps")
+kb = sub.add_parser("bank"); kb.add_argument("bank"); kb.add_argument("--out", default="~/.quantonedge/research"); kb.add_argument("--dim", type=int, default=256, choices=[128, 256, 512, 768]); kb.add_argument("--device", default="mps")
+fd = sub.add_parser("find"); fd.add_argument("question"); fd.add_argument("--out", default="~/.quantonedge/research"); fd.add_argument("-k", type=int, default=6); fd.add_argument("--device", default="mps")
+ex = sub.add_parser("export"); ex.add_argument("--out", default="~/.quantonedge/knowledge"); ex.add_argument("--app", default="docs/knowledge")
 a = ap.parse_args(); {"build": build, "ask": ask, "bank": bank, "find": find, "export": export}[a.cmd](a)

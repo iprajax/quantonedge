@@ -1,4 +1,4 @@
-# Khayali Pulao has no reflection, no serialization and no network code.
+# QuantOnEdge has no reflection, no serialization and no network code.
 # Android keeps the AccessibilityService / Activities declared in the manifest automatically.
 
 # Strip debug logging from release builds (belt and braces: logs are already BuildConfig.DEBUG-guarded).

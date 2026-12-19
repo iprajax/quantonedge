@@ -13,7 +13,7 @@ import { REMOVED_PORTFOLIO_CMDS } from '../term/format';
 import { buildPlanWrapUpCard, planQuery } from '../term/planner';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { buildContextPills } from '../term/contextPills';
-import { describeDesiUnits, inHandAfterTax, projectMove, sanitizeWebQuery } from './khayaliMath';
+import { describeDesiUnits, inHandAfterTax, projectMove, sanitizeWebQuery } from './whatIfMath';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './playbook';
 import {
   DEFAULT_MODEL_PRESET,
@@ -253,9 +253,9 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
     expect(wrap.card?.blocks.some((b) => b.type === 'table')).toBe(true);
   });
 
-  it('429 / 429 Command Parity + Khayali Maths + Playbook 25 + Sanitizer', async () => {
+  it('429 / 429 Command Parity + What-If Maths + Playbook 25 + Sanitizer', async () => {
     const ctx = makeContext();
-    // Verify all 24 newly added Kite, Khayali What-If, Playbook, Events, Memory & Meta commands
+    // Verify all 24 newly added Kite, What-If, Playbook, Events, Memory & Meta commands
     const added = [
       '/setup',
       '/positions',
@@ -291,7 +291,7 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
     const panRefusal = await runTerminalCommand('/remember My PAN is ABCDE1234F', ctx);
     expect(panRefusal.card.error).toContain('Refused');
 
-    // Verify exact Khayali maths (LTCG 12.5% above ₹1.25L, Desi units, query sanitizer)
+    // Verify exact what-if maths (LTCG 12.5% above ₹1.25L, Desi units, query sanitizer)
     const proj = projectMove({ qty: 100, avgPrice: 1000, ltp: 1200, movePct: 25 });
     expect(proj.price).toBe(1500);
     expect(proj.profit).toBe(50000);

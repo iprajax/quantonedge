@@ -29,13 +29,13 @@ jobs:
         run: |
           python3 scripts/kp/gen-registry.py .
           python3 scripts/kp/gen-viz.py .
-          git diff --exit-code -- app/src/main/kotlin/com/khayali/pulao/ai/term/packs/PackRegistry.kt app/src/main/assets/viz/viz.html
+          git diff --exit-code -- app/src/main/kotlin/com/quantonedge/app/ai/term/packs/PackRegistry.kt app/src/main/assets/viz/viz.html
 
       - name: Unit tests (maths, parser, on-device-only guards)
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug
 
       - name: Website calculator matches the app's maths
-        run: node docs/khayali.test.mjs
+        run: node docs/whatif.test.mjs
 
       - name: Build debug + release APKs
         run: ./gradlew --no-daemon assembleDebug assembleRelease
@@ -49,5 +49,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: khayali-pulao-debug-apk
+          name: quantonedge-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
