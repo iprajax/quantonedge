@@ -62,6 +62,7 @@ const IST_OFFSET_MS = 330 * 60 * 1000; // UTC+05:30 (India has no DST)
 const CLOSE_HOUR_IST = 19; // 7:00 PM IST
 const LS_RUNS = 'kp_web_v1_refresh_runs';
 const LS_LIVE_META = 'kp_web_v1_live_meta';
+const LS_SYNC_STATUS = 'kp_web_v1_sync_status';
 
 export interface IstParts {
   year: number;
@@ -285,6 +286,56 @@ export function stampRefreshRun(taskId: string, ts: number = Date.now()): Record
     // ignore quota
   }
   return next;
+}
+
+/**
+ * One app-wide record of the last successful check for a newer snapshot. Every card reads this,
+ * so a check done from one card (or by the background loop) settles all of them.
+ */
+export interface SyncStatus {
+  checkedAt: number;
+  panelAsOf?: string;
+  stillBehind: boolean;
+}
+
+export const SYNC_SETTLED_MS = 15 * 60 * 1000;
+const syncListeners = new Set<() => void>();
+let syncStatusRaw: string | null | undefined;
+let syncStatusParsed: SyncStatus | null = null;
+
+export function readSyncStatus(): SyncStatus | null {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(LS_SYNC_STATUS);
+  } catch {
+    return syncStatusParsed;
+  }
+  if (raw !== syncStatusRaw) {
+    syncStatusRaw = raw;
+    try {
+      syncStatusParsed = raw ? (JSON.parse(raw) as SyncStatus) : null;
+    } catch {
+      syncStatusParsed = null;
+    }
+  }
+  return syncStatusParsed;
+}
+
+export function subscribeSyncStatus(fn: () => void): () => void {
+  syncListeners.add(fn);
+  return () => {
+    syncListeners.delete(fn);
+  };
+}
+
+function writeSyncStatus(st: SyncStatus): void {
+  try {
+    localStorage.setItem(LS_SYNC_STATUS, JSON.stringify(st));
+  } catch {
+    syncStatusRaw = undefined;
+    syncStatusParsed = st;
+  }
+  syncListeners.forEach((fn) => fn());
 }
 
 export interface LiveRefreshResult {
@@ -525,6 +576,7 @@ export async function runScheduledMarketRefresh(opts: {
   let liveNewsAdded = 0;
   let liveFilingsAdded = 0;
   const ranIds: string[] = [];
+  let reachedSnapshotHost = false;
 
   for (const task of dueTasks) {
     if (task.id === 'daily-prices' || task.id === 'monthly-rebuild' || task.id === 'yearly-roll') {
@@ -534,6 +586,7 @@ export async function runScheduledMarketRefresh(opts: {
         fetchJsonWithTimeout<MarketPanelData>(`./data/market_panel.json?v=${bust}`, fetchInit, 12000),
         fetchJsonWithTimeout<LiveFeedsData>(`./data/live_feeds.json?v=${bust}`, fetchInit, 12000),
       ]);
+      if (originPanel?.asOf) reachedSnapshotHost = true;
       if (originPanel?.asOf && (!freshPanel?.asOf || originPanel.asOf >= freshPanel.asOf)) {
         freshPanel = originPanel;
         panelSource = 'origin';
@@ -556,6 +609,7 @@ export async function runScheduledMarketRefresh(opts: {
             fetchJsonWithTimeout<LiveFeedsData>(`${base}/live_feeds.json?v=${bust}`, { mode: 'cors', cache: 'no-store' }, 9000),
           ]);
           let improved = false;
+          if (mPanel?.asOf) reachedSnapshotHost = true;
           if (mPanel?.asOf && (!freshPanel?.asOf || mPanel.asOf > freshPanel.asOf)) {
             freshPanel = mPanel;
             panelSource = 'github-mirror';
@@ -707,6 +761,7 @@ export async function runScheduledMarketRefresh(opts: {
   const panelAsOf = freshPanel?.asOf;
   const feedsDate = freshFeeds?.deliveryDate || freshFeeds?.generatedAt?.slice(0, 10);
   const stillBehindToday = Boolean(!panelAsOf || panelAsOf < stamp);
+  if (reachedSnapshotHost) writeSyncStatus({ checkedAt: nowMs, panelAsOf, stillBehind: stillBehindToday });
   const noteParts = [
     `Checked ${ranIds.length} IST task${ranIds.length === 1 ? '' : 's'} (${formatIstTimestamp(nowMs)} IST)`,
     panelAsOf ? `Panel ${panelAsOf}${stillBehindToday ? ` (waiting for ${stamp} — auto-retrying)` : ' ✓ Latest'}` : null,

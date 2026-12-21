@@ -17,8 +17,15 @@ import {
   Zap,
 } from 'lucide-react';
 import type { AnswerOrigin, AnswerProvenance } from '../types';
-import { describeDataFreshness, formatIstTimestamp } from '../core/marketRefresher';
 import {
+  SYNC_SETTLED_MS,
+  describeDataFreshness,
+  formatIstTimestamp,
+  readSyncStatus,
+  subscribeSyncStatus,
+} from '../core/marketRefresher';
+import {
+  formatCompactIst,
   parseIsoMs,
   resolveProvenanceState,
   viewFromProvenance,
@@ -100,6 +107,18 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
   };
 }
 
+/**
+ * App-wide sync verdict for a card: once any card (or the background loop) has checked for a newer
+ * snapshot, no other card asks for a sync again until that check is older than SYNC_SETTLED_MS.
+ */
+function useSettledSyncNote(dataDate: string): string | null {
+  const sync = React.useSyncExternalStore(subscribeSyncStatus, readSyncStatus, () => null);
+  if (!sync) return null;
+  if (sync.panelAsOf && sync.panelAsOf > dataDate) return `Newer data loaded (${sync.panelAsOf}) · re-run`;
+  if (Date.now() - sync.checkedAt > SYNC_SETTLED_MS) return null;
+  return `Checked ${formatCompactIst(sync.checkedAt)} · no newer close yet`;
+}
+
 function stateModeIcon(state: ProvenanceStateId): React.ReactNode {
   switch (state) {
     case 'ONLINE_LIVE':
@@ -129,13 +148,14 @@ export const TopRightFreshnessLabel: React.FC<{
 }> = ({ provenance: rawProv, onRefreshClick }) => {
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
+  const settledNote = useSettledSyncNote(provenance.dataDate);
   const title =
     `[${view.state}] ${view.modeDesc} | ` +
     `Data cutoff: ${provenance.dataDate} (${view.dataAgeText}) | ` +
     `${view.syncedLabel || 'No dataset'} | ${view.computeLabel}` +
-    (view.canSync ? ' — Tap to sync latest post-market data' : '');
+    (view.canSync ? (settledNote ? ` | ${settledNote}` : ' — Tap to sync latest post-market data') : '');
 
-  if (onRefreshClick && view.canSync) {
+  if (onRefreshClick && view.canSync && !settledNote) {
     return (
       <button type="button" className={`kp-fresh-pill ${view.cssFreshClass} tabular`} onClick={onRefreshClick} title={title}>
         <AlertTriangle size={10} />
@@ -171,6 +191,7 @@ export const OriginBadges: React.FC<{
 }> = ({ provenance: rawProv, onRefreshClick }) => {
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
+  const settledNote = useSettledSyncNote(provenance.dataDate);
   const showSubtleSync =
     Boolean(onRefreshClick) &&
     !view.canSync &&
@@ -189,13 +210,20 @@ export const OriginBadges: React.FC<{
         <span>Source: {view.shortSource}</span>
       </span>
 
-      {view.syncedLabel && (
+      {view.syncedLabel && !(view.canSync && settledNote) && (
         <span
           className="kp-prov-seg kp-prov-sync tabular"
           title={`Dataset synced from exchange archives at: ${provenance.syncedAtIst || provenance.dataDate}`}
         >
           <RefreshCw size={9.5} />
           <span>{view.syncedLabel}</span>
+        </span>
+      )}
+
+      {view.canSync && settledNote && (
+        <span className="kp-prov-seg kp-prov-sync tabular" title="One check covers every card. The app keeps checking in the background.">
+          <RefreshCw size={9.5} />
+          <span>{settledNote}</span>
         </span>
       )}
 
@@ -207,7 +235,7 @@ export const OriginBadges: React.FC<{
         <span>{view.computeLabel}</span>
       </span>
 
-      {onRefreshClick && view.canSync && (
+      {onRefreshClick && view.canSync && !settledNote && (
         <button
           type="button"
           className="kp-prov-sync-btn stale"
@@ -263,6 +291,7 @@ export const ExplainabilityPanel: React.FC<{
 }> = ({ provenance: rawProv, onRefreshClick }) => {
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
+  const settledNote = useSettledSyncNote(provenance.dataDate);
   const isOnline = view.connectivity === 'online';
 
   return (
@@ -276,12 +305,12 @@ export const ExplainabilityPanel: React.FC<{
         {onRefreshClick && view.connectivity === 'offline' && view.state !== 'OFFLINE_LLM_ONLY' && (
           <button
             type="button"
-            className={`kp-prov-sync-btn ${view.canSync ? 'stale' : 'subtle'}`}
+            className={`kp-prov-sync-btn ${view.canSync && !settledNote ? 'stale' : 'subtle'}`}
             style={{ marginLeft: 'auto' }}
             onClick={onRefreshClick}
           >
             <RefreshCw size={10} />
-            <span>{view.canSync ? 'Sync Now' : 'Check Sync'}</span>
+            <span>{view.canSync && !settledNote ? 'Sync Now' : 'Check Sync'}</span>
           </button>
         )}
       </div>
