@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type {
   CardPayload,
-  CatalogData,
   MarketPanelData,
   VisualSpec,
 } from '../types';
@@ -27,7 +26,8 @@ import { ALGO_COUNT } from '../core/algoCount';
 import { croreText, dayText, type LandingCore } from '../core/landingData';
 
 interface HexVizHeroProps {
-  catalog: CatalogData | null;
+  /** The catalogue's charts, once it has loaded. */
+  visuals?: VisualSpec[];
   core: LandingCore | null;
   /** Used for the index closes when the small landing file did not load. */
   panel: MarketPanelData | null;
@@ -50,9 +50,8 @@ export const FIRST_VISUALS: VisualSpec[] = (
     ['newhighs_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/newhighs', 'Near 52W High · 3-month vs 1-year return'],
     ['chart_history', 'TECHNICAL', 'Technical', 'history', '/chart BSE 1y', 'Price history line'],
     ['ta_overlay', 'TECHNICAL', 'Technical', 'overlay', '/ta BSE', 'Price with 20/50/200-day averages'],
-    ['rsi_oscillator', 'TECHNICAL', 'Technical', 'oscillator', '/rsi BSE', '14-day RSI with the 30 and 70 zones'],
+    ['macd_overlay', 'TECHNICAL', 'Technical', 'overlay', '/macd BSE', 'Price with its 12 and 26-day EMAs'],
     ['var_histogram', 'QUANT_RISK', 'Risk', 'histogram', '/var BSE', 'Daily return distribution with VaR tail'],
-    ['drawdown_underwater', 'QUANT_RISK', 'Risk', 'underwater', '/drawdown BSE', 'Underwater chart of falls from the peak'],
     ['montecarlo_fan', 'QUANT_RISK', 'Risk', 'fan', '/montecarlo 10 25000', 'Range of simulated wealth by year'],
     ['optionchain_butterfly', 'DERIVATIVES', 'Derivatives', 'butterfly', '/optionchain NIFTY', 'Open interest by strike, puts vs calls'],
     ['pcr_groupbars', 'DERIVATIVES', 'Derivatives', 'groupbars', '/pcr NIFTY', 'Call and put open interest by expiry'],
@@ -686,7 +685,7 @@ const HeroFacts: React.FC<{
   const source = core || panel;
   if (!source) {
     return (
-      <div className="kp-facts-wrap">
+      <div className={`kp-facts-wrap ${loadError ? '' : 'loading'}`}>
         {loadError ? (
           <div className="kp-facts-head">
             Prices could not load.
@@ -735,7 +734,6 @@ const HeroFacts: React.FC<{
 /** One visual, drawn by the command that makes it. */
 const VisualPreview: React.FC<{
   visual: VisualSpec;
-  total?: number;
   runCtx: RunContext | null;
   theme: 'dark' | 'light';
   loadError: string | null;
@@ -743,7 +741,7 @@ const VisualPreview: React.FC<{
   onClose: () => void;
   onLaunchTerminal: (cmd: string) => void;
   onTickerClick: HexVizHeroProps['onTickerClick'];
-}> = ({ visual, total, runCtx, theme, loadError, onRetry, onClose, onLaunchTerminal, onTickerClick }) => {
+}> = ({ visual, runCtx, theme, loadError, onRetry, onClose, onLaunchTerminal, onTickerClick }) => {
   const dialogRef = useDialog<HTMLDivElement>(onClose);
   const [card, setCard] = useState<CardPayload | null>(null);
 
@@ -771,7 +769,7 @@ const VisualPreview: React.FC<{
           <div>
             <div className="kp-kicker" style={{ marginBottom: 4 }}>
               <span className="kp-dot blue" />
-              {visual.num > 0 && total ? ` Chart #${visual.num} of ${total.toLocaleString('en-IN')} ·` : ''} {visual.familyShort} ·{' '}
+              {visual.num > 0 && ` #${visual.num} ·`} {visual.familyShort} ·{' '}
               {visual.renderer.replace('block:', '').toUpperCase()}
             </div>
             <div className="kp-modal-title" id="kp-hex-dialog-title">{visual.name}</div>
@@ -839,7 +837,7 @@ const VisualPreview: React.FC<{
 };
 
 export const HexVizHero: React.FC<HexVizHeroProps> = ({
-  catalog,
+  visuals,
   core,
   panel,
   loadError,
@@ -865,7 +863,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
   const [inspectVisual, setInspectVisual] = useState<VisualSpec | null>(null);
 
   const visualPool = useMemo(() => {
-    const source = visualsForTab(catalog?.visuals || FIRST_VISUALS, activeFamily);
+    const source = visualsForTab(visuals || FIRST_VISUALS, activeFamily);
 
     const rand = seededRand(1012 + shuffleSeed * 97 + activeFamily.length * 13);
     const shuffled = [...source];
@@ -896,7 +894,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
       round++;
     }
     return out;
-  }, [catalog, activeFamily, shuffleSeed]);
+  }, [visuals, activeFamily, shuffleSeed]);
 
   const openHexVisual = useCallback(
     (v: VisualSpec) => {
@@ -1385,8 +1383,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
 
       {inspectVisual && (
         <VisualPreview
-          visual={catalog?.visuals.find((v) => v.id === inspectVisual.id) || inspectVisual}
-          total={catalog?.visuals.length}
+          visual={{ ...(visuals?.find((v) => v.id === inspectVisual.id) || inspectVisual), command: inspectVisual.command }}
           runCtx={runCtx}
           theme={theme}
           loadError={loadError}

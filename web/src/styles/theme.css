@@ -393,6 +393,9 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   padding: 0 0 calc(64px + var(--kp-safe-bottom));
 }
 
+/* The small coloured figures on this page need more contrast on the pale background. */
+[data-theme='light'] .kp-landing { --kp-up: #086243; --kp-down: #b23636; --kp-warn: #4f6a0d; }
+
 .kp-hex-hero {
   position: relative;
   width: 100%;
@@ -570,6 +573,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 
 .kp-facts-wrap { width: 100%; padding-top: 12px; border-top: 1px solid var(--kp-hairline); }
+.kp-facts-wrap.loading { min-height: 181px; } /* the height of the filled grid, so the page does not jump */
 .kp-facts-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--kp-text-2); }
 .kp-facts {
   display: grid;
@@ -836,6 +840,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .kp-kv-row:last-child { border-bottom: none; }
 .kp-kv-row span { color: var(--kp-text-3); }
 .kp-kv-row strong { color: var(--kp-text); font-weight: 600; }
+.kp-landing .kp-kv-row strong { text-align: right; }
 
 /* Animated QuantOnEdge Brand Crest & Orbital Edge Halo */
 .kp-logo-orb {
@@ -994,6 +999,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .kp-bento { display: grid; grid-template-columns: 1fr; gap: 14px; }
 @media (min-width: 680px) { .kp-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1060px) { .kp-bento { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 899px) { .kp-bento.one-at-a-time { grid-template-columns: 1fr; } }
 
 .kp-desk-card {
   border-radius: var(--kp-radius-lg);
@@ -2213,8 +2219,7 @@ button.kp-fresh-pill:hover { filter: brightness(1.12); }
 [data-theme='light'] .kp-viz-box { background: rgba(235, 241, 238, 0.55); }
 .kp-viz-chromeless {
   flex-shrink: 0;
-  border-radius: 14px;
-  overflow: hidden;
+  overflow: hidden; /* no rounded corner: it would cut the first letter of the axis title */
   background: transparent;
 }
 .kp-viz-frame { width: 100%; border: none; display: block; background: transparent; }
@@ -2528,6 +2533,10 @@ button.kp-fresh-pill:hover { filter: brightness(1.12); }
   .kp-hex-ctas .kp-btn-primary,
   .kp-hex-ctas .kp-btn-ghost { padding: 9px 15px; font-size: 13px; }
   .kp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kp-facts-wrap.loading { min-height: 325px; }
+  .kp-facts.three { grid-template-columns: 1fr; }
+  .kp-facts.three .kp-fact { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; }
+  .kp-facts.three .kp-fact-v { grid-area: 1 / 2 / 3 / 3; font-size: 15px; }
   .kp-hex-canvas-wrap { height: 235px; }
   .kp-hex-dock-wrap { width: calc(100% - 24px); margin: 10px auto 12px; }
   .kp-container { padding: 0 12px; }

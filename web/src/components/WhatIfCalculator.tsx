@@ -401,7 +401,7 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({ panel, loadE
       <div ref={dialogRef} className="kp-modal wide" role="dialog" aria-modal="true" aria-labelledby="kp-whatif-title" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Flame size={17} className="tone-warn" />
+            <Flame size={17} className="tone-warn" style={{ flexShrink: 0 }} />
             <div>
               <div className="kp-modal-title" id="kp-whatif-title">QuantOnEdge · What-If &amp; Tax Calculator</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>

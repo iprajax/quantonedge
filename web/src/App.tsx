@@ -516,7 +516,12 @@ export const App: React.FC = () => {
   const loadCore = useCallback(() => {
     coreRef.current ??= fetch('./data/landing_core.json', { cache: 'no-cache' }) // it says which date's files to load
       .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+      .catch(() => null)
+      .then((core) => {
+        if (core) setLandingCore(core);
+        else coreRef.current = null; // the next try asks again
+        return core;
+      });
     return coreRef.current;
   }, []);
 
@@ -580,7 +585,6 @@ export const App: React.FC = () => {
         void ensureFullDatasets();
         return;
       }
-      setLandingCore(core);
       setPanel((prev) => prev || core);
       track('app_boot_ready', {
         ms: Math.round(performance.now() - bootStart),

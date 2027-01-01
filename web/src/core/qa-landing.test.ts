@@ -140,6 +140,14 @@ describe('landing page claims', () => {
     expect(textOf(landing({}))).toContain(`${MODEL_PRESET_LIST.length} AI Models`);
   });
 
+  it('has a share image of the size it declares', () => {
+    const png = fs.readFileSync(path.resolve(process.cwd(), 'public/og-quantonedge.png'));
+    const html = read('index.html');
+    for (const [key, at] of [['width', 16], ['height', 20]] as const) {
+      expect(html).toContain(`property="og:image:${key}" content="${png.readUInt32BE(at)}"`);
+    }
+  });
+
   it('does not wait for a font server and gives the browser bar one colour', () => {
     const html = read('index.html');
     expect(html).not.toMatch(/fonts\.(googleapis|gstatic)/);

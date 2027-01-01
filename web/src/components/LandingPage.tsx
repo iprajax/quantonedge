@@ -29,7 +29,7 @@ import type {
   VisualSpec,
 } from '../types';
 import { runTerminalCommand, type RunContext } from '../term/engineLoader';
-import { REMOVED_PORTFOLIO_CMDS, isNseBseShowcaseCommand, normalizeNseBseExample, pct } from '../term/format';
+import { isNseBseShowcaseCommand, normalizeNseBseExample, pct } from '../term/format';
 import type { LlmStatus } from '../ai/litertEngine';
 import {
   formatIndian,
@@ -315,12 +315,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const quickMove = lastClose && projectMove({ qty: quickQty, avgPrice: lastClose.c, ltp: lastClose.c, movePct: quickMovePct });
   const quickTax = quickMove && inHandAfterTax(quickMove.profit, quickMove.value, 'LTCG');
 
+  const visuals = useMemo(
+    () =>
+      catalog?.visuals
+        .filter((v) => v.family !== 'PORTFOLIO' && isNseBseShowcaseCommand(v.command))
+        .map((v) => ({ ...v, command: normalizeNseBseExample(v.command) })),
+    [catalog],
+  );
+
   const allMatchingVisuals = useMemo(() => {
-    if (!catalog) return [];
     const q = gallerySearch.trim().toLowerCase();
-    const list = catalog.visuals
-      .filter((v) => v.family !== 'PORTFOLIO' && !REMOVED_PORTFOLIO_CMDS.has(v.cmd.toLowerCase()))
-      .map((v) => ({ ...v, command: normalizeNseBseExample(v.command) }))
+    return (visuals || [])
       .filter((v) => selectedFamily === 'ALL' || v.family === selectedFamily)
       .filter(
         (v) =>
@@ -332,10 +337,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           v.command.toLowerCase().includes(q) ||
           String(v.num) === q.replace(/^#/, ''),
       );
-    if (q) return list;
-    // Present broad NSE & BSE visuals cleanly at the top when browsing unfiltered
-    return [...list].sort((a, b) => Number(isNseBseShowcaseCommand(b.command)) - Number(isNseBseShowcaseCommand(a.command)));
-  }, [catalog, selectedFamily, gallerySearch]);
+  }, [visuals, selectedFamily, gallerySearch]);
 
   const galleryVisuals = useMemo(
     () => allMatchingVisuals.slice(0, galleryLimit),
@@ -347,7 +349,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     if (!selectedVisual || !galleryVisuals.some((v) => v.id === selectedVisual.id)) {
       const preferred =
         selectedFamily === 'ALL' && !gallerySearch.trim()
-          ? galleryVisuals.find((v) => !/INFY/i.test(v.command) && v.d3) || galleryVisuals[0]
+          ? galleryVisuals.find((v) => v.d3) || galleryVisuals[0]
           : galleryVisuals[0];
       setSelectedVisual(preferred);
     }
@@ -376,7 +378,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const heroVizBlock = heroCard?.card?.blocks?.find((b) => b.type === 'viz');
   const activeHeroMode = HERO_MODES.find((m) => m.id === heroMode) || HERO_MODES[0];
 
-  const chartCount = catalog?.visuals.length ?? core?.counts?.visuals;
+  const chartCount = visuals?.length ?? core?.counts?.visuals;
   const commandCount = catalog?.commands.length ?? core?.counts?.commands;
   const scanStocks = core?.counts?.scanStocks;
   const facts = core?.facts;
@@ -397,7 +399,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       { l: `${activeStock} close`, v: lastClose ? `₹${formatIndian(lastClose.c, 2)}` : '—' },
       { l: 'Nifty 50', v: nifty ? nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : '—' },
       {
-        l: price ? `${priceWindow} return, from ${dayText(price.points[0].t)}` : `${priceWindow} return`,
+        l: price ? `Since ${dayText(price.points[0].t)}` : `${priceWindow} return`,
         v: price ? pct(price.returnPct) : '—',
         tone: price ? (price.returnPct < 0 ? 'tone-down' : 'tone-up') : '',
       },
@@ -430,7 +432,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   return (
     <div className="kp-landing">
       <HexVizHero
-        catalog={catalog}
+        visuals={visuals}
         core={core}
         panel={panel}
         loadError={loadError}
@@ -536,7 +538,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             ))}
           </div>
 
-          <div className="kp-bento">
+          <div className="kp-bento one-at-a-time">
             <article className={`kp-desk-card kp-glass ${activePocIdx !== 0 ? 'kp-mob-hidden' : ''}`}>
               <div className="kp-desk-icon blue">
                 <Briefcase size={18} />
@@ -547,7 +549,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {ipoShown.map((b) => (
                     <div key={b.symbol} className="kp-kv-row">
                       <span>{b.name.replace(/\s+(Limited|Ltd\.?)$/i, '')}</span>
-                      <strong>{b.demand!.total}× bid</strong>
+                      <strong>{b.demand!.total}×</strong>
                     </div>
                   ))}
                   {ipoMain && (
@@ -563,7 +565,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </div>
                   )}
                   <div style={{ fontSize: 11, color: 'var(--kp-text-3)' }}>
-                    {ipoShown.length > 0 && `${ipoNow.open.length ? 'Bids so far' : 'Bidding closed, waiting to list'}. `}
+                    {ipoShown.length > 0 && `× is times subscribed${ipoNow.open.length ? ' so far' : '; bidding has closed'}. `}
                     Last 180 days of listings, prices of {dayText(facts.ipo.pricesAsOf)}
                     {ipoMain && ipoSme && `: median ${pct(ipoMain.medianNow)} main board, ${pct(ipoSme.medianNow)} SME`}.
                   </div>
@@ -1158,8 +1160,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <>The market data could not load. {retry}</>
                       ) : selectedVisual ? (
                         `Drawing ${selectedVisual.command}…`
-                      ) : (
+                      ) : visuals ? (
                         'Pick a chart from the list to see it here.'
+                      ) : (
+                        'Loading the chart library…'
                       ))}
                   </div>
                 )}
@@ -1178,23 +1182,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h2>
               <div className="kp-kv-list">
                 <div className="kp-kv-row">
-                  <span><ShieldCheck size={13} className="tone-up" style={{ verticalAlign: -2, marginRight: 6 }} />Account</span>
+                  <span style={{ flexShrink: 0 }}><ShieldCheck size={13} className="tone-up" style={{ verticalAlign: -2, marginRight: 6 }} />Account</span>
                   <strong>None · we run no server that stores your data</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><Cpu size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />AI chat model</span>
+                  <span style={{ flexShrink: 0 }}><Cpu size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />AI chat model</span>
                   <strong>Runs on your device, only if you load one</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><Search size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Web search</span>
+                  <span style={{ flexShrink: 0 }}><Search size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Web search</span>
                   <strong>Sends cleaned search words · /web off stops it</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><Activity size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Anonymous usage counts</span>
-                  <strong>Google Analytics · not your questions</strong>
+                  <span style={{ flexShrink: 0 }}><Activity size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Usage counts</span>
+                  <strong>Anonymous, by Google Analytics · not your questions</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><Zap size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Ads</span>
+                  <span style={{ flexShrink: 0 }}><Zap size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Ads</span>
                   <strong>Google AdSense</strong>
                 </div>
               </div>
