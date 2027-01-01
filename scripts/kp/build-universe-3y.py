@@ -31,20 +31,23 @@ PANEL_PATH = DATA_DIR / "market_panel.json"
 UNIVERSE_PATH = DATA_DIR / "universe_latest.json"
 HISTORY_DIR = DATA_DIR / "history"
 CACHE_DIR = Path("/tmp/qoe_nse_bhav_cache")
+RECENT_SESSIONS = 20  # thinly traded stocks skip days, so a stock is listed if it traded in any of these
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 
 
 def fetch_url(url: str, timeout: int = 12) -> str:
-    try:
-        r = subprocess.run(
-            ["curl", "-fsSL", "--max-time", str(timeout), "-A", UA, url],
-            capture_output=True, text=True, timeout=timeout + 3,
-        )
-        return r.stdout if r.returncode == 0 else ""
-    except Exception:
-        return ""
+    for _ in range(3):
+        try:
+            r = subprocess.run(
+                ["curl", "-fsSL", "--max-time", str(timeout), "-A", UA, url],
+                capture_output=True, text=True, timeout=timeout + 3,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        if r.returncode == 0:
+            return r.stdout
+    return ""
 
 
 def _to_float(s: str) -> float | None:
@@ -147,15 +150,22 @@ def load_nifty500() -> tuple[list[str], dict[str, str], dict[str, str]]:
     return syms, sectors, names
 
 
-def load_bse_latest(today_ist: datetime.date) -> tuple[str, list[dict]]:
-    """Fetches latest official BSE Equity BhavCopy (walks back up to 5 days if holiday/before close)."""
-    for off in range(0, 6):
-        d = today_ist - datetime.timedelta(days=off)
-        if d.weekday() >= 5:
-            continue
-        ymd = d.strftime("%Y%m%d")
-        url = f"https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{ymd}_F_0000.CSV"
-        txt = fetch_url(url, 12)
+def load_bse_recent(dates: list[str]) -> tuple[str, list[dict]]:
+    """
+    Official BSE Equity BhavCopy rows for the newest session in `dates`, plus every stock that last traded in one of
+    the sessions before it. Those keep their last close, with no change or volume. Bonds (groups F and G) are not carried.
+    """
+    def fetch(iso: str) -> str:
+        url = f"https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{iso.replace('-', '')}_F_0000.CSV"
+        return fetch_url(url, 12)
+
+    newest = dates[::-1]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+        texts = list(pool.map(fetch, newest))
+    latest = ""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for iso, txt in zip(newest, texts):
         if "TckrSymb" not in txt or "ClsPric" not in txt:
             continue
         rows: list[dict] = []
@@ -173,6 +183,8 @@ def load_bse_latest(today_ist: datetime.date) -> tuple[str, list[dict]]:
             val = _to_float(r.get("TtlTrfVal") or "") or 0.0
             if not sym or close is None or close <= 0:
                 continue
+            if latest and (sym in seen or isin in seen or (r.get("SctySrs") or "").strip() in ("F", "G")):
+                continue
             chg = round(((close / prev) - 1.0) * 100.0, 2) if prev and prev > 0 else 0.0
             rows.append({
                 "sym": sym,
@@ -180,27 +192,32 @@ def load_bse_latest(today_ist: datetime.date) -> tuple[str, list[dict]]:
                 "isin": isin,
                 "name": name or sym,
                 "close": round(close, 2),
-                "chg": chg,
-                "vol": vol,
-                "valCr": round(val / 1e7, 2),
+                "chg": 0.0 if latest else chg,
+                "vol": 0 if latest else vol,
+                "valCr": 0.0 if latest else round(val / 1e7, 2),
             })
-        if len(rows) >= 500:
-            return (d.isoformat(), rows)
-    return ("", [])
+        if len(rows) >= 500 or latest:
+            latest = latest or iso
+            out.extend(rows)
+            seen.update(k for row in rows for k in (row["sym"], row["isin"]) if k)
+    return (latest, out)
 
 
 def main():
     t_start = time.time()
-    today_ist = datetime.datetime.now(IST).date()
     existing_panel = json.loads(PANEL_PATH.read_text(encoding="utf-8"))
     dates: list[str] = list(existing_panel["dates"])
+    old_names = {r[0]: r[1] for r in json.loads(UNIVERSE_PATH.read_text(encoding="utf-8"))["rows"]}
     print(f"Loaded existing panel: {len(dates)} trading sessions ({dates[0]} -> {dates[-1]}), {len(existing_panel['stocks'])} stocks, {len(existing_panel['indices'])} indices.")
 
     print("1/4 Fetching official NSE EQUITY_L, Nifty 500 & BSE Equity BhavCopy...")
     eq_names, eq_isins = load_nse_equity_master()
     n500_syms, n500_sectors, n500_names = load_nifty500()
-    bse_date, bse_rows = load_bse_latest(today_ist)
+    bse_date, bse_rows = load_bse_recent(dates[-RECENT_SESSIONS:])
     print(f"    EQUITY_L={len(eq_names)} | Nifty500={len(n500_syms)} | BSE ({bse_date})={len(bse_rows)}")
+
+    if not (eq_names and n500_syms and bse_rows):
+        sys.exit("A source list could not be downloaded. Nothing was written; run again.")
 
     # Fetch all 743 trading sessions of NSE sec_bhavdata_full in parallel!
     print(f"2/4 Downloading official NSE daily bhavcopies across {len(dates)} trading sessions (16 workers)...")
@@ -218,6 +235,9 @@ def main():
             if done % 100 == 0 or done == len(dates):
                 print(f"    Progress: {done}/{len(dates)} sessions ({ok_days} verified, {time.time() - t_start:.1f}s)")
 
+    if ok_days < len(dates):
+        sys.exit(f"{len(dates) - ok_days} session(s) could not be downloaded. Nothing was written; run again (finished downloads are kept).")
+
     # Preserve canonical trading date timeline where we have verified bhavcopy OR existing panel data
     ordered_dates = [dt for dt in dates if dt in day_data]
     n_days = len(ordered_dates)
@@ -227,8 +247,8 @@ def main():
     latest_bhav = day_data[latest_iso]
     prev_bhav = day_data[ordered_dates[-2]] if n_days >= 2 else {}
 
-    # Build full NSE symbol universe from latest session + EQUITY_L + Nifty 500 + existing 97
-    all_nse_syms = sorted(set(latest_bhav.keys()) | set(existing_panel["stocks"].keys()) | set(n500_syms))
+    # Build full NSE symbol universe from the recent sessions + EQUITY_L + Nifty 500 + existing 97
+    all_nse_syms = sorted(set().union(*(day_data[dt] for dt in ordered_dates[-RECENT_SESSIONS:])) | set(existing_panel["stocks"].keys()) | set(n500_syms))
     print(f"3/4 Building 3-year time series for ALL {len(all_nse_syms)} NSE stocks...")
 
     # Allocate dense arrays per symbol (sparse nulls before IPO/listing date)
@@ -292,7 +312,7 @@ def main():
 
     # 1. All NSE traded equities (enriched with BSE scrip code when dual-listed)
     for s in valid_nse_syms:
-        name = eq_names.get(s) or n500_names.get(s) or existing_panel.get("names", {}).get(s) or s
+        name = eq_names.get(s) or n500_names.get(s) or existing_panel.get("names", {}).get(s) or old_names.get(s) or s
         all_names[s] = name
         isin = eq_isins.get(s, "")
         b_hit = bse_by_isin.get(isin) or bse_by_sym.get(s)
