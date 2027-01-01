@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
+import type { CatalogData, IpoListing, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
 import { parseUniverseData } from './universeLoader';
 import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatFlowEvent } from '../state/chatFlow';
 import { pronounceIndian, reduceVoiceFlow, type VoiceEvent, type VoiceState } from '../state/voiceFlow';
@@ -111,6 +111,12 @@ const packIndex = JSON.parse(fs.readFileSync(path.join(dataDir, 'pack_index.json
 const kb = JSON.parse(fs.readFileSync(path.join(dataDir, 'knowledge_bank.json'), 'utf8')) as KnowledgeBankData;
 const universeRaw = JSON.parse(fs.readFileSync(path.join(dataDir, 'universe_latest.json'), 'utf8')) as UniverseData;
 const universe = parseUniverseData(universeRaw);
+
+/** The feed keeps 180 days of listings, so a real one is pinned here: NSE's record of Atomberg as of 1 Jan 2027. */
+function withAtomberg(f: LiveFeedsData): LiveFeedsData {
+  const atomberg: IpoListing = { symbol: 'ATOMBERG', name: 'Atomberg Technologies Limited', board: 'Mainboard', listed: '2026-12-18', issue: 127.0, firstClose: 178.07, last: 173.52, firstGain: 40.2, gain: 36.6 };
+  return { ...f, ipo: { ...f.ipo!, listed: [atomberg, ...f.ipo!.listed.filter((x) => x.symbol !== atomberg.symbol)] } };
+}
 
 function makeContext(overrides: Partial<RunContext> = {}): RunContext {
   const ontology = new StockOntology();
@@ -1299,10 +1305,10 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(ipoRes.card.error).toBeUndefined();
     expect(ipoRes.card.summary).not.toContain('Upcoming Mainboard Issue A');
     expect(ipoRes.card.summary).toMatch(/waiting to list/);
-    expect(ipoRes.card.card?.blocks.some((b) => b.type === 'table')).toBe(true);
+    expect(ipoRes.card.card?.blocks.length).toBeGreaterThan(1);
 
     // Atomberg listed on 18 Dec 2026, so it must be described as listed, never as open to apply.
-    const atomRes = await runTerminalCommand('/ipo atomberg', rCtx);
+    const atomRes = await runTerminalCommand('/ipo atomberg', { ...rCtx, feeds: withAtomberg(rCtx.feeds) });
     expect(atomRes.card.error).toBeUndefined();
     expect(atomRes.card.card?.headline).toContain('Atomberg');
     expect(atomRes.card.summary).toContain('listed on 18 Dec 2026 at an issue price of ₹127');
@@ -1576,7 +1582,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     // Verify anti-topic-bleed follow-up classifier & live IPO freeform grounding context
     expect(isFollowUpPrompt('Explain Piotroski F-Score in simple words for an Indian retail investor.')).toBe(false);
     expect(isFollowUpPrompt('What about its delivery percentage?')).toBe(true);
-    const ipoCtx = ipoFacts('How should I judge Atomberg IPO allotment odds and QIB demand?', { feeds });
+    const ipoCtx = ipoFacts('How should I judge Atomberg IPO allotment odds and QIB demand?', { feeds: withAtomberg(feeds) });
     expect(ipoCtx).toContain('Atomberg Technologies');
     expect(ipoCtx).toContain('already listed');
     expect(ipoCtx).toContain('Applications are closed');

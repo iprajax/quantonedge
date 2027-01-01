@@ -9,6 +9,7 @@ Requirements: JDK 17, the Android SDK (platform 36) and Node 18+. Point `local.p
 ```bash
 ./gradlew testDebugUnitTest lintDebug   # every unit test + lint (what CI runs)
 node docs/whatif.test.mjs              # the website's calculator matches the app's maths
+(cd web && npm ci && npm test && npm run build)   # the browser app: tests, type-check and build (CI runs these too)
 ./gradlew assembleDebug                 # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```

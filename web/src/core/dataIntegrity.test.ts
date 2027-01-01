@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CardPayload, CatalogData, LiveFeedsData, MarketPanelData } from '../types';
+import type { CardPayload, CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { OPTION_COMMANDS } from '../term/optionsDesk';
 import { missingDataFor } from '../term/notOnWeb';
@@ -121,13 +121,19 @@ describe('cards answer with their own data', () => {
 
   it('has no invented company events', async () => {
     const card = text(await run('/events RELIANCE'));
-    expect(card).toContain('2024-10-28');
+    for (const a of actions.applied.filter((x) => x.symbol === 'RELIANCE')) expect(card).toContain(a.exDate);
     expect(card).not.toMatch(/Annual General Meeting|Results Window|Interim Dividend/);
   });
 });
 
 describe('opening the right company', () => {
-  const universe = parseUniverseData(read('universe_latest.json'));
+  // The daily files change, so the two companies these tests lean on are pinned: one real, one that will never have a history.
+  const directory = read<UniverseData>('universe_latest.json');
+  const pinned = [
+    ['SDE', 'Sagar Defence Engineering Limited', 'NSE+BSE', '545094', 94.19, -0.8, 0, 0],
+    ['ZZNEW', 'Zephyrline Testing Limited', 'NSE', '', 94.19, 0, 0, 0],
+  ] as unknown as UniverseData['rows'];
+  const universe = parseUniverseData({ ...directory, rows: [...directory.rows, ...pinned.filter((p) => !directory.rows.some((r) => r[0] === p[0]))] });
   const all = new StockOntology();
   all.seed(catalog.ontology, panel.names, []);
   all.registerUniverse(universe);
@@ -163,15 +169,13 @@ describe('opening the right company', () => {
   });
 
   it('does not pass off other companies as the answer for a new listing', async () => {
-    expect((await open('/anomalies SDE')).error).toContain('SDE has too little price history');
-    expect((await open('/deepcompare SDE BSE')).error).toContain('SDE has too little price history');
-    const about = feeds.news.filter((n) => /Sagar Defence|\bSDE\b/i.test(`${n.title} ${n.summary}`)).length;
-    expect((await open('/news SDE')).card?.headline).toMatch(about ? new RegExp(`^${Math.min(12, about)} latest`) : /^Nothing about Sagar Defence Engineering/);
+    expect((await open('/anomalies ZZNEW')).error).toContain('ZZNEW has too little price history');
+    expect((await open('/deepcompare ZZNEW BSE')).error).toContain('ZZNEW has too little price history');
+    expect((await open('/news ZZNEW')).card?.headline).toMatch(/^Nothing about Zephyrline Testing/);
   });
 
   it('never prices a stock it has no price for', async () => {
-    const sde = universe.bySymbol.get('SDE')!.close;
-    expect((await open('/move 10 SDE')).summary).toContain(`₹${(sde * 1.1).toFixed(2)}`);
+    expect((await open('/move 10 ZZNEW')).summary).toContain('₹103.61');
   });
 });
 
