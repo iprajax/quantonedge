@@ -1632,7 +1632,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: `${sym}: ${band}`,
             badge: `${score} / ${total}`,
             tone: fTone,
-            summary: `Passed ${score} of ${total} checks on price trend, risk and delivery.${total < 9 ? ` ${9 - total} could not be judged${young ? `: ${young}` : ''}, and ${young ? 'are' : 'is'} left out of the score.` : ''}`,
+            summary: `Passed ${score} of ${total} checks on price trend, risk and delivery.${total < 9 ? ` ${9 - total} could not be judged${young ? ` (${young})` : ''}, and ${total === 8 ? 'is' : 'are'} left out of the score.` : ''}`,
             items: [
               { label: 'Passed', detail: `${score} checks`, tone: 'up' },
               { label: 'Missed', detail: `${total - score} checks`, tone: total - score <= 2 ? 'blue' : 'down' },
@@ -2974,6 +2974,27 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     if (sym) await loadHistory(sym, ctx);
     const held = sym ? seriesOf(ctx.panel, sym) : null;
     const ltp = held?.close[held.close.length - 1] ?? (sym ? quoteOf(sym, ctx)?.close : undefined);
+    const index = sym ? null : indexIn(rawSym, ctx.panel);
+    if (index) {
+      const now = ctx.panel.indices[index].close;
+      const then = now * (1 + movePct / 100);
+      const fund = index === 'Nifty 50' ? 'NIFTYBEES' : index === 'Nifty Bank' ? 'BANKBEES' : 'SBIN';
+      const points = `${then >= now ? '+' : '−'}${num(Math.abs(then - now))} points`;
+      return {
+        card: {
+          kicker: `If ${index} moves ${pct(movePct)}`,
+          accent: then >= now ? 'green' : 'red',
+          headline: `${num(now)} would become ${num(then)}`,
+          sub: `${points} from the close on ${niceDate(ctx.panel.indices[index].date || ctx.panel.asOf)}`,
+          tone: toneOf(movePct),
+          blocks: [{ type: 'note', text: `An index has no shares to buy. For money in rupees, name a stock or an index fund, as in /move ${movePct} ${fund}.` }],
+        },
+        summary: `If ${index} moves ${pct(movePct)}, it goes from ${num(now)} to ${num(then)} (${points}).`,
+        sources: [`NSE index closes (${ctx.panel.asOf})`],
+        pills: [`/move ${movePct} ${fund}`, `/returns ${index}`, `/drawdown ${index}`, `/chart ${index}`],
+        _index: index,
+      };
+    }
     if (!sym || !ltp) return cardErr(`No NSE or BSE price found for "${rawSym || 'BSE'}".`, 'Use its NSE code, for example /move 10 SBIN.');
     const qty = 100;
     const proj = projectMove({ qty, avgPrice: ltp, ltp, movePct });

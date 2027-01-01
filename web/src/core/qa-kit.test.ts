@@ -263,6 +263,8 @@ describe('what people type', () => {
     const byNumber = universe.list.find((u) => u.sym === 'RELIANCE')!;
     expect(stocksIn(byNumber.bseCode || '500325', ctx).symbols).toEqual(['RELIANCE']);
     expect((await run('/move 10 500325')).summary).toContain('RELIANCE');
+    const nifty = ctx.panel.indices['Nifty 50'].close;
+    expect((await run('/move 10 nifty')).card?.headline).toContain((nifty * 1.1).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
   });
 });
 
