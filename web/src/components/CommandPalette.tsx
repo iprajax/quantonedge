@@ -36,7 +36,7 @@ const EXTRA_ALGO_COMMANDS: CommandMeta[] = [
   {
     id: 'runalgo',
     usage: '/runalgo <algo_id|keyword> [stock]',
-    help: `Execute any specific algorithm out of ${ALGO_COUNT} across 520 NSE stocks`,
+    help: `Execute any specific algorithm out of ${ALGO_COUNT} across the leading NSE stocks`,
     group: 'ALGO_LAB',
     groupTitle: `${ALGO_COUNT}-Algo Lab`,
     needsWeb: false,

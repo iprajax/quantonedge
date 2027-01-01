@@ -608,11 +608,11 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
                 <div className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div className="kp-verdict-head">
-                    <div className="kp-verdict-title">1,012 Visual Artifacts</div>
-                    <span className="kp-badge up">{catalog?.counts.chartTypes ?? 119} D3</span>
+                    <div className="kp-verdict-title">{catalog?.counts.visuals.toLocaleString('en-IN')} charts and tables</div>
+                    <span className="kp-badge up">{catalog?.counts.chartTypes} styles</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--kp-text-2)' }}>
-                    26 institutional families &amp; 429 verified commands bundled offline.
+                    In {catalog?.counts.families} groups, drawn by {catalog?.counts.commands} commands that run in this browser.
                   </div>
                   <button
                     type="button"

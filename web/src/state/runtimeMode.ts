@@ -9,7 +9,7 @@
  *
  * Clearly separates the two operational modes at every stage:
  *   1. INSTANT DESK MODE (0 MB download — every NSE & BSE stock, 552 anomaly detectors,
- *      500 strategy screens, 25 learn playbooks, 429 commands & 1,012 D3 visuals work immediately)
+ *      500 strategy screens, 25 learn playbooks, every command & chart works immediately)
  *   2. FULL LOCAL AI MODE (On-browser Qwen3.5 0.8B default / Gemma 4 / 11 models — unlocks
  *      freeform finance Q&A, dynamic AI algorithm picking, and memory-aware learning with 0 bytes sent)
  */
@@ -91,7 +91,7 @@ const WORKING_WITHOUT_MODEL: string[] = [
   `${stockCountText()} NSE & BSE stocks — live closes, 3Y charts & 360° Ticker Wheel`,
   '652 live market anomaly detectors (/anomalies, /anomalies BSE) & IPO valuation desk (/ipo)',
   '500 Indian strategy screens & 25 investing playbooks (/screens, /learn)',
-  '429 commands, 1,012 live visuals, stock compares, DCF, FII/DII OI & tax math',
+  'Every command and chart, stock compares, DCF, FII/DII OI & tax math',
 ];
 
 const NEEDS_LOCAL_AI: string[] = [
@@ -207,7 +207,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
       id: 'instant_desk',
       title: 'Bare-Minimum Setup (0 MB Download)',
       status: 'done',
-      detail: '652 anomaly detectors, IPO valuation desk, 500 screens, 25 playbooks & 1,012 live visuals active now',
+      detail: '652 anomaly detectors, IPO valuation desk, 500 screens, 25 playbooks & every chart active now',
     },
     aiStep,
     {
@@ -233,12 +233,12 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         isBusyLoading: false,
         shortBadge: 'Instant Desk · No AI Model',
         sidebarTitle: 'Instant Desk Mode',
-        sidebarSub: `No AI downloaded · 652 algos & 429 tools active`,
+        sidebarSub: `No AI downloaded · 652 algos & all tools active`,
         topbarLabel: 'Instant Desk',
         headline: input.bareMinimumChosen
           ? 'Bare-Minimum Mode Active (0 MB Downloaded)'
           : 'Ready to Explore — No Model Download Required',
-        summary: `All ${stockCountLabel} NSE & BSE stocks, 652 anomaly detectors, IPO valuation desk, 500 strategy screens & 1,012 charts work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
+        summary: `All ${stockCountLabel} NSE & BSE stocks, 652 anomaly detectors, IPO valuation desk, 500 strategy screens & every chart work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
         whatIsDone: WORKING_WITHOUT_MODEL,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [
@@ -374,7 +374,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         sidebarSub: `${activePreset.shortName} · ${dev} Live · 0 Cloud`,
         topbarLabel: `${activePreset.shortName} Live`,
         headline: `Full Local Finance AI Active (${activePreset.shortName})`,
-        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, 652 algos, IPO desk, 500 screens, 1,012 visuals) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
+        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, 652 algos, IPO desk, 500 screens, every chart) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
         whatIsDone: [
           ...WORKING_WITHOUT_MODEL,
           `On-browser ${activePreset.shortName} (${dev}) live for open-ended finance Q&A, learning & AI-chosen anomaly scans`,
@@ -407,12 +407,12 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         isBusyLoading: false,
         shortBadge: 'Instant Desk · AI Fallback',
         sidebarTitle: 'Instant Desk (AI Fallback)',
-        sidebarSub: 'Local AI paused · 652 algos & 429 tools active',
+        sidebarSub: 'Local AI paused · 652 algos & all tools active',
         topbarLabel: 'Instant Desk',
         headline: 'Instant Desk Active — Local AI Model Paused',
         summary:
           errorMessage ||
-          'Your browser could not start that AI model (WebGPU memory or network interrupted), so you are safely running in Instant Desk Mode where all 429 commands, 652 anomaly algos & 500 screens work without an LLM.',
+          'Your browser could not start that AI model (WebGPU memory or network interrupted), so you are safely running in Instant Desk Mode where all commands, 652 anomaly algos & 500 screens work without an LLM.',
         whatIsDone: WORKING_WITHOUT_MODEL,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [

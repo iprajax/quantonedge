@@ -646,11 +646,11 @@ function calculate(id: string, arg: string): Sum | null {
     if (corpus <= 0 || out <= 0) return null;
     const r = rate / 1200;
     const ends = r === 0 || (corpus * r) / out < 1;
-    const months = !ends ? Infinity : r === 0 ? corpus / out : -Math.log(1 - (corpus * r) / out) / Math.log(1 + r);
+    const months = !ends ? Infinity : Math.floor(r === 0 ? corpus / out : -Math.log(1 - (corpus * r) / out) / Math.log(1 + r));
     return {
       label: 'How long it lasts',
       value: ends ? years(months / 12) : 'It never runs out',
-      working: ends ? `${inr(corpus)} earning ${rate}% a year pays ${inr(out)} a month for ${Math.floor(months)} months` : `${inr(corpus)} at ${rate}% a year earns at least the ${inr(out)} a month taken out`,
+      working: ends ? `${inr(corpus)} earning ${rate}% a year pays ${inr(out)} a month for ${months} months` : `${inr(corpus)} at ${rate}% a year earns at least the ${inr(out)} a month taken out`,
       inputs: [['Money at the start', inr(corpus)], ['Taken out a month', inr(out)], ['Yearly return', `${rate}%`]],
     };
   }
@@ -738,7 +738,7 @@ function buildToolsLiveCard(
       card: {
         kicker: `Calculator · /${id}`,
         accent: 'blue',
-        headline: `${sum.value} ${sum.label.toLowerCase()}`,
+        headline: `${sum.label}: ${sum.value}`,
         sub: sum.inputs.map(([label, value]) => `${label} ${value}`).join(' · '),
         tone: 'up',
         blocks,
@@ -769,11 +769,12 @@ export function buildLiveDynamicCard(id: string, arg: string, ctx: RunContext): 
   if (!meta) return null;
   const { groupTitle: group, help } = meta;
   const title = helpTitle(help) || `/${id}`;
-  if (group === 'Stock') return buildStockLiveCard(id, arg, title, help, ctx);
-  if (group === 'Market') return buildMarketScreenerOrDeskCard(id, arg, title, help, ctx);
-  if (group === 'Derivatives') return buildDerivativesLiveCard(id, arg, title, help, ctx);
-  if (group === 'Funds & gold') return buildFundsLiveCard(id, arg, title, help, ctx);
-  if (group === 'Global & macro') return buildMacroLiveCard(id, title, help, ctx);
+  const general = (card: CardPayload): CardPayload => ({ ...card, general: true });
+  if (group === 'Stock') return general(buildStockLiveCard(id, arg, title, help, ctx));
+  if (group === 'Market') return general(buildMarketScreenerOrDeskCard(id, arg, title, help, ctx));
+  if (group === 'Derivatives') return general(buildDerivativesLiveCard(id, arg, title, help, ctx));
+  if (group === 'Funds & gold') return general(buildFundsLiveCard(id, arg, title, help, ctx));
+  if (group === 'Global & macro') return general(buildMacroLiveCard(id, title, help, ctx));
   if (group === 'Tools' || group === 'Chat') return buildToolsLiveCard(id, arg, title, help, ctx);
   return null;
 }

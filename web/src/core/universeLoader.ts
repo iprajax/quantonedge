@@ -6,7 +6,6 @@ export interface UniverseIndex {
   nseCount: number;
   bseOnlyCount: number;
   total: number;
-  coreCount: number;
   list: UniverseStock[];
   bySymbol: Map<string, UniverseStock>;
   byBseCode: Map<string, UniverseStock>;
@@ -87,7 +86,6 @@ export function parseUniverseData(raw: UniverseData): UniverseIndex {
     nseCount: raw.nseCount || list.filter((x) => x.ex !== 'BSE').length,
     bseOnlyCount: raw.bseOnlyCount || list.filter((x) => x.ex === 'BSE').length,
     total: raw.total || list.length,
-    coreCount: raw.coreCount || 520,
     list,
     bySymbol,
     byBseCode,

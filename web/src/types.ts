@@ -115,6 +115,8 @@ export interface CardPayload {
   symbols?: string[];
   /** Set when the card is right but has nothing to list today, such as an empty ban list, so some of its tables are missing. */
   nothingToday?: boolean;
+  /** Set when no desk answers the exact question yet and the card shows the figures common to all commands of its kind. */
+  general?: boolean;
   method?: string;
   links?: string[];
   provenance?: AnswerProvenance;

@@ -310,6 +310,7 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
     summary: `${headline} (NSE, ${ipo.asOf}). ${rates}.`,
     sources,
     pills: [...books.slice(0, 2).map((x) => `/ipo ${x.b.symbol}`), '/ipogains', '/smeipo', '/news ipo'],
+    nothingToday: !chart,
   };
 }
 

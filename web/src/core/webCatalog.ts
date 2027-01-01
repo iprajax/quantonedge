@@ -40,7 +40,21 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
   health: { help: "One stock's health: its trend against its averages, distance from its high and volatility" },
   watch: { help: "Your watchlist, or any symbols you type: the day's move, trend and distance from the high" },
   fscore: { help: 'Nine checks on one stock: price trend, risk and how much is bought for delivery' },
+  regime: { help: "The market's state today: how many stocks are in an uptrend, new highs and lows, and volatility" },
+  strategies: { help: 'The rules in the playbook and how each did in a backtest' },
+  data: { help: 'AI models and market data kept in this browser: download, refresh or delete' },
+  alert: { help: 'A list of prices to watch for, kept in this browser and shown next to the latest close' },
+  artifacts: { help: 'Browse every chart and table here by topic, and when to use each' },
+  peersmap: { help: "A stock among its sector peers: 1-year return against volatility" },
   redflags: { help: 'Warning signs in the stocks you watch or type: F&O ban, steep falls and high volatility' },
+};
+
+/** Charts the Android app draws of the user's own holdings, in terms of what the same command shows here. */
+const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse' | 'decision' | 'command'>>> = {
+  correlation: { name: 'How stocks move together', whenToUse: 'See which large stocks moved together day to day over the past year', decision: 'Which stocks would rise and fall at the same time' },
+  move: { name: 'What a rise or fall would do', whenToUse: 'See what a share would be worth after a rise or fall of any percent', decision: 'How much a fall or a rise would matter', command: '/move 15 SBIN' },
+  fd: { name: 'Fixed deposit vs other ways to keep money', whenToUse: 'Compare what a fixed deposit pays with the other choices over the same years', decision: 'Whether the risk taken has paid more than a deposit' },
+  goal: { name: 'Goal progress and time', whenToUse: 'See how far a starting sum is from a target and the years it needs', decision: 'Whether the goal can be reached at a realistic return' },
 };
 
 /** Where the commands and charts of the Portfolio group that need no holdings belong. */
@@ -54,18 +68,20 @@ const WEB_COMMANDS: CommandMeta[] = [
   { id: 'runalgo', usage: '/runalgo cusum SBIN', help: 'Run one anomaly detector over the leading stocks, or on one stock', ...ANOMALY_LAB },
 ];
 
-/** The charts each command really draws here, written by scripts/drawable-visuals.mjs (npm run visuals). */
+/** The charts each example command really draws here, written by scripts/drawable-visuals.mjs (npm run visuals). */
 const DRAWS = drawable as Record<string, string[]>;
 
 /** `draws` is for the script that writes the list: it has to try every chart, so it passes null. */
 export function toWebCatalog(raw: CatalogData, draws: Record<string, string[]> | null = DRAWS): CatalogData {
   const shortName = new Map(raw.families.map((f) => [f.id, f.short]));
   const visuals = raw.visuals
-    .filter((v) => !NEEDS_HOLDINGS.has(v.cmd) && (!draws || draws[v.cmd]?.includes(v.renderer)))
+    .filter((v) => !NEEDS_HOLDINGS.has(v.cmd))
     .map((v): VisualSpec => {
       const family = v.family === 'PORTFOLIO' ? FAMILY_OF[v.cmd] || 'QUANT_RISK' : v.family;
-      return { ...v, family, familyShort: shortName.get(family) || v.familyShort, command: webExample(v.command) };
-    });
+      return { ...v, family, familyShort: shortName.get(family) || v.familyShort, command: webExample(v.command), ...CHART_WORDING[v.cmd] };
+    })
+    .filter((v) => !draws || draws[v.command]?.includes(v.renderer))
+    .map((v, i) => ({ ...v, num: i + 1 }));
 
   const listed = raw.commands
     .filter((c) => !NEEDS_HOLDINGS.has(c.id))

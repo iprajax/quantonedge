@@ -4,7 +4,7 @@
  *   1. On-Edge LLM tool-selection (Qwen3.5 0.8B / Gemma 4 / any loaded model picks algos dynamically via JSON)
  *   2. Deterministic Regime-Aware BM25 Triage (instant, zero-latency non-static anomaly detection)
  *   3. Full 552-Algo Single-Stock Diagnostic Profiler (<25ms per stock)
- *   4. Market-Wide Multi-Algo Confluence Scanner across all 520+ core NSE stocks (<60ms)
+ *   4. Market-Wide Multi-Algo Confluence Scanner across the leading NSE stocks (<60ms)
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
 import { isFund, marketBreadth } from '../term/kit';
@@ -745,7 +745,7 @@ export function parseLlmAlgoSelection(
 }
 
 // ---------------------------------------------------------------------------
-// Live Market-Wide Multi-Algo Confluence Scanner (520+ stocks in <60ms)
+// Live Market-Wide Multi-Algo Confluence Scanner (leading stocks in <60ms)
 // ---------------------------------------------------------------------------
 export function runMarketAnomalyScan(
   algoIds: string[],
@@ -1005,7 +1005,7 @@ export function runStockFullAnomalyProfile(
 }
 
 // ---------------------------------------------------------------------------
-// Single Algorithm Execution (across all 520 stocks or 1 specific stock)
+// Single Algorithm Execution (across the leading stocks or 1 specific stock)
 // ---------------------------------------------------------------------------
 export function runSingleAlgoScan(
   algoId: string,

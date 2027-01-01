@@ -1,5 +1,5 @@
 /**
- * Writes src/core/drawableVisuals.json: for each command, the catalogued charts and tables its card really contains when
+ * Writes src/core/drawableVisuals.json: for each example command in the catalogue, the charts and tables its card really contains when
  * run on the data in public/data. webCatalog.ts lists only these, so nothing in the gallery opens a card without it.
  * Run it after changing any card: npm run visuals
  */
@@ -41,12 +41,12 @@ try {
 
   const before = json(listFile);
   const { list, quiet } = await drawnBy(catalog, ctx);
-  for (const id of quiet) list[id] = [...new Set([...(before[id] || []), ...(list[id] || [])])];
-  const sorted = Object.fromEntries(Object.keys(list).filter((id) => list[id].length).sort().map((id) => [id, list[id].sort()]));
-  fs.writeFileSync(listFile, `{\n${Object.entries(sorted).map(([id, r]) => `  ${JSON.stringify(id)}: ${JSON.stringify(r)}`).join(',\n')}\n}\n`);
+  for (const command of quiet) list[command] = [...new Set([...(before[command] || []), ...(list[command] || [])])];
+  const sorted = Object.fromEntries(Object.keys(list).filter((c) => list[c].length).sort().map((c) => [c, list[c].sort()]));
+  fs.writeFileSync(listFile, `{\n${Object.entries(sorted).map(([c, r]) => `  ${JSON.stringify(c)}: ${JSON.stringify(r)}`).join(',\n')}\n}\n`);
 
   const count = (l) => Object.values(l).flat().length;
-  console.log(`${count(sorted)} charts and tables from ${Object.keys(sorted).length} commands (was ${count(before)}).`);
+  console.log(`${count(sorted)} charts and tables from ${Object.keys(sorted).length} example commands (was ${count(before)}).`);
   if (quiet.length) console.log(`Nothing to show today, so what was listed before is kept: ${quiet.join(', ')}.`);
 } finally {
   await server.close();

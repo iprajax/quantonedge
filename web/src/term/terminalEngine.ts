@@ -370,7 +370,7 @@ export function isLiveOnly(id: string): boolean {
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
 async function withRecordedCharts(id: string, arg: string, card: CardPayload, ctx: RunContext): Promise<CardPayload> {
-  if (!card.card || isLiveOnly(id) || (!arg && takesStock(id, ctx))) return card;
+  if (!card.card || NEEDS_HOLDINGS.has(id) || isLiveOnly(id) || (!arg && takesStock(id, ctx))) return card;
   const drawn = new Set(card.card.blocks.map((b) => (b.type === 'viz' ? b.viz : '')));
   const recorded = (await recordedCharts(id, arg, ctx)).filter((b) => b.type === 'viz' && !drawn.has(b.viz));
   return recorded.length ? { ...card, card: { ...card.card, blocks: [...card.card.blocks, ...recorded] } } : card;
@@ -876,7 +876,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           if (prof.hits.length > 0) {
             blocks.push({
               type: 'table',
-              title: `Top Triggered Anomalies on ${prof.sym} (Tap any row to scan all 520 NSE stocks with that algo)`,
+              title: `Top Triggered Anomalies on ${prof.sym} (Tap any row to run it over the leading NSE stocks)`,
               headers: ['Algorithm', 'Family', 'Metric', 'Score', 'Explanation'],
               rows: prof.hits.slice(0, 22).map((h) => ({
                 cells: [h.algoName, `${h.familyShort} · ${h.nature}`, h.metric, `${h.score}/100`, h.reason],
@@ -923,7 +923,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       }
     }
 
-    // Market-wide regime-aware or query-matched scan across all 520+ NSE stocks
+    // Market-wide regime-aware or query-matched scan across the leading NSE stocks
     const sel = selectAlgosForQuery(cleanArg, ctx.panel, ctx.feeds, ctx.universe, 10);
     const report = runMarketAnomalyScan(
       sel.algos.map((a) => a.id),
@@ -1202,7 +1202,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         card: {
           kicker: 'Charts and tables',
           accent: 'blue',
-          headline: `${counts.visuals.toLocaleString('en-IN')} charts and tables, from ${counts.commands} commands`,
+          headline: `${counts.visuals.toLocaleString('en-IN')} charts and tables, from ${new Set(visuals.map((v) => v.cmd)).size} commands`,
           sub: `${counts.chartTypes} types of interactive chart, in ${counts.families} groups by kind of question`,
           blocks: [
             {
@@ -2292,6 +2292,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       summary: syms.length ? `${syms.length} stocks in NSE F&O ban: ${syms.join(', ')}.` : 'Zero stocks in NSE F&O ban.',
       sources: ['NSE Archives'],
       pills: ['/partoi', '/delivery', '/tape'],
+      nothingToday: !syms.length,
     };
   }
 
@@ -2827,7 +2828,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           kicker: 'Local Browser Price Alert Saved',
           accent: 'green',
           headline: `${sym} ${op} ${op === 'moves' ? `${value}%` : `₹${num(value)}`}`,
-          sub: 'Saved locally in your browser · checked automatically against NSE closes',
+          sub: 'Kept in this browser. Type /alert to see it next to the latest close',
           tone: 'up',
           blocks: [],
         },

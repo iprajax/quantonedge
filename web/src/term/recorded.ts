@@ -10,6 +10,8 @@ const MONTH_MAP: Record<string, string> = {
   jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
   jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
 };
+/** How every recorded chart's caption starts. VizFrame turns it into a badge with the date. */
+export const RECORDED = 'Archived reference';
 const FIRST_RECORDING = '2026-09-01';
 const LAST_RECORDING = '2026-12-12';
 
@@ -54,7 +56,7 @@ export async function recordedCharts(id: string, arg: string, ctx: Pick<RunConte
     const charts = !date
       ? []
       : (pack.card?.blocks || []).flatMap((b) =>
-          b.type === 'viz' ? [{ ...b, caption: `Archived reference (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${b.caption || ''}` }] : [],
+          b.type === 'viz' ? [{ ...b, caption: `${RECORDED} (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${b.caption || ''}` }] : [],
         );
     cache.set(file, charts);
     return charts;

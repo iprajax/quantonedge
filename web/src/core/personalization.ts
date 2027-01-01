@@ -52,7 +52,7 @@ export function greetingForProfile(p: PersonalizationProfile): { title: string; 
   const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const session =
     hr >= 9 && hr < 16
-      ? 'NSE & BSE cash session active · 429 commands & 1,012 visuals ready'
+      ? 'NSE & BSE cash session active · figures are from the last close'
       : hr < 9
         ? 'Pre-market NSE & BSE desk ready · global cues, FII positioning & filings'
         : 'Post-close NSE & BSE desk ready · delivery %, bulk deals & 3Y screeners';

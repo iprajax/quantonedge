@@ -279,7 +279,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [quickMovePct, setQuickMovePct] = useState<number>(25);
   const [heroQuery, setHeroQuery] = useState('');
 
-  // Fold 3 On-Demand 1,012-Visual Explorer (lazy-activated when tapped/scrolled into view)
+  // Fold 3 On-Demand Chart Explorer (lazy-activated when tapped/scrolled into view)
   const gallerySecRef = useRef<HTMLElement | null>(null);
   const [galleryActive, setGalleryActive] = useState(initialSection === 'gallery');
   const [selectedFamily, setSelectedFamily] = useState<string>('ALL');
@@ -381,7 +381,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     [heroProj.profit, heroProj.value],
   );
 
-  // Uncapped 1,012-Visual Explorer filter (NSE & BSE examples first, zero INFY on dynamic commands)
+  // Uncapped Chart Explorer filter (NSE & BSE examples first)
   const allMatchingVisuals = useMemo(() => {
     if (!catalog) return [];
     const q = gallerySearch.trim().toLowerCase();
@@ -445,7 +445,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div className="kp-landing">
-      {/* ==================== FOLD 1: INTERACTIVE 1,012-VISUAL HEXAGON WALL ==================== */}
+      {/* ==================== FOLD 1: INTERACTIVE HEXAGON WALL ==================== */}
       <HexVizHero
         catalog={catalog}
         panel={panel}
@@ -602,7 +602,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Try Live Chart &amp; IPO Desk <ArrowRight size={11} />
             </button>
             <button type="button" className="kp-try-chip" onClick={() => { setMobileTab('visuals'); setGalleryActive(true); onRequestFullData?.(); }}>
-              Browse 1,012 Visuals <ArrowRight size={11} />
+              Browse charts <ArrowRight size={11} />
             </button>
             <button type="button" className="kp-try-chip" onClick={() => setShowMoreDesks((v) => !v)}>
               {showMoreDesks ? 'Hide extra desks' : 'More desks (4)'}
@@ -731,11 +731,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <>
                     <div>
                       <div className="kp-hl-kpi-l">Commands</div>
-                      <div className="kp-hl-kpi-v">{catalog?.counts.commands ?? 429}</div>
+                      <div className="kp-hl-kpi-v">{catalog?.counts.commands ?? '—'}</div>
                     </div>
                     <div>
                       <div className="kp-hl-kpi-l">Visuals</div>
-                      <div className="kp-hl-kpi-v">{catalog?.counts.visuals.toLocaleString('en-IN') ?? '1,012'}</div>
+                      <div className="kp-hl-kpi-v">{catalog?.counts.visuals.toLocaleString('en-IN') ?? '—'}</div>
                     </div>
                     <div>
                       <div className="kp-hl-kpi-l">Compute</div>
@@ -888,7 +888,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
                       <div className="kp-kv-row">
                         <span>Visual Library</span>
-                        <strong className="tone-up">1,012 Visuals · 119 Styles</strong>
+                        <strong className="tone-up">{catalog ? `${catalog.counts.visuals.toLocaleString('en-IN')} visuals · ${catalog.counts.chartTypes} styles` : 'Charts and tables'}</strong>
                       </div>
                       <div className="kp-kv-row">
                         <span>Runtime</span>
@@ -943,11 +943,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <div className="kp-kv-list tabular">
                       <div className="kp-kv-row">
                         <span>Commands</span>
-                        <strong>429 / 429 Local</strong>
+                        <strong>{catalog ? `${catalog.counts.commands}, all local` : 'All local'}</strong>
                       </div>
                       <div className="kp-kv-row">
                         <span>Charts</span>
-                        <strong>1,012 Visuals · 119 Styles</strong>
+                        <strong>{catalog ? `${catalog.counts.visuals.toLocaleString('en-IN')} visuals · ${catalog.counts.chartTypes} styles` : 'Charts and tables'}</strong>
                       </div>
                       <div className="kp-kv-row">
                         <span>On-Device AI</span>
@@ -995,11 +995,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* ==================== FOLD 3B: ON-DEMAND 1,012-VISUAL EXPLORER (MOBILE-FIRST PREVIEW + SWIPEABLE RAIL!) ==================== */}
+        {/* ==================== FOLD 3B: ON-DEMAND CHART EXPLORER (MOBILE-FIRST PREVIEW + SWIPEABLE RAIL!) ==================== */}
         <section id="kp-gallery-sec" ref={gallerySecRef} className={`kp-sec ${mobileTab !== 'visuals' ? 'kp-mob-hidden' : ''}`}>
           <div className="kp-sec-head">
-            <span className="kp-sec-kicker">Interactive Visual Library · 25 Market Families · 119 Chart Styles</span>
-            <h2 className="kp-sec-title">Every anomaly, strategy &amp; comparison — rendered as live interactive visuals.</h2>
+            <span className="kp-sec-kicker">Interactive Visual Library{catalog ? ` · ${catalog.counts.families} groups · ${catalog.counts.chartTypes} chart styles` : ''}</span>
+            <h2 className="kp-sec-title">Anomalies, strategies and comparisons, as interactive charts and tables.</h2>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
@@ -1025,7 +1025,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               />
             </div>
             <span className="kp-badge blue tabular">
-              {catalog ? `${galleryVisuals.length.toLocaleString('en-IN')} / ${allMatchingVisuals.length.toLocaleString('en-IN')} visuals` : '1,012 visuals'}
+              {catalog ? `${galleryVisuals.length.toLocaleString('en-IN')} / ${allMatchingVisuals.length.toLocaleString('en-IN')} visuals` : 'Charts and tables'}
             </span>
             <button type="button" className="kp-btn-ghost kp-tablet-up" style={{ padding: '8px 14px', fontSize: 12.5 }} onClick={onOpenPalette}>
               <Layers size={14} /> Quick Palette (⌘K)
