@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write # short-lived Google login for the upload step; no key is stored
 
 jobs:
   refresh-web-data:
@@ -28,12 +29,26 @@ jobs:
           DATA_GOV_IN_KEY: ${{ secrets.DATA_GOV_IN_KEY }}
         run: python3 scripts/kp/build-web-data.py
 
+      - name: Rebuild the landing page's first-paint prices
+        run: node web/scripts/landing-core.mjs
+
       - name: Commit updated static snapshots if changed
         run: |
           if ! git diff --quiet web/public/data/; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add web/public/data/live_feeds.json web/public/data/gov_series.json web/public/data/market_panel.json web/public/data/universe_latest.json web/public/data/history/
+            git add web/public/data/live_feeds.json web/public/data/gov_series.json web/public/data/market_panel.json web/public/data/universe_latest.json web/public/data/landing_core.json web/public/data/history/
             git commit -m "chore(web): refresh EOD NSE/BSE full universe, shards & live feeds"
             git push
           fi
+
+      # This account can write only under gs://prajax.com/quantonedge/data/, and only for runs on main in this repository.
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/737606648426/locations/global/workloadIdentityPools/github/providers/quantonedge
+          service_account: quantonedge-data-upload@prajax.iam.gserviceaccount.com
+
+      - name: Upload the data files to prajax.com
+        run: >-
+          node web/scripts/publish-gcs.mjs web/public/data --bucket prajax.com --path /quantonedge/data
+          --only market_panel.json,live_feeds.json,gov_series.json,universe_latest.json,landing_core.json,history --go

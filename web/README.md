@@ -39,7 +39,7 @@ The counts above are as of the 18 December 2026 data build.
 
 ### Refreshing it
 
-A GitHub job (`.github/workflows/web-data.yml`) runs on weekdays at 7 PM and 9 PM IST. It rebuilds the files and commits them. It does not upload to the site; publishing is a separate step.
+A GitHub job (`.github/workflows/web-data.yml`) runs on weekdays at 7 PM and 9 PM IST. It rebuilds the files, commits them and uploads them to the live site's `data/` folder. Changes to the app itself still need [publishing](#publishing).
 
 To run it by hand, from the repository root:
 

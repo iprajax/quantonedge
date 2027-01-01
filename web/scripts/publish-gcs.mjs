@@ -12,6 +12,7 @@
  *
  *   node publish-gcs.mjs <folder> --bucket <bucket> --path /<folder-in-bucket> [--compression br|gzip|none] [--go]
  *   (or PUBLISH_BUCKET / PUBLISH_PATH in the environment)
+ *   --only a.json,history uploads just those files and folders, so <folder> need not be a whole site.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -24,16 +25,17 @@ const flag = (name) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const src = path.resolve(args.find((a, i) => !a.startsWith('--') && !(args[i - 1] || '').match(/^--(bucket|path|compression)$/)) || 'dist');
+const src = path.resolve(args.find((a, i) => !a.startsWith('--') && !(args[i - 1] || '').match(/^--(bucket|path|compression|only)$/)) || 'dist');
 const bucket = flag('bucket') || process.env.PUBLISH_BUCKET;
 const dest = (flag('path') || process.env.PUBLISH_PATH || '').replace(/^\/+|\/+$/g, '');
 const compression = flag('compression') || 'br';
+const only = flag('only')?.split(',');
 const go = args.includes('--go');
 if (!bucket || !dest) {
   console.error('Give --bucket and --path (or set PUBLISH_BUCKET and PUBLISH_PATH).');
   process.exit(2);
 }
-if (!fs.existsSync(path.join(src, 'index.html'))) {
+if (!only && !fs.existsSync(path.join(src, 'index.html'))) {
   console.error(`${src} has no index.html - build first.`);
   process.exit(2);
 }
@@ -62,6 +64,7 @@ const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-'));
 const groups = new Map(); // "<kind>|<encoded>" -> { dir, files, raw, stored }
 for (const file of walk(src)) {
   const rel = path.relative(src, file).split(path.sep).join('/');
+  if (only && !only.some((o) => rel === o || rel.startsWith(`${o}/`))) continue;
   const kind = kindOf(rel);
   const raw = fs.readFileSync(file);
   let body = raw;
