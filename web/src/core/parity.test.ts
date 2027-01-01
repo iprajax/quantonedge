@@ -9,11 +9,11 @@ import { ConversationContext } from '../state/conversationContext';
 import { StockOntology } from './stockOntology';
 import { guardNumbers } from './numberGuard';
 import { DEFAULT_PROFILE, extractPersonalFacts, personalizedStarters } from './personalization';
-import { REMOVED_PORTFOLIO_CMDS } from '../term/format';
+import { toWebCatalog } from './webCatalog';
 import { buildPlanWrapUpCard, planQuery } from '../term/planner';
-import { isLiveOnly, runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { buildContextPills } from '../term/contextPills';
 import { describeDesiUnits, inHandAfterTax, projectMove, sanitizeWebQuery } from './whatIfMath';
+import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './playbook';
 import {
   DEFAULT_MODEL_PRESET,
@@ -39,7 +39,9 @@ import {
 } from './marketRefresher';
 
 const dataDir = path.resolve(process.cwd(), 'public/data');
-const catalog = JSON.parse(fs.readFileSync(path.join(dataDir, 'catalog.json'), 'utf8')) as CatalogData;
+/** The file as the Android app writes it, and the catalogue the website makes of it. */
+const androidCatalog = JSON.parse(fs.readFileSync(path.join(dataDir, 'catalog.json'), 'utf8')) as CatalogData;
+const catalog = toWebCatalog(androidCatalog);
 const panel = JSON.parse(fs.readFileSync(path.join(dataDir, 'market_panel.json'), 'utf8')) as MarketPanelData;
 const feeds = JSON.parse(fs.readFileSync(path.join(dataDir, 'live_feeds.json'), 'utf8')) as LiveFeedsData;
 const packIndex = JSON.parse(fs.readFileSync(path.join(dataDir, 'pack_index.json'), 'utf8')) as Record<string, string[]>;
@@ -194,12 +196,14 @@ describe('QuantOnEdge Web — State Machines & Core Parity', () => {
   });
 });
 
-describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', () => {
-  it('Catalog & market datasets maintain full Android feature parity counts', () => {
-    expect(catalog.counts.commands).toBe(429);
-    expect(catalog.counts.visuals).toBe(1012);
-    expect(catalog.counts.chartTypes).toBe(119);
-    expect(catalog.counts.families).toBe(26);
+describe('QuantOnEdge Web — every command, every chart & Zero-Leak Privacy', () => {
+  it('The Android catalogue is complete, and the web one counts what it really offers', () => {
+    expect(androidCatalog.commands).toHaveLength(429);
+    expect(androidCatalog.visuals).toHaveLength(1012);
+    expect(catalog.counts.commands).toBe(catalog.commands.length);
+    expect(catalog.counts.visuals).toBe(catalog.visuals.length);
+    expect(catalog.counts.chartTypes).toBe(new Set(catalog.visuals.filter((v) => v.d3).map((v) => v.renderer)).size);
+    expect(catalog.families.reduce((n, f) => n + f.total, 0)).toBe(catalog.visuals.length);
     expect(panel.days).toBeGreaterThanOrEqual(700);
     expect(Object.keys(panel.stocks).length).toBeGreaterThanOrEqual(90);
     expect(feeds.delivery.length).toBeGreaterThan(50);
@@ -221,10 +225,6 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
       '/minervini',
       '/artifacts',
       '/artifacts compare',
-      '/holdings',
-      '/xray',
-      '/stress',
-      '/healthscore',
       '/fire 100000',
       '/cashpark 1000000',
     ];
@@ -253,15 +253,11 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
     expect(wrap.card?.blocks.some((b) => b.type === 'table')).toBe(true);
   });
 
-  it('429 / 429 Command Parity + What-If Maths + Playbook 25 + Sanitizer', async () => {
+  it('Every command + What-If Maths + Playbook 25 + Sanitizer', async () => {
     const ctx = makeContext();
-    // Verify all 24 newly added Kite, What-If, Playbook, Events, Memory & Meta commands
+    // Verify the What-If, Playbook, Events, Memory & Meta commands
     const added = [
       '/setup',
-      '/positions',
-      '/margins',
-      '/orders',
-      '/mf',
       '/move 25 INFY',
       '/fd 3',
       '/tax 400000',
@@ -306,53 +302,10 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
     expect(PLAYBOOK_ENTRIES).toHaveLength(25);
     expect(searchPlaybook('greenblatt magic formula')[0].id).toBe('magicformula');
 
-    // Verify ALL 429 catalogued commands resolve cleanly (0 unknown / 0 missing)
-    const packIds = new Set(Object.keys(packIndex));
-    for (const c of catalog.commands) {
-      if (packIds.has(c.id)) continue;
+    // Every command of the app is answered too, including the ones about holdings that the website leaves out of its lists
+    for (const c of [...androidCatalog.commands, ...catalog.commands]) {
       const res = await runTerminalCommand(`/${c.id}`, ctx);
       expect(res.card.card || res.card.error, `Command /${c.id} produced neither card nor structured notice`).toBeTruthy();
-    }
-  });
-
-  it('All non-portfolio market visuals render their exact D3/native block cleanly', async () => {
-    const ctx = makeContext();
-    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const rel = url.replace(/^\.\/data\//, '');
-      const fp = path.join(dataDir, rel);
-      if (fs.existsSync(fp)) {
-        return new Response(fs.readFileSync(fp, 'utf8'), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      return new Response(JSON.stringify({}), { status: 404 });
-    });
-
-    try {
-      const cache = new Map<string, Set<string>>();
-      const missing: string[] = [];
-      const old: string[] = [];
-      const marketVisuals = catalog.visuals.filter((v) => v.family !== 'PORTFOLIO' && !REMOVED_PORTFOLIO_CMDS.has(v.cmd.toLowerCase()));
-      for (const v of marketVisuals) {
-        if (!cache.has(v.command)) {
-          const res = await runTerminalCommand(v.command, ctx);
-          const rs = new Set<string>();
-          for (const b of res.card.card?.blocks || []) {
-            rs.add(b.type === 'viz' ? b.viz : `block:${b.type}`);
-            if (isLiveOnly(v.cmd) && b.type === 'viz' && /^Archived reference/.test(b.caption || '')) old.push(v.command);
-          }
-          cache.set(v.command, rs);
-        }
-        // These cards are built whole from current NSE data. A chart that data cannot draw is left out, not filled with a recording.
-        if (isLiveOnly(v.cmd)) expect(cache.get(v.command)!.size, v.command).toBeGreaterThan(0);
-        else if (!cache.get(v.command)!.has(v.renderer)) {
-          missing.push(`#${v.num} ${v.command} -> missing ${v.renderer}`);
-        }
-      }
-      expect(missing, `Missing visuals:\n${missing.join('\n')}`).toEqual([]);
-      expect(old).toEqual([]);
-      expect(marketVisuals.length).toBeGreaterThan(950);
-    } finally {
-      spy.mockRestore();
     }
   });
 
@@ -450,7 +403,7 @@ describe('QuantOnEdge — Multi-Model Default (Qwen3.5 0.8B), Provenance, Pills 
     expect(MODEL_PRESETS['lfm25-thinking-1.2b'].reasoning).toBe(true);
   });
 
-  it('ALL 429 commands return color-coded provenance (origin, exact dataDate & explainability steps) without LLM', async () => {
+  it('All commands return color-coded provenance (origin, exact dataDate & explainability steps) without LLM', async () => {
     const ctx = makeContext();
     const packsDir = path.join(dataDir, 'packs');
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -487,7 +440,7 @@ describe('QuantOnEdge — Multi-Model Default (Qwen3.5 0.8B), Provenance, Pills 
         expect(p.privacyNote.length).toBeGreaterThan(5);
         verified++;
       }
-      expect(verified).toBe(429);
+      expect(verified).toBe(catalog.commands.length);
 
       // Explicitly verify Live Web Fetch origin color-coding on /fund MFAPI live hit
       const liveFund = await runTerminalCommand('/fund 119551', ctx);

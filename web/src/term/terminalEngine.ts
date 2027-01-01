@@ -79,6 +79,7 @@ import {
   shorten,
   snapOf,
   subjectOf,
+  type Subject,
   withFigures,
   type Known,
   type Snap,
@@ -714,7 +715,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
             ? `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.feeds.delivery.length} delivery EQ, ${ctx.feeds.bulkDeals.length} bulk deals, ${ctx.feeds.filings.length} BSE filings).`
             : `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.panel.days} sessions × ${coreSymbols(ctx.panel).length} leading NSE stocks, ${Object.keys(ctx.panel.indices).length} indices).`,
     vizTypes.length
-      ? `Rendered ${blockCount} decision blocks including ${vizTypes.length} interactive D3 chart(s): ${vizTypes.slice(0, 4).join(', ')}.`
+      ? `Rendered ${blockCount} decision blocks including ${vizTypes.length} interactive chart(s): ${vizTypes.slice(0, 4).join(', ')}.`
       : `Rendered ${blockCount} structured decision blocks (tables, verdicts & action rows).`,
   ];
 
@@ -1298,7 +1299,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const symB = typed[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK');
     const subA = subjectOf(symA, ctx);
     const subB = subjectOf(symB, ctx);
-    if (!subA || !subB) return priceOnlyCard(subA ? symB : symA, ctx);
+    const enough = (s: Subject | null): s is Subject => s != null && s.snap.sessions >= MIN_SESSIONS;
+    if (!enough(subA) || !enough(subB)) return priceOnlyCard(enough(subA) ? symB : symA, ctx);
     for (const sub of [subA, subB]) if (!sub.isIndex) ctx.onTrackWatch?.(sub.code);
     const [sA, sB] = [subA.series, subB.series];
 
@@ -1347,8 +1349,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     ];
     const aWins = edges.filter((e) => e[0] === symA).length;
     const bWins = edges.filter((e) => e[0] === symB).length;
-    const tally = aWins > bWins + 1 ? `${symA} leads ${aWins}–${bWins}` : bWins > aWins + 1 ? `${symB} leads ${bWins}–${aWins}` : `Close call · ${aWins}–${bWins}`;
-    const overallTone = aWins > bWins + 1 ? 'blue' : bWins > aWins + 1 ? 'up' : 'warn';
+    const judged = edges.filter((e) => e[0] !== '—').length;
+    const tally = judged < 3 ? 'Too little history to call' : aWins > bWins + 1 ? `${symA} leads ${aWins}–${bWins}` : bWins > aWins + 1 ? `${symB} leads ${bWins}–${aWins}` : `Close call · ${aWins}–${bWins}`;
+    const overallTone = judged < 3 ? 'warn' : aWins > bWins + 1 ? 'blue' : bWins > aWins + 1 ? 'up' : 'warn';
 
     const ratio = (v: number | null) => (v == null ? '—' : v.toFixed(2));
     const row = (label: string, k: 'cagr3y' | 'r1y' | 'r6m' | 'maxDd', i: number, highlight = false) => ({
@@ -1356,6 +1359,15 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       tones: ['', '', '', edges[i][1]],
       highlight,
     });
+
+    const axes = [
+      { label: '3Y Growth', a: g3A, b: g3B, textA: pct(a.cagr3y), textB: pct(b.cagr3y) },
+      { label: '1Y Trend', a: r1A, b: r1B, textA: pct(a.r1y), textB: pct(b.r1y) },
+      { label: 'Stability', a: volA, b: volB, textA: level(a.volAnn), textB: level(b.volAnn) },
+      { label: 'DD Shield', a: ddA, b: ddB, textA: pct(a.maxDd), textB: pct(b.maxDd) },
+      { label: 'Sharpe', a: shA, b: shB, textA: ratio(a.sharpe), textB: ratio(b.sharpe) },
+      { label: 'Delivery', a: dlA, b: dlB, textA: level(a.deliveryPct), textB: level(b.deliveryPct) },
+    ].filter((x) => x.textA !== '—' && x.textB !== '—');
 
     return {
       card: {
@@ -1381,26 +1393,17 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               { label: 'NSE delivery', detail: `${level(a.deliveryPct)} vs ${level(b.deliveryPct)}`, tone: 'up' },
             ],
           },
-          {
-            type: 'viz',
-            viz: 'duel',
-            height: 240,
-            data: {
-              a: symA,
-              b: symB,
-              colorA: 'blue',
-              colorB: 'green',
-              axes: [
-                { label: '3Y Growth', a: g3A, b: g3B, textA: pct(a.cagr3y), textB: pct(b.cagr3y) },
-                { label: '1Y Trend', a: r1A, b: r1B, textA: pct(a.r1y), textB: pct(b.r1y) },
-                { label: 'Stability', a: volA, b: volB, textA: level(a.volAnn), textB: level(b.volAnn) },
-                { label: 'DD Shield', a: ddA, b: ddB, textA: pct(a.maxDd), textB: pct(b.maxDd) },
-                { label: 'Sharpe', a: shA, b: shB, textA: ratio(a.sharpe), textB: ratio(b.sharpe) },
-                { label: 'Delivery', a: dlA, b: dlB, textA: level(a.deliveryPct), textB: level(b.deliveryPct) },
-              ].filter((x) => x.textA !== '—' && x.textB !== '—'),
-            },
-            caption: `Each spoke compares the two: ${symA} in blue, ${symB} in green. Further out is better.`,
-          },
+          ...(axes.length >= 3
+            ? [
+                {
+                  type: 'viz' as const,
+                  viz: 'duel',
+                  height: 240,
+                  data: { a: symA, b: symB, colorA: 'blue', colorB: 'green', axes },
+                  caption: `Each spoke compares the two: ${symA} in blue, ${symB} in green. Further out is better.`,
+                },
+              ]
+            : []),
           {
             type: 'viz',
             viz: 'multiline',
@@ -1634,7 +1637,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               { label: 'Passed', detail: `${score} checks`, tone: 'up' },
               { label: 'Missed', detail: `${total - score} checks`, tone: total - score <= 2 ? 'blue' : 'down' },
               { label: '1Y return', detail: pct(s.r1y), tone: toneOf(s.r1y) || 'blue' },
-              { label: 'Deepest fall, 1Y', detail: pct(s.maxDd), tone: (s.maxDd ?? 0) > -35 ? 'up' : 'down' },
+              { label: 'Deepest fall, 1Y', detail: pct(s.maxDd), tone: s.maxDd == null ? 'blue' : s.maxDd > -35 ? 'up' : 'down' },
             ],
           },
           {

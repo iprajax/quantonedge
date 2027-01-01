@@ -104,7 +104,7 @@ export interface Snap {
   rsi2: number | null;
   /** Yearly volatility in %, from daily returns of the past year, or of all the history held when that is shorter. Null under 60 sessions. */
   volAnn: number | null;
-  /** Deepest fall from a high in the past year, or in all the history held when that is shorter, in % (negative). */
+  /** Deepest fall from a high in the past year, in % (negative). Null when less than a year of history is held. */
   maxDd: number | null;
   /** Highest and lowest close of the past year, and % distance from them. Null when less than a year of history is held: use hi and lo. */
   hi52: number | null;
@@ -147,7 +147,7 @@ function figures(sym: string, s: Series, panel: MarketPanelData, fund: boolean, 
   const back = (span: Parameters<typeof spanReturn>[2]) => spanReturn(dates, close, span);
   const r1y = back('1Y');
   const volAnn = volatilityOf(dates, close);
-  const maxDd = n > 1 ? maxDrawdown(year) : null;
+  const maxDd = yearAt == null ? null : maxDrawdown(year);
   const years = yearsBetween(dates[0], dates[n - 1]);
   const sinceReturn = n > 1 ? (last / close[0] - 1) * 100 : null;
   const daily = dailyReturns(year);
