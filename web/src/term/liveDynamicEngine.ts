@@ -222,11 +222,19 @@ function resolveTargetStock(arg: string, ctx: RunContext): string {
   return ctx.panel.stocks['BSE'] ? 'BSE' : Object.keys(ctx.panel.stocks)[0] || 'RELIANCE';
 }
 
+/** Marks a recorded pack chart with its capture date and, for a one-stock recording (`levels_INFY.json`), whose data it is. */
+export function tagArchivedViz<T extends { caption?: string }>(blk: T, pack: CardPayload): T {
+  const subject = /_([A-Z0-9&-]+)\.json$/.exec(String(pack._packFile || ''))?.[1];
+  return { ...blk, caption: `Archived reference (${subject ? `${subject} · ` : ''}${pack._packDate}) · ${blk.caption || ''}` };
+}
+
 function extractPackVizBlocks(packCard: CardPayload | null, _panelDate: string): CardBlock[] {
   if (!packCard?.card?.blocks?.length) return [];
   // Keep ONLY visual renderer blocks (type === 'viz') so 100% of catalogued D3 renderers remain available,
   // while replacing all stale pack KPIs/tables/verdicts with live computed today's blocks!
-  return packCard.card.blocks.filter((b) => b.type === 'viz');
+  return packCard.card.blocks.flatMap((b) =>
+    b.type === 'viz' ? [tagArchivedViz(b, packCard)] : [],
+  );
 }
 
 function buildStockLiveCard(

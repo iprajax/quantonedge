@@ -998,7 +998,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
 
     // Live command attaches real dataset synced timestamp from live_feeds.json
     expect(cmdMarket.card.provenance?.syncedAtMs).toBeGreaterThan(0);
-    expect(cmdMarket.card.provenance?.syncedAtIst).toContain('Dec 2026');
+    expect(cmdMarket.card.provenance?.syncedAtIst).toBe(formatIstTimestamp(Date.parse(feeds.generatedAt)));
   });
 
   it('Category 12 (440+ artifacts): Cross-checks ALL 429 commands & every artifact type against 7-state recency machine, Date+Time labels, zero silent stale leaks & Sync trigger', async () => {
@@ -1032,7 +1032,9 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     const DATE_TIME_RE = /\d{1,2}\s+[A-Z][a-z]{2},\s+\d{1,2}:\d{2}\s+(?:am|pm)/;
     const STALE_TEXT_RE = /\b(?:11[-\s]Dec[-\s]2026|2026-12-11|16[-\s]Nov[-\s]2026|2026-11-16)\b/i;
 
-    const refNow = Date.parse('2026-12-17T06:00:00Z'); // 11:30 AM IST on 17 Dec 2026
+    // 11:30 AM IST the day after the panel's last session, so the answers do not depend on when the test runs
+    const refNow = Date.parse(`${panel.asOf}T06:00:00Z`) + 86400000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(refNow);
     const stateCounts: Record<string, number> = {};
     const artifactTypeCounts: Record<string, number> = {};
     const violations: string[] = [];
@@ -1111,9 +1113,9 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
 
         // 5. Validate every block artifact type & enforce ZERO silent stale-date contradictions on fresh cards
         const blocks = res.card.card?.blocks || [];
-        if (view.isLatest && prov.dataDate === '2026-12-16') {
+        if (view.isLatest && prov.dataDate === panel.asOf) {
           if (STALE_TEXT_RE.test(res.card.card?.kicker || '')) {
-            violations.push(`${cmd}: fresh 2026-12-16 card kicker leaks stale date -> "${res.card.card?.kicker}"`);
+            violations.push(`${cmd}: fresh ${panel.asOf} card kicker leaks stale date -> "${res.card.card?.kicker}"`);
           }
         }
         for (const b of blocks) {
@@ -1126,9 +1128,9 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
             if (!b.viz || !b.data || typeof b.data !== 'object') {
               violations.push(`${cmd}: malformed viz block`);
             }
-            if (view.isLatest && prov.dataDate === '2026-12-16' && b.caption && STALE_TEXT_RE.test(b.caption)) {
+            if (view.isLatest && prov.dataDate === panel.asOf && b.caption && STALE_TEXT_RE.test(b.caption)) {
               if (!/^Archived reference\s*\(/i.test(b.caption)) {
-                violations.push(`${cmd}: fresh 2026-12-16 viz caption leaks stale date without "Archived reference" tag -> "${b.caption}"`);
+                violations.push(`${cmd}: fresh ${panel.asOf} viz caption leaks stale date without "Archived reference" tag -> "${b.caption}"`);
               }
             }
           }
@@ -1139,7 +1141,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       expect(allCmds.length).toBeGreaterThanOrEqual(435);
       expect(Object.keys(artifactTypeCounts).length).toBeGreaterThan(20);
 
-      // Flagship fresh 2026-12-16 commands must have ZERO archived companion visuals
+      // Flagship fresh commands must have ZERO archived companion visuals
       for (const liveCmd of ['/pulse', '/breadth', '/sectorboard', '/niftyrot', '/preopen', '/heatmap', '/anomalies']) {
         const r = await runTerminalCommand(liveCmd, ctx);
         const v = viewFromProvenance(r.card.provenance!, refNow);
@@ -1187,6 +1189,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       expect(syncOnlineView.syncedLabel).toMatch(/^API Fetched:/);
     } finally {
       spy.mockRestore();
+      clock.mockRestore();
     }
   });
 

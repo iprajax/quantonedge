@@ -19,7 +19,7 @@ import {
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
-import { buildLiveDynamicCard, ensureLiveCatalogNativeBlocks } from './liveDynamicEngine';
+import { buildLiveDynamicCard, ensureLiveCatalogNativeBlocks, tagArchivedViz } from './liveDynamicEngine';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
 import { ensureSymbolHistory, getLoadedShardCount, type UniverseIndex } from '../core/universeLoader';
@@ -465,7 +465,7 @@ async function hydrateMissingPackVisuals(id: string, arg: string, card: CardPayl
     if (blk.type !== 'viz') continue;
     const key = blk.viz;
     if (missingRenderers.has(key)) {
-      extras.push(blk);
+      extras.push(tagArchivedViz(blk, loaded.card));
       missingRenderers.delete(key);
     }
   }
