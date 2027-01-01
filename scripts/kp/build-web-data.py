@@ -312,6 +312,16 @@ def parse_bhav_map(csv_text: str) -> dict[str, tuple[float, int, float]]:
     return out
 
 
+def bhav_date(csv_text: str) -> str:
+    """Trading date written inside sec_bhavdata_full. On a holiday NSE serves the previous session's file under the holiday's name."""
+    row = next(csv.DictReader(io.StringIO(csv_text)), None) or {}
+    raw = next(((v or "").strip() for k, v in row.items() if k and k.strip().upper() == "DATE1"), "")
+    try:
+        return datetime.datetime.strptime(raw, "%d-%b-%Y").date().isoformat()
+    except ValueError:
+        return ""
+
+
 def parse_indices_map(csv_text: str) -> dict[str, dict]:
     """Map lowercased index name -> parsed row from official ind_close_all_DDMMYYYY.csv."""
     out: dict[str, dict] = {}
@@ -396,9 +406,11 @@ def refresh_market_panel(today_ist: datetime.date) -> tuple[str, int]:
             iso = d.isoformat()
             if iso not in dates:
                 ds = d.strftime("%d%m%Y")
-                bhav_txt = fetch_text(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv", 8)
+                url = f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv"
+                # A session missed here is never fetched again once a later one is added, so retry before moving on.
+                bhav_txt = next(filter(None, (fetch_text(url, 8) for _ in range(3))), "")
                 bhav = parse_bhav_map(bhav_txt)
-                if len(bhav) >= 100:  # Confirmed valid NSE trading session (skips holidays automatically)
+                if len(bhav) >= 100 and bhav_date(bhav_txt) == iso:  # a real session, not a holiday
                     dates.append(iso)
                     for sym, sdata in panel.get("stocks", {}).items():
                         hit = bhav.get(sym)
@@ -582,7 +594,7 @@ def main():
         ds = d.strftime("%d%m%Y")
         if not deliv_txt:
             t = fetch_text(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv", 10)
-            if "DELIV_PER" in t:
+            if "DELIV_PER" in t and bhav_date(t) == d.isoformat():
                 deliv_txt, deliv_date = t, d.isoformat()
         if not part_oi_txt:
             t = fetch_text(f"https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{ds}.csv", 8)
