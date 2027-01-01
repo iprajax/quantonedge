@@ -3,10 +3,11 @@
 Zero-backend static public market feed builder for QuantOnEdge Web (https://prajax.com/quantonedge/).
 Fetches public, no-login Indian market feeds (NSE Archives CSV/RSS, BSE Notices, SEBI, AMFI NAVs,
 NiftyIndices, World Bank India GDP/CPI, 5 Indian business RSS wires) and writes a single compact
-static JSON bundle (`web/public/data/live_feeds.json`) with clean fallback to the repo's verified
-recorded real fixtures when an exchange blocks a local/CI IP.
+static JSON bundle (`web/public/data/live_feeds.json`). When a source does not answer, its last real items are kept under
+their own dates and the source is named in `missing`; test data is never used.
 Never handles or touches any user data.
 """
+import concurrent.futures
 import csv
 import datetime
 import email.utils
@@ -16,23 +17,29 @@ import os
 import re
 import subprocess
 import sys
+import statistics
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import corporate_actions as ca
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "web" / "public" / "data" / "live_feeds.json"
 PANEL_PATH = ROOT / "web" / "public" / "data" / "market_panel.json"
 UNIVERSE_PATH = ROOT / "web" / "public" / "data" / "universe_latest.json"
 HISTORY_DIR = ROOT / "web" / "public" / "data" / "history"
-FIXTURES = ROOT / "app" / "src" / "test" / "resources" / "packs"
+ACTIONS_PATH = ROOT / "web" / "public" / "data" / "corporate_actions.json"
+OPTIONS_PATH = ROOT / "web" / "public" / "data" / "options.json"
+VERSION_PATH = ROOT / "web" / "public" / "data" / "data_version.json"
+NSE_API = "https://www.nseindia.com/api"
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 RSS_FEEDS = [
     ("Economic Times", "https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146843.cms"),
     ("Mint", "https://www.livemint.com/rss/markets"),
-    ("Business Standard", "https://www.business-standard.com/rss/markets-106.rss"),
+    ("NDTV Profit", "https://feeds.feedburner.com/ndtvprofit-latest"),
     ("BusinessLine", "https://www.thehindubusinessline.com/markets/feeder/default.rss"),
     ("CNBC-TV18", "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml"),
 ]
@@ -272,11 +279,6 @@ def parse_amfi(txt: str) -> list[dict]:
     return out
 
 
-def load_fixture_fallback(rel: str) -> str:
-    p = FIXTURES / rel
-    return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
-
-
 def _to_float(val: str) -> float | None:
     if not val:
         return None
@@ -363,12 +365,21 @@ def apply_indices(panel: dict, ind_map: dict[str, dict], iso: str) -> int:
             idata["pb"] = round(hit["pb"], 2)
         if hit["dy"] is not None:
             idata["dy"] = round(hit["dy"], 2)
-        if isinstance(idata.get("dates"), list) and isinstance(idata.get("series"), list):
-            if not idata["dates"] or idata["dates"][-1] != iso:
-                idata["dates"].append(iso)
-                idata["series"].append(hit["close"])
         moved += 1
     return moved
+
+
+def fill_index_history(panel: dict, ind_map: dict[str, dict], iso: str) -> None:
+    """`series` holds one close per panel date (null where NSE has none), so it always lines up with the stocks."""
+    dates: list[str] = panel["dates"]
+    at = dates.index(iso)
+    for idx_name, idata in panel.get("indices", {}).items():
+        series = idata.get("series")
+        hit = ind_map.get(idx_name.lower())
+        if isinstance(series, list):
+            series.extend([None] * (len(dates) - len(series)))
+            if hit:
+                series[at] = hit["close"]
 
 
 def catch_up_indices(panel: dict, max_sessions: int = 10) -> int:
@@ -378,6 +389,9 @@ def catch_up_indices(panel: dict, max_sessions: int = 10) -> int:
     """
     dates: list[str] = panel.get("dates") or []
     behind = [str(i.get("date") or "") for i in panel.get("indices", {}).values() if str(i.get("date") or "") < (panel.get("asOf") or "")]
+    for i in panel.get("indices", {}).values():
+        tail = (i.get("series") or [])[-max_sessions:]
+        behind += [dates[len(i["series"]) - len(tail) + k - 1] for k, v in enumerate(tail) if v is None]
     if not behind or not dates:
         return 0
     oldest = min(d for d in behind if d) if any(behind) else dates[-1]
@@ -386,6 +400,7 @@ def catch_up_indices(panel: dict, max_sessions: int = 10) -> int:
         ind_map = fetch_indices_map(iso)
         if ind_map:
             moved += apply_indices(panel, ind_map, iso)
+            fill_index_history(panel, ind_map, iso)
     return moved
 
 
@@ -426,6 +441,7 @@ def refresh_market_panel(today_ist: datetime.date) -> tuple[str, int]:
 
                     ind_map = fetch_indices_map(iso)
                     apply_indices(panel, ind_map, iso)
+                    fill_index_history(panel, ind_map, iso)
                     panel["asOf"] = iso
                     panel["days"] = len(dates)
                     # Incrementally append this new trading day to all 27 A-Z history shards too!
@@ -462,6 +478,267 @@ def refresh_market_panel(today_ist: datetime.date) -> tuple[str, int]:
     if added == 0:
         print(f"Panel already current at asOf={panel.get('asOf')} ({panel.get('days')} sessions)")
     return (panel.get("asOf", ""), added)
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path: Path, data) -> None:
+    path.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+
+
+def fetch_json(url: str, waits: tuple[int, ...] = (8, 15)):
+    """Parsed JSON, or None when the source refuses or answers with something else."""
+    for wait in waits:
+        try:
+            return json.loads(fetch_text(url, wait))
+        except ValueError:
+            continue
+    return None
+
+
+def backfill_index_history(cache: Path) -> None:
+    """One-time: fill every index that has a `series` with NSE's official close for every session in the panel."""
+    panel = read_json(PANEL_PATH, {})
+    for idata in panel["indices"].values():
+        if isinstance(idata.get("series"), list):
+            idata["series"] = [None] * len(panel["dates"])
+            idata.pop("dates", None)
+    cache.mkdir(parents=True, exist_ok=True)
+
+    def load(iso: str) -> tuple[str, str]:
+        f = cache / f"{iso[8:]}{iso[5:7]}{iso[:4]}.csv"
+        if not f.is_file():
+            text = next(filter(None, (fetch_text(f"{ca.ARCHIVE}/content/indices/ind_close_all_{f.name}", 15) for _ in range(3))), "")
+            if text:
+                f.write_text(text, encoding="utf-8")
+            return iso, text
+        return iso, f.read_text(encoding="utf-8", errors="replace")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        for iso, text in pool.map(load, panel["dates"]):
+            fill_index_history(panel, parse_indices_map(text), iso)
+    gaps = {n: i["series"].count(None) for n, i in panel["indices"].items() if i.get("series") and None in i["series"]}
+    write_json(PANEL_PATH, panel)
+    print(f"Index history: {sum(bool(i.get('series')) for i in panel['indices'].values())} indices x {len(panel['dates'])} sessions, gaps: {gaps or 'none'}")
+
+
+# ---------------------------------------------------------------------------------------------- options
+INDEX_OPTIONS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50")
+
+
+def summarise_chain(chain: dict[float, dict[str, tuple]], spot: float, band: float) -> dict | None:
+    """Put/call ratio, max pain and the strikes with the most open contracts, over every strike of one expiry."""
+    call_oi = sum(v["CE"][0] for v in chain.values() if "CE" in v)
+    put_oi = sum(v["PE"][0] for v in chain.values() if "PE" in v)
+    if not call_oi or not put_oi:
+        return None
+    oi = {k: (v.get("CE", (0,))[0], v.get("PE", (0,))[0]) for k, v in chain.items()}
+    worth = {s: sum(max(0.0, s - k) * c + max(0.0, k - s) * p for k, (c, p) in oi.items()) for s in oi}
+    near = [k for k in sorted(chain) if abs(k / spot - 1) <= band]
+    empty = (0, 0, None)
+    return {
+        "pcr": round(put_oi / call_oi, 2), "maxPain": min(worth, key=worth.get), "callOi": call_oi, "putOi": put_oi,
+        "callWall": max(oi, key=lambda k: oi[k][0]), "putWall": max(oi, key=lambda k: oi[k][1]),
+        # [strike, call OI, change, close, put OI, change, close]
+        "strikes": [[k, *chain[k].get("CE", empty), *chain[k].get("PE", empty)] for k in near],
+        "pain": [[k, round(worth[k] / 1e7, 1)] for k in near],  # what open options would be worth at each level, in crore rupees
+    }
+
+
+def build_options(today: datetime.date) -> str:
+    """Every option chain from NSE's end-of-day F&O file. Returns the session it covers ('' if none could be read)."""
+    for off in range(0, 7):
+        d = today - datetime.timedelta(days=off)
+        if d.weekday() > 4:
+            continue
+        raw = ca.fetch_bytes(f"{ca.ARCHIVE}/content/fo/BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip")
+        text = ca.unzip_member(raw, "bhavcopy_nse_fo") if raw else ""
+        rows = list(csv.DictReader(io.StringIO(text)))
+        if not rows or rows[0].get("TradDt") != d.isoformat():
+            continue
+        books: dict[str, dict[str, dict[float, dict[str, tuple]]]] = {}
+        spots: dict[str, float] = {}
+        for r in rows:
+            if r["OptnTp"] not in ("CE", "PE") or r["XpryDt"] <= d.isoformat():
+                continue
+            sym = r["TckrSymb"]
+            spots[sym] = float(r["UndrlygPric"])
+            books.setdefault(sym, {}).setdefault(r["XpryDt"], {}).setdefault(float(r["StrkPric"]), {})[r["OptnTp"]] = (
+                int(r["OpnIntrst"]), int(r["ChngInOpnIntrst"]), float(r["ClsPric"]) if int(r["TtlTradgVol"]) else None)
+        out = {}
+        for sym, by_expiry in books.items():
+            index = sym in INDEX_OPTIONS
+            expiries = []
+            for x in sorted(by_expiry)[: 3 if index else 1]:
+                s = summarise_chain(by_expiry[x], spots[sym], 0.08 if index else 0.15)
+                if s:
+                    expiries.append({"expiry": x, **s})
+            if expiries:
+                out[sym] = {"spot": spots[sym], "expiries": expiries}
+        write_json(OPTIONS_PATH, {"asOf": d.isoformat(), "source": "NSE F&O bhavcopy", "chains": out})
+        print(f"Wrote {OPTIONS_PATH} ({OPTIONS_PATH.stat().st_size // 1024} KB): {len(out)} underlyings for {d}")
+        return d.isoformat()
+    print("options: no F&O file could be read - previous file kept")
+    return read_json(OPTIONS_PATH, {}).get("asOf", "")
+
+
+# ---------------------------------------------------------------------------------------------- NSE website feeds
+def nse_day(raw: str) -> str:
+    """'01-Jan-2027' / '30-DEC-2026' -> ISO."""
+    try:
+        return datetime.datetime.strptime((raw or "").strip().title(), "%d-%b-%Y").date().isoformat()
+    except ValueError:
+        return ""
+
+
+def fetch_fiidii(prev: list[dict]) -> list[dict]:
+    """Cash-market FII and DII totals, newest first, one row per day and category; NSE gives one day at a time, so days add up."""
+    got = fetch_json(f"{NSE_API}/fiidiiTradeReact") or []
+    rows = {}
+    for r in [*prev, *got]:
+        if nse_day(str(r.get("date"))) and r.get("category"):
+            rows[(nse_day(r["date"]), "FII" if "FII" in r["category"] else "DII")] = r
+    return [rows[k] for k in sorted(rows, reverse=True)][:120]
+
+
+def fetch_holidays(prev: list[dict]) -> list[dict]:
+    """Cash-market trading holidays, kept across years."""
+    got = (fetch_json(f"{NSE_API}/holiday-master?type=trading") or {}).get("CM") or []
+    days = {h["date"]: h for h in prev}
+    for h in got:
+        if nse_day(h.get("tradingDate")):
+            days[nse_day(h["tradingDate"])] = {"date": nse_day(h["tradingDate"]), "name": h.get("description", "").strip(" *")}
+    return [days[k] for k in sorted(days)]
+
+
+def price_band(raw: str) -> tuple[float | None, float | None]:
+    n = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", (raw or "").replace(",", ""))]
+    return (n[0], n[-1]) if n else (None, None)
+
+
+def ipo_demand(sym: str) -> dict:
+    """Times subscribed by category, from the combined NSE and BSE order book."""
+    out = {}
+    for r in (fetch_json(f"{NSE_API}/ipo-active-category?symbol={sym}") or {}).get("dataList") or []:
+        name = str(r.get("category", "")).lower()
+        key = ("qib" if name.startswith("qualified") else "nii" if re.fullmatch(r"non institutional investors", name)
+               else "retail" if name.startswith("retail") else "total" if name == "total" else None)
+        try:
+            if key:
+                out[key] = round(float(r["noOfTotalMeant"]), 2)
+        except (TypeError, ValueError):
+            continue
+    return out if out.get("total") else {}  # NSE answers zeros for issues whose book it does not carry
+
+
+def ipo_lot(sym: str, series: str) -> int | None:
+    info = (fetch_json(f"{NSE_API}/ipo-detail?symbol={sym}&series={series}") or {}).get("issueInfo") or {}
+    for r in info.get("dataList") or []:
+        if re.search(r"bid lot|lot size|minimum order", str(r.get("title")), re.I):
+            m = re.search(r"\d[\d,]*", str(r.get("value")))
+            return int(m[0].replace(",", "")) if m else None
+    return None
+
+
+def build_ipos(today: datetime.date, prev: dict, ledger: dict) -> dict:
+    """IPOs bidding now, due soon, waiting to list, and how the last 180 days of listings have done since. NSE's own lists only."""
+    past = fetch_json(f"{NSE_API}/public-past-issues")
+    now = fetch_json(f"{NSE_API}/ipo-current-issue")
+    soon = fetch_json(f"{NSE_API}/all-upcoming-issues?category=ipo")
+    if past is None or now is None:
+        print("ipo: NSE did not answer - previous list kept under its own date")
+        return prev
+    iso = today.isoformat()
+    books, seen = [], set()
+    for r in [*now, *(soon or [])]:
+        sym, start, end = r.get("symbol"), nse_day(r.get("issueStartDate")), nse_day(r.get("issueEndDate"))
+        if not sym or sym in seen or not end or end < iso or str(r.get("series", "")).upper() not in ("EQ", "SME", ""):
+            continue
+        seen.add(sym)
+        low, high = price_band(str(r.get("issuePrice") or r.get("priceRange") or ""))
+        books.append({"symbol": sym, "name": r.get("companyName") or sym, "board": "SME" if r.get("series") == "SME" else "Mainboard",
+                      "start": start, "end": end, "low": low, "high": high, "series": r.get("series") or "EQ"})
+    cutoff = (today - datetime.timedelta(days=180)).isoformat()
+    panel = read_json(PANEL_PATH, {"stocks": {}, "dates": []})
+    shards: dict[str, dict] = {}
+    listed = []
+    for r in past:
+        if r.get("securityType") not in ("Equity", "SME"):
+            continue
+        sym, end, on = r["symbol"], nse_day(r.get("ipoEndDate")), nse_day(r.get("listingDate"))
+        board = "SME" if r["securityType"] == "SME" else "Mainboard"
+        if not on:
+            if end and end >= (today - datetime.timedelta(days=14)).isoformat() and sym not in seen:
+                seen.add(sym)
+                low, high = price_band(r.get("priceRange"))
+                books.append({"symbol": sym, "name": r["company"], "board": board, "start": nse_day(r.get("ipoStartDate")), "end": end,
+                              "low": low, "high": high, "series": "SME" if board == "SME" else "EQ"})
+            continue
+        issue = _to_float(str(r.get("issuePrice") or ""))
+        if on < cutoff or on > iso or not issue:
+            continue
+        key = sym[0] if sym[0].isalpha() else "0"
+        sh = shards.setdefault(key, read_json(HISTORY_DIR / f"{key}.json", {"stocks": {}, "dates": []}))
+        d = sh["stocks"].get(sym)
+        if not d:
+            continue
+        days = sh["dates"][int(d.get("o") or 0):]
+        first = next((i for i, day in enumerate(days) if day >= on and d["c"][i] and d["v"][i]), None)
+        if first is None:
+            continue
+        for a in ledger.get("applied", []):  # the issue price predates any later split, the stored closes do not
+            if a["symbol"] == sym and a["exDate"] > on:
+                issue *= a["ratio"]
+        listed.append({"symbol": sym, "name": r["company"], "board": board, "listed": on, "issue": round(issue, 2),
+                       "firstClose": d["c"][first], "last": d["c"][-1],
+                       "firstGain": round((d["c"][first] / issue - 1) * 100, 1), "gain": round((d["c"][-1] / issue - 1) * 100, 1)})
+    before = {b["symbol"]: b for b in prev.get("books", [])}
+    for b in books:
+        if b["start"] and b["start"] <= iso:
+            b["demand"] = ipo_demand(b["symbol"]) or before.get(b["symbol"], {}).get("demand") or {}
+        b["lot"] = ipo_lot(b["symbol"], b.pop("series")) or before.get(b["symbol"], {}).get("lot")
+    listed.sort(key=lambda x: x["listed"], reverse=True)
+    books.sort(key=lambda x: x["end"], reverse=True)
+    stats = {}
+    for board in ("Mainboard", "SME"):
+        g = [x for x in listed if x["board"] == board]
+        if g:
+            stats[board] = {"count": len(g), "aboveIssue": sum(x["gain"] > 0 for x in g),
+                            "medianFirstDay": round(statistics.median(x["firstGain"] for x in g), 1),
+                            "medianNow": round(statistics.median(x["gain"] for x in g), 1)}
+    print(f"ipo: {len(books)} open/upcoming/awaiting, {len(listed)} listed in 180 days, {stats}")
+    return {"asOf": iso, "pricesAsOf": panel.get("asOf", ""), "books": books, "listed": listed, "stats": stats}
+
+
+def parse_daily_notices(raw_zip: bytes, iso: str) -> tuple[list[dict], list[dict]]:
+    """Board meetings and company announcements from NSE's end-of-day bundle (its RSS versions are often empty)."""
+    day = datetime.date.fromisoformat(iso).strftime("%d-%b-%Y")
+    meets, news = [], []
+    for line in ca.unzip_member(raw_zip, "bm").splitlines()[1:]:
+        m = re.match(r"(.+?)\s+([A-Z0-9&-]+)\s*:\s*(\d{2}-[A-Z]{3}-\d{4})\s*:\s*(.+)", line.strip())
+        if m:
+            when = datetime.date.fromisoformat(nse_day(m[3])).strftime("%d %b %Y")
+            meets.append({"title": f"{m[1]} ({m[2]}): board meeting on {when}", "summary": m[4][:200], "pubDate": day, "source": "Board Meeting",
+                          "kind": "Board Meeting", "link": "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings"})
+    for line in ca.unzip_member(raw_zip, "an").splitlines()[1:]:
+        m = re.match(r"(.+?)\s+([A-Z0-9&-]+)\s*:\s*(.+)", line.strip())
+        if m:
+            news.append({"title": f"{m[1]} ({m[2]})", "summary": m[3][:200], "pubDate": day, "source": "NSE Filing", "kind": "NSE Filing",
+                         "link": f"https://www.nseindia.com/get-quotes/equity?symbol={m[2].replace('&', '%26')}"})
+    return meets, news
+
+
+def keep_last(items: list[dict], prev: list[dict], source: str, missing: list[str], key: str = "source") -> list[dict]:
+    """A source that sent nothing keeps its last real items (they carry their own dates) and is reported as missing."""
+    if items:
+        return items
+    missing.append(source)
+    return [x for x in prev if x.get(key) == source]
 
 
 # ---------------------------------------------------------------------------------------------- data.gov.in series
@@ -577,6 +854,10 @@ def main():
     if "--gov-only" in sys.argv:
         build_gov_series()
         return
+    if "--backfill" in sys.argv:
+        backfill_index_history(Path(sys.argv[sys.argv.index("--backfill") + 1]))
+        ca.run(PANEL_PATH, HISTORY_DIR, ACTIONS_PATH, lookback_days=None)
+        return
     build_gov_series()
     today = datetime.datetime.now(IST).date()
     prev_bundle = {}
@@ -586,6 +867,8 @@ def main():
         except Exception:
             prev_bundle = {}
     refresh_market_panel(today)
+    ledger = ca.run(PANEL_PATH, HISTORY_DIR, ACTIONS_PATH)
+    options_date = build_options(today)
     # Try last 5 calendar days for NSE EOD files
     deliv_txt, deliv_date = "", ""
     part_oi_txt, part_date = "", ""
@@ -608,6 +891,10 @@ def main():
     if (not parsed_deliv or (prev_deliv_date and deliv_date < prev_deliv_date)) and prev_bundle.get("delivery"):
         parsed_deliv = prev_bundle["delivery"]
         deliv_date = prev_deliv_date
+    for row in parsed_deliv:  # NSE's "previous close" in this file is the price before a split
+        for a in ledger.get("applied", []):
+            if a["symbol"] == row["symbol"] and a["exDate"] == deliv_date and deliv_txt:
+                row["chg"] = round(((1 + row["chg"] / 100) / a["ratio"] - 1) * 100, 2)
 
     parsed_part = parse_part_oi(part_oi_txt) if part_oi_txt else []
     prev_part_date = str(prev_bundle.get("participantDate") or "")
@@ -619,29 +906,37 @@ def main():
     block_txt = fetch_text("https://nsearchives.nseindia.com/content/equities/block.csv", 5)
     foban_txt = fetch_text("https://nsearchives.nseindia.com/content/fo/fo_secban.csv", 5)
 
+    missing: list[str] = []
+    # Side by side, each tried twice: one slow or dropped feed should not cost the others.
+    urls = [u for _, u in RSS_FEEDS] + [u for _, u in NSE_RSS] + [u for _, u, _ in OFFICIAL_FEEDS]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        feed_text = dict(zip(urls, pool.map(lambda u: fetch_text(u, 10) or fetch_text(u, 10), urls)))
     news = []
     for name, url in RSS_FEEDS:
-        news.extend(parse_rss(fetch_text(url, 6), name, 25))
+        news.extend(keep_last(parse_rss(feed_text[url], name, 25), prev_bundle.get("news", []), name, missing))
+    latest = read_json(PANEL_PATH, {}).get("asOf") or today.isoformat()
+    meetings, announcements = parse_daily_notices(ca.daily_zip(latest), latest)
     filings = []
     for kind, url in NSE_RSS:
-        items = parse_rss(fetch_text(url, 6), kind, 25)
+        items = parse_rss(feed_text[url], kind, 25)
         for it in items:
             it["kind"] = kind
-        filings.extend(items)
+        items = items or {"Board Meeting": meetings, "NSE Filing": announcements}.get(kind, [])[:40]
+        filings.extend(keep_last(items, prev_bundle.get("filings", []), kind, missing, "kind"))
 
     official = []
     for name, url, limit in OFFICIAL_FEEDS:
-        official.extend(parse_official(fetch_text(url, 10), name, limit))
+        official.extend(keep_last(parse_official(feed_text[url], name, limit), prev_bundle.get("official", []), name, missing))
 
     amfi_txt = fetch_text("https://portal.amfiindia.com/spages/NAVAll.txt", 15)
     amfi = parse_amfi(amfi_txt)
 
-    fiidii_raw = load_fixture_fallback("u1-pulse/fiidii.json")
-    fiidii = []
-    try:
-        fiidii = json.loads(fiidii_raw) if fiidii_raw else []
-    except Exception:
-        fiidii = []
+    prev_fiidii = prev_bundle.get("fiidii", [])
+    fiidii = fetch_fiidii(prev_fiidii)
+    if not fiidii or (prev_fiidii and fiidii[0].get("date") == prev_fiidii[0].get("date") and nse_day(fiidii[0]["date"]) < latest):
+        missing.append("FII/DII")
+    holidays = fetch_holidays(prev_bundle.get("holidays", []))
+    ipo = build_ipos(today, prev_bundle.get("ipo", {}), ledger)
 
     # World Bank macro (CORS-open too, also snapshotted for instant boot)
     wb_gdp = []
@@ -686,16 +981,23 @@ def main():
         "bulkDeals": parse_deals(bulk_txt, "Bulk") if "Symbol" in bulk_txt else prev_bundle.get("bulkDeals", []),
         "blockDeals": parse_deals(block_txt, "Block") if "Symbol" in block_txt else prev_bundle.get("blockDeals", []),
         "foBan": parse_foban(foban_txt) if "Ban" in foban_txt else prev_bundle.get("foBan", {}),
-        "news": news[:150] or prev_bundle.get("news", []),
-        "filings": filings[:150] or prev_bundle.get("filings", []),
-        "official": official or prev_bundle.get("official", []),
+        "news": news[:150],
+        "filings": filings[:240],
+        "official": official,
+        "missing": missing,
         "amfiTop": amfi or prev_bundle.get("amfiTop", []),
         "fiidii": fiidii,
+        "holidays": holidays,
+        "ipo": ipo,
         **({"fx": fx_obj or prev_bundle.get("fx")} if (fx_obj or prev_bundle.get("fx")) else {}),
         "worldBank": {"gdp": wb_gdp or prev_bundle.get("worldBank", {}).get("gdp", []), "cpi": wb_cpi or prev_bundle.get("worldBank", {}).get("cpi", [])},
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
+    write_json(OUT, bundle)
+    # Under 1 KB: the app reads this to learn whether anything newer exists before it downloads the full files.
+    write_json(VERSION_PATH, {"panelAsOf": latest, "deliveryDate": deliv_date, "generatedAt": bundle["generatedAt"], "optionsAsOf": options_date,
+                              "holidays": [h["date"] for h in holidays if h["date"] >= latest]})
+    print(f"Sources that sent nothing: {', '.join(missing) or 'none'}")
     print(f"Wrote {OUT} ({OUT.stat().st_size // 1024} KB): "
           f"deliv={len(bundle['delivery'])}, bulk={len(bundle['bulkDeals'])}, "
           f"partOI={len(bundle['participantOi'])}, news={len(bundle['news'])}, "

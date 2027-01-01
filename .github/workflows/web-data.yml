@@ -37,7 +37,7 @@ jobs:
           if ! git diff --quiet web/public/data/; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add web/public/data/live_feeds.json web/public/data/gov_series.json web/public/data/market_panel.json web/public/data/universe_latest.json web/public/data/landing_core.json web/public/data/history/
+            git add web/public/data/live_feeds.json web/public/data/gov_series.json web/public/data/market_panel.json web/public/data/universe_latest.json web/public/data/landing_core.json web/public/data/corporate_actions.json web/public/data/options.json web/public/data/data_version.json web/public/data/history/
             git commit -m "chore(web): refresh EOD NSE/BSE full universe, shards & live feeds"
             git push
           fi
@@ -51,4 +51,4 @@ jobs:
       - name: Upload the data files to prajax.com
         run: >-
           node web/scripts/publish-gcs.mjs web/public/data --bucket prajax.com --path /quantonedge/data
-          --only market_panel.json,live_feeds.json,gov_series.json,universe_latest.json,landing_core.json,history --go
+          --only market_panel.json,live_feeds.json,gov_series.json,universe_latest.json,landing_core.json,corporate_actions.json,options.json,data_version.json,history --go

@@ -25,11 +25,14 @@ import sys
 import time
 from pathlib import Path
 
+import corporate_actions
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "web" / "public" / "data"
 PANEL_PATH = DATA_DIR / "market_panel.json"
 UNIVERSE_PATH = DATA_DIR / "universe_latest.json"
 HISTORY_DIR = DATA_DIR / "history"
+ACTIONS_PATH = DATA_DIR / "corporate_actions.json"
 CACHE_DIR = Path("/tmp/qoe_nse_bhav_cache")
 RECENT_SESSIONS = 20  # thinly traded stocks skip days, so a stock is listed if it traded in any of these
 
@@ -424,6 +427,15 @@ def main():
         raw = json.dumps(payload, separators=(",", ":"))
         fp.write_text(raw, encoding="utf-8")
         total_shard_bytes += len(raw.encode("utf-8"))
+
+    # The closes above are raw, so every split, bonus and demerger has to be applied again from the start.
+    ACTIONS_PATH.unlink(missing_ok=True)
+    ledger = corporate_actions.run(PANEL_PATH, HISTORY_DIR, ACTIONS_PATH, lookback_days=None)
+    today_ratio = {a["symbol"]: a["ratio"] for a in ledger["applied"] if a["exDate"] == latest_iso}
+    for row in universe_rows:
+        if row[0] in today_ratio and row[2] != "BSE":
+            row[5] = round(((1 + row[5] / 100) / today_ratio[row[0]] - 1) * 100, 2)
+    UNIVERSE_PATH.write_text(json.dumps(universe_payload, separators=(",", ":")), encoding="utf-8")
 
     panel_mb = PANEL_PATH.stat().st_size / (1024 * 1024)
     univ_kb = UNIVERSE_PATH.stat().st_size / 1024

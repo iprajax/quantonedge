@@ -27,12 +27,13 @@ if (fs.existsSync(panelPath)) {
   }
   const indices = {};
   for (const k of ['Nifty 50', 'Nifty Bank', 'Nifty Midcap 150', 'India VIX']) {
-    if (fullPanel.indices?.[k]) indices[k] = fullPanel.indices[k];
+    const idx = fullPanel.indices?.[k];
+    if (idx) indices[k] = idx.series ? { ...idx, series: idx.series.slice(offset) } : idx;
   }
   const core = {
     asOf: fullPanel.asOf,
     days: fullPanel.days || dates.length,
-    universeCount: fullPanel.universeCount || 5798,
+    universeCount: fullPanel.universeCount,
     dates: dates.slice(offset),
     indices,
     stocks,

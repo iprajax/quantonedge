@@ -30,8 +30,11 @@ Files under `public/data/`, built from public sources — listed with their limi
 |---|---|
 | `market_panel.json` | Daily closes, volume and traded value for 520 liquid stocks and 169 NSE indices over 745 sessions |
 | `history/*.json` | Price history for the wider list, split by first letter |
-| `universe_latest.json` | Directory of 5,798 stocks: 3,450 on NSE and 2,348 on BSE only |
-| `live_feeds.json` | Delivery, bulk and block deals, participant open interest, F&O ban list, news, exchange filings, official releases, fund values, exchange rates |
+| `universe_latest.json` | Directory of more than 6,400 stocks on NSE and BSE |
+| `corporate_actions.json` | Splits, bonuses and demergers the price history has been adjusted for, with the ratio used |
+| `options.json` | Open interest, max pain and put/call ratio for every F&O underlying, from NSE's end-of-day file |
+| `data_version.json` | Dates of the current files (under 1 KB); the app reads this first and downloads the rest only when it is newer |
+| `live_feeds.json` | Delivery, bulk and block deals, FII and DII totals, IPOs, trading holidays, participant open interest, F&O ban list, news, exchange filings, official releases, fund values, exchange rates |
 | `gov_series.json` | Government series from data.gov.in: petroleum, crude, FDI by sector, vehicle registrations |
 | `catalog.json`, `packs/` | The command and visual catalogue and 436 pre-built cards, exported from the Android app's code |
 
