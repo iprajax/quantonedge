@@ -124,6 +124,7 @@ import {
 } from './core/acePlaybook';
 import { buildContextPills, pillLabel } from './term/contextPills';
 import { trendingTopics } from './term/trending';
+import { toWebCatalog } from './core/webCatalog';
 import { REMOVED_PORTFOLIO_CMDS } from './term/format';
 import {
   MODEL_PRESETS,
@@ -535,7 +536,7 @@ export const App: React.FC = () => {
         ]);
       })
       .then(([cat, pan, fds, idx, univRaw]) => {
-        setCatalog(cat);
+        setCatalog(toWebCatalog(cat));
         setPanel(pan);
         panelRef.current = pan;
         setTradingHolidays(fds.holidays?.map((h) => h.date));

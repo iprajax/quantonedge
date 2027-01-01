@@ -1,3 +1,5 @@
+import { rsi, tradedLength } from '../term/quantMath';
+
 /**
  * Pure client-side Quantitative Time-Series & Statistical Anomaly Detection Kernel.
  * Zero backend · deterministic math operating directly on real 743-day NSE/BSE closes,
@@ -374,27 +376,9 @@ export function capmResidualStats(
   return { beta, alphaAnn: alphaDaily * 252 * 100, residZ, corr };
 }
 
-/** Wilder RSI over period `p`. */
+/** Wilder RSI over period `p`, the same figure every card shows. 50, which sets off no detector, when there are too few closes. */
 export function rsiPeriod(close: readonly number[], p = 14): number {
-  if (close.length < p + 2) return 50;
-  let gains = 0;
-  let losses = 0;
-  const start = Math.max(1, close.length - p * 3);
-  for (let i = start; i < start + p && i < close.length; i++) {
-    const d = close[i] - close[i - 1];
-    if (d > 0) gains += d;
-    else losses -= d;
-  }
-  let avgG = gains / p;
-  let avgL = losses / p;
-  for (let i = start + p; i < close.length; i++) {
-    const d = close[i] - close[i - 1];
-    avgG = (avgG * (p - 1) + (d > 0 ? d : 0)) / p;
-    avgL = (avgL * (p - 1) + (d < 0 ? -d : 0)) / p;
-  }
-  if (avgL <= 1e-9) return 100;
-  const rs = avgG / avgL;
-  return 100 - 100 / (1 + rs);
+  return rsi(close as number[], p) ?? 50;
 }
 
 export function smaLast(xs: readonly number[], p: number): number {
@@ -442,7 +426,8 @@ export function buildSeriesView(
   const close: number[] = [];
   const vol: number[] = [];
   const valCr: number[] = [];
-  for (let i = 0; i < allDates.length; i++) {
+  const end = tradedLength(rawVol);
+  for (let i = 0; i < end; i++) {
     const c = rawClose[i];
     if (c != null && c > 0) {
       dates.push(allDates[i]);

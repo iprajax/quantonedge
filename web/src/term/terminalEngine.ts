@@ -4,6 +4,7 @@ import type {
   CardBlock,
   CardPayload,
   CatalogData,
+  FamilyMeta,
   LiveFeedsData,
   MarketPanelData,
   MemoryBullet,
@@ -19,17 +20,21 @@ import {
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
-import { buildFiiDiiCard, buildLiveDynamicCard, ensureLiveCatalogNativeBlocks, tagArchivedViz } from './liveDynamicEngine';
+import { deskCard } from './desks';
+import { buildFiiDiiCard, buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
+import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
+import { clearRecordedCache, recordedCharts } from './recorded';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
 import { fetchCachedJson } from '../core/dataCache';
 import { indexHistory, indexReturn } from '../core/indexHistory';
-import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
+import { indexIn, similarStocks, splitIndex, stocksIn } from '../core/stockLookup';
 import { loadOptions } from '../core/optionsData';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
-import { ensureSymbolHistory, getLoadedShardCount, type UniverseIndex } from '../core/universeLoader';
+import { coreSymbols, ensureSymbolHistory, getLoadedShardCount, type UniverseIndex } from '../core/universeLoader';
+import { NEEDS_HOLDINGS } from '../core/webCatalog';
 import {
   benchmarkRows,
   describeDesiUnits,
@@ -54,7 +59,30 @@ import {
   selectAlgosForQuery,
   type MarketAnomalyScanReport,
 } from '../core/algoRouter';
-import { cleanCommandLabel, inr, num, pct, r2, shortInr, toneOf } from './format';
+import { cleanCommandLabel, inr, level, num, pct, r2, shortInr, toneOf } from './format';
+import {
+  CASH_RATE,
+  coreSnaps,
+  correlationOf,
+  cutPeriod,
+  isFund,
+  loadHistory,
+  marketBreadth,
+  niceDate,
+  quoteOf,
+  readAmounts,
+  readInputs,
+  readNumbers,
+  readPeriod,
+  seriesOf,
+  shortHistory,
+  shorten,
+  snapOf,
+  subjectOf,
+  withFigures,
+  type Known,
+  type Snap,
+} from './kit';
 import {
   annualizedVol,
   cagr,
@@ -91,46 +119,32 @@ export interface RunContext {
   onClearChat?: () => void;
 }
 
-const packCache = new Map<string, CardPayload>();
-
+/** Forgets the recorded charts already loaded, when new data arrives. */
 export function clearPackCache(): void {
-  packCache.clear();
+  clearRecordedCache();
 }
 
 function cardErr(message: string, fix?: string): CardPayload {
   return { error: message, fix };
 }
 
-function getSeries(panel: MarketPanelData, sym: string): { dates: string[]; close: number[]; vol: number[]; valCr: number[]; name: string } | null {
-  const s = panel.stocks[sym.toUpperCase()];
-  if (!s) return null;
-  const dates: string[] = [];
-  const close: number[] = [];
-  const vol: number[] = [];
-  const valCr: number[] = [];
-  for (let i = 0; i < panel.dates.length; i++) {
-    const c = s.close[i];
-    if (c != null && Number.isFinite(c) && c > 0) {
-      dates.push(panel.dates[i]);
-      close.push(c);
-      vol.push(s.vol[i] || 0);
-      valCr.push(s.valCr[i] || 0);
-    }
-  }
-  if (close.length < 15) return null;
-  return { dates, close, vol, valCr, name: s.name || panel.names[sym] || sym };
-}
+/** Below this, averages, RSI and charts say nothing, and the card gives the latest price instead. */
+const MIN_SESSIONS = 15;
+
+/** For a calculator given nothing, zero or less where only a positive amount makes sense. */
+const needsAmount = (example: string) => cardErr('This needs an amount above zero.', `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.`);
 
 function resolveStock(raw: string, ctx: RunContext): string | null {
   return stocksIn(raw, ctx).symbols[0] || null;
 }
 
-const tooShort = (sym: string) => cardErr(`${sym} has too little price history for this (it needs 15 trading days).`, `Try /quote ${sym} for its latest price.`);
-
 const STOCK_COMMANDS = new Set([
   'ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard', 'dcf', 'fscore', 'events', 'results',
   'deepcompare', 'compare', 'pairs',
 ]);
+
+/** Commands that may name a stock among other words, so its history is loaded but the rest is left as typed. */
+const MAY_NAME_STOCK = new Set(['delivery', 'move', 'alert', 'breakeven', 'watch', 'health', 'redflags', 'correlation', 'margincheck']);
 
 /** Commands whose argument names stocks (or an index), going by the example in the catalogue. */
 function takesStock(id: string, ctx: RunContext): boolean {
@@ -142,9 +156,9 @@ function takesStock(id: string, ctx: RunContext): boolean {
 /** Turns typed company names into codes, or says which name matched nothing, so no card falls back to another company. */
 function withStockCodes(id: string, arg: string, ctx: RunContext): { arg: string; problem?: CardPayload } {
   if (!arg.trim() || !takesStock(id, ctx) || indexIn(arg, ctx.panel)) return { arg };
-  const { symbols, unknown, text } = stocksIn(arg, ctx);
+  const { subjects, unknown, text } = stocksIn(arg, ctx);
   const comparing = /^(deepcompare|compare|pairs|\w+vs)$/.test(id);
-  if (!unknown.length || (symbols.length && !(comparing && symbols.length < 2))) return { arg: text };
+  if (!unknown.length || (subjects.length && !(comparing && subjects.length < 2))) return { arg: text };
   const like = similarStocks(unknown[0], ctx).map((u) => `${u.name} (/${id} ${u.sym})`);
   return {
     arg,
@@ -155,28 +169,10 @@ function withStockCodes(id: string, arg: string, ctx: RunContext): { arg: string
   };
 }
 
-/** Lazily loads the A-Z 3-year NSE history shard for any ticker(s) mentioned in a command argument. */
-async function hydrateArgSymbols(arg: string, ctx: RunContext): Promise<void> {
-  if (!arg.trim()) return;
-  const tokens = arg
-    .replace(/[,;/()]+/g, ' ')
-    .split(/\s+/)
-    .map((t) => t.trim().replace(/^@/, ''))
-    .filter((t) => t.length >= 2 && t.length <= 20);
-  const syms = new Set<string>();
-  for (const tok of tokens.slice(0, 6)) {
-    const resolved = resolveStock(tok, ctx);
-    if (resolved && !ctx.panel.stocks[resolved]) {
-      const u = ctx.universe?.bySymbol.get(resolved);
-      if (!u || u.ex !== 'BSE') syms.add(resolved);
-    } else if (/^[A-Z0-9][A-Z0-9&-]{1,18}$/.test(tok.toUpperCase()) && !ctx.panel.stocks[tok.toUpperCase()]) {
-      const u = ctx.universe?.bySymbol.get(tok.toUpperCase());
-      if (u && u.ex !== 'BSE') syms.add(u.sym);
-    }
-  }
-  if (syms.size > 0) {
-    await Promise.all(Array.from(syms).map((s) => ensureSymbolHistory(s, ctx.panel)));
-  }
+/** Loads the history of the stocks a command names, so its card can use them. */
+async function loadNamedStocks(id: string, arg: string, ctx: RunContext): Promise<void> {
+  if (!arg.trim() || !(takesStock(id, ctx) || MAY_NAME_STOCK.has(id))) return;
+  await Promise.all(stocksIn(arg, ctx).symbols.slice(0, 6).map((sym) => loadHistory(sym, ctx)));
 }
 
 /** 1:1 port of Android's Terminal.withSeeAlso — appends sibling view pills automatically. */
@@ -196,121 +192,99 @@ export function attachSeeAlso(id: string, arg: string, card: CardPayload, catalo
   }
   if (!extra.length) return card;
   const own = card.pills || [];
-  const add = extra.filter((m) => !own.some((o) => o.split(' ')[0] === m.split(' ')[0]));
+  const ofIndex = Boolean(card._index);
+  const add = extra.filter((m) => !own.some((o) => o.split(' ')[0] === m.split(' ')[0]) && !(ofIndex && companyOnly(m.slice(1).split(' ')[0])));
   if (!add.length) return card;
   const pills = [...own.slice(0, Math.max(0, 6 - add.length)), ...add].slice(0, 6);
   return { ...card, pills };
 }
 
-interface StockSnap {
-  sym: string;
-  name: string;
-  last: number;
-  r1d: number;
-  r1m: number;
-  r3m: number;
-  r6m: number;
-  r1y: number;
-  r3y: number;
-  cagr3y: number;
-  sma20: number;
-  sma50: number;
-  sma150: number;
-  sma200: number;
-  rsi14: number;
-  rsi2: number;
-  volAnn: number;
-  maxDd: number;
-  sharpe: number;
-  calmar: number;
-  hi52: number;
-  lo52: number;
-  distHi52: number;
-  turnoverCr: number;
-  deliveryPct?: number;
+/** No gain, no capital-gains tax: a loss can be set against other gains instead. */
+function noTaxCard(gain: number, kind: string): CardPayload {
+  const loss = Math.abs(gain);
+  const usable = kind === 'STCG' ? 'A short-term loss can be set against both short-term and long-term gains' : 'A long-term loss can be set against long-term gains only';
+  return {
+    card: {
+      kicker: `Capital-gains tax · ${kind}`,
+      accent: 'blue',
+      headline: loss ? `No tax on a loss of ${formatInrCompact(loss)}` : 'No profit, so no tax',
+      sub: 'Capital-gains tax is charged only on a profit',
+      blocks: [
+        {
+          type: 'verdict',
+          title: loss ? 'What a loss can do' : 'Type a profit to work out the tax',
+          badge: 'No tax',
+          tone: 'blue',
+          summary: loss ? `${usable}, this year or in the next eight if the return is filed on time.` : 'For example /tax 4 lakh, or /tax 4 lakh stcg for shares held a year or less.',
+        },
+      ],
+    },
+    summary: loss ? `No capital-gains tax is due on a loss of ${formatInrCompact(loss)}. ${usable}.` : 'No profit, so no capital-gains tax.',
+    sources: ['Indian tax rules'],
+    pills: ['/tax 4 lakh', '/tax 4 lakh stcg', '/breakeven'],
+  };
 }
 
-function computeSnaps(ctx: RunContext, allow?: Set<string>): StockSnap[] {
-  const delivMap = new Map(ctx.feeds.delivery.map((d) => [d.symbol.toUpperCase(), d.deliveryPct]));
-  const out: StockSnap[] = [];
-  for (const sym of Object.keys(ctx.panel.stocks)) {
-    if (allow && !allow.has(sym)) continue;
-    const s = getSeries(ctx.panel, sym);
-    if (!s || s.close.length < 120) continue;
-    const cl = s.close;
-    const n = cl.length;
-    const last = cl[n - 1];
-    const back = (k: number) => {
-      const idx = Math.max(0, n - 1 - k);
-      return cl[idx] > 0 ? (last / cl[idx] - 1) * 100 : 0;
-    };
-    const r1d = back(1);
-    const r1m = back(21);
-    const r3m = back(63);
-    const r6m = back(126);
-    const r1y = back(250);
-    const yrs = Math.max(0.5, (n - 1) / 252);
-    const cagr3y = cagr(cl[0], last, yrs);
-    const r3y = (last / cl[0] - 1) * 100;
-    const rets = dailyReturns(cl.slice(-252));
-    const volAnn = Math.max(4, annualizedVol(rets));
-    const dd = maxDrawdown(cl.slice(-252));
-    const win52 = cl.slice(-252);
-    const hi52 = Math.max(...win52);
-    const lo52 = Math.min(...win52);
-    const rsi14Arr = rsiSeries(cl.slice(-60), 14);
-    const rsi2Arr = rsiSeries(cl.slice(-20), 2);
-    out.push({
-      sym,
-      name: s.name,
-      last,
-      r1d,
-      r1m,
-      r3m,
-      r6m,
-      r1y,
-      r3y,
-      cagr3y,
-      sma20: sma(cl, 20),
-      sma50: sma(cl, 50),
-      sma150: sma(cl, 150),
-      sma200: sma(cl, 200),
-      rsi14: rsi14Arr[rsi14Arr.length - 1] ?? 50,
-      rsi2: rsi2Arr[rsi2Arr.length - 1] ?? 50,
-      volAnn,
-      maxDd: dd,
-      sharpe: (r1y - 6.5) / volAnn,
-      calmar: r1y / Math.max(3, Math.abs(dd)),
-      hi52,
-      lo52,
-      distHi52: hi52 > 0 ? (last / hi52 - 1) * 100 : 0,
-      turnoverCr: s.valCr[n - 1] || 25,
-      deliveryPct: delivMap.get(sym),
-    });
-  }
-  return out;
+const median = (v: number[]): number | null => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : null);
+
+/** A screen nothing passes today is an answer, not an error. */
+function emptyScreenCard(title: string, scanned: number, ctx: RunContext): CardPayload {
+  return {
+    card: {
+      kicker: `${title} · ${ctx.panel.asOf}`,
+      accent: 'blue',
+      headline: 'No leading stock passes this screen today',
+      sub: `${scanned} leading NSE stocks checked at the close of ${ctx.panel.asOf}`,
+      blocks: [{ type: 'verdict', title, badge: '0 stocks', tone: 'blue', summary: 'Nothing meets the conditions at this close. The screen is worked out again after every trading day.' }],
+    },
+    summary: `${title}: none of ${scanned} leading NSE stocks passes at the close of ${ctx.panel.asOf}.`,
+    sources: ['NSE History'],
+    pills: ['/movers', '/breadth', '/anomalies'],
+    nothingToday: true,
+  };
+}
+
+interface Screen {
+  title: string;
+  tone: 'up' | 'down' | 'warn' | 'blue';
+  /** The stocks that pass, best first. Those without one of the figures the screen compares are left out. */
+  hits: (snaps: Snap[]) => Snap[];
+  metric: (s: Snap) => string;
+}
+
+function screen<K extends keyof Snap>(
+  title: string,
+  tone: Screen['tone'],
+  needs: K[],
+  rule: { filter: (s: Known<K>) => boolean; rank: (s: Known<K>) => number; metric: (s: Known<K>) => string },
+): Screen {
+  return {
+    title,
+    tone,
+    hits: (snaps) => withFigures(snaps, ...needs).filter(rule.filter).sort((a, b) => rule.rank(b) - rule.rank(a)),
+    metric: (s) => rule.metric(s as Known<K>),
+  };
 }
 
 function buildScreenerCard(
   title: string,
-  badge: string,
   tone: 'up' | 'down' | 'warn' | 'blue',
-  snaps: StockSnap[],
-  hits: StockSnap[],
-  metric: (s: StockSnap) => string,
+  snaps: Snap[],
+  hits: Snap[],
+  metric: (s: Snap) => string,
   ctx: RunContext,
 ): CardPayload {
-  if (!hits.length) return cardErr(`No liquid NSE equities currently match ${title} as of ${ctx.panel.asOf}.`);
+  if (!hits.length) return emptyScreenCard(title, snaps.length, ctx);
   const watched = new Set(ctx.watchlist.map((s) => s.toUpperCase()));
   const top = hits[0];
-  const med1y = hits.map((h) => h.r1y).sort((a, b) => a - b)[Math.floor(hits.length / 2)];
-  const medVol = hits.map((h) => h.volAnn).sort((a, b) => a - b)[Math.floor(hits.length / 2)];
+  const med1y = median(withFigures(hits, 'r1y').map((h) => h.r1y));
+  const medVol = median(withFigures(hits, 'volAnn').map((h) => h.volAnn));
   return {
     card: {
       kicker: `${title} · ${ctx.panel.asOf}`,
       accent: tone === 'up' ? 'green' : tone === 'down' ? 'red' : tone === 'warn' ? 'saffron' : 'blue',
       headline: `${hits.length} qualifying stocks`,
-      sub: `Scanned ${snaps.length} liquid NSE equities locally · Leader: ${top.sym} (${metric(top)})`,
+      sub: `${snaps.length} leading NSE stocks checked · First: ${top.sym} (${metric(top)})`,
       tone,
       blocks: [
         {
@@ -318,11 +292,11 @@ function buildScreenerCard(
           title: `${title} Signal`,
           badge: `${hits.length} hits`,
           tone,
-          summary: `Led by ${hits.slice(0, 3).map((s) => s.sym).join(', ')} · Median 1Y ${pct(med1y)} at ${medVol.toFixed(1)}% vol.`,
+          summary: `Led by ${hits.slice(0, 3).map((s) => s.sym).join(', ')} · Median 1Y ${pct(med1y)}, yearly volatility ${level(medVol)}.`,
           items: [
             { label: 'Top Ranked', detail: `${top.sym} (${metric(top)})`, tone: 'up' },
             { label: 'Median 1Y', detail: pct(med1y), tone: toneOf(med1y) },
-            { label: 'Median Vol', detail: `${medVol.toFixed(1)}%`, tone: 'blue' },
+            { label: 'Median Vol', detail: level(medVol), tone: 'blue' },
             { label: 'In Watchlist', detail: `${hits.filter((h) => watched.has(h.sym)).length} matched`, tone: 'warn' },
           ],
         },
@@ -336,13 +310,13 @@ function buildScreenerCard(
             xUnit: '%',
             yUnit: '%',
             quads: ['STEADY', 'LEADERS', 'LAGGING', 'BOUNCING'],
-            points: hits.map((s) => ({
+            points: withFigures(hits, 'r1y', 'r3m', 'turnoverCr').map((s) => ({
               label: s.sym,
               x: r2(s.r3m),
               y: r2(s.r1y),
               size: Math.max(15, Math.min(2000, s.turnoverCr)),
-              color: watched.has(s.sym) ? 'saffron' : s.r1y >= med1y && s.r3m >= 0 ? 'green' : 'blue',
-              note: `LTP ₹${num(s.last)} · Vol ${s.volAnn.toFixed(1)}% · ${metric(s)}`,
+              color: watched.has(s.sym) ? 'saffron' : s.r1y >= (med1y ?? 0) && s.r3m >= 0 ? 'green' : 'blue',
+              note: `₹${num(s.last)} · Vol ${level(s.volAnn)} · ${metric(s)}`,
             })),
           },
           caption: '3M vs 1Y momentum quadrant (bubble = turnover). Tap any stock to inspect.',
@@ -358,87 +332,15 @@ function buildScreenerCard(
             highlight: watched.has(s.sym),
           })),
         },
-        { type: 'note', text: `On-device factor screen computed over ${ctx.panel.days} NSE trading sessions. Educational filter only.` },
+        { type: 'note', text: `Worked out from ${ctx.panel.days} NSE sessions to ${ctx.panel.asOf}. A filter, not advice.` },
       ],
     },
-    summary: `${title} (${ctx.panel.asOf}) matched ${hits.length} liquid NSE stocks led by ${hits.slice(0, 4).map((s) => `${s.sym} (${metric(s)})`).join(', ')}.`,
+    summary: `${title} (${ctx.panel.asOf}) matched ${hits.length} leading NSE stocks led by ${hits.slice(0, 4).map((s) => `${s.sym} (${metric(s)})`).join(', ')}.`,
     sources: ['NSE History'],
     pills: ['/tape', '/delivery', '/niftyrot', '/artifacts screeners'],
   };
 }
 
-const MONTH_MAP: Record<string, string> = {
-  jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-  jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
-};
-
-const PACK_MIN_CAPTURE_DATE = '2026-09-01';
-const PACK_MAX_CAPTURE_DATE = '2026-12-12';
-
-function collectCaptureDates(txt?: string | null): string[] {
-  if (!txt) return [];
-  const out: string[] = [];
-  for (const m of txt.matchAll(/\b(20\d{2}-\d{2}-\d{2})\b/g)) {
-    out.push(m[1]);
-  }
-  for (const m of txt.matchAll(/\b(\d{1,2})[-\s](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\s](20\d{2})\b/gi)) {
-    const mm = MONTH_MAP[m[2].toLowerCase()];
-    if (mm) out.push(`${m[3]}-${mm}-${m[1].padStart(2, '0')}`);
-  }
-  // Keep only realistic archive capture dates (ignore historical start-of-range dates & future F&O expiry/event dates)
-  return out.filter((d) => d >= PACK_MIN_CAPTURE_DATE && d <= PACK_MAX_CAPTURE_DATE);
-}
-
-/** Extracts the true archive capture date (YYYY-MM-DD) from an archived pack card so provenance never mislabels future expiries or old chart start dates! */
-function extractPackDateIso(data: CardPayload): string | null {
-  const fromKicker = collectCaptureDates(data.card?.kicker);
-  if (fromKicker.length) return fromKicker.sort().pop()!;
-  const fromRest = collectCaptureDates([data.card?.sub, data.summary].filter(Boolean).join(' '));
-  if (fromRest.length) return fromRest.sort().pop()!;
-  return null;
-}
-
-/** Lazy-loads a verified Kotlin real-data pack card JSON from web/public/data/packs/. */
-async function loadPackCardWithFile(cmdId: string, arg: string, ctx: RunContext): Promise<{ file: string; card: CardPayload } | null> {
-  const files = ctx.packIndex[cmdId];
-  if (!files || !files.length) return null;
-  const cleanArg = arg.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  const chosen =
-    (cleanArg && files.find((f) => f.toLowerCase().includes(cleanArg))) ||
-    files.find((f) => f === `${cmdId}.json`) ||
-    files[0];
-  if (packCache.has(chosen)) return { file: chosen, card: packCache.get(chosen)! };
-  try {
-    const res = await fetch(`./data/packs/${chosen}`);
-    if (!res.ok) return null;
-    const raw = (await res.json()) as CardPayload;
-    const data: CardPayload = {
-      ...raw,
-      _packFile: chosen,
-      _packDate: extractPackDateIso(raw) || '2026-12-11',
-    };
-    if (packCache.size >= 40) {
-      const oldest = packCache.keys().next().value;
-      if (oldest) packCache.delete(oldest);
-    }
-    packCache.set(chosen, data);
-    return { file: chosen, card: data };
-  } catch {
-    return null;
-  }
-}
-
-async function loadPackCard(cmdId: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {
-  const hit = await loadPackCardWithFile(cmdId, arg, ctx);
-  return hit ? hit.card : null;
-}
-
-/**
- * Ensures every dynamic terminal card retains 100% of Android's 1,012 catalogued visuals:
- * whenever a custom TS handler omits companion D3/native blocks present in the verified Kotlin pack
- * (e.g., screenmap, flowbars, sankey, sunburst, oscillator, stackarea, tapestrip), safely appends
- * those exact verified blocks without overwriting dynamic live data or mixing stocks.
- */
 interface CorporateAction {
   symbol: string;
   exDate: string;
@@ -466,61 +368,12 @@ export function isLiveOnly(id: string): boolean {
   return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || id === 'fiidii' || id === 'events' || id === 'results';
 }
 
-async function hydrateMissingPackVisuals(id: string, arg: string, card: CardPayload, ctx: RunContext): Promise<CardPayload> {
-  if (isLiveOnly(id)) return card;
-  if (!card.card?.blocks) return card;
-  // First synthesize any missing catalog native blocks (table/verdict/movers/bars/breadth) 100% live on today's data!
-  const withLiveNative = ensureLiveCatalogNativeBlocks(id, arg, card, ctx);
-  if (!withLiveNative.card?.blocks || !ctx.packIndex[id]?.length) return withLiveNative;
-  const expected = ctx.catalog.visuals.filter((v) => v.cmd === id);
-  if (!expected.length) return withLiveNative;
-
-  const have = new Set<string>(withLiveNative.card.blocks.map((b) => (b.type === 'viz' ? b.viz : `block:${b.type}`)));
-  const missingRenderers = new Set(expected.map((v) => v.renderer).filter((r) => !r.startsWith('block:') && !have.has(r)));
-  if (!missingRenderers.size) return withLiveNative;
-
-  const loaded = await loadPackCardWithFile(id, arg, ctx);
-  if (!loaded?.card.card?.blocks?.length) return withLiveNative;
-
-  // Guard stock/pair-scoped commands so we never attach INFY pack data onto another stock (e.g. RELIANCE or default BSE)
-  const isStockScoped = expected.some((v) => v.scope === 'STOCK' || v.scope === 'PAIR');
-  if (isStockScoped) {
-    const explicitTokens = arg
-      .toUpperCase()
-      .split(/[^A-Z0-9]+/)
-      .filter((t) => t.length >= 2 && !/^\d+[MDYW]?$/.test(t) && Boolean(ctx.panel.stocks[t]));
-    const cardSyms = Array.isArray(withLiveNative.symbols)
-      ? withLiveNative.symbols.map((s) => String(s).toUpperCase()).filter((s) => Boolean(ctx.panel.stocks[s]))
-      : [];
-    const kickerSyms = (withLiveNative.card.kicker || '')
-      .toUpperCase()
-      .split(/[^A-Z0-9]+/)
-      .filter((t) => t.length >= 2 && Boolean(ctx.panel.stocks[t]));
-    const tokens = explicitTokens.length ? explicitTokens : cardSyms.length ? cardSyms : kickerSyms.slice(0, 2);
-    const fileUpper = loaded.file.toUpperCase();
-    if (tokens.length > 0 && !tokens.every((t) => fileUpper.includes(t))) {
-      return withLiveNative;
-    }
-  }
-
-  const extras: CardBlock[] = [];
-  for (const blk of loaded.card.card.blocks) {
-    // Only attach missing `type === 'viz'` blocks for catalog renderer parity; never append stale text/table/KPI snapshots.
-    if (blk.type !== 'viz') continue;
-    const key = blk.viz;
-    if (missingRenderers.has(key)) {
-      extras.push(tagArchivedViz(blk, loaded.card));
-      missingRenderers.delete(key);
-    }
-  }
-  if (!extras.length) return withLiveNative;
-  return {
-    ...withLiveNative,
-    card: {
-      ...withLiveNative.card,
-      blocks: [...withLiveNative.card.blocks, ...extras],
-    },
-  };
+/** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
+async function withRecordedCharts(id: string, arg: string, card: CardPayload, ctx: RunContext): Promise<CardPayload> {
+  if (!card.card || isLiveOnly(id) || (!arg && takesStock(id, ctx))) return card;
+  const drawn = new Set(card.card.blocks.map((b) => (b.type === 'viz' ? b.viz : '')));
+  const recorded = (await recordedCharts(id, arg, ctx)).filter((b) => b.type === 'viz' && !drawn.has(b.viz));
+  return recorded.length ? { ...card, card: { ...card.card, blocks: [...card.card.blocks, ...recorded] } } : card;
 }
 
 const FEED_COMMANDS = new Set([
@@ -750,11 +603,6 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   const isKnowledge = id === 'screens' || id === 'learn';
   const isScenario = SCENARIO_COMMANDS.has(id);
   const isAlgo = ALGO_COMMANDS.has(id);
-  const packFile = typeof card._packFile === 'string' ? card._packFile : null;
-  const packDate = typeof card._packDate === 'string' ? card._packDate : null;
-  const archivedCompanionDate = typeof card._archivedCompanionDate === 'string' ? card._archivedCompanionDate : null;
-  const archivedCompanionFile = typeof card._archivedCompanionFile === 'string' ? card._archivedCompanionFile : null;
-
   const nowMs = Date.now();
   const answeredAtIst = formatIstTimestamp(nowMs);
   const expectedLatest = latestTradingDayIst(nowMs);
@@ -767,15 +615,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   let freshness = freshInfo.label;
   let isLatest = freshInfo.fresh;
 
-  if (packFile) {
-    origin = 'dataset';
-    dataDate = packDate || '2026-12-11';
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    isLatest = freshInfo.fresh;
-    originLabel = isLatest ? 'NSE & BSE Snapshot Pack' : 'Archived Pack Snapshot';
-    pulledFrom = `Archived Snapshot (${packFile} · ${dataDate})`;
-    freshness = `${freshInfo.label} · Static snapshot pack (${packFile})`;
-  } else if (isLiveWeb) {
+  if (isLiveWeb) {
     origin = 'live_web';
     originLabel = 'Live Web Fetch';
     pulledFrom = `Live Public API (${sources.join(', ')})`;
@@ -835,14 +675,14 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   const browserSyncMs = typeof localStorage !== 'undefined' ? readRefreshRuns()['daily-prices'] || null : null;
   // Always prefer the real exchange-archive sync timestamp (feeds.generatedAt) over browser check time!
   const datasetSyncedMs =
-    packFile || isLiveWeb
+    isLiveWeb
       ? null
       : feedGenMs || browserSyncMs || null;
   const syncedAtIst = datasetSyncedMs ? formatIstTimestamp(datasetSyncedMs) : undefined;
 
   const stateView = resolveProvenanceState({
     origin,
-    isArchived: Boolean(packFile),
+    isArchived: false,
     dataDate,
     syncedAtMs: datasetSyncedMs,
     syncedAtIst,
@@ -866,23 +706,16 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   const steps: string[] = [
     `State: ${stateView.state} (${stateView.connectivity.toUpperCase()}) · Computed at ${answeredAtIst} IST (expected latest EOD: ${expectedLatest}).`,
     `Parsed command ${cmdFull} via deterministic desk router (no LLM inference required).`,
-    packFile
-      ? `Loaded archived static snapshot ${packFile} captured on ${dataDate} (${freshInfo.label}) — live exchange endpoint is CORS-blocked in browser-only mode.`
-      : isLiveWeb
+    isLiveWeb
         ? `Fetched public live figures from ${pulledFrom} with zero personal data sent.`
         : isKnowledge
           ? `Searched ${pulledFrom} via browser BM25 ranking.`
           : isFeed
             ? `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.feeds.delivery.length} delivery EQ, ${ctx.feeds.bulkDeals.length} bulk deals, ${ctx.feeds.filings.length} BSE filings).`
-            : `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.panel.days} sessions × ${Object.keys(ctx.panel.stocks).length} NSE & BSE equities, ${Object.keys(ctx.panel.indices).length} indices).`,
+            : `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.panel.days} sessions × ${coreSymbols(ctx.panel).length} leading NSE stocks, ${Object.keys(ctx.panel.indices).length} indices).`,
     vizTypes.length
       ? `Rendered ${blockCount} decision blocks including ${vizTypes.length} interactive D3 chart(s): ${vizTypes.slice(0, 4).join(', ')}.`
       : `Rendered ${blockCount} structured decision blocks (tables, verdicts & action rows).`,
-    ...(archivedCompanionDate
-      ? [
-          `Companion visual(s) loaded from archived snapshot ${archivedCompanionFile || 'pack'} (${archivedCompanionDate}) and explicitly tagged "Archived reference (${archivedCompanionDate})" — primary figures above are from ${dataDate}.`,
-        ]
-      : []),
   ];
 
   const provenance: AnswerProvenance = {
@@ -891,7 +724,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     connectivity: stateView.connectivity,
     dataAgeLabel: recency.ageText,
     syncedAtMs: datasetSyncedMs,
-    syncedAtIso: !packFile && !isLiveWeb ? ctx.feeds?.generatedAt : undefined,
+    syncedAtIso: !isLiveWeb ? ctx.feeds?.generatedAt : undefined,
     syncedAtIst,
     computedAtMs: nowMs,
     pulledFrom,
@@ -914,7 +747,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   return { ...card, provenance };
 }
 
-/** Master live terminal dispatcher supporting ALL 429 commands & ALL 1,012 real-data visuals. */
+/** Runs one typed command and returns its card. */
 export async function runTerminalCommand(rawCommand: string, ctx: RunContext): Promise<{ id: string; arg: string; card: CardPayload }> {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const trimmed = rawCommand.trim();
@@ -925,18 +758,25 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   const id = (ctx.catalog.aliases?.[rawId] || rawId).toLowerCase();
   const { arg, problem } = withStockCodes(id, typed, ctx);
 
-  await hydrateArgSymbols(arg, ctx);
-  const rawCard = problem || (await dispatchCommand(id, arg, ctx));
-  const hydrated = await hydrateMissingPackVisuals(id, arg, rawCard, ctx);
+  await loadNamedStocks(id, arg, ctx);
+  const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || (await dispatchCommand(id, arg, ctx));
+  const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
   const withSeeAlso = attachSeeAlso(id, arg, hydrated, ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
 }
 
+/** The commands no desk can answer: about the user's holdings, or about a company when an index was named. */
+function cannotAnswer(id: string, arg: string, ctx: RunContext): CardPayload | null {
+  if (NEEDS_HOLDINGS.has(id)) return noHoldingsCard(id);
+  const index = companyOnly(id) ? indexIn(arg, ctx.panel) : null;
+  if (!index) return null;
+  return companyOnlyCard(id, index, ctx.catalog.commands.find((c) => c.id === id)?.help || '', ctx);
+}
+
 async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
   const mine = new Set(ctx.watchlist.map((s) => s.toUpperCase()));
   const delivMap = new Map(ctx.feeds.delivery.map((d) => [d.symbol.toUpperCase(), d]));
-  const nums = (s: string) => (s.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(Number.isFinite);
 
   // ==================== 0. /anomalies & /runalgo (552-Algo Quantitative Time-Series Anomaly Engine) ====================
   if (id === 'anomalies' || id === 'anomaly' || id === 'algo' || id === 'algos' || id === 'scan' || id === 'detect') {
@@ -1079,7 +919,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             ],
           };
         }
-        return tooShort(maybeSym);
+        return priceOnlyCard(maybeSym, ctx);
       }
     }
 
@@ -1211,19 +1051,17 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 0.5. /preopen & /heatmap (Live Latest-Session Treemap & Dispersion) ====================
   if (id === 'preopen' || id === 'heatmap') {
-    const snaps = computeSnaps(ctx);
-    const up = snaps.filter((s) => s.r1d > 0.05).length;
-    const dn = snaps.filter((s) => s.r1d < -0.05).length;
-    const flat = snaps.length - up - dn;
+    const snaps = withFigures(coreSnaps(ctx), 'r1d', 'turnoverCr');
+    const { rose: up, fell: dn, unchanged: flat, label: counted } = marketBreadth(ctx).leading;
     const avgMove = snaps.length ? snaps.reduce((a, b) => a + b.r1d, 0) / snaps.length : 0;
 
     // Top 24 most-traded NSE stocks by ₹ turnover on latest session
     const byTurnover = [...snaps]
-      .sort((a, b) => (b.turnoverCr || 0) - (a.turnoverCr || 0))
+      .sort((a, b) => b.turnoverCr - a.turnoverCr)
       .slice(0, 24);
     const treemapItems = byTurnover.map((s) => ({
       label: s.sym,
-      value: Math.max(1, (s.turnoverCr || 1) * 1e7),
+      value: s.turnoverCr * 1e7,
       change: r2(s.r1d),
       price: r2(s.last),
       mine: mine.has(s.sym),
@@ -1233,9 +1071,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       { label: 'above +3%', min: 3, max: Infinity, tone: 'up' },
       { label: '+1.5% to +3%', min: 1.5, max: 3, tone: 'up' },
       { label: '+0.5% to +1.5%', min: 0.5, max: 1.5, tone: 'up' },
-      { label: '0 to +0.5%', min: 0.05, max: 0.5, tone: 'up' },
-      { label: 'unchanged', min: -0.05, max: 0.05, tone: 'flat' },
-      { label: '−0.5% to 0', min: -0.5, max: -0.05, tone: 'down' },
+      { label: '0 to +0.5%', min: 1e-9, max: 0.5, tone: 'up' },
+      { label: 'unchanged', min: 0, max: 1e-9, tone: 'flat' },
+      { label: '−0.5% to 0', min: -0.5, max: 0, tone: 'down' },
       { label: '−1.5% to −0.5%', min: -1.5, max: -0.5, tone: 'down' },
       { label: '−3% to −1.5%', min: -3, max: -1.5, tone: 'down' },
       { label: 'below −3%', min: -Infinity, max: -3, tone: 'down' },
@@ -1267,7 +1105,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           name: s.name,
           price: r2(s.last),
           change: r2(s.r1d),
-          turnoverCr: r2(s.turnoverCr || 0),
+          turnoverCr: r2(s.turnoverCr),
           action: `/anomalies ${s.sym}`,
         })),
       };
@@ -1275,7 +1113,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
     const gainers = [...snaps].sort((a, b) => b.r1d - a.r1d).slice(0, 5);
     const losers = [...snaps].sort((a, b) => a.r1d - b.r1d).slice(0, 5);
-    const sparkOf = (sym: string) => getSeries(ctx.panel, sym)?.close.slice(-20) || [];
+    const sparkOf = (sym: string) => seriesOf(ctx.panel, sym)?.close.slice(-20) || [];
     const isPreopen = id === 'preopen';
 
     return {
@@ -1285,10 +1123,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           : `NSE Market Heatmap · ${ctx.panel.asOf}`,
         accent: avgMove >= 0 ? 'green' : 'red',
         headline: `${up} advancing · ${dn} declining`,
-        sub: `Average move ${pct(avgMove, 2)} across ${snaps.length} liquid NSE stocks (${ctx.panel.asOf})`,
+        sub: `Average move ${pct(avgMove, 2)} across ${counted} (${ctx.panel.asOf})`,
         tone: toneOf(avgMove),
         blocks: [
-          { type: 'breadth', title: `NSE Market Breadth (${ctx.panel.asOf})`, up, down: dn, flat },
+          { type: 'breadth', title: `Rose and fell: ${counted} (${ctx.panel.asOf})`, up, down: dn, flat },
           {
             type: 'viz',
             viz: 'treemap',
@@ -1348,59 +1186,46 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             : []),
         ],
       },
-      summary: `${isPreopen ? 'NSE Open / Dispersion' : 'NSE Heatmap'} (${ctx.panel.asOf}): ${up} advancing, ${dn} declining (avg ${pct(avgMove, 2)} across ${snaps.length} stocks). Top gainer ${gainers[0]?.sym} (${pct(gainers[0]?.r1d || 0)}), top loser ${losers[0]?.sym} (${pct(losers[0]?.r1d || 0)}).`,
+      summary: `${isPreopen ? 'NSE Open / Dispersion' : 'NSE Heatmap'} (${ctx.panel.asOf}): ${up} advancing, ${dn} declining (avg ${pct(avgMove, 2)} across ${counted}). Top gainer ${gainers[0]?.sym} (${pct(gainers[0]?.r1d || 0)}), top loser ${losers[0]?.sym} (${pct(losers[0]?.r1d || 0)}).`,
       sources: [`3Y NSE & BSE Panel (${ctx.panel.asOf})`],
       pills: ['/anomalies', '/pulse', '/sectorboard', '/partoi', '/delivleaders'],
     };
   }
 
-  // ==================== 1. /artifacts (1,012-Visual Explorer & Router) ====================
+  // ==================== 1. /artifacts (every chart and table, by kind of question) ====================
   if (id === 'artifacts') {
     const q = arg.trim().toLowerCase();
     const { visuals, families, counts } = ctx.catalog;
     if (!q) {
+      const most = Math.max(...families.map((f) => f.total));
       return {
         card: {
-          kicker: `1,012-Visual Decision Engine · ${counts.chartTypes} D3 Chart Types`,
+          kicker: 'Charts and tables',
           accent: 'blue',
-          headline: `${counts.visuals.toLocaleString('en-IN')} real-data visuals ready`,
-          sub: `${counts.commands} commands · ${counts.d3Visuals} offline D3 charts · ${counts.families} institutional families`,
-          tone: 'up',
+          headline: `${counts.visuals.toLocaleString('en-IN')} charts and tables, from ${counts.commands} commands`,
+          sub: `${counts.chartTypes} types of interactive chart, in ${counts.families} groups by kind of question`,
           blocks: [
-            {
-              type: 'verdict',
-              title: 'Visual-First Decision Router',
-              badge: `${counts.visuals} live`,
-              tone: 'blue',
-              summary: 'Every analysis renders offline D3 charts + native decision tables instead of text walls. Tap any family below to explore & launch.',
-              items: [
-                { label: 'Compare 2 Stocks', detail: 'Dual Radar + 4-Col Table', tone: 'up' },
-                { label: 'Valuation & DCF', detail: 'Football Field + F-Score', tone: 'blue' },
-                { label: 'Flows & Options', detail: 'Part OI + OI Butterfly', tone: 'warn' },
-                { label: 'Screen & Rotate', detail: '4-Quad RRG + Rank Table', tone: 'violet' },
-              ],
-            },
             {
               type: 'viz',
               viz: 'bullet',
               height: 290,
               data: {
-                max: Math.max(...families.map((f) => f.total)),
-                items: families.slice(0, 12).map((f) => ({
+                max: most,
+                items: [...families].sort((a, b) => b.total - a.total).slice(0, 12).map((f) => ({
                   label: f.short,
                   value: f.total,
-                  max: Math.max(...families.map((x) => x.total)),
+                  max: most,
                   status: 'up',
                   text: `${f.total}`,
-                  note: `${f.d3} D3 charts · ${f.whenSummary}`,
+                  note: `${f.d3} interactive charts · ${f.whenSummary}`,
                 })),
               },
-              caption: 'Top 12 visual families by live artifact count (26 families total).',
+              caption: `The ${Math.min(12, families.length)} largest of ${families.length} groups.`,
             },
             {
               type: 'table',
-              title: 'All 26 Visual Families (Tap any family)',
-              headers: ['Family', 'D3', 'Best Used When', 'Total'],
+              title: 'All groups (tap one to open it)',
+              headers: ['Group', 'Charts', 'Use it for', 'Total'],
               rows: families.map((f) => ({
                 cells: [f.short, `${f.d3}`, f.whenSummary, `${f.total}`],
                 tones: ['', 'blue', '', 'up'],
@@ -1409,12 +1234,13 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
           ],
         },
-        summary: `${counts.visuals} real-data visuals across ${counts.families} families and ${counts.chartTypes} offline D3 chart types.`,
-        sources: ['On-Device D3 Engine'],
+        summary: `${counts.visuals} charts and tables in ${counts.families} groups, with ${counts.chartTypes} types of interactive chart.`,
+        sources: ['QuantOnEdge catalogue'],
         pills: ['/artifacts compare', '/artifacts valuation', '/artifacts derivatives', '/artifacts flows', '/artifacts screeners'],
       };
     }
-    const fam = families.find((f) => f.short.toLowerCase() === q || f.id.toLowerCase() === q || f.label.toLowerCase().includes(q));
+    const named = (f: FamilyMeta) => [f.short, f.id, f.label].some((n) => n.toLowerCase() === q);
+    const fam = families.find(named) || families.find((f) => f.label.toLowerCase().includes(q));
     let matches = fam
       ? visuals.filter((v) => v.family === fam.id)
       : visuals
@@ -1431,87 +1257,62 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           .map((x) => x.v);
     const totalMatched = matches.length;
     matches = matches.slice(0, 150);
-    if (!matches.length) return cardErr(`No visuals matched "${arg}". Try /artifacts compare, valuation, risk, flows, derivatives, earnings, or screeners.`);
+    if (!matches.length) return cardErr(`No chart or table matches "${arg}".`, `Try ${families.slice(0, 5).map((f) => `/artifacts ${f.short.toLowerCase()}`).join(', ')}.`);
     const top = matches[0];
     return {
       card: {
-        kicker: `Visual Router · "${arg}" · ${matches.length} of ${totalMatched} visuals`,
+        kicker: `Charts and tables · "${arg}"`,
         accent: 'blue',
-        headline: top.name,
-        sub: `Best fit: ${top.renderer.replace('block:', '').toUpperCase()} · ${top.decision}`,
-        tone: 'up',
+        headline: fam ? `${fam.label}: ${totalMatched} charts and tables` : `${totalMatched} charts and tables match "${arg}"`,
+        sub: totalMatched > matches.length ? `The first ${matches.length} are listed. Tap one to run it` : 'Tap one to run it',
         blocks: [
           {
             type: 'verdict',
-            title: fam ? `${fam.label} (${fam.total} visuals)` : 'Recommended Visual Workflow',
-            badge: top.renderer.replace('block:', '').toUpperCase(),
-            tone: 'up',
-            summary: `${top.whenToUse}. Tap any row below to launch it live.`,
-            items: matches.slice(0, 4).map((m) => ({
-              label: m.name.slice(0, 22),
-              detail: m.decision.slice(0, 44),
-              tone: m.d3 ? 'blue' : 'violet',
-            })),
+            title: top.name,
+            badge: top.renderer.replace('block:', ''),
+            tone: 'blue',
+            summary: `${top.whenToUse}. Run it with ${top.command}.`,
           },
           {
             type: 'table',
-            title: 'Matching Visual Artifacts (Tap row to launch)',
-            headers: ['Visual', 'Renderer', 'When to Use'],
+            title: 'Charts and tables',
+            headers: ['Name', 'Type', 'Use it to'],
             rows: matches.map((m) => ({
-              cells: [`#${m.num} ${m.name}`, m.renderer.replace('block:', '').toUpperCase(), m.whenToUse],
+              cells: [m.name, m.renderer.replace('block:', ''), m.whenToUse],
               tones: ['', m.d3 ? 'blue' : 'violet', ''],
               action: m.command,
             })),
           },
         ],
       },
-      summary: `Top visual match for "${arg}": ${top.name} (${top.renderer}) — ${top.command}.`,
-      sources: ['On-Device Artifact Router'],
+      summary: `${totalMatched} charts and tables match "${arg}". First: ${top.name}, ${top.command}.`,
+      sources: ['QuantOnEdge catalogue'],
       pills: [...Array.from(new Set(matches.map((m) => m.command))).slice(0, 4), '/artifacts'],
     };
   }
 
-  // ==================== 2. /deepcompare A B (Dual-Radar + 3Y Rebased + 4-Col Table + Verdict) ====================
+  // ==================== 2. /deepcompare A B (radar, growth of ₹100 and table) ====================
   if (id === 'deepcompare' || id === 'compare') {
-    const tokens = arg
-      .replace(/\b(vs\.?|versus|and|with|for|long|term|investor|1y|3y|5y|6m)\b/gi, ' ')
-      .trim()
-      .split(/[\s,]+/)
-      .filter(Boolean);
-    const symA = resolveStock(tokens[0] || 'RELIANCE', ctx) || 'RELIANCE';
-    const symB = resolveStock(tokens[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK'), ctx) || 'HDFCBANK';
-    const sA = getSeries(ctx.panel, symA);
-    const sB = getSeries(ctx.panel, symB);
-    if (!sA || !sB) return tooShort(sA ? symB : symA);
-    ctx.onTrackWatch?.(symA);
-    ctx.onTrackWatch?.(symB);
+    const typed = stocksIn(arg.replace(/\b(vs\.?|versus|for|long|term|investors?)\b/gi, ' '), ctx).subjects;
+    const symA = typed[0] || 'RELIANCE';
+    const symB = typed[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK');
+    const subA = subjectOf(symA, ctx);
+    const subB = subjectOf(symB, ctx);
+    if (!subA || !subB) return priceOnlyCard(subA ? symB : symA, ctx);
+    for (const sub of [subA, subB]) if (!sub.isIndex) ctx.onTrackWatch?.(sub.code);
+    const [sA, sB] = [subA.series, subB.series];
 
     const mapA = new Map(sA.dates.map((d, i) => [d, sA.close[i]]));
     const mapB = new Map(sB.dates.map((d, i) => [d, sB.close[i]]));
     const common = sA.dates.filter((d) => mapB.has(d));
+    if (common.length < 2) return cardErr(`${symA} and ${symB} have no trading days in common.`);
     const step = Math.max(1, Math.floor(common.length / 150));
     const sampled = common.filter((_, i) => i % step === 0 || i === common.length - 1);
-    const baseA = mapA.get(sampled[0]) || sA.close[0];
-    const baseB = mapB.get(sampled[0]) || sB.close[0];
-
-    const statsOf = (sym: string, s: NonNullable<ReturnType<typeof getSeries>>) => {
-      const cl = s.close;
-      const n = cl.length;
-      const last = cl[n - 1];
-      const yrs = Math.max(0.5, (n - 1) / 252);
-      const cagr3 = cagr(cl[0], last, yrs);
-      const r1y = cl[Math.max(0, n - 251)] > 0 ? (last / cl[Math.max(0, n - 251)] - 1) * 100 : 0;
-      const r6m = cl[Math.max(0, n - 127)] > 0 ? (last / cl[Math.max(0, n - 127)] - 1) * 100 : 0;
-      const vol = annualizedVol(dailyReturns(cl));
-      const dd = maxDrawdown(cl);
-      const hi52 = Math.max(...cl.slice(-252));
-      const fromHi = hi52 > 0 ? (last / hi52 - 1) * 100 : 0;
-      const sharpe = vol > 0.5 ? (cagr3 - 6.5) / vol : 0;
-      const deliv = delivMap.get(sym)?.deliveryPct ?? null;
-      return { sym, last, cagr3, r1y, r6m, vol, dd, fromHi, sharpe, deliv };
-    };
-    const a = statsOf(symA, sA);
-    const b = statsOf(symB, sB);
+    const baseA = mapA.get(sampled[0])!;
+    const baseB = mapB.get(sampled[0])!;
+    const a = subA.snap;
+    const b = subB.snap;
+    const young = [subA, subB].filter((x) => x.snap.r1y == null).map((x) => `${x.code}: ${shortHistory(x.snap)}, so longer figures do not exist for it.`);
 
     const pairScore = (va: number | null, vb: number | null, hiWins: boolean): [number, number] => {
       if (va == null || vb == null) return [50, 50];
@@ -1520,12 +1321,12 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       const d = Math.max(-34, Math.min(34, (diff / span) * 45));
       return [Math.max(12, Math.min(96, 58 + d)), Math.max(12, Math.min(96, 58 - d))];
     };
-    const [g3A, g3B] = pairScore(a.cagr3, b.cagr3, true);
+    const [g3A, g3B] = pairScore(a.cagr3y, b.cagr3y, true);
     const [r1A, r1B] = pairScore(a.r1y, b.r1y, true);
-    const [volA, volB] = pairScore(a.vol, b.vol, false);
-    const [ddA, ddB] = pairScore(a.dd, b.dd, true);
+    const [volA, volB] = pairScore(a.volAnn, b.volAnn, false);
+    const [ddA, ddB] = pairScore(a.maxDd, b.maxDd, true);
     const [shA, shB] = pairScore(a.sharpe, b.sharpe, true);
-    const [dlA, dlB] = pairScore(a.deliv, b.deliv, true);
+    const [dlA, dlB] = pairScore(a.deliveryPct, b.deliveryPct, true);
 
     const edge = (va: number | null, vb: number | null, hiWins: boolean): [string, string] => {
       if (va == null || vb == null) return ['—', ''];
@@ -1536,38 +1337,48 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       return ['Even', ''];
     };
     const edges = [
-      edge(a.cagr3, b.cagr3, true),
+      edge(a.cagr3y, b.cagr3y, true),
       edge(a.r1y, b.r1y, true),
       edge(a.r6m, b.r6m, true),
-      edge(a.vol, b.vol, false),
-      edge(a.dd, b.dd, true),
+      edge(a.volAnn, b.volAnn, false),
+      edge(a.maxDd, b.maxDd, true),
       edge(a.sharpe, b.sharpe, true),
-      edge(a.deliv, b.deliv, true),
+      edge(a.deliveryPct, b.deliveryPct, true),
     ];
     const aWins = edges.filter((e) => e[0] === symA).length;
     const bWins = edges.filter((e) => e[0] === symB).length;
     const tally = aWins > bWins + 1 ? `${symA} leads ${aWins}–${bWins}` : bWins > aWins + 1 ? `${symB} leads ${bWins}–${aWins}` : `Close call · ${aWins}–${bWins}`;
     const overallTone = aWins > bWins + 1 ? 'blue' : bWins > aWins + 1 ? 'up' : 'warn';
 
+    const ratio = (v: number | null) => (v == null ? '—' : v.toFixed(2));
+    const row = (label: string, k: 'cagr3y' | 'r1y' | 'r6m' | 'maxDd', i: number, highlight = false) => ({
+      cells: [label, pct(a[k]), pct(b[k]), edges[i][0]],
+      tones: ['', '', '', edges[i][1]],
+      highlight,
+    });
+
     return {
       card: {
-        kicker: `${symA} vs ${symB} · Long-Term Decision Matrix`,
+        kicker: `${symA} vs ${symB}`,
         accent: overallTone === 'up' ? 'green' : overallTone === 'warn' ? 'saffron' : 'blue',
-        headline: `${symA} ₹${num(a.last)}  vs  ${symB} ₹${num(b.last)}`,
-        sub: `3Y CAGR ${pct(a.cagr3)} vs ${pct(b.cagr3)} · Volatility ${a.vol.toFixed(1)}% vs ${b.vol.toFixed(1)}%`,
+        headline: `${symA} ${subA.price(a.last)}  vs  ${symB} ${subB.price(b.last)}`,
+        sub: `1 year ${pct(a.r1y)} vs ${pct(b.r1y)} · Volatility ${level(a.volAnn)} vs ${level(b.volAnn)}`,
         tone: overallTone,
         blocks: [
           {
             type: 'verdict',
-            title: 'Long-Term Investor Scorecard',
+            title: 'Which did better on each measure',
             badge: tally,
             tone: overallTone,
-            summary: `${symA} delivered ${pct(a.cagr3)}/yr (vol ${a.vol.toFixed(1)}%, max DD ${pct(a.dd)}) vs ${symB} at ${pct(b.cagr3)}/yr (vol ${b.vol.toFixed(1)}%, max DD ${pct(b.dd)}).`,
+            summary: [
+              `Since ${niceDate(common[0])}, ${symA} changed ${pct((a.last / mapA.get(common[0])! - 1) * 100)} and ${symB} ${pct((b.last / mapB.get(common[0])! - 1) * 100)}.`,
+              ...young,
+            ].join(' '),
             items: [
-              { label: '3Y Compounding', detail: `${symA} ${pct(a.cagr3)} vs ${symB} ${pct(b.cagr3)}`, tone: 'blue' },
-              { label: 'Risk (Ann. Vol)', detail: `${a.vol.toFixed(1)}% vs ${b.vol.toFixed(1)}%`, tone: 'warn' },
-              { label: 'Worst Drawdown', detail: `${pct(a.dd)} vs ${pct(b.dd)}`, tone: a.dd > b.dd ? 'blue' : 'up' },
-              { label: 'NSE Delivery %', detail: `${a.deliv != null ? a.deliv.toFixed(1) + '%' : '—'} vs ${b.deliv != null ? b.deliv.toFixed(1) + '%' : '—'}`, tone: 'up' },
+              { label: '3Y a year', detail: `${symA} ${pct(a.cagr3y)} vs ${symB} ${pct(b.cagr3y)}`, tone: 'blue' },
+              { label: 'Yearly volatility', detail: `${level(a.volAnn)} vs ${level(b.volAnn)}`, tone: 'warn' },
+              { label: 'Deepest fall, 1Y', detail: `${pct(a.maxDd)} vs ${pct(b.maxDd)}`, tone: (a.maxDd ?? 0) > (b.maxDd ?? 0) ? 'blue' : 'up' },
+              { label: 'NSE delivery', detail: `${level(a.deliveryPct)} vs ${level(b.deliveryPct)}`, tone: 'up' },
             ],
           },
           {
@@ -1580,15 +1391,15 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               colorA: 'blue',
               colorB: 'green',
               axes: [
-                { label: '3Y Growth', a: g3A, b: g3B, textA: pct(a.cagr3), textB: pct(b.cagr3) },
+                { label: '3Y Growth', a: g3A, b: g3B, textA: pct(a.cagr3y), textB: pct(b.cagr3y) },
                 { label: '1Y Trend', a: r1A, b: r1B, textA: pct(a.r1y), textB: pct(b.r1y) },
-                { label: 'Stability', a: volA, b: volB, textA: `${a.vol.toFixed(1)}%`, textB: `${b.vol.toFixed(1)}%` },
-                { label: 'DD Shield', a: ddA, b: ddB, textA: pct(a.dd), textB: pct(b.dd) },
-                { label: 'Sharpe', a: shA, b: shB, textA: a.sharpe.toFixed(2), textB: b.sharpe.toFixed(2) },
-                { label: 'Delivery', a: dlA, b: dlB, textA: a.deliv != null ? `${a.deliv.toFixed(1)}%` : '—', textB: b.deliv != null ? `${b.deliv.toFixed(1)}%` : '—' },
-              ],
+                { label: 'Stability', a: volA, b: volB, textA: level(a.volAnn), textB: level(b.volAnn) },
+                { label: 'DD Shield', a: ddA, b: ddB, textA: pct(a.maxDd), textB: pct(b.maxDd) },
+                { label: 'Sharpe', a: shA, b: shB, textA: ratio(a.sharpe), textB: ratio(b.sharpe) },
+                { label: 'Delivery', a: dlA, b: dlB, textA: level(a.deliveryPct), textB: level(b.deliveryPct) },
+              ].filter((x) => x.textA !== '—' && x.textB !== '—'),
             },
-            caption: `6-pillar investor duel radar: Ice-Mint = ${symA}, Emerald = ${symB}. Tap any pillar.`,
+            caption: `Each spoke compares the two: ${symA} in blue, ${symB} in green. Further out is better.`,
           },
           {
             type: 'viz',
@@ -1597,53 +1408,55 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             data: {
               t: sampled,
               base: 100,
-              yLabel: 'Rebased to 100 (3Y)',
+              yLabel: 'Growth of 100',
               series: [
-                { name: symA, color: 'blue', v: sampled.map((d) => r2(((mapA.get(d) || baseA) / baseA) * 100)) },
-                { name: symB, color: 'green', v: sampled.map((d) => r2(((mapB.get(d) || baseB) / baseB) * 100)) },
+                { name: symA, color: 'blue', v: sampled.map((d) => r2((mapA.get(d)! / baseA) * 100)) },
+                { name: symB, color: 'green', v: sampled.map((d) => r2((mapB.get(d)! / baseB) * 100)) },
               ],
             },
-            caption: `Growth of ₹100 invested in ${symA} vs ${symB} over ${common.length} real NSE sessions.`,
+            caption: `100 invested in each on ${niceDate(common[0])}, to ${niceDate(common[common.length - 1])}.`,
           },
           {
             type: 'table',
-            title: 'Head-to-Head Metrics',
-            headers: ['Metric', symA, symB, 'Edge'],
+            title: 'Side by side',
+            headers: ['Measure', symA, symB, 'Better'],
             rows: [
-              { cells: ['Last Close', `₹${num(a.last)}`, `₹${num(b.last)}`, 'LTP'] },
-              { cells: ['From 52W High', pct(a.fromHi), pct(b.fromHi), a.fromHi >= b.fromHi ? symA : symB] },
-              { cells: ['3Y CAGR', pct(a.cagr3), pct(b.cagr3), edges[0][0]], tones: ['', '', '', edges[0][1]], highlight: true },
-              { cells: ['1Y Return', pct(a.r1y), pct(b.r1y), edges[1][0]], tones: ['', '', '', edges[1][1]] },
-              { cells: ['6M Momentum', pct(a.r6m), pct(b.r6m), edges[2][0]], tones: ['', '', '', edges[2][1]] },
-              { cells: ['Volatility (Risk)', `${a.vol.toFixed(1)}%`, `${b.vol.toFixed(1)}%`, edges[3][0]], tones: ['', '', '', edges[3][1]], highlight: true },
-              { cells: ['Max Drawdown', pct(a.dd), pct(b.dd), edges[4][0]], tones: ['', '', '', edges[4][1]] },
-              { cells: ['Sharpe (vs 6.5%)', a.sharpe.toFixed(2), b.sharpe.toFixed(2), edges[5][0]], tones: ['', '', '', edges[5][1]] },
-              { cells: ['NSE Delivery %', a.deliv != null ? `${a.deliv.toFixed(1)}%` : '—', b.deliv != null ? `${b.deliv.toFixed(1)}%` : '—', edges[6][0]], tones: ['', '', '', edges[6][1]] },
+              { cells: ['Last close', subA.price(a.last), subB.price(b.last), ''] },
+              { cells: ['From 52-week high', pct(a.distHi52), pct(b.distHi52), ...edge(a.distHi52, b.distHi52, true).slice(0, 1)] },
+              row('3Y return a year', 'cagr3y', 0, true),
+              row('1Y return', 'r1y', 1),
+              row('6M return', 'r6m', 2),
+              { cells: ['Yearly volatility', level(a.volAnn), level(b.volAnn), edges[3][0]], tones: ['', '', '', edges[3][1]], highlight: true },
+              row('Deepest fall, 1Y', 'maxDd', 4),
+              { cells: ['Sharpe (over 6.5% cash)', ratio(a.sharpe), ratio(b.sharpe), edges[5][0]], tones: ['', '', '', edges[5][1]] },
+              { cells: ['NSE delivery', level(a.deliveryPct), level(b.deliveryPct), edges[6][0]], tones: ['', '', '', edges[6][1]] },
             ],
           },
-          { type: 'note', text: `NSE price history (${ctx.panel.dates[0]} → ${ctx.panel.asOf}), adjusted for splits, bonuses and demergers but not dividends, & NSE delivery archive. Educational only.` },
+          { type: 'note', text: `NSE closes from ${niceDate(ctx.panel.dates[0])} to ${niceDate(ctx.panel.asOf)}, adjusted for splits, bonuses and demergers but not dividends.` },
         ],
       },
-      summary: `${tally}: ${symA} ₹${num(a.last)} (3Y CAGR ${pct(a.cagr3)}, vol ${a.vol.toFixed(1)}%, DD ${pct(a.dd)}) vs ${symB} ₹${num(b.last)} (3Y CAGR ${pct(b.cagr3)}, vol ${b.vol.toFixed(1)}%, DD ${pct(b.dd)}).`,
+      summary: `${tally}: ${symA} ${subA.price(a.last)} (1Y ${pct(a.r1y)}, 3Y a year ${pct(a.cagr3y)}, volatility ${level(a.volAnn)}) vs ${symB} ${subB.price(b.last)} (1Y ${pct(b.r1y)}, 3Y a year ${pct(b.cagr3y)}, volatility ${level(b.volAnn)}).`,
       tally,
-      symbols: [symA, symB],
+      symbols: [subA, subB].filter((x) => !x.isIndex).map((x) => x.code),
       sources: ['NSE History', 'NSE Archives'],
-      pills: [`/dcf ${symA}`, `/dcf ${symB}`, `/pairs ${symA} ${symB}`, `/fscore ${symA}`, `/ta ${symA}`],
+      pills: [subA, subB].flatMap((x) => (x.isIndex ? [`/ta ${x.code}`] : [`/fscore ${x.code}`, `/ta ${x.code}`])).concat(`/pairs ${symA} ${symB}`),
     };
   }
 
   // ==================== 3. /pairs A B ====================
   if (id === 'pairs') {
-    const tokens = arg.replace(/\b(vs|and)\b/gi, ' ').trim().split(/[\s,]+/).filter(Boolean);
-    const symA = resolveStock(tokens[0] || 'HDFCBANK', ctx) || 'HDFCBANK';
-    const symB = resolveStock(tokens[1] || (symA === 'ICICIBANK' ? 'HDFCBANK' : 'ICICIBANK'), ctx) || 'ICICIBANK';
-    const sA = getSeries(ctx.panel, symA);
-    const sB = getSeries(ctx.panel, symB);
-    if (!sA || !sB) return cardErr('Give two stocks for pairs spread — e.g. /pairs HDFCBANK ICICIBANK.');
+    const typed = stocksIn(arg, ctx).subjects;
+    const symA = typed[0] || 'HDFCBANK';
+    const symB = typed[1] || (symA === 'ICICIBANK' ? 'HDFCBANK' : 'ICICIBANK');
+    const sA = subjectOf(symA, ctx)?.series;
+    const sB = subjectOf(symB, ctx)?.series;
+    if (!sA || !sB) return priceOnlyCard(sA ? symB : symA, ctx);
+    const mapA = new Map(sA.dates.map((d, i) => [d, sA.close[i]]));
     const mapB = new Map(sB.dates.map((d, i) => [d, sB.close[i]]));
     const dates = sA.dates.filter((d) => mapB.has(d));
-    const ratios = dates.map((d, i) => sA.close[i] / (mapB.get(d) || 1));
-    const corr = correlation(dailyReturns(sA.close.slice(-252)), dailyReturns(sB.close.slice(-252)));
+    if (dates.length < 60) return cardErr(`${symA} and ${symB} have ${dates.length} trading days in common, and this needs 60.`);
+    const ratios = dates.map((d) => mapA.get(d)! / mapB.get(d)!);
+    const corr = correlationOf(sA, sB);
     const win60 = ratios.slice(-60);
     const m60 = mean(win60);
     const sd60 = Math.max(1e-6, stdev(win60));
@@ -1651,15 +1464,12 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const z = (cur - m60) / sd60;
     const regime = z >= 1.75 ? `${symA} stretched RICH vs ${symB}` : z <= -1.75 ? `${symA} stretched CHEAP vs ${symB}` : 'Near 60-day equilibrium';
     const step = Math.max(1, Math.floor(dates.length / 140));
-    const pts = dates.filter((_, i) => i % step === 0 || i === dates.length - 1).map((d, k) => ({
-      t: d,
-      c: r2(ratios[Math.min(ratios.length - 1, k * step)]),
-    }));
+    const pts = dates.map((t, i) => ({ t, c: r2(ratios[i]) })).filter((_, i) => i % step === 0 || i === dates.length - 1);
     return {
       card: {
         kicker: `${symA} / ${symB} · Statistical Pairs Spread`,
         accent: Math.abs(z) >= 1.75 ? 'saffron' : 'blue',
-        headline: `Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ · r = ${corr.toFixed(2)}`,
+        headline: `Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ · r = ${(corr?.toFixed(2) ?? '—')}`,
         sub: regime,
         tone: Math.abs(z) >= 1.75 ? 'warn' : '',
         blocks: [
@@ -1668,7 +1478,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: 'Pairs Mean-Reversion Signal',
             badge: `${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`,
             tone: Math.abs(z) >= 1.75 ? 'warn' : 'blue',
-            summary: `${regime} (1Y return correlation r = ${corr.toFixed(2)}).`,
+            summary: `${regime} (1Y return correlation r = ${(corr?.toFixed(2) ?? '—')}).`,
           },
           { type: 'viz', viz: 'history', height: 200, data: { yLabel: `${symA}/${symB} ratio`, points: pts }, caption: `Daily price ratio ${symA} ÷ ${symB}.` },
           {
@@ -1679,29 +1489,30 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               { cells: ['Current Ratio', cur.toFixed(3), `${symA} ÷ ${symB}`] },
               { cells: ['60D Mean ± 1σ', `${m60.toFixed(3)} ± ${sd60.toFixed(3)}`, 'Equilibrium band'] },
               { cells: ['Z-Score', `${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, Math.abs(z) >= 1.75 ? 'Stretched' : 'Normal'], tones: ['', Math.abs(z) >= 1.75 ? 'warn' : 'blue', ''], highlight: true },
-              { cells: ['1Y Correlation', corr.toFixed(2), corr >= 0.6 ? 'Strong co-movement' : 'Moderate'], tones: ['', corr >= 0.6 ? 'up' : 'warn', ''] },
+              { cells: ['1Y Correlation', (corr?.toFixed(2) ?? '—'), (corr ?? 0) >= 0.6 ? 'Strong co-movement' : 'Moderate'], tones: ['', (corr ?? 0) >= 0.6 ? 'up' : 'warn', ''] },
             ],
           },
         ],
       },
-      summary: `Pairs model ${symA}/${symB}: ratio ${cur.toFixed(3)} vs 60D mean ${m60.toFixed(3)} (Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ, r = ${corr.toFixed(2)}). ${regime}.`,
+      summary: `Pairs model ${symA}/${symB}: ratio ${cur.toFixed(3)} vs 60D mean ${m60.toFixed(3)} (Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ, r = ${(corr?.toFixed(2) ?? '—')}). ${regime}.`,
       sources: ['NSE History'],
-      pills: [`/deepcompare ${symA} ${symB}`, `/dcf ${symA}`, `/ta ${symA}`],
+      pills: [`/deepcompare ${symA} ${symB}`, `/ta ${symA}`, `/ta ${symB}`],
     };
   }
 
   // ==================== 4. /dcf SYM [g%] [wacc%] (Valuation Football Field) ====================
   if (id === 'dcf') {
     // Company accounts are not in this data, so earnings are implied from the index P/E; the card says so.
-    const parts = arg.trim().split(/\s+/).filter(Boolean);
-    const sym = resolveStock(parts[0] || 'BSE', ctx) || 'BSE';
-    const s = getSeries(ctx.panel, sym);
-    if (!s) return tooShort(sym);
-    const gBase = (Number(parts[1]?.replace('%', '')) || 12) / 100;
-    const wacc = Math.max(0.08, Math.min(0.22, (Number(parts[2]?.replace('%', '')) || 11.5) / 100));
-    const price = s.close[s.close.length - 1];
-    const niftyPe = ctx.panel.indices['Nifty 50']?.pe || 22.5;
-    const estPe = Math.max(12, Math.min(48, niftyPe * (1 + (cagr(s.close[0], price, 3) - 10) / 100)));
+    const sym = resolveStock(arg, ctx) || 'BSE';
+    const snap = snapOf(sym, ctx);
+    if (!snap || snap.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
+    const typed = readInputs(arg, [['growth', 'percent'], ['wacc', 'percent']] as const);
+    const gBase = (typed.growth ?? 12) / 100;
+    const wacc = Math.max(0.08, Math.min(0.22, (typed.wacc ?? 11.5) / 100));
+    const price = snap.last;
+    const niftyPe = ctx.panel.indices['Nifty 50']?.pe;
+    if (!niftyPe) return cardErr('The Nifty 50 P/E this estimate starts from is missing from today\'s data.');
+    const estPe = Math.max(12, Math.min(48, niftyPe * (1 + ((snap.cagr3y ?? 10) - 10) / 100)));
     const eps = price / estPe;
     const fcf = eps * 0.85;
     const bear = dcfValue(fcf, Math.max(0.02, gBase - 0.04), wacc);
@@ -1709,8 +1520,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const bull = dcfValue(fcf, gBase + 0.04, wacc);
     const imp = impliedGrowth(fcf, price, wacc);
     const mos = (base / price - 1) * 100;
-    const lo52 = Math.min(...s.close.slice(-252));
-    const hi52 = Math.max(...s.close.slice(-252));
+    const lo52 = snap.lo;
+    const hi52 = snap.hi;
+    const range = snap.hi52 == null ? `Range since ${niceDate(snap.since)}` : '52W range';
     return {
       card: {
         kicker: `${sym} · Valuation Football Field & DCF`,
@@ -1736,7 +1548,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               { label: 'Reverse-DCF g', detail: `${imp.toFixed(1)}% / yr`, tone: imp <= 14 ? 'up' : 'warn' },
               { label: 'Base Fair Value', detail: `₹${num(base)}`, tone: 'blue' },
               { label: 'Est. FCF / Share', detail: `₹${num(fcf)}`, tone: 'blue' },
-              { label: '52W Market Band', detail: `₹${num(lo52)} – ₹${num(hi52)}`, tone: 'violet' },
+              { label: range, detail: `₹${num(lo52)} – ₹${num(hi52)}`, tone: 'violet' },
             ],
           },
           {
@@ -1750,7 +1562,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               rows: [
                 { label: '2-Stage DCF', low: r2(bear), mid: r2(base), high: r2(bull), color: 'blue', note: 'Bear–Base–Bull DCF' },
                 { label: 'Multiple Band', low: r2(eps * niftyPe * 0.85), mid: r2(eps * niftyPe), high: r2(eps * niftyPe * 1.15), color: 'green', note: `Index P/E ${niftyPe.toFixed(1)}x ±15%` },
-                { label: '52W Price Range', low: r2(lo52), mid: r2((lo52 + hi52) / 2), high: r2(hi52), color: 'violet', note: 'Last 12M traded range' },
+                { label: range, low: r2(lo52), mid: r2((lo52 + hi52) / 2), high: r2(hi52), color: 'violet', note: 'Lowest and highest close' },
               ],
             },
             caption: 'Valuation football field vs live close cursor.',
@@ -1775,53 +1587,54 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 5. /fscore SYM (9-Point Quality Bullet + Table) ====================
   if (id === 'fscore') {
-    const sym = resolveStock(arg || 'BSE', ctx) || 'BSE';
-    const s = getSeries(ctx.panel, sym);
-    if (!s) return tooShort(sym);
-    const cl = s.close;
-    const last = cl[cl.length - 1];
-    const s50 = sma(cl, 50);
-    const s200 = sma(cl, 200);
-    const r1y = cl[Math.max(0, cl.length - 251)] > 0 ? (last / cl[Math.max(0, cl.length - 251)] - 1) * 100 : 0;
-    const c3 = cagr(cl[0], last, Math.max(0.5, (cl.length - 1) / 252));
-    const vol = annualizedVol(dailyReturns(cl.slice(-252)));
-    const dd = maxDrawdown(cl);
-    const hi52 = Math.max(...cl.slice(-252));
-    const distHi = (last / hi52 - 1) * 100;
-    const deliv = delivMap.get(sym)?.deliveryPct;
-    const checks: [string, boolean, string][] = [
-      ['3Y compounding > 10%', c3 >= 10, `${pct(c3)}/yr`],
-      ['Positive 1Y momentum', r1y > 0, pct(r1y)],
-      ['Price above 200-DMA', last >= s200, `₹${num(last)} vs ₹${num(s200)}`],
-      ['Price above 50-DMA', last >= s50, `₹${num(last)} vs ₹${num(s50)}`],
-      ['Bullish MA stack (50>200)', s50 >= s200, `₹${num(s50)} vs ₹${num(s200)}`],
-      ['Near 52W highs (>−20%)', distHi >= -20, pct(distHi)],
-      ['Controlled volatility (<32%)', vol < 32, `${vol.toFixed(1)}%`],
-      ['Resilient drawdown (>−35%)', dd > -35, pct(dd)],
-      ['Delivery conviction (≥45%)', (deliv ?? 50) >= 45, deliv != null ? `${deliv.toFixed(1)}%` : 'Est. normal'],
+    const sym = resolveStock(arg, ctx) || 'BSE';
+    const s = snapOf(sym, ctx);
+    if (!s || s.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
+    const check = (label: string, value: number | null, pass: (v: number) => boolean, show: string): [string, boolean | null, string] => [
+      label,
+      value == null ? null : pass(value),
+      value == null ? 'Not enough history' : show,
     ];
-    const score = checks.filter((c) => c[1]).length;
-    const band = score >= 7 ? 'Strong quality & trend' : score >= 5 ? 'Balanced / moderate' : 'Weak / cautious profile';
-    const fTone = score >= 7 ? 'up' : score < 5 ? 'down' : 'warn';
+    const over = (avg: number | null) => (avg == null ? null : s.last - avg);
+    const checks = [
+      check('3Y return > 10% a year', s.cagr3y, (v) => v >= 10, `${pct(s.cagr3y)}/yr`),
+      check('1Y return above zero', s.r1y, (v) => v > 0, pct(s.r1y)),
+      check('Price above 200-DMA', over(s.sma200), (v) => v >= 0, `₹${num(s.last)} vs ₹${num(s.sma200)}`),
+      check('Price above 50-DMA', over(s.sma50), (v) => v >= 0, `₹${num(s.last)} vs ₹${num(s.sma50)}`),
+      check('50-DMA above 200-DMA', s.sma50 == null || s.sma200 == null ? null : s.sma50 - s.sma200, (v) => v >= 0, `₹${num(s.sma50)} vs ₹${num(s.sma200)}`),
+      check('Within 20% of 52W high', s.distHi52, (v) => v >= -20, pct(s.distHi52)),
+      check('Volatility under 32%', s.volAnn, (v) => v < 32, level(s.volAnn)),
+      check('Deepest 1Y fall under 35%', s.maxDd, (v) => v > -35, pct(s.maxDd)),
+      check('Delivery at least 45%', s.deliveryPct, (v) => v >= 45, level(s.deliveryPct)),
+    ];
+    if (s.deliveryPct == null) checks[8][2] = 'Not published for it';
+    const judged = checks.filter((c) => c[1] != null);
+    const total = judged.length;
+    const score = judged.filter((c) => c[1]).length;
+    const share = score / total;
+    const enough = total >= 5;
+    const band = !enough ? 'Too little history to rate' : share >= 0.75 ? 'Strong trend and low risk' : share >= 0.55 ? 'Mixed' : 'Weak trend or high risk';
+    const fTone = !enough ? 'warn' : share >= 0.75 ? 'up' : share < 0.55 ? 'down' : 'warn';
+    const young = shortHistory(s);
     return {
       card: {
-        kicker: `${sym} · 9-Point Quality F-Score`,
-        accent: score >= 7 ? 'green' : score >= 5 ? 'saffron' : 'red',
-        headline: `${score} / 9 · ${band}`,
-        sub: `LTP ₹${num(last)} · 52W distance ${pct(distHi)}`,
+        kicker: `${sym} · Price, risk and delivery checks`,
+        accent: fTone === 'up' ? 'green' : fTone === 'warn' ? 'saffron' : 'red',
+        headline: `${score} of ${total} checks passed: ${band.toLowerCase()}`,
+        sub: `${sym} ₹${num(s.last)} on ${niceDate(s.date)}${young ? ` · ${young}` : ` · ${pct(s.distHi52)} from its 52-week high`}`,
         tone: fTone,
         blocks: [
           {
             type: 'verdict',
-            title: `${sym} Quality Verdict`,
-            badge: `${score} / 9`,
+            title: `${sym}: ${band}`,
+            badge: `${score} / ${total}`,
             tone: fTone,
-            summary: `${band} — passed ${score} of 9 compounding, trend, risk & delivery gates.`,
+            summary: `Passed ${score} of ${total} checks on price trend, risk and delivery.${total < 9 ? ` ${9 - total} could not be judged${young ? `: ${young}` : ''}, and ${young ? 'are' : 'is'} left out of the score.` : ''}`,
             items: [
               { label: 'Passed', detail: `${score} checks`, tone: 'up' },
-              { label: 'Missed', detail: `${9 - score} checks`, tone: 9 - score <= 2 ? 'blue' : 'down' },
-              { label: '3Y CAGR', detail: pct(c3), tone: c3 >= 10 ? 'up' : 'warn' },
-              { label: 'Max Drawdown', detail: pct(dd), tone: dd > -35 ? 'up' : 'down' },
+              { label: 'Missed', detail: `${total - score} checks`, tone: total - score <= 2 ? 'blue' : 'down' },
+              { label: '1Y return', detail: pct(s.r1y), tone: toneOf(s.r1y) || 'blue' },
+              { label: 'Deepest fall, 1Y', detail: pct(s.maxDd), tone: (s.maxDd ?? 0) > -35 ? 'up' : 'down' },
             ],
           },
           {
@@ -1830,8 +1643,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             height: 235,
             data: {
               max: 100,
-              items: checks.map(([lbl, ok, det]) => ({
-                label: lbl.slice(0, 18),
+              items: judged.map(([lbl, ok, det]) => ({
+                label: shorten(lbl, 22),
                 value: ok ? 88 : 26,
                 target: 65,
                 max: 100,
@@ -1840,20 +1653,21 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
                 note: det,
               })),
             },
-            caption: '9-factor decision scorecard vs institutional pass gate.',
+            caption: 'Which checks it passes.',
           },
           {
             type: 'table',
-            title: '9-Factor Diagnostic Matrix',
-            headers: ['Criterion', 'Reading', 'Gate'],
+            title: 'Every check',
+            headers: ['Check', 'Reading', 'Result'],
             rows: checks.map(([lbl, ok, det]) => ({
-              cells: [lbl, det, ok ? 'PASS' : 'MISS'],
-              tones: ['', '', ok ? 'up' : 'down'],
+              cells: [lbl, det, ok == null ? '—' : ok ? 'PASS' : 'MISS'],
+              tones: ['', '', ok == null ? '' : ok ? 'up' : 'down'],
             })),
           },
         ],
       },
-      summary: `${sym} scored ${score}/9 (${band}): 3Y CAGR ${pct(c3)}, vol ${vol.toFixed(1)}%, max DD ${pct(dd)}.`,
+      summary: `${sym} passed ${score} of ${total} checks (${band.toLowerCase()}): 1Y ${pct(s.r1y)}, volatility ${level(s.volAnn)}, deepest 1Y fall ${pct(s.maxDd)}.${young ? ` Its ${young}.` : ''}`,
+      symbols: [sym],
       sources: ['NSE History', 'NSE Archives'],
       pills: [`/dcf ${sym}`, `/ta ${sym}`, `/var ${sym}`, `/delivery ${sym}`],
     };
@@ -1861,10 +1675,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 6. /montecarlo [years] [sip] (D3 Probability Fan) ====================
   if (id === 'montecarlo') {
-    const ns = nums(arg);
-    const years = Math.max(2, Math.min(35, Math.round(ns[0] || ctx.profile.horizonYears || 10)));
-    const sip = Math.max(0, ns[1] ?? ctx.profile.monthlySip ?? 25000);
-    const initial = Math.max(0, ns[2] ?? 500000);
+    const typed = readInputs(arg, [['years', 'years'], ['sip', 'amount'], ['initial', 'amount']] as const);
+    const years = Math.max(2, Math.min(35, Math.round(typed.years ?? ctx.profile.horizonYears ?? 10)));
+    const sip = typed.sip ?? ctx.profile.monthlySip ?? 25000;
+    const initial = typed.initial ?? 500000;
+    if (sip < 0 || initial < 0 || sip + initial === 0) return cardErr('Type an amount above zero to invest.', 'For example /montecarlo 10 25000 for 10 years at ₹25,000 a month.');
     const { finals, fanPoints } = simulateMonteCarlo(initial, sip, years, 0.12, 0.16, 600);
     const invested = initial + sip * years * 12;
     const p10 = finals[Math.floor(finals.length * 0.1)];
@@ -1919,65 +1734,24 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       },
       summary: `Monte Carlo ${years}Y simulation (start ${shortInr(initial)} + ${inr(sip)}/mo): Bear ${shortInr(p10)}, Median ${shortInr(p50)}, Bull ${shortInr(p90)} (${beatFd.toFixed(0)}% beat 7% FD).`,
       sources: ['On-Device Quant'],
-      pills: [`/montecarlo 15 ${Math.round(sip)}`, `/fire ${ctx.profile.monthlyExpense}`, '/stress', `/glidepath ${ctx.profile.age}`],
+      pills: [`/montecarlo 15 ${Math.round(sip)}`, `/fire ${ctx.profile.monthlyExpense}`, `/glidepath ${ctx.profile.age}`],
     };
   }
 
   // ==================== 7. /ta, /chart, /price, /quote, /rsi, /macd, /drawdown, /var, /fib, /pivots, /mtf ====================
   if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard'].includes(id)) {
-    const sym = resolveStock(arg.split(' ')[0] || 'BSE', ctx) || 'BSE';
-    const s = getSeries(ctx.panel, sym);
-    if (!s) {
-      const u = ctx.universe?.bySymbol.get(sym) || ctx.universe?.byBseCode.get(arg.trim().toUpperCase());
-      if (u) {
-        return {
-          card: {
-            kicker: `${u.sym} (${u.ex}${u.bseCode ? ` · BSE:${u.bseCode}` : ''}) · Official Exchange Snapshot · ${ctx.universe?.asOf || ctx.panel.asOf}`,
-            accent: u.chg >= 0 ? 'green' : 'red',
-            headline: `₹${num(u.close)} (${pct(u.chg)})`,
-            sub: `${u.name}${u.sector ? ` · ${u.sector}` : ''} · Turnover ₹${u.valCr.toFixed(2)} Cr`,
-            tone: toneOf(u.chg),
-            blocks: [
-              {
-                type: 'verdict',
-                title: `${u.ex} Official BhavCopy Quote`,
-                badge: u.ex,
-                tone: toneOf(u.chg),
-                summary:
-                  u.ex === 'BSE'
-                    ? `${u.name} (${u.sym}, BSE scrip ${u.bseCode}) is a BSE-only listed equity. Live EOD close ₹${num(u.close)} (${pct(u.chg)}) on ${u.vol.toLocaleString('en-IN')} shares.`
-                    : `${u.name} (${u.sym}) recently listed (<15 NSE sessions of 3Y history). Latest NSE close ₹${num(u.close)} (${pct(u.chg)}), delivery ${u.delivPct.toFixed(1)}%.`,
-              },
-              {
-                type: 'stats',
-                items: [
-                  { label: 'Last Close', value: `₹${num(u.close)}` },
-                  { label: '1D Change', value: pct(u.chg) },
-                  { label: 'Volume', value: u.vol.toLocaleString('en-IN') },
-                  { label: 'Turnover', value: `₹${u.valCr.toFixed(2)} Cr` },
-                  ...(u.bseCode ? [{ label: 'BSE Code', value: u.bseCode }] : []),
-                  ...(u.delivPct > 0 ? [{ label: 'NSE Delivery %', value: `${u.delivPct.toFixed(1)}%` }] : []),
-                ],
-              },
-            ],
-          },
-          summary: `${u.name} (${u.sym}, ${u.ex}) closed at ₹${num(u.close)} (${pct(u.chg)}) on ₹${u.valCr.toFixed(2)} Cr turnover.`,
-          sources: [u.ex === 'BSE' ? 'BSE Equity BhavCopy' : 'NSE Full BhavCopy'],
-          pills: [`/move 25 ${u.sym}`, `/news ${u.sym}`, '/pulse', '/tape'],
-        };
-      }
-      const pack = await loadPackCard(id, arg, ctx);
-      if (pack) return pack;
-      return cardErr(`Ticker "${arg}" was not found among ${ctx.universe?.total?.toLocaleString('en-IN') || Object.keys(ctx.panel.stocks).length} NSE & BSE stocks. Try @search or symbols like BSE, CDSL, MAZDOCK, RELIANCE, HDFCBANK.`);
-    }
-    ctx.onTrackWatch?.(sym);
+    const sym = indexIn(arg, ctx.panel) || stocksIn(arg, ctx).subjects[0] || 'BSE';
+    const subject = subjectOf(sym, ctx);
+    if (!subject || subject.snap.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
+    const { series: s, snap, isIndex, price } = subject;
+    if (!isIndex) ctx.onTrackWatch?.(sym);
     const cl = s.close;
     const dates = s.dates;
-    const n = cl.length;
-    const last = cl[n - 1];
-    const prev = cl[n - 2] || last;
-    const dayChg = (last / prev - 1) * 100;
-    const deliv = delivMap.get(sym);
+    const last = snap.last;
+    const dayChg = snap.r1d;
+    const age = shortHistory(snap);
+    const stockPills = (...ids: string[]) => ids.filter((p) => !isIndex || !companyOnly(p)).map((p) => `/${p} ${sym}`);
+    const own = { symbols: isIndex ? [] : [sym], _dataDate: snap.date, ...(isIndex ? { _index: sym } : {}) };
 
     if (id === 'var') {
       const rets = dailyReturns(cl.slice(-500)).sort((a, b) => a - b);
@@ -2002,7 +1776,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           kicker: `${sym} · Value at Risk (VaR & CVaR)`,
           accent: 'red',
           headline: `1-Day 95% VaR ${pct(var95)}`,
-          sub: `99% tail ${pct(var99)} · Average worst 5% day (CVaR) ${pct(cvar95)}`,
+          sub: `Worst 1 day in 100: ${pct(var99)} · Average of the worst 5%: ${pct(cvar95)} · ${rets.length} days to ${niceDate(snap.date)}`,
           tone: 'down',
           blocks: [
             { type: 'verdict', title: `Tail-Risk Budget (${sym})`, badge: `VaR ${pct(var95)}`, tone: var95 < -3 ? 'down' : 'warn', summary: `In 1 of 20 sessions, ${sym} lost at least ${pct(var95)}; tail days averaged ${pct(cvar95)}.` },
@@ -2022,14 +1796,14 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         },
         summary: `${sym} 1-day 95% VaR is ${pct(var95)}, 99% VaR ${pct(var99)}, CVaR ${pct(cvar95)}.`,
         sources: ['NSE History'],
-        pills: [`/drawdown ${sym}`, `/ta ${sym}`, `/fscore ${sym}`],
+        pills: stockPills('drawdown', 'ta', 'fscore'),
+        ...own,
       };
     }
 
     if (id === 'fib') {
-      const w = cl.slice(-252);
-      const hi = Math.max(...w);
-      const lo = Math.min(...w);
+      const { hi, lo } = snap;
+      const span = snap.hi52 == null ? `since ${niceDate(snap.since)}` : '52-week';
       const diff = Math.max(0.01, hi - lo);
       const f236 = hi - 0.236 * diff;
       const f382 = hi - 0.382 * diff;
@@ -2039,23 +1813,23 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       const pos = ((last - lo) / diff) * 100;
       return {
         card: {
-          kicker: `${sym} · 52-Week Fibonacci Map`,
+          kicker: `${sym} · Fibonacci levels, ${span}`,
           accent: 'blue',
-          headline: `₹${num(last)} (${pos.toFixed(1)}% of 52W range)`,
-          sub: `52W Swing ₹${num(lo)} → ₹${num(hi)}`,
+          headline: `${price(last)}, ${pos.toFixed(0)}% of the way from low to high`,
+          sub: `Closes ${span === '52-week' ? 'over the past year' : span}: lowest ${price(lo)}, highest ${price(hi)}`,
           blocks: [
             {
               type: 'viz',
               viz: 'football',
               height: 170,
               data: {
-                unit: '₹',
+                unit: isIndex ? '' : '₹',
                 current: r2(last),
-                currentLabel: `LTP ₹${num(last)}`,
+                currentLabel: `LTP ${price(last)}`,
                 rows: [
                   { label: 'Upper Momentum', low: r2(f382), mid: r2(f236), high: r2(hi), color: 'green' },
                   { label: 'Golden Zone', low: r2(f618), mid: r2(f500), high: r2(f382), color: 'saffron' },
-                  { label: 'Full 52W Swing', low: r2(lo), mid: r2(f500), high: r2(ext127), color: 'blue' },
+                  { label: 'Full range', low: r2(lo), mid: r2(f500), high: r2(ext127), color: 'blue' },
                 ],
               },
               caption: 'Fibonacci retracement zones vs current price.',
@@ -2065,50 +1839,55 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               title: 'Fibonacci Level Ladder',
               headers: ['Level', 'Price', 'vs LTP', 'Zone'],
               rows: [
-                { cells: ['127.2% Ext', `₹${num(ext127)}`, pct((ext127 / last - 1) * 100), 'Target'], tones: ['', '', 'up', 'up'] },
-                { cells: ['52W High (0%)', `₹${num(hi)}`, pct((hi / last - 1) * 100), 'Resist'] },
-                { cells: ['38.2% Retrace', `₹${num(f382)}`, pct((f382 / last - 1) * 100), 'Support'], tones: ['', '', '', 'blue'] },
-                { cells: ['50.0% Mid', `₹${num(f500)}`, pct((f500 / last - 1) * 100), 'Balance'], highlight: true },
-                { cells: ['61.8% Golden', `₹${num(f618)}`, pct((f618 / last - 1) * 100), 'Value'], tones: ['', '', '', 'warn'] },
-                { cells: ['52W Low', `₹${num(lo)}`, pct((lo / last - 1) * 100), 'Floor'], tones: ['', '', 'down', 'down'] },
+                { cells: ['127.2% Ext', `${price(ext127)}`, pct((ext127 / last - 1) * 100), 'Target'], tones: ['', '', 'up', 'up'] },
+                { cells: ['Highest close (0%)', `${price(hi)}`, pct((hi / last - 1) * 100), 'Resist'] },
+                { cells: ['38.2% Retrace', `${price(f382)}`, pct((f382 / last - 1) * 100), 'Support'], tones: ['', '', '', 'blue'] },
+                { cells: ['50.0% Mid', `${price(f500)}`, pct((f500 / last - 1) * 100), 'Balance'], highlight: true },
+                { cells: ['61.8% Golden', `${price(f618)}`, pct((f618 / last - 1) * 100), 'Value'], tones: ['', '', '', 'warn'] },
+                { cells: ['Lowest close', `${price(lo)}`, pct((lo / last - 1) * 100), 'Floor'], tones: ['', '', 'down', 'down'] },
               ],
             },
           ],
         },
-        summary: `${sym} at ₹${num(last)} sits at ${pos.toFixed(1)}% of its 52W swing (₹${num(lo)}–₹${num(hi)}). Golden 61.8% level ₹${num(f618)}.`,
+        summary: `${sym} at ${price(last)} is ${pos.toFixed(1)}% of the way from its lowest close (${price(lo)}) to its highest (${price(hi)}), ${span}. Golden 61.8% level ${price(f618)}.`,
         sources: ['NSE History'],
-        pills: [`/pivots ${sym}`, `/ta ${sym}`, `/mtf ${sym}`],
+        pills: stockPills('pivots', 'ta', 'mtf'),
+        ...own,
       };
     }
 
     if (id === 'mtf') {
-      const s20 = sma(cl, 20);
-      const s50 = sma(cl, 50);
-      const s200 = sma(cl, 200);
-      const gates: [string, boolean, string][] = [
-        ['Short (20-DMA)', last >= s20, `₹${num(last)} vs ₹${num(s20)}`],
-        ['Swing (50-DMA)', last >= s50, `₹${num(last)} vs ₹${num(s50)}`],
-        ['Primary (200-DMA)', last >= s200, `₹${num(last)} vs ₹${num(s200)}`],
-        ['Stack (50 > 200)', s50 >= s200, `₹${num(s50)} vs ₹${num(s200)}`],
+      const gate = (label: string, a: number | null, over: number | null): [string, boolean | null, string] => [
+        label,
+        a == null || over == null ? null : a >= over,
+        a == null || over == null ? 'Not enough history' : `${price(a)} vs ${price(over)}`,
       ];
-      const sc = gates.filter((g) => g[1]).length;
-      const tTone = sc >= 3 ? 'up' : sc <= 1 ? 'down' : 'warn';
+      const gates = [
+        gate('Short (20-DMA)', last, snap.sma20),
+        gate('Swing (50-DMA)', last, snap.sma50),
+        gate('Primary (200-DMA)', last, snap.sma200),
+        gate('50-DMA over 200-DMA', snap.sma50 == null || snap.sma200 == null ? null : snap.sma50, snap.sma200),
+      ];
+      const judged = gates.filter((g) => g[1] != null);
+      const sc = judged.filter((g) => g[1]).length;
+      const tTone = sc === judged.length ? 'up' : sc === 0 ? 'down' : 'warn';
       return {
         card: {
-          kicker: `${sym} · Multi-Timeframe Alignment`,
-          accent: sc >= 3 ? 'green' : sc <= 1 ? 'red' : 'saffron',
-          headline: `${sc} / 4 Timeframes Bullish`,
-          sub: `${s.name} · Close ₹${num(last)} (${pct(dayChg)})`,
+          kicker: `${sym} · Trend over short and long periods`,
+          accent: tTone === 'up' ? 'green' : tTone === 'down' ? 'red' : 'saffron',
+          headline: `${sc} of ${judged.length} trend checks point up`,
+          sub: `${s.name} · Close ${price(last)} (${pct(dayChg)})${age ? ` · ${age}` : ''}`,
           tone: tTone,
           blocks: [
-            { type: 'verdict', title: 'Trend Alignment', badge: `${sc} / 4`, tone: tTone, summary: `${sym} satisfies ${sc} of 4 moving-average trend gates.` },
-            { type: 'viz', viz: 'bullet', height: 140, data: { max: 100, items: gates.map(([t, ok, d]) => ({ label: t, value: ok ? 86 : 24, target: 60, status: ok ? 'up' : 'down', text: ok ? 'Bull' : 'Bear', note: d })) } },
-            { type: 'table', title: 'Timeframe Matrix', headers: ['Horizon', 'Comparison', 'Trend'], rows: gates.map(([t, ok, d]) => ({ cells: [t, d, ok ? 'Bullish' : 'Bearish'], tones: ['', '', ok ? 'up' : 'down'] })) },
+            { type: 'verdict', title: 'Price against its averages', badge: `${sc} / ${judged.length}`, tone: tTone, summary: `${sym} is above ${sc} of the ${judged.length} levels that can be worked out.${judged.length < 4 ? ` Its ${age}, too little for the 200-day average.` : ''}` },
+            { type: 'viz', viz: 'bullet', height: 140, data: { max: 100, items: judged.map(([t, ok, d]) => ({ label: t, value: ok ? 86 : 24, target: 60, status: ok ? 'up' : 'down', text: ok ? 'Up' : 'Down', note: d })) } },
+            { type: 'table', title: 'Each check', headers: ['Check', 'Comparison', 'Trend'], rows: gates.map(([t, ok, d]) => ({ cells: [t, d, ok == null ? '—' : ok ? 'Up' : 'Down'], tones: ['', '', ok == null ? '' : ok ? 'up' : 'down'] })) },
           ],
         },
-        summary: `${sym} multi-timeframe alignment: ${sc}/4 bullish (20D ₹${num(s20)}, 50D ₹${num(s50)}, 200D ₹${num(s200)}).`,
+        summary: `${sym}: ${sc} of ${judged.length} trend checks point up (20-day average ${price(snap.sma20)}, 50-day ${price(snap.sma50)}, 200-day ${price(snap.sma200)}).`,
         sources: ['NSE History'],
-        pills: [`/ta ${sym}`, `/fib ${sym}`, `/fscore ${sym}`],
+        pills: stockPills('ta', 'fib', 'fscore'),
+        ...own,
       };
     }
 
@@ -2116,86 +1895,99 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       const dd = drawdownSeries(cl);
       const worst = Math.min(...dd);
       const step = Math.max(1, Math.floor(dates.length / 160));
-      const pts = dates.filter((_, i) => i % step === 0 || i === dates.length - 1).map((d, k) => [d, r2(dd[Math.min(dd.length - 1, k * step)])]);
+      const pts = dates.map((d, i) => [d, r2(dd[i])]).filter((_, i) => i % step === 0 || i === dates.length - 1);
+      const peak = Math.max(...cl);
+      const since = niceDate(dates[0]);
       return {
         card: {
           kicker: `${sym} · Underwater Drawdown`,
           accent: 'red',
-          headline: `Max Drawdown ${pct(worst)}`,
-          sub: `Current drawdown ${pct(dd[dd.length - 1])} from 3Y peak · Close ₹${num(last)}`,
+          headline: `Deepest fall ${pct(worst)}`,
+          sub: `Now ${pct(dd[dd.length - 1])} from its highest close since ${since} · Close ${price(last)}`,
           tone: 'down',
           blocks: [
-            { type: 'viz', viz: 'underwater', height: 210, data: { points: pts }, caption: 'Percentage decline below rolling peak across 3 years of NSE closes.' },
-            { type: 'stats', items: [{ label: 'Max 3Y Drawdown', value: pct(worst) }, { label: 'Current Drawdown', value: pct(dd[dd.length - 1]) }, { label: '3Y Peak', value: `₹${num(Math.max(...cl))}` }, { label: 'Recovery Needed', value: pct((Math.max(...cl) / last - 1) * 100) }] },
+            { type: 'viz', viz: 'underwater', height: 210, data: { points: pts }, caption: `How far each close was below the highest one before it, since ${since}.` },
+            { type: 'stats', items: [{ label: 'Deepest fall', value: pct(worst) }, { label: 'Fall now', value: pct(dd[dd.length - 1]) }, { label: 'Highest close', value: price(peak) }, { label: 'Rise needed to get back', value: pct((peak / last - 1) * 100) }] },
           ],
         },
-        summary: `${sym} worst 3Y drawdown is ${pct(worst)}; currently ${pct(dd[dd.length - 1])} off its peak.`,
+        summary: `${sym} fell ${pct(worst)} at worst since ${since}, and is ${pct(dd[dd.length - 1])} from its highest close now.`,
         sources: ['NSE History'],
-        pills: [`/var ${sym}`, `/ta ${sym}`, `/fscore ${sym}`],
+        pills: stockPills('var', 'ta', 'fscore'),
+        ...own,
       };
     }
 
     if (id === 'rsi') {
-      const slice = cl.slice(-140);
-      const dSlice = dates.slice(-140);
-      const rsis = rsiSeries(slice, 14);
-      const curRsi = rsis[rsis.length - 1] ?? 50;
-      const pts = dSlice.map((d, i) => (rsis[i] != null ? [d, r2(rsis[i]!)] : null)).filter(Boolean);
+      const curRsi = snap.rsi14;
+      if (curRsi == null) return priceOnlyCard(sym, ctx);
+      const pts = rsiSeries(cl, 14).flatMap((v, i) => (v == null ? [] : [[dates[i], r2(v)]])).slice(-140);
       const state = curRsi >= 70 ? 'Overbought (>70)' : curRsi <= 30 ? 'Oversold (<30)' : 'Neutral momentum band';
       return {
         card: {
           kicker: `${sym} · 14-Day RSI`,
           accent: curRsi >= 70 ? 'saffron' : curRsi <= 30 ? 'green' : 'blue',
           headline: `RSI ${curRsi.toFixed(1)}`,
-          sub: `${state} · Close ₹${num(last)} (${pct(dayChg)})`,
+          sub: `${state} · Close ${price(last)} (${pct(dayChg)})`,
           blocks: [
-            { type: 'viz', viz: 'oscillator', height: 195, data: { yLabel: 'RSI (14)', min: 0, max: 100, hi: 70, lo: 30, points: pts }, caption: '14-day Wilder RSI with 30 (oversold) and 70 (overbought) bands.' },
-            { type: 'stats', items: [{ label: 'RSI (14)', value: curRsi.toFixed(1) }, { label: 'Regime', value: state }, { label: 'Close', value: `₹${num(last)}` }, { label: '1D Move', value: pct(dayChg) }] },
+            { type: 'viz', viz: 'oscillator', height: 195, data: { yLabel: 'RSI (14)', min: 0, max: 100, hi: 70, lo: 30, points: pts }, caption: `14-day RSI to ${niceDate(snap.date)}, with the 30 (oversold) and 70 (overbought) lines.` },
+            { type: 'stats', items: [{ label: 'RSI (14)', value: curRsi.toFixed(1) }, { label: 'Regime', value: state }, { label: 'Close', value: `${price(last)}` }, { label: '1D Move', value: pct(dayChg) }] },
           ],
         },
-        summary: `${sym} 14-day RSI is ${curRsi.toFixed(1)} (${state}) at ₹${num(last)}.`,
+        summary: `${sym} 14-day RSI is ${curRsi.toFixed(1)} (${state}) at ${price(last)}.`,
         sources: ['NSE History'],
-        pills: [`/ta ${sym}`, `/mtf ${sym}`, `/fib ${sym}`],
+        pills: stockPills('ta', 'mtf', 'fib'),
+        ...own,
       };
     }
 
     // Default rich /ta /chart /quote /why /scorecard view (Price + SMA20/50/200 overlay + KPIs + Decision Verdict)
-    const periodArg = arg.split(' ')[1]?.toLowerCase() || '1y';
-    const lookback = periodArg === '1m' ? 22 : periodArg === '3m' ? 66 : periodArg === '6m' ? 130 : periodArg === '3y' ? cl.length : 252;
-    const sl = cl.slice(-Math.min(lookback, n));
-    const dl = dates.slice(-sl.length);
-    const s20 = smaSeries(cl, 20).slice(-sl.length);
-    const s50 = smaSeries(cl, 50).slice(-sl.length);
-    const s200 = smaSeries(cl, 200).slice(-sl.length);
+    const words = splitIndex(arg, ctx.panel)?.rest ?? arg.split(/\s+/).filter((w) => w.toUpperCase() !== sym).join(' ');
+    const period = readPeriod(words);
+    const cut = cutPeriod(period.key, dates, cl);
+    const sl = cl.slice(cut.start);
+    const dl = dates.slice(cut.start);
+    const s20 = smaSeries(cl, 20).slice(cut.start);
+    const s50 = smaSeries(cl, 50).slice(cut.start);
+    const s200 = smaSeries(cl, 200).slice(cut.start);
     const step = Math.max(1, Math.floor(sl.length / 130));
     const idxList = dl.map((_, i) => i).filter((i) => i % step === 0 || i === sl.length - 1);
-    const perRet = (sl[sl.length - 1] / sl[0] - 1) * 100;
-    const vol = annualizedVol(dailyReturns(sl));
-    const hi52 = Math.max(...cl.slice(-252));
-    const lo52 = Math.min(...cl.slice(-252));
-    const curSma50 = sma(cl, 50);
-    const curSma200 = sma(cl, 200);
-    const bullTrend = last >= curSma50 && curSma50 >= curSma200;
+    const vol = snap.volAnn;
+    const { hi, lo, sma50: avg50, sma200: avg200 } = snap;
+    const range = snap.hi52 == null ? `since ${niceDate(snap.since)}` : '52-week';
+    const place =
+      avg50 == null
+        ? 'Too little history for a 50-day average'
+        : avg200 == null
+          ? last >= avg50 ? 'Above 50-DMA, too little history for a 200-DMA' : 'Below 50-DMA, too little history for a 200-DMA'
+          : last >= avg50 && avg50 >= avg200 ? 'Above 50 & 200 DMA' : last >= avg200 ? 'Above 200 DMA' : 'Below 200 DMA';
+    const trend = avg50 == null || avg200 == null ? 'Too little history' : last >= avg50 && avg50 >= avg200 ? 'Uptrend' : last >= avg200 ? 'Sideways' : 'Weak trend';
+    const trendTone = trend === 'Uptrend' ? 'up' : trend === 'Weak trend' ? 'down' : trend === 'Sideways' ? 'warn' : 'blue';
+    const notes = [
+      snap.stale ? `Last traded on ${niceDate(snap.date)}, so there is no change for ${niceDate(ctx.panel.asOf)}.` : '',
+      cut.note,
+      age && !cut.note ? `Its ${age}.` : '',
+    ].filter(Boolean);
+    const level52 = (label: string, v: number | null) => ({ cells: [label, price(v), v == null ? 'Not enough history' : pct((last / v - 1) * 100)], tones: ['', '', v == null ? '' : toneOf(last / v - 1)] });
 
     return {
       card: {
-        kicker: `${sym} · ${s.name} · ${id.toUpperCase()}`,
-        accent: perRet >= 0 ? 'green' : 'red',
-        headline: `₹${num(last)} (${pct(dayChg)})`,
-        sub: `${periodArg.toUpperCase()} ${pct(perRet)} · Vol ${vol.toFixed(1)}% · ${bullTrend ? 'Above 50 & 200 DMA' : last >= curSma200 ? 'Above 200 DMA' : 'Below 200 DMA'}`,
+        kicker: `${sym}${s.name === sym ? '' : ` · ${s.name}`} · ${niceDate(snap.date)}`,
+        accent: (cut.change ?? 0) >= 0 ? 'green' : 'red',
+        headline: `${price(last)} (${snap.stale ? `last traded ${niceDate(snap.date)}` : pct(dayChg, isIndex ? 2 : 1)})`,
+        sub: `${cut.label} ${pct(cut.change)} · Volatility ${level(vol)} · ${place}`,
         tone: toneOf(dayChg),
         blocks: [
           {
             type: 'verdict',
-            title: `${sym} Technical & Trend Read`,
-            badge: bullTrend ? 'Uptrend' : last >= curSma200 ? 'Consolidating' : 'Weak Trend',
-            tone: bullTrend ? 'up' : last >= curSma200 ? 'warn' : 'down',
-            summary: `${s.name} closed at ₹${num(last)} (${pct(dayChg)} 1D, ${pct(perRet)} ${periodArg.toUpperCase()}). ${deliv ? `Latest NSE delivery: ${deliv.deliveryPct}% (₹${deliv.turnoverCr} Cr turnover).` : ''}`,
+            title: `${sym}: price and trend`,
+            badge: trend,
+            tone: trendTone,
+            summary: `${s.name} closed at ${price(last)}${snap.stale ? '' : ` (${pct(dayChg)} on the day)`}, ${pct(cut.change)} ${cut.label.startsWith('since') ? cut.label : `over ${cut.label}, from ${niceDate(cut.from)}`}.${snap.deliveryPct != null ? ` ${level(snap.deliveryPct)} of the shares traded were taken for delivery (₹${num(snap.turnoverCr, 1)} Cr traded).` : ''}${notes.length ? ` ${notes.join(' ')}` : ''}`,
             items: [
-              { label: '50 / 200 DMA', detail: `₹${num(curSma50)} / ₹${num(curSma200)}`, tone: bullTrend ? 'up' : 'warn' },
-              { label: '52W Range', detail: `₹${num(lo52)} – ₹${num(hi52)}`, tone: 'blue' },
-              { label: 'Ann. Volatility', detail: `${vol.toFixed(1)}%`, tone: vol < 26 ? 'up' : 'warn' },
-              { label: 'NSE Delivery', detail: deliv ? `${deliv.deliveryPct}%` : '—', tone: (deliv?.deliveryPct || 0) >= 55 ? 'up' : 'blue' },
+              { label: '50 / 200-day average', detail: `${price(avg50)} / ${price(avg200)}`, tone: trendTone },
+              { label: range === '52-week' ? '52-week range' : `Range ${range}`, detail: `${price(lo)} – ${price(hi)}`, tone: 'blue' },
+              { label: 'Yearly volatility', detail: level(vol), tone: vol != null && vol < 26 ? 'up' : 'warn' },
+              { label: isIndex ? 'RSI (14)' : 'NSE delivery', detail: isIndex ? num(snap.rsi14, 1) : level(snap.deliveryPct), tone: 'blue' },
             ],
           },
           ...(id === 'chart'
@@ -2232,10 +2024,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             height: 225,
             data:
               id === 'chart'
-                ? { yLabel: 'Price (₹)', points: idxList.map((i) => ({ t: dl[i], c: r2(sl[i]) })) }
+                ? { yLabel: isIndex ? 'Index level' : 'Price (₹)', points: idxList.map((i) => ({ t: dl[i], c: r2(sl[i]) })) }
                 : {
                     name: sym,
-                    unit: '₹',
+                    unit: isIndex ? '' : '₹',
                     t: idxList.map((i) => dl[i]),
                     price: idxList.map((i) => r2(sl[i])),
                     lines: [
@@ -2248,34 +2040,31 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           },
           {
             type: 'table',
-            title: 'Key Technical Levels',
-            headers: ['Metric', 'Value', 'vs LTP'],
+            title: 'Key levels',
+            headers: ['Level', 'Value', 'Close against it'],
             rows: [
-              { cells: ['52W High', `₹${num(hi52)}`, pct((last / hi52 - 1) * 100)], tones: ['', '', toneOf(last / hi52 - 1)] },
-              { cells: ['50-DMA', `₹${num(curSma50)}`, pct((last / curSma50 - 1) * 100)], tones: ['', '', toneOf(last - curSma50)] },
-              { cells: ['200-DMA', `₹${num(curSma200)}`, pct((last / curSma200 - 1) * 100)], tones: ['', '', toneOf(last - curSma200)], highlight: true },
-              { cells: ['52W Low', `₹${num(lo52)}`, pct((last / lo52 - 1) * 100)], tones: ['', '', 'up'] },
+              level52(range === '52-week' ? '52-week high' : `High ${range}`, hi),
+              level52('50-day average', avg50),
+              { ...level52('200-day average', avg200), highlight: true },
+              level52(range === '52-week' ? '52-week low' : `Low ${range}`, lo),
             ],
           },
         ],
       },
-      summary: `${sym} (${s.name}) closed at ₹${num(last)} (${pct(dayChg)} 1D, ${pct(perRet)} ${periodArg}). 50-DMA ₹${num(curSma50)}, 200-DMA ₹${num(curSma200)}, vol ${vol.toFixed(1)}%.`,
+      summary: `${sym}${s.name === sym ? '' : ` (${s.name})`} closed at ${price(last)} (${snap.stale ? `last traded ${niceDate(snap.date)}` : pct(dayChg)}), ${cut.label} ${pct(cut.change)}. 50-day average ${price(avg50)}, 200-day ${price(avg200)}, yearly volatility ${level(vol)}.${notes.length ? ` ${notes.join(' ')}` : ''}`,
       sources: ['NSE History', 'NSE Archives'],
-      pills: [`/fscore ${sym}`, `/dcf ${sym}`, `/fib ${sym}`, `/var ${sym}`, `/deepcompare ${sym} ${sym === 'BSE' ? 'MCX' : 'BSE'}`],
+      pills: [...stockPills('fscore', 'dcf', 'fib', 'var', 'returns'), `/deepcompare ${sym} ${isIndex ? 'SBIN' : 'Nifty 50'}`],
+      ...own,
     };
   }
 
   // ==================== 8. /pulse, /mood, /breadth, /sectorboard, /sector, /niftyrot ====================
   if (id === 'pulse' || id === 'mood' || id === 'breadth' || id === 'sectorboard' || id === 'niftyrot') {
-    const snaps = computeSnaps(ctx);
-    const up = snaps.filter((s) => s.r1d > 0.05).length;
-    const dn = snaps.filter((s) => s.r1d < -0.05).length;
-    const flat = snaps.length - up - dn;
-    const above50 = snaps.filter((s) => s.last >= s.sma50).length;
-    const above200 = snaps.filter((s) => s.last >= s.sma200).length;
-    const moodScore = Math.round(
-      Math.max(10, Math.min(92, (up / Math.max(1, snaps.length)) * 35 + (above50 / Math.max(1, snaps.length)) * 35 + (above200 / Math.max(1, snaps.length)) * 30)),
-    );
+    const snaps = withFigures(coreSnaps(ctx), 'r1d', 'turnoverCr');
+    const { all, leading } = marketBreadth(ctx);
+    const { rose: up, fell: dn, unchanged: flat, above50, has50, above200, has200 } = leading;
+    const share = (n: number, of: number) => n / Math.max(1, of);
+    const moodScore = Math.round(Math.max(10, Math.min(92, share(up, leading.total) * 35 + share(above50, has50) * 35 + share(above200, has200) * 30)));
     const moodLabel = moodScore >= 65 ? 'Greed / Risk-On' : moodScore <= 35 ? 'Fear / Oversold' : 'Neutral / Selective';
 
     const keyIdxs = ['Nifty 50', 'Nifty Bank', 'Nifty IT', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'Nifty Auto', 'Nifty Pharma', 'Nifty FMCG', 'Nifty Metal', 'Nifty PSU Bank', 'Nifty Energy', 'Nifty Realty']
@@ -2317,20 +2106,15 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
     if (id === 'niftyrot') {
       const qPts = keyIdxs.flatMap(({ name, idx }) => {
-        const r3m = indexReturn(ctx.panel, name, 63);
-        const r1y = indexReturn(ctx.panel, name, 250);
+        const r3m = indexReturn(ctx.panel, name, '3M');
+        const r1y = indexReturn(ctx.panel, name, '1Y');
         if (r3m == null || r1y == null) return [];
         return [{ label: name.replace('Nifty ', ''), x: r2(r3m), y: r2(r1y), color: r3m >= 0 && r1y >= 0 ? 'green' : r3m < 0 && r1y < 0 ? 'red' : 'blue', note: `P/E ${idx.pe ?? '—'} · 1D ${pct(idx.chg)}` }];
       });
       const capTrio = ['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250'];
-      const capItems = [
-        { label: '1M', lookback: 21 },
-        { label: '3M', lookback: 63 },
-        { label: '6M', lookback: 126 },
-        { label: '1Y', lookback: 250 },
-      ].flatMap((w) => {
-        const values = capTrio.map((n) => indexReturn(ctx.panel, n, w.lookback));
-        return values.every((v) => v != null) ? [{ label: w.label, values: values.map((v) => r2(v as number)) }] : [];
+      const capItems = (['1M', '3M', '6M', '1Y'] as const).flatMap((label) => {
+        const values = capTrio.map((n) => indexReturn(ctx.panel, n, label));
+        return values.every((v) => v != null) ? [{ label, values: values.map((v) => r2(v as number)) }] : [];
       });
       const capLine = buildSectorMultiline(['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'Nifty Bank'], 63);
       return {
@@ -2355,11 +2139,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const nifty = ctx.panel.indices['Nifty 50'];
     const adRatio = dn > 0 ? (up / dn).toFixed(2) : `${up}.00`;
     const top20Treemap = [...snaps]
-      .sort((a, b) => (b.turnoverCr || 0) - (a.turnoverCr || 0))
+      .sort((a, b) => b.turnoverCr - a.turnoverCr)
       .slice(0, 20)
       .map((s) => ({
         label: s.sym,
-        value: Math.max(1, (s.turnoverCr || 1) * 1e7),
+        value: s.turnoverCr * 1e7,
         change: r2(s.r1d),
         price: r2(s.last),
         mine: mine.has(s.sym),
@@ -2371,8 +2155,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
     const pulseBlocks: CardBlock[] = [
       { type: 'tape', items: keyIdxs.slice(0, 8).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: num(idx.close, 0), change: idx.chg })) },
-      { type: 'gauge', title: 'Market Mood Index (0–100)', value: moodScore, label: moodLabel, sub: `${up} advancing · ${dn} declining · ${above50}/${snaps.length} above 50-DMA`, left: 'Fear', right: 'Greed' },
-      { type: 'breadth', title: `Liquid NSE Breadth (${ctx.panel.asOf})`, up, down: dn, flat },
+      { type: 'gauge', title: 'Market Mood Index (0–100)', value: moodScore, label: moodLabel, sub: `${leading.label}: ${up} up, ${dn} down, ${above50} of ${has50} above their 50-day average`, left: 'Fear', right: 'Greed' },
+      ...(all ? [{ type: 'breadth' as const, title: `All ${all.label} (${all.date})`, up: all.rose, down: all.fell, flat: all.unchanged }] : []),
+      { type: 'breadth', title: `${leading.label} (${leading.date})`, up, down: dn, flat },
       ...(id === 'breadth'
         ? [
             {
@@ -2391,7 +2176,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
                   { label: 'Unchanged', value: flat, color: 'muted' },
                 ],
               },
-              caption: `NSE advance / decline breakdown across ${snaps.length} liquid stocks on ${ctx.panel.asOf}.`,
+              caption: `Rises and falls among ${leading.label} on ${niceDate(leading.date)}.`,
             },
           ]
         : []),
@@ -2402,7 +2187,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               viz: 'treemap',
               height: 255,
               data: { items: top20Treemap },
-              caption: `Top 20 most-traded liquid NSE stocks on ${ctx.panel.asOf}: tile size = ₹ turnover, colour = 1D move (%). Tap any tile for its 360° Radial Wheel.`,
+              caption: `The 20 leading stocks with the most money traded on ${ctx.panel.asOf}: tile size = ₹ turnover, colour = 1D move (%). Tap any tile for its 360° Radial Wheel.`,
             },
           ]
         : []),
@@ -2423,15 +2208,17 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         accent: (nifty?.chg || 0) >= 0 ? 'green' : 'red',
         headline:
           id === 'breadth'
-            ? `${up} up · ${dn} down (A/D ${adRatio})`
+            ? all
+              ? `${all.rose.toLocaleString('en-IN')} up · ${all.fell.toLocaleString('en-IN')} down on the NSE`
+              : `${up} up · ${dn} down among leading stocks`
             : nifty
               ? `Nifty 50 · ${num(nifty.close, 0)} (${pct(nifty.chg)})`
               : `Market Mood · ${moodScore}/100`,
-        sub: `${moodLabel} · ${above200}/${snaps.length} liquid equities above 200-DMA`,
+        sub: `${moodLabel} · ${up} up and ${dn} down among ${leading.label}, ${above200} of ${has200} above their 200-day average`,
         tone: toneOf(nifty?.chg),
         blocks: pulseBlocks,
       },
-      summary: `Nifty 50 closed at ${nifty ? num(nifty.close, 0) : '—'} (${nifty ? pct(nifty.chg) : '—'}). Mood ${moodScore}/100 (${moodLabel}), breadth ${up} advancing vs ${dn} declining on ${ctx.panel.asOf}.`,
+      summary: `Nifty 50 closed at ${nifty ? num(nifty.close, 0) : '—'} (${nifty ? pct(nifty.chg) : '—'}). Mood ${moodScore}/100 (${moodLabel}). ${leading.label}: ${up} up, ${dn} down.${all ? ` All ${all.label}: ${all.rose} up, ${all.fell} down.` : ''} Close of ${ctx.panel.asOf}.`,
       sources: ['NSE Indices', 'NSE History'],
       pills: ['/partoi', '/tape', '/niftyrot', '/minervini', '/news'],
     };
@@ -2509,7 +2296,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'delivery' || id === 'delivleaders' || id === 'delivdist' || id === 'intradaychurn') {
-    const q = arg.trim().replace(/^@/, '').toUpperCase();
+    const q = resolveStock(arg, ctx) || arg.trim().replace(/^@/, '').toUpperCase();
     if (id === 'delivery' && q) {
       const hit = delivMap.get(q);
       const uHit = !hit ? ctx.universe?.bySymbol.get(q) : undefined;
@@ -2535,7 +2322,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         pills: [`/ta ${symD}`, `/fscore ${symD}`, '/delivleaders', '/tape'],
       };
     }
-    const base = ctx.feeds.delivery;
+    const base = ctx.feeds.delivery.filter((r) => !isFund(r.symbol, ctx));
     const hits =
       id === 'delivdist'
         ? base.filter((r) => r.deliveryPct >= 60 && r.chg < 0).sort((a, b) => b.deliveryPct - a.deliveryPct).slice(0, 12)
@@ -2548,8 +2335,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       card: {
         kicker: `${title} · ${ctx.feeds.deliveryDate}`,
         accent: bTone === 'up' ? 'green' : bTone === 'down' ? 'red' : 'saffron',
-        headline: `${hits.length} liquid NSE equities`,
-        sub: `Scanned top ${base.length} liquid equities from NSE Delivery Bhavcopy`,
+        headline: `${hits.length} stocks`,
+        sub: `From the ${base.length} stocks in the NSE delivery list with the most money traded, funds left out`,
         blocks: [
           {
             type: 'viz',
@@ -2598,7 +2385,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               title: 'Largest Disclosed Deals',
               headers: ['Stock', 'Client', 'Value', 'Side'],
               rows: deals.slice(0, 14).map((d) => ({
-                cells: [d.symbol, d.client.slice(0, 24), `₹${d.valueCr.toFixed(1)} Cr`, d.buy ? 'Buy' : 'Sell'],
+                cells: [d.symbol, shorten(d.client, 28), `₹${d.valueCr.toFixed(1)} Cr`, d.buy ? 'Buy' : 'Sell'],
                 tones: [mine.has(d.symbol) ? 'warn' : '', '', '', d.buy ? 'up' : 'down'],
                 action: `/ta ${d.symbol}`,
                 highlight: mine.has(d.symbol),
@@ -2615,7 +2402,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     // Master Bubbling Market Wire (/tape)
     const wireRows = [
       ...ctx.feeds.bulkDeals.slice(0, 5).map((d) => ({
-        title: `${d.symbol} — ${d.client.slice(0, 40)}`,
+        title: `${d.symbol} — ${shorten(d.client, 44)}`,
         sub: `${d.buy ? 'Bought' : 'Sold'} ${d.qty.toLocaleString('en-IN')} shares @ ₹${num(d.price)}`,
         value: `₹${d.valueCr.toFixed(1)} Cr`,
         tone: (d.buy ? 'up' : 'down') as 'up' | 'down',
@@ -2624,7 +2411,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         pinned: mine.has(d.symbol),
         action: `/ta ${d.symbol}`,
       })),
-      ...ctx.feeds.delivery.filter((r) => r.deliveryPct >= 65).slice(0, 4).map((r) => ({
+      ...ctx.feeds.delivery.filter((r) => r.deliveryPct >= 65 && !isFund(r.symbol, ctx)).slice(0, 4).map((r) => ({
         title: `${r.symbol} · ${r.deliveryPct.toFixed(0)}% settled delivery`,
         sub: `Close ₹${num(r.close)} (${pct(r.chg)}) · Turnover ₹${r.turnoverCr.toFixed(0)} Cr`,
         value: pct(r.chg),
@@ -2706,26 +2493,27 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // ==================== 11. All 20+ Live Factor & Technical Screeners ====================
-  const screenerDefs: Record<string, { title: string; badge: string; tone: 'up' | 'down' | 'warn' | 'blue'; filter: (s: StockSnap) => boolean; rank: (s: StockSnap) => number; metric: (s: StockSnap) => string }> = {
-    minervini: { title: 'Minervini Stage-2 Trend', badge: 'Stage-2', tone: 'up', filter: (s) => s.last > s.sma50 && s.sma50 > s.sma150 && s.sma150 > s.sma200 && s.distHi52 >= -22, rank: (s) => s.r1y, metric: (s) => pct(s.r1y) },
-    golden: { title: 'Golden Cross & Bull Stack', badge: '50>200', tone: 'up', filter: (s) => s.sma50 > s.sma200 && s.last > s.sma50, rank: (s) => s.r3m, metric: (s) => pct(s.r3m) },
-    deathcross: { title: 'Death Cross Warning', badge: '50<200', tone: 'down', filter: (s) => s.sma50 < s.sma200 && s.last < s.sma50, rank: (s) => -s.r3m, metric: (s) => pct(s.r3m) },
-    vcp: { title: 'Volatility Contraction (VCP)', badge: 'Tight Base', tone: 'up', filter: (s) => s.last > s.sma50 && s.distHi52 >= -15 && s.volAnn < 30, rank: (s) => -s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` },
-    rsi2: { title: 'Connors RSI(2) Pullback', badge: 'RSI(2)<20', tone: 'warn', filter: (s) => s.last > s.sma200 && s.rsi2 < 25, rank: (s) => -s.rsi2, metric: (s) => `RSI2 ${s.rsi2.toFixed(0)}` },
-    oversold: { title: 'Oversold Quality Scan', badge: 'RSI<40', tone: 'warn', filter: (s) => s.rsi14 < 42, rank: (s) => -s.rsi14, metric: (s) => `RSI ${s.rsi14.toFixed(0)}` },
-    overbought: { title: 'Overbought Momentum', badge: 'RSI>65', tone: 'up', filter: (s) => s.rsi14 > 62, rank: (s) => s.rsi14, metric: (s) => `RSI ${s.rsi14.toFixed(0)}` },
-    sharpe1y: { title: 'Top 1Y Sharpe Leaders', badge: 'Sharpe', tone: 'up', filter: (s) => s.sharpe > 0.2, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` },
-    calmar: { title: 'Top Calmar Compounders', badge: 'Calmar', tone: 'up', filter: (s) => s.calmar > 0.3, rank: (s) => s.calmar, metric: (s) => `Cal ${s.calmar.toFixed(2)}` },
-    lowvol: { title: 'Low-Volatility Steady Core', badge: 'Low Vol', tone: 'blue', filter: (s) => s.last >= s.sma200 * 0.95, rank: (s) => -s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` },
-    highbeta: { title: 'High-Volatility Movers', badge: 'High Beta', tone: 'warn', filter: () => true, rank: (s) => s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` },
-    mom121: { title: '12-1 Academic Momentum', badge: 'Mom 12-1', tone: 'up', filter: (s) => s.r1y > 5, rank: (s) => s.r1y - s.r1m, metric: (s) => pct(s.r1y - s.r1m) },
-    mom6m: { title: '6-Month Momentum Leaders', badge: '6M Mom', tone: 'up', filter: (s) => s.r6m > 0, rank: (s) => s.r6m, metric: (s) => pct(s.r6m) },
-    mom3m: { title: '3-Month Momentum Leaders', badge: '3M Mom', tone: 'up', filter: (s) => s.r3m > 0, rank: (s) => s.r3m, metric: (s) => pct(s.r3m) },
-    newhighs: { title: 'Near 52-Week Highs', badge: '52W High', tone: 'up', filter: (s) => s.distHi52 >= -8, rank: (s) => s.distHi52, metric: (s) => pct(s.distHi52) },
-    nearlows: { title: 'Near 52-Week Lows', badge: 'Deep Value', tone: 'down', filter: (s) => s.distHi52 <= -20, rank: (s) => -s.distHi52, metric: (s) => pct(s.distHi52) },
-    rsleaders: { title: 'Relative Strength Leaders', badge: 'Alpha', tone: 'up', filter: (s) => s.r1y > 10, rank: (s) => s.r1y, metric: (s) => pct(s.r1y) },
-    screen: { title: 'Best-Tested Sharpe Strategy', badge: 'Strategy', tone: 'up', filter: (s) => s.last > s.sma200, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` },
-    find: { title: `Plain-English Screener${arg ? ` · ${arg}` : ''}`, badge: 'Custom Scan', tone: 'blue', filter: (s) => {
+  const yearLessMonth = (s: { r1y: number; r1m: number }) => ((1 + s.r1y / 100) / (1 + s.r1m / 100) - 1) * 100;
+  const screens: Record<string, Screen> = {
+    minervini: screen('Minervini Stage-2 Trend', 'up', ['sma50', 'sma150', 'sma200', 'distHi52', 'r1y'], { filter: (s) => s.last > s.sma50 && s.sma50 > s.sma150 && s.sma150 > s.sma200 && s.distHi52 >= -22, rank: (s) => s.r1y, metric: (s) => pct(s.r1y) }),
+    golden: screen('Golden Cross & Bull Stack', 'up', ['sma50', 'sma200', 'r3m'], { filter: (s) => s.sma50 > s.sma200 && s.last > s.sma50, rank: (s) => s.r3m, metric: (s) => pct(s.r3m) }),
+    deathcross: screen('Death Cross Warning', 'down', ['sma50', 'sma200', 'r3m'], { filter: (s) => s.sma50 < s.sma200 && s.last < s.sma50, rank: (s) => -s.r3m, metric: (s) => pct(s.r3m) }),
+    vcp: screen('Volatility Contraction (VCP)', 'up', ['sma50', 'distHi52', 'volAnn'], { filter: (s) => s.last > s.sma50 && s.distHi52 >= -15 && s.volAnn < 30, rank: (s) => -s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` }),
+    rsi2: screen('Connors RSI(2) Pullback', 'warn', ['sma200', 'rsi2'], { filter: (s) => s.last > s.sma200 && s.rsi2 < 25, rank: (s) => -s.rsi2, metric: (s) => `RSI2 ${s.rsi2.toFixed(0)}` }),
+    oversold: screen('Oversold Quality Scan', 'warn', ['rsi14'], { filter: (s) => s.rsi14 < 42, rank: (s) => -s.rsi14, metric: (s) => `RSI ${s.rsi14.toFixed(0)}` }),
+    overbought: screen('Overbought Momentum', 'up', ['rsi14'], { filter: (s) => s.rsi14 > 62, rank: (s) => s.rsi14, metric: (s) => `RSI ${s.rsi14.toFixed(0)}` }),
+    sharpe1y: screen('Top 1Y Sharpe Leaders', 'up', ['sharpe'], { filter: (s) => s.sharpe > 0.2, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` }),
+    calmar: screen('Top Calmar Compounders', 'up', ['calmar'], { filter: (s) => s.calmar > 0.3, rank: (s) => s.calmar, metric: (s) => `Cal ${s.calmar.toFixed(2)}` }),
+    lowvol: screen('Low-Volatility Steady Core', 'blue', ['sma200', 'volAnn'], { filter: (s) => s.last >= s.sma200 * 0.95, rank: (s) => -s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` }),
+    highbeta: screen('High-Volatility Movers', 'warn', ['volAnn'], { filter: () => true, rank: (s) => s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` }),
+    mom121: screen('12-1 Academic Momentum', 'up', ['r1y', 'r1m'], { filter: (s) => s.r1y > 5, rank: yearLessMonth, metric: (s) => pct(yearLessMonth(s)) }),
+    mom6m: screen('6-Month Momentum Leaders', 'up', ['r6m'], { filter: (s) => s.r6m > 0, rank: (s) => s.r6m, metric: (s) => pct(s.r6m) }),
+    mom3m: screen('3-Month Momentum Leaders', 'up', ['r3m'], { filter: (s) => s.r3m > 0, rank: (s) => s.r3m, metric: (s) => pct(s.r3m) }),
+    newhighs: screen('Near 52-Week Highs', 'up', ['distHi52'], { filter: (s) => s.distHi52 >= -8, rank: (s) => s.distHi52, metric: (s) => pct(s.distHi52) }),
+    nearlows: screen('Near 52-Week Lows', 'down', ['distHi52'], { filter: (s) => s.distHi52 <= -20, rank: (s) => -s.distHi52, metric: (s) => pct(s.distHi52) }),
+    rsleaders: screen('Relative Strength Leaders', 'up', ['r1y'], { filter: (s) => s.r1y > 10, rank: (s) => s.r1y, metric: (s) => pct(s.r1y) }),
+    screen: screen('Best-Tested Sharpe Strategy', 'up', ['sma200', 'sharpe'], { filter: (s) => s.last > s.sma200, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` }),
+    find: screen(`Plain-English Screener${arg ? ` · ${arg}` : ''}`, 'blue', ['sma50', 'sma200', 'rsi14', 'volAnn', 'distHi52', 'sharpe', 'r1y'], { filter: (s) => {
       const q = arg.toLowerCase();
       let ok = true;
       if (q.includes('200')) ok = ok && s.last > s.sma200;
@@ -2734,21 +2522,23 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       if (q.includes('low vol')) ok = ok && s.volAnn < 25;
       if (q.includes('high') || q.includes('52')) ok = ok && s.distHi52 > -12;
       return ok;
-    }, rank: (s) => s.sharpe, metric: (s) => pct(s.r1y) },
+    }, rank: (s) => s.sharpe, metric: (s) => pct(s.r1y) }),
   };
-  if (screenerDefs[id]) {
-    const def = screenerDefs[id];
-    const snaps = computeSnaps(ctx);
-    const hits = snaps.filter(def.filter).sort((a, b) => def.rank(b) - def.rank(a)).slice(0, 12);
-    return buildScreenerCard(def.title, def.badge, def.tone, snaps, hits, def.metric, ctx);
+  if (screens[id]) {
+    const { title, tone, hits, metric } = screens[id];
+    const snaps = coreSnaps(ctx);
+    return buildScreenerCard(title, tone, snaps, hits(snaps).slice(0, 12), metric, ctx);
   }
 
   // ==================== 12. Market Correlation & Watchlist Desk (portfolio/CSV tools removed) ====================
   if (id === 'correlation') {
     const syms = (ctx.watchlist.length >= 3 ? ctx.watchlist : ['BSE', 'MCX', 'RELIANCE', 'HDFCBANK', 'TCS', 'SBIN']).slice(0, 6);
-    const seriesList = syms.map((sym) => ({ sym, s: getSeries(ctx.panel, sym) })).filter((x) => Boolean(x.s));
-    const names = seriesList.map((x) => x.sym);
-    const cells = seriesList.map((a) => seriesList.map((b) => r2(correlation(dailyReturns(a.s!.close.slice(-252)), dailyReturns(b.s!.close.slice(-252))))));
+    const known = syms.flatMap((sym) => {
+      const s = seriesOf(ctx.panel, sym);
+      return s && s.close.length > 60 ? [{ sym, s }] : [];
+    });
+    const names = known.map((x) => x.sym);
+    const cells = known.map((a) => known.map((b) => correlationOf(a.s, b.s)).map((v) => (v == null ? null : r2(v))));
     return {
       card: {
         kicker: 'NSE & BSE Correlation Heat Grid · 1Y',
@@ -2763,42 +2553,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  if (['holdings', 'xray', 'stress', 'risk', 'healthscore', 'harvest', 'rebalplan', 'divladder', 'positions', 'margins', 'orders', 'mf'].includes(id)) {
-    return {
-      card: {
-        kicker: 'NSE & BSE Market Research Desk',
-        accent: 'blue',
-        headline: `/${id} is disabled in market-only mode`,
-        sub: 'QuantOnEdge focuses strictly on NSE & BSE market research, screeners, valuations, derivatives, and What-If scenarios.',
-        blocks: [
-          {
-            type: 'verdict',
-            title: 'Try Live NSE & BSE Research Tools Instead',
-            badge: 'Market Desk',
-            tone: 'up',
-            summary: 'Inspect any NSE or BSE stock, compare leaders head-to-head, run Monte Carlo / What-If curves, or scan 500 strategy screens.',
-          },
-          {
-            type: 'rows',
-            title: 'Recommended Live Desk Modules',
-            rows: [
-              { title: 'Indian Market Pulse & Mood', sub: 'Nifty 50, Bank Nifty, breadth & sector leadership', badge: 'Live', badgeTone: 'up', action: '/pulse' },
-              { title: 'Compare Reliance vs HDFC Bank', sub: 'Dual radar, 3Y–5Y CAGR, volatility & delivery', badge: 'Duel', badgeTone: 'blue', action: '/deepcompare RELIANCE HDFCBANK' },
-              { title: 'What-If Scenario · BSE +25%', sub: 'Interactive move curve & Indian tax calculator', badge: 'What-If', badgeTone: 'warn', action: '/move 25 BSE' },
-              { title: 'Live Mutual Fund NAV Lookup', sub: 'Public AMFI / MFAPI.in direct scheme NAVs', badge: 'AMFI', badgeTone: 'up', action: '/fund parag parikh' },
-            ],
-          },
-        ],
-      },
-      summary: `/${id} is disabled — use live NSE & BSE market analytics (/pulse, /deepcompare, /ta BSE, /var BSE, /move 25 BSE).`,
-      sources: ['QuantOnEdge Desk'],
-      pills: ['/pulse', '/deepcompare RELIANCE HDFCBANK', '/ta BSE', '/var BSE', '/move 25 BSE'],
-    };
-  }
-
   // ==================== 13. Personalized Indian Wealth & Tax Calculators ====================
   if (id === 'fire') {
-    const monthly = nums(arg)[0] || ctx.profile.monthlyExpense || 100000;
+    const monthly = readAmounts(arg)[0] ?? ctx.profile.monthlyExpense ?? 100000;
+    if (monthly <= 0) return needsAmount('/fire 1 lakh');
     const annual = monthly * 12;
     const lean = annual * 25;
     const india = annual * 30;
@@ -2821,13 +2579,14 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'sip') {
-    const ns = nums(arg);
-    const monthly = ns[0] || ctx.profile.monthlySip || 25000;
-    const rate = ns[1] || 12;
-    const yrs = Math.max(1, Math.min(40, ns[2] || ctx.profile.horizonYears || 15));
+    const typed = readInputs(arg, [['monthly', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
+    const monthly = typed.monthly ?? ctx.profile.monthlySip ?? 25000;
+    if (monthly <= 0) return needsAmount('/sip 25000 12 15');
+    const rate = typed.rate ?? 12;
+    const yrs = Math.max(1, Math.min(40, typed.years ?? ctx.profile.horizonYears ?? 15));
     const r = rate / 100 / 12;
-    const m = yrs * 12;
-    const fv = monthly * ((Math.pow(1 + r, m) - 1) / r) * (1 + r);
+    const m = Math.round(yrs * 12);
+    const fv = r === 0 ? monthly * m : monthly * ((Math.pow(1 + r, m) - 1) / r) * (1 + r);
     const inv = monthly * m;
     const realFv = fv / Math.pow(1.06, yrs);
     return {
@@ -2849,7 +2608,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'cashpark') {
-    const amt = nums(arg)[0] || 1000000;
+    const amt = readAmounts(arg)[0] ?? 1000000;
+    if (amt <= 0) return needsAmount('/cashpark 10 lakh');
     const slab = ctx.profile.taxSlab || 30;
     const effSlab = (slab / 100) * 1.04;
     const arbLt = 7.2 * (1 - 0.125);
@@ -2878,7 +2638,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'margincheck') {
-    const lev = Math.max(1.2, Math.min(10, nums(arg)[0] || 2.5));
+    const lev = Math.max(1.2, Math.min(10, readNumbers(arg)[0]?.value ?? 2.5));
     const wipe = -100 / lev;
     const call = wipe * 0.65;
     const cap = 100000;
@@ -2901,7 +2661,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       },
       summary: `At ${lev.toFixed(1)}× leverage, margin call triggers at ${call.toFixed(1)}% drop and 100% wipeout hits at ${wipe.toFixed(1)}%.`,
       sources: ['Risk Math'],
-      pills: ['/breakeven', '/stress'],
+      pills: ['/breakeven', '/var SBIN'],
     };
   }
 
@@ -2919,12 +2679,12 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       },
       summary: 'Drawdown asymmetry: −20% needs +25%, −50% needs +100%, and −75% needs +300% to break even.',
       sources: ['Compound Math'],
-      pills: ['/margincheck 2', '/stress', '/drawdown BSE'],
+      pills: ['/margincheck 2', '/drawdown SBIN', '/var SBIN'],
     };
   }
 
   if (id === 'glidepath') {
-    const age = Math.max(20, Math.min(75, Math.round(nums(arg)[0] || ctx.profile.age || 34)));
+    const age = Math.max(20, Math.min(75, Math.round(readNumbers(arg)[0]?.value ?? ctx.profile.age ?? 34)));
     const eq = Math.max(25, Math.min(80, 105 - age));
     const gold = 10;
     const debt = Math.max(10, 100 - eq - gold);
@@ -2942,6 +2702,39 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       summary: `At age ${age}, target strategic glidepath allocates ${eq}% equity, ${debt}% debt/arbitrage, and ${gold}% gold.`,
       sources: ['On-Device Planner'],
       pills: ['/fire', '/cashpark', '/montecarlo'],
+    };
+  }
+
+  // /divladder [monthly ₹] [your yield%]: money needed for a monthly dividend income at the yields NSE publishes for its indices
+  if (id === 'divladder') {
+    const typed = readInputs(arg, [['monthly', 'amount'], ['yield', 'percent']] as const);
+    const monthly = typed.monthly ?? 50000;
+    if (monthly <= 0) return needsAmount('/divladder 50000');
+    if (typed.yield != null && typed.yield <= 0) return cardErr('A dividend yield has to be above zero.', 'For example /divladder 50000 2.5%.');
+    const broad = ['Nifty 50', 'Nifty Next 50', 'Nifty 500', 'Nifty Midcap 150', 'Nifty Bank', 'Nifty IT', 'Nifty Energy', 'Nifty Dividend Opportunities 50', 'Nifty High Dividend Yield 15'];
+    const known = broad.flatMap((name) => {
+      const dy = ctx.panel.indices[name]?.dy;
+      return dy ? [{ name, dy, corpus: (monthly * 12) / (dy / 100) }] : [];
+    });
+    if (!known.length) return cardErr("Today's data has no index dividend yields.");
+    const own = typed.yield ? [{ name: `Your ${typed.yield}%`, dy: typed.yield, corpus: (monthly * 12) / (typed.yield / 100) }] : [];
+    const rows = [...own, ...known].sort((a, b) => b.dy - a.dy);
+    const lead = own[0] || known[0];
+    return {
+      card: {
+        kicker: `Dividend income of ${inr(monthly)} a month`,
+        accent: 'blue',
+        headline: `${shortInr(lead.corpus)} needed at ${own[0] ? `a ${lead.dy}% yield` : `the ${lead.name} yield of ${lead.dy}%`}`,
+        sub: `${inr(monthly * 12)} a year, divided by the yield · NSE index yields of ${ctx.panel.asOf}`,
+        blocks: [
+          { type: 'viz', viz: 'bars', height: 225, data: { unit: ' Cr', xLabel: 'Money needed (₹ crore)', items: rows.map((r) => ({ label: r.name.replace('Nifty ', ''), value: r2(r.corpus / 1e7), text: shortInr(r.corpus) })) }, caption: 'Money needed at each yield. A higher yield needs less money.' },
+          { type: 'table', title: 'Yield and money needed', headers: ['Index', 'Dividend yield', 'Money needed'], rows: rows.map((r) => ({ cells: [r.name, `${r.dy.toFixed(2)}%`, shortInr(r.corpus)], highlight: r === lead })) },
+          { type: 'note', text: 'Dividends are before tax, change every year and are not promised. Yields are those NSE published for each index, for the past year.' },
+        ],
+      },
+      summary: `${inr(monthly)} a month from dividends needs ${shortInr(lead.corpus)} at ${own[0] ? `a ${lead.dy}% yield` : `the ${lead.name} yield of ${lead.dy}%`}.`,
+      sources: [`NSE index dividend yields (${ctx.panel.asOf})`],
+      pills: ['/divladder 1 lakh', '/fire', '/cashpark', '/swp 1 crore 80000 8%'],
     };
   }
 
@@ -3050,7 +2843,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         headline: ctx.alerts.length ? `${ctx.alerts.length} local alerts` : 'No price alerts yet',
         sub: 'Try /alert BSE above 4800 or /alert RELIANCE below 1200',
         blocks: ctx.alerts.length
-          ? [{ type: 'table', title: 'Saved Alerts', headers: ['Stock', 'Condition', 'Current'], rows: ctx.alerts.map((a) => { const cur = getSeries(ctx.panel, a.symbol)?.close.slice(-1)[0]; return { cells: [a.symbol, `${a.op} ${a.op === 'moves' ? `${a.value}%` : `₹${num(a.value)}`}`, cur ? `₹${num(cur)}` : '—'], action: `/ta ${a.symbol}` }; }) }]
+          ? [{ type: 'table', title: 'Saved Alerts', headers: ['Stock', 'Condition', 'Current'], rows: ctx.alerts.map((a) => { const cur = seriesOf(ctx.panel, a.symbol)?.close.slice(-1)[0] ?? quoteOf(a.symbol, ctx)?.close; return { cells: [a.symbol, `${a.op} ${a.op === 'moves' ? `${a.value}%` : `₹${num(a.value)}`}`, cur ? `₹${num(cur)}` : '—'], action: `/ta ${a.symbol}` }; }) }]
           : [],
       },
       summary: `${ctx.alerts.length} local browser price alerts saved.`,
@@ -3060,10 +2853,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'sync') {
-    const univTotal = ctx.universe?.total || ctx.panel.universeCount || Object.keys(ctx.panel.stocks).length;
-    const nseTotal = ctx.universe?.nseCount || ctx.panel.nseCount || Object.keys(ctx.panel.stocks).length;
+    const coreCount = coreSymbols(ctx.panel).length;
+    const univTotal = ctx.universe?.total || ctx.panel.universeCount || coreCount;
+    const nseTotal = ctx.universe?.nseCount || ctx.panel.nseCount || coreCount;
     const bseOnly = ctx.universe?.bseOnlyCount || ctx.panel.bseOnlyCount || 0;
-    const loadedShards = getLoadedShardCount();
+    const loadedShards = getLoadedShardCount(ctx.panel);
     const lr = ctx.liveRefresh;
     const dyn = measureDynamicFreshness(ctx.panel, ctx.feeds);
     const liveOk = Boolean(lr?.liveMfNav || lr?.liveFx || (lr?.liveNewsAdded ?? 0) > 0);
@@ -3083,7 +2877,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         headline: liveOk
           ? `Synced · ${ctx.panel.asOf} EOD + Live Browser Feeds`
           : `${univTotal.toLocaleString('en-IN')} NSE & BSE tickers (${ctx.panel.asOf})`,
-        sub: `${dyn.summary} · ${ctx.panel.days} sessions · ${Object.keys(ctx.panel.stocks).length} core + 27 A–Z shards · ${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI funds`,
+        sub: `${dyn.summary} · ${ctx.panel.days} sessions · ${coreCount} core + 27 A–Z shards · ${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI funds`,
         tone: panelFresh.fresh ? 'up' : 'warn',
         blocks: [
           {
@@ -3106,13 +2900,13 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: 'Dynamic Market Freshness & Auto-Download Audit',
             headers: ['Dataset Layer', 'Actual Date / Synced', 'Coverage', 'Status'],
             rows: [
-              { cells: ['Nifty 500 Core 3Y Equity Panel', `${ctx.panel.asOf} · ${syncTimeLabel}`, `${ctx.panel.days}d × ${Object.keys(ctx.panel.stocks).length} stocks`, panelFresh.fresh ? 'Latest EOD ✓' : `Auto-Retry (${panelFresh.weekdaysBehind}d)`], tones: ['', '', '', panelFresh.fresh ? 'up' : 'warn'] },
+              { cells: ['Nifty 500 Core 3Y Equity Panel', `${ctx.panel.asOf} · ${syncTimeLabel}`, `${ctx.panel.days}d × ${coreCount} stocks`, panelFresh.fresh ? 'Latest EOD ✓' : `Auto-Retry (${panelFresh.weekdaysBehind}d)`], tones: ['', '', '', panelFresh.fresh ? 'up' : 'warn'] },
               { cells: ['Full India Equity Directory', ctx.universe?.asOf || ctx.panel.asOf, `${univTotal.toLocaleString('en-IN')} (${nseTotal.toLocaleString('en-IN')} NSE + ${bseOnly.toLocaleString('en-IN')} BSE)`, 'Ready ✓'], tones: ['', '', '', 'up'] },
               { cells: ['Lazy 3Y History Shards (A–Z)', ctx.panel.asOf, `27 shards (${loadedShards}/27 loaded)`, 'On-Demand'], tones: ['', '', '', 'blue'] },
               { cells: ['Delivery, Bulk Deals, Filings & News', `${ctx.feeds.deliveryDate || ctx.panel.asOf}${dyn.newsAgeMin != null ? ` · news ${dyn.newsAgeMin}m ago` : ''}`, `${ctx.feeds.delivery.length} EQ · ${ctx.feeds.bulkDeals.length} deals · ${ctx.feeds.filings.length} filings · ${ctx.feeds.news.length} news`, 'Live ✓'], tones: ['', '', '', 'up'] },
               { cells: ['F&O Participant OI & Ban', `${ctx.feeds.participantDate || ctx.panel.asOf} · Ban ${ctx.feeds.foBan?.date || ''}`, `${ctx.feeds.participantOi.length} desks · ${ctx.feeds.foBan?.symbols?.length || 0} banned`, partFresh.fresh ? 'Latest ✓' : `${partFresh.weekdaysBehind}d behind`], tones: ['', '', '', partFresh.fresh ? 'up' : 'warn'] },
               { cells: ['Live Public APIs (MFAPI · FX · RSS)', lr?.liveMfNav?.date || ctx.feeds.amfiTop[0]?.date || ctx.panel.asOf, `${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI${ctx.feeds.fx ? ` · USD/INR ₹${ctx.feeds.fx.usdInr.toFixed(2)}` : ''}`, liveOk ? 'Online Live ✓' : 'Cached'], tones: ['', '', '', liveOk ? 'blue' : 'up'] },
-              { cells: ['All 429 Commands & Dynamic Engine', ctx.panel.asOf, 'Computed live on current panel & feeds (0 stale pack fallbacks)', 'Dynamic ✓'], tones: ['', 'up', '', 'up'] },
+              { cells: [`${ctx.catalog.counts.commands} commands`, ctx.panel.asOf, 'Worked out from the files above', 'Ready ✓'], tones: ['', 'up', '', 'up'] },
             ],
           },
           {
@@ -3131,7 +2925,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // /setup — 1-Tap Setup Checklist Card
   if (id === 'setup') {
-    const univTotal = ctx.universe?.total || ctx.panel.universeCount || Object.keys(ctx.panel.stocks).length;
+    const coreCount = coreSymbols(ctx.panel).length;
+    const univTotal = ctx.universe?.total || ctx.panel.universeCount || coreCount;
     return {
       card: {
         kicker: 'QuantOnEdge · One-Tap Setup',
@@ -3145,9 +2940,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: 'On-Device Modules',
             headers: ['Module', 'Status', 'Details'],
             rows: [
-              { cells: ['Full NSE & BSE Universe', 'Ready', `${univTotal.toLocaleString('en-IN')} tickers · ${Object.keys(ctx.panel.stocks).length} core × ${ctx.panel.days}d + 27 lazy A–Z shards · ${Object.keys(ctx.panel.indices).length} indices`], tones: ['', 'up', ''] },
+              { cells: ['Full NSE & BSE Universe', 'Ready', `${univTotal.toLocaleString('en-IN')} tickers · ${coreCount} core × ${ctx.panel.days}d + 27 lazy A–Z shards · ${Object.keys(ctx.panel.indices).length} indices`], tones: ['', 'up', ''] },
               { cells: ['AMFI Funds & Live Feeds', 'Ready', `${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} Direct Growth funds · ${ctx.feeds.bulkDeals.length} bulk deals · ${ctx.feeds.filings.length} filings`], tones: ['', 'up', ''] },
-              { cells: ['1,012 Real-Data Visuals', 'Ready', `${ctx.catalog.counts.chartTypes} offline D3 charts · ${ctx.catalog.counts.families} families`], tones: ['', 'up', ''] },
+              { cells: [`${ctx.catalog.counts.visuals.toLocaleString('en-IN')} charts and tables`, 'Ready', `${ctx.catalog.counts.chartTypes} types of interactive chart, in ${ctx.catalog.counts.families} groups`], tones: ['', 'up', ''] },
               { cells: ['Strategy Knowledge Bank', 'Ready', '500 community screens (/screens) + 25 Playbook rules (/learn)'], tones: ['', 'up', ''] },
               { cells: ['On-Edge AI Hub (11 Models)', 'On-demand', 'Qwen3.5 0.8B default + Gemma 4 WebGPU/WASM cached locally'], tones: ['', 'blue', ''] },
             ],
@@ -3162,46 +2957,56 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // /move [pct] [sym] — QuantOnEdge What-If Move % Curve + Desi Units + Quip
   if (id === 'move') {
-    const signedM = /[+-]?\d+(?:\.\d+)?/.exec(arg);
-    const movePct = signedM ? Number(signedM[0]) : 20;
-    const rawSym = arg.replace(/[+-]?\d+(?:\.\d+)?%?/g, '').trim();
+    // A code such as 5PAISA is not a number, and a BSE number such as 500325 is the stock when another number is there.
+    const words = arg.trim().split(/\s+/).filter(Boolean);
+    const isNumber = (w: string) => /^[-−+]?\d+(?:\.\d+)?%?$/.test(w);
+    const numbers = words.filter(isNumber);
+    const moveWord = numbers.find((w) => numbers.length === 1 || /%$/.test(w)) ?? numbers.find((w) => !ctx.universe?.byBseCode.has(w)) ?? numbers[0];
+    const typedMove = moveWord == null ? 20 : Number(moveWord.replace('−', '-').replace('%', ''));
+    const movePct = Math.max(-100, typedMove);
+    const at = words.indexOf(moveWord ?? '');
+    const rawSym = words.filter((w, i) => i !== at && !/^(?:%|percent|if|by|up|moves?)$/i.test(w)).join(' ');
     const sym = rawSym ? resolveStock(rawSym, ctx) : 'BSE';
-    const ltp = sym && (getSeries(ctx.panel, sym)?.close.slice(-1)[0] || ctx.universe?.bySymbol.get(sym)?.close);
+    if (sym) await loadHistory(sym, ctx);
+    const held = sym ? seriesOf(ctx.panel, sym) : null;
+    const ltp = held?.close[held.close.length - 1] ?? (sym ? quoteOf(sym, ctx)?.close : undefined);
     if (!sym || !ltp) return cardErr(`No NSE or BSE price found for "${rawSym || 'BSE'}".`, 'Use its NSE code, for example /move 10 SBIN.');
     const qty = 100;
-    const avg = ltp * 0.88;
-    const proj = projectMove({ qty, avgPrice: avg, ltp, movePct });
+    const proj = projectMove({ qty, avgPrice: ltp, ltp, movePct });
     const desi = describeDesiUnits(proj.profit);
     const quip = quipFor(proj.profit, proj.profitPct, 'MASALA');
+    const gained = `${proj.profit >= 0 ? '+' : ''}${formatInrCompact(proj.profit)}`;
     return {
       card: {
-        kicker: `QuantOnEdge Scenario · If ${sym} Moves ${pct(movePct)}`,
+        kicker: `If ${sym} moves ${pct(movePct)}`,
         accent: proj.profit >= 0 ? 'green' : 'red',
-        headline: `${formatInrCompact(proj.value)} (${proj.profit >= 0 ? '+' : ''}${formatInrCompact(proj.profit)})`,
-        sub: `${qty} shares @ ₹${num(proj.price)} target (vs ₹${num(ltp)} LTP · ₹${num(avg)} sample entry)`,
+        headline: `₹${num(ltp)} would become ₹${num(proj.price)}`,
+        sub: `${typedMove < -100 ? 'A share price cannot fall by more than 100%. ' : ''}${qty} shares: ${formatInrCompact(proj.now)} would become ${formatInrCompact(proj.value)} (${gained})`,
         tone: toneOf(proj.profit),
         blocks: [
           {
             type: 'verdict',
-            title: desi || `Notional P&L: ${pct(proj.profitPct)}`,
+            title: desi || `${gained} on ${qty} shares`,
             badge: pct(movePct),
             tone: toneOf(proj.profit),
-            summary: quip || `Target value ${formatInrCompact(proj.value)} on ${formatInrCompact(proj.cost)} invested.`,
+            summary: quip || `${qty} shares worth ${formatInrCompact(proj.now)} now would be worth ${formatInrCompact(proj.value)}.`,
           },
           { type: 'viz', viz: 'scenario', height: 215, data: { today: proj.now, cost: proj.cost, move: movePct, value: proj.value, from_avg: false }, caption: 'Interactive what-if curve: drag across −50% to +50%.' },
         ],
       },
-      summary: `If ${sym} moves ${pct(movePct)} to ₹${num(proj.price)}, ${qty} shares reach ${formatInrCompact(proj.value)} (${proj.profit >= 0 ? '+' : ''}${formatInrCompact(proj.profit)}). ${desi || ''}`,
+      summary: `If ${sym} moves ${pct(movePct)}, from ₹${num(ltp)} to ₹${num(proj.price)}, ${qty} shares go from ${formatInrCompact(proj.now)} to ${formatInrCompact(proj.value)} (${gained}). ${desi || ''}`.trim(),
+      symbols: [sym],
       sources: ['QuantOnEdge Maths Engine', 'NSE History'],
-      pills: [`/fd ${sym}`, `/tax 400000`, `/goal 10000000`, `/move -20 ${sym}`],
+      pills: [`/move -20 ${sym}`, `/var ${sym}`, `/quote ${sym}`, '/tax 400000'],
     };
   }
 
   // /fd [years] — Benchmark vs Bank FD, PPF, Gold, Nifty 50 & Inflation
   if (id === 'fd') {
-    const ns = nums(arg);
-    const yrs = Math.max(0.5, Math.min(30, ns[0] || 3));
-    const invested = ns[1] || 300000;
+    const typed = readInputs(arg, [['years', 'years'], ['invested', 'amount']] as const);
+    const yrs = Math.max(0.5, Math.min(30, typed.years ?? 3));
+    const invested = typed.invested ?? 300000;
+    if (invested <= 0) return needsAmount('/fd 3 5 lakh');
     const current = invested * 1.28;
     const rows = benchmarkRows(invested, yrs);
     const fdVal = rows.find((r) => r.name === 'Bank FD')!.value;
@@ -3239,10 +3044,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // /tax [profit] [ltcg|stcg] — Exact Indian STT/SEBI/GST/DP/LTCG/STCG Waterfall
   if (id === 'tax') {
-    const ns = nums(arg);
+    const [typedGain, typedSell] = readAmounts(arg);
     const kind = /stcg/i.test(arg) ? 'STCG' : /slab/i.test(arg) ? 'SLAB' : 'LTCG';
-    const gain = ns[0] || 400000;
-    const sell = ns[1] || gain * 2.5;
+    const gain = typedGain ?? 400000;
+    if (gain <= 0) return noTaxCard(gain, kind);
+    const sell = typedSell ?? gain * 2.5;
     const res = inHandAfterTax(gain, sell, kind);
     const desi = describeDesiUnits(res.inHand);
     return {
@@ -3277,15 +3083,17 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // /goal [target] — Goal Compounding Paths D3
   if (id === 'goal') {
-    const ns = nums(arg);
-    const target = /cr/i.test(arg) && (ns[0] || 0) < 1000 ? (ns[0] || 1) * 1e7 : /lakh|lac|\bl\b/i.test(arg) && (ns[0] || 0) < 1000 ? (ns[0] || 50) * 1e5 : ns[0] || 1e7;
-    const now = ns[1] || 500000;
-    const rates = [8, 12, 15, 20];
+    const typed = readInputs(arg, [['target', 'amount'], ['now', 'amount'], ['rate', 'percent']] as const);
+    const target = typed.target ?? 1e7;
+    const now = typed.now ?? 500000;
+    if (target <= 0 || now <= 0) return needsAmount('/goal 1 crore 5 lakh');
+    const main = typed.rate && typed.rate > 0 ? typed.rate : 12;
+    const rates = [...new Set([8, 12, 15, 20, main])].sort((a, b) => a - b);
     return {
       card: {
         kicker: `Goal Path · ${formatInrCompact(target)}`,
         accent: 'blue',
-        headline: `${formatYears(yearsToGoal(now, target, 12))} at 12%/yr`,
+        headline: `${formatYears(yearsToGoal(now, target, main))} at ${main}%/yr`,
         sub: `Starting from ${formatInrCompact(now)} (${(target / Math.max(1, now)).toFixed(1)}× multiple needed)`,
         tone: 'blue',
         blocks: [
@@ -3300,7 +3108,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
             caption: `Progress toward ${formatInrCompact(target)} goal & years remaining by CAGR.`,
           },
-          { type: 'viz', viz: 'paths', height: 225, data: { now: Math.round(now), goal: Math.round(target), rates }, caption: 'Years to hit your target corpus at 8%, 12%, 15% and 20% CAGR.' },
+          { type: 'viz', viz: 'paths', height: 225, data: { now: Math.round(now), goal: Math.round(target), rates }, caption: `Years to reach ${formatInrCompact(target)} at ${rates.join('%, ')}% a year.` },
           {
             type: 'table',
             title: 'Time to Target by Annual Return',
@@ -3309,7 +3117,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           },
         ],
       },
-      summary: `From ${formatInrCompact(now)} to ${formatInrCompact(target)}: ${formatYears(yearsToGoal(now, target, 12))} at 12%/yr or ${formatYears(yearsToGoal(now, target, 15))} at 15%/yr.`,
+      summary: `From ${formatInrCompact(now)} to ${formatInrCompact(target)}: ${formatYears(yearsToGoal(now, target, main))} at ${main}% a year.`,
       sources: ['QuantOnEdge Maths Engine'],
       pills: ['/grow 500000 12 10', '/fire 100000', '/montecarlo'],
     };
@@ -3317,10 +3125,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // /grow [start] [rate%] [years] — Compounding vs Inflation D3
   if (id === 'grow') {
-    const ns = nums(arg);
-    const start = ns[0] || 500000;
-    const rate = ns[1] || 12;
-    const years = Math.max(1, Math.min(40, ns[2] || 10));
+    const typed = readInputs(arg, [['start', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
+    const start = typed.start ?? 500000;
+    if (start <= 0) return needsAmount('/grow 1 lakh 12% 10y');
+    const rate = typed.rate ?? 12;
+    const years = Math.max(1, Math.min(40, typed.years ?? 10));
     const endVal = start * Math.pow(1 + rate / 100, years);
     const realVal = endVal / Math.pow(1.06, years);
     return {
@@ -3371,9 +3180,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // /events [sym] & /results [sym]
   if (id === 'events' || id === 'results') {
-    const sym = resolveStock(arg || 'BSE', ctx) || 'BSE';
-    const s = getSeries(ctx.panel, sym);
-    const last = s?.close[s.close.length - 1];
+    const sym = resolveStock(arg, ctx) || 'BSE';
+    const s = seriesOf(ctx.panel, sym);
+    const last = s?.close[s.close.length - 1] ?? quoteOf(sym, ctx)?.close;
     const gap = notOnWebBlock(id, sym);
     const ledger = id === 'events' ? await loadCorporateActions(buildTag(ctx)) : null;
     const actions = (ledger?.applied || []).filter((a) => a.symbol === sym).sort((a, b) => b.exDate.localeCompare(a.exDate));
@@ -3660,10 +3469,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const [title, ...rest] = (meta?.help || `/${id}`).split(':');
     return { ...buildOptionsCard(id, arg, title.trim(), rest.join(':').trim(), ctx, options), _dataDate: options?.asOf };
   }
-  const packCard = await loadPackCard(id, arg, ctx);
-  const liveDynamic = buildLiveDynamicCard(id, arg, ctx, packCard);
+  const liveDynamic = buildLiveDynamicCard(id, arg, ctx);
   if (liveDynamic) return liveDynamic;
-  if (packCard) return packCard;
 
   // ==================== 17. Fallback for any Catalogued Command ====================
   const meta = ctx.catalog.commands.find((c) => c.id === id);

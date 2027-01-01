@@ -1,4 +1,5 @@
 import type { OntologySeed } from '../types';
+import { FORMER_NAMES, RENAMED_CODES } from './renamedCodes';
 import type { UniverseIndex } from './universeLoader';
 
 export interface EntityMention {
@@ -69,8 +70,11 @@ export class StockOntology {
 
   seed(list: OntologySeed[], names: Record<string, string> = {}, holdings: string[] = []): void {
     const holdSet = new Set(holdings.map((h) => h.toUpperCase()));
+    const current = (sym: string) => (RENAMED_CODES[sym] in names ? RENAMED_CODES[sym] : sym);
     for (const e of list) {
-      this.register({ ...e, holding: e.holding || (e.symbol ? holdSet.has(e.symbol.toUpperCase()) : false) });
+      const now = e.symbol && current(e.symbol) !== e.symbol ? current(e.symbol) : null;
+      const renamed = now ? { id: now, symbol: now, name: names[now], shortName: names[now].replace(/\b(Limited|Ltd\.?)\b/gi, '').trim(), aliases: [...e.aliases, normKey(e.name), normKey(e.id)] } : {};
+      this.register({ ...e, peers: (e.peers || []).map(current), ...renamed, holding: e.holding || (e.symbol ? holdSet.has(e.symbol.toUpperCase()) : false) });
     }
     for (const [rawSym, rawName] of Object.entries(names)) {
       const sym = rawSym.trim().toUpperCase();
@@ -119,13 +123,24 @@ export class StockOntology {
         holding: holdSet.has('BSE'),
       });
     }
-    // Reconcile Tata Motors -> TMPV if TMPV is in panel names
-    if ('TMPV' in names && !('TATAMOTORS' in names)) {
-      this.byNorm.set('tata motors', 'TMPV');
-      this.byCompact.set('tatamotors', 'TMPV');
-      this.bySymbol.set('TATAMOTORS', 'TMPV');
-    }
+    this.pointOldNames();
     this.rebuildIndex();
+  }
+
+  /** Sends a company's earlier codes and names to the code it trades under now. */
+  private pointOldNames(): void {
+    const point = (m: Map<string, string>, key: string, sym: string) => {
+      if (this.entities.has(sym)) m.set(key, sym);
+    };
+    for (const [old, now] of Object.entries(RENAMED_CODES)) {
+      point(this.bySymbol, old, now);
+      if (!this.byNorm.has(normKey(old))) point(this.byNorm, normKey(old), now);
+    }
+    for (const [name, sym] of Object.entries(FORMER_NAMES)) {
+      point(this.byNorm, name, sym);
+      point(this.byCompact, compactKey(name), sym);
+    }
+    this.dirty = true;
   }
 
   /**
@@ -164,6 +179,7 @@ export class StockOntology {
         this.bySymbol.set(u.bseCode, this.bySymbol.get(sym) || sym);
       }
     }
+    this.pointOldNames();
   }
 
   markHoldings(symbols: string[]): void {

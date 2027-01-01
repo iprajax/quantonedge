@@ -8,6 +8,7 @@
     "dev": "npm run sync:viz && vite --port 5173",
     "build": "npm run sync:viz && tsc --noEmit && vite build",
     "preview": "vite preview --port 4173 --strictPort",
+    "visuals": "node scripts/drawable-visuals.mjs",
     "publish:plan": "node scripts/publish-gcs.mjs dist",
     "test": "vitest run",
     "test:watch": "vitest"

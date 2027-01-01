@@ -1,4 +1,5 @@
 import type { MarketPanelData } from '../types';
+import { RENAMED_CODES } from './renamedCodes';
 import { normKey, type StockOntology } from './stockOntology';
 import type { UniverseIndex } from './universeLoader';
 
@@ -8,16 +9,49 @@ export interface LookupCtx {
   ontology: StockOntology;
 }
 
-const OPTION = /^(?:[+-]?[\d.,]+%?|\d+[dwmy]|daily|weekly|monthly|yearly)$/i;
+const OPTION = /^(?:[+-]?[\d.,]+%?|\d+(?:[dwmy]|mo|yr)s?|ytd|max|days?|weeks?|months?|years?|daily|weekly|monthly|yearly)$/i;
 const JOINER = /^(?:vs\.?|versus|and|with|or|,|&)$/i;
 
 const isListed = (sym: string, ctx: LookupCtx) => Boolean(ctx.panel?.stocks?.[sym] || ctx.universe?.bySymbol.has(sym));
+
+/** What people type for an index, next to the name the price data gives it. */
+const INDEX_WORDS: Record<string, string> = {
+  nifty: 'Nifty 50', banknifty: 'Nifty Bank', bank: 'Nifty Bank', banks: 'Nifty Bank', banking: 'Nifty Bank',
+  finnifty: 'Nifty Financial Services', niftyfin: 'Nifty Financial Services', financialservices: 'Nifty Financial Services',
+  midcapnifty: 'Nifty Midcap Select', midcpnifty: 'Nifty Midcap Select', midcap: 'Nifty Midcap 150', smallcap: 'Nifty Smallcap 250',
+  juniornifty: 'Nifty Next 50', next50: 'Nifty Next 50', vix: 'India VIX',
+  it: 'Nifty IT', metal: 'Nifty Metal', metals: 'Nifty Metal', auto: 'Nifty Auto', autos: 'Nifty Auto', pharma: 'Nifty Pharma', fmcg: 'Nifty FMCG',
+  energy: 'Nifty Energy', realty: 'Nifty Realty', realestate: 'Nifty Realty', media: 'Nifty Media', psubank: 'Nifty PSU Bank', psubanks: 'Nifty PSU Bank',
+  pvtbank: 'Nifty Private Bank', privatebank: 'Nifty Private Bank', privatebanks: 'Nifty Private Bank', niftypvtbank: 'Nifty Private Bank',
+  healthcare: 'Nifty Healthcare Index', niftyhealthcare: 'Nifty Healthcare Index', oilgas: 'Nifty Oil & Gas', oilandgas: 'Nifty Oil & Gas',
+  infra: 'Nifty Infrastructure', infrastructure: 'Nifty Infrastructure', niftyinfra: 'Nifty Infrastructure', consumerdurables: 'Nifty Consumer Durables',
+};
+
+const indexKey = (s: string) => normKey(s).replace(/[\s&-]/g, '');
+const indexNames = new WeakMap<MarketPanelData['indices'], Map<string, string>>();
+
+/** The index whose name, usual short name or sector word is exactly this. */
+function exactIndex(phrase: string, panel: MarketPanelData): string | null {
+  let names = indexNames.get(panel.indices);
+  if (!names) {
+    names = new Map(Object.keys(panel.indices).map((k) => [indexKey(k), k]));
+    for (const [word, name] of Object.entries(INDEX_WORDS)) {
+      const real = names.get(indexKey(name));
+      if (real) names.set(word, real);
+    }
+    indexNames.set(panel.indices, names);
+  }
+  const key = indexKey(phrase);
+  return names.get(key) || names.get(indexKey(phrase.replace(/\b(index|sector|stocks?)\b/gi, ' '))) || null;
+}
 
 /** A stock whose code, BSE number, name or usual short name is exactly this. */
 function exactStock(phrase: string, ctx: LookupCtx): string | null {
   const q = phrase.trim().replace(/^[@★]+/, '').replace(/[?!.,]+$/, '').trim();
   if (!q) return null;
   const up = q.toUpperCase();
+  const now = RENAMED_CODES[up];
+  if (now && isListed(now, ctx)) return now;
   const byBse = ctx.universe?.byBseCode.get(up);
   if (byBse) return byBse.sym;
   if (isListed(up, ctx)) return up;
@@ -38,10 +72,26 @@ function partialStock(phrase: string, ctx: LookupCtx): string | null {
 
 export interface StocksInText {
   symbols: string[];
+  /** Indices named beside or instead of stocks, as the price data names them: "compare NIFTY with SBIN". */
+  indices: string[];
+  /** Both of these in the order they were typed. */
+  subjects: string[];
   /** Words that look like a name but match no stock. */
   unknown: string[];
   /** The text with each name replaced by its code. */
   text: string;
+}
+
+/**
+ * The index this phrase names. A bare sector word ("IT", "Metal") must stand alone, and must not be a company: several
+ * small funds use such words as their code, and nobody typing "IT" means one of them.
+ */
+function namedIndex(phrase: string, alone: boolean, ctx: LookupCtx): string | null {
+  const name = ctx.panel?.indices && exactIndex(phrase, ctx.panel);
+  if (!name || /nifty|vix/i.test(phrase)) return name || null;
+  const sym = alone ? exactStock(phrase, ctx) : null;
+  const company = sym && (ctx.panel!.names[sym] || ctx.universe?.bySymbol.get(sym)?.name || sym).toUpperCase() !== sym;
+  return alone && !company ? name : null;
 }
 
 /**
@@ -50,11 +100,12 @@ export interface StocksInText {
  */
 export function stocksIn(typed: string, ctx: LookupCtx): StocksInText {
   const words = typed.replace(/,/g, ' , ').split(/\s+/).filter(Boolean);
-  const out: StocksInText = { symbols: [], unknown: [], text: '' };
+  const out: StocksInText = { symbols: [], indices: [], subjects: [], unknown: [], text: '' };
   const parts: string[] = [];
-  const found = (sym: string) => {
-    if (!out.symbols.includes(sym)) out.symbols.push(sym);
-    parts.push(sym);
+  const found = (name: string, among: string[]) => {
+    if (among.includes(name)) return;
+    among.push(name);
+    out.subjects.push(name);
   };
   let i = 0;
   while (i < words.length) {
@@ -67,14 +118,25 @@ export function stocksIn(typed: string, ctx: LookupCtx): StocksInText {
     while (stop < words.length && !OPTION.test(words[stop]) && !JOINER.test(words[stop])) stop++;
     const whole = words.slice(i, stop).join(' ');
     let sym: string | null = null;
+    let index: string | null = null;
     let end = words.length;
-    for (; end > i && !sym; end--) {
-      sym = exactStock(words.slice(i, end).join(' '), ctx);
+    for (; end > i; end--) {
+      const phrase = words.slice(i, end).join(' ');
+      index = namedIndex(phrase, phrase === whole, ctx);
+      if (index) break;
+      sym = exactStock(phrase, ctx);
       if (sym) break;
       if (end === stop && (sym = partialStock(whole, ctx))) break;
     }
+    if (index) {
+      found(index, out.indices);
+      parts.push(...words.slice(i, end));
+      i = end;
+      continue;
+    }
     if (sym) {
-      found(sym);
+      found(sym, out.symbols);
+      parts.push(sym);
       i = end;
       continue;
     }
@@ -96,11 +158,20 @@ export function similarStocks(phrase: string, ctx: LookupCtx, max = 4): { sym: s
   return (ctx.universe?.list || []).filter((u) => normKey(u.name).startsWith(first)).slice(0, max).map(({ sym, name }) => ({ sym, name }));
 }
 
-/** The index meant by "NIFTY", "bank nifty" or "Nifty IT", as the price data names it. */
+/** The index at the start of typed text, and the period words after it: "nifty 50 1y" is the Nifty 50 and "1y". */
+export function splitIndex(typed: string, panel: MarketPanelData): { name: string; rest: string } | null {
+  const words = typed.trim().split(/\s+/).filter(Boolean);
+  for (let end = words.length; end > 0; end--) {
+    const name = exactIndex(words.slice(0, end).join(' '), panel);
+    if (name) return { name, rest: words.slice(end).join(' ') };
+    if (!OPTION.test(words[end - 1])) return null;
+  }
+  return null;
+}
+
+/** The index meant by the whole of "NIFTY", "bank nifty", "nifty 50 1y", "Nifty IT" or "IT sector", as the price data names it. */
 export function indexIn(typed: string, panel: MarketPanelData): string | null {
-  const q = normKey(typed.split(/\s+/).filter((w) => !OPTION.test(w) || w === '50').join(' ')).replace(/\s/g, '');
-  const name = { nifty: 'nifty50', banknifty: 'niftybank', finnifty: 'niftyfinancialservices', vix: 'indiavix' }[q] || q;
-  return Object.keys(panel.indices).find((k) => normKey(k).replace(/\s/g, '') === name) || null;
+  return splitIndex(typed, panel)?.name ?? null;
 }
 
 /**
@@ -112,7 +183,7 @@ export function labelStock(label: string, ctx: LookupCtx): string | null {
   const code = /\(([A-Z0-9&-]{2,20})\)$/.exec(text)?.[1];
   if (code) return isListed(code, ctx) ? code : null;
   const plain = text.replace(/₹[\d,.\s]+/g, ' ').trim();
-  if (plain.length < 2) return null;
+  if (plain.length < 2 || (ctx.panel?.indices && exactIndex(plain, ctx.panel))) return null;
   if (/^[A-Z0-9&-]{2,20}$/.test(plain)) return /[A-Z]/.test(plain) ? exactStock(plain, ctx) : null;
   const whole = exactStock(plain, ctx);
   if (whole) {
@@ -121,5 +192,6 @@ export function labelStock(label: string, ctx: LookupCtx): string | null {
     return plain.includes(' ') || plain.toUpperCase() !== whole || name.startsWith(normKey(plain)) ? whole : null;
   }
   const lead = /^([A-Z0-9&-]{2,20})(?=\s*(?:[×÷·:(/|—–+−%₹\d]|$)|\s+[A-Z]?[a-z])/.exec(plain)?.[1];
-  return lead && /[A-Z]/.test(lead) && isListed(lead, ctx) ? lead : null;
+  if (!lead || !/[A-Z]/.test(lead) || !isListed(lead, ctx)) return null;
+  return /^(?:NSE|BSE)\s+[A-Za-z]/.test(plain) ? null : lead; // "NSE Delivery %" is a heading, not the company
 }

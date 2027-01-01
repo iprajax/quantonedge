@@ -1,9 +1,14 @@
+import { NEEDS_HOLDINGS, webExample } from '../core/webCatalog';
+
 export function r2(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-export function num(v: number, digits = 2): string {
-  if (!Number.isFinite(v)) return '—';
+type Maybe = number | null | undefined;
+const missing = (v: Maybe): v is null | undefined => v == null || !Number.isFinite(v);
+
+export function num(v: Maybe, digits = 2): string {
+  if (missing(v)) return '—';
   const abs = Math.abs(v);
   const s = abs.toLocaleString('en-IN', {
     minimumFractionDigits: abs >= 1000 ? 0 : digits,
@@ -12,14 +17,14 @@ export function num(v: number, digits = 2): string {
   return v < 0 ? `−${s}` : s;
 }
 
-export function inr(v: number): string {
-  if (!Number.isFinite(v)) return '—';
+export function inr(v: Maybe): string {
+  if (missing(v)) return '—';
   const sign = v < 0 ? '−' : '';
   return `${sign}₹${num(Math.abs(v), Math.abs(v) >= 1000 ? 0 : 2)}`;
 }
 
-export function shortInr(v: number): string {
-  if (!Number.isFinite(v)) return '—';
+export function shortInr(v: Maybe): string {
+  if (missing(v)) return '—';
   const sign = v < 0 ? '−₹' : '₹';
   const a = Math.abs(v);
   if (a >= 1e7) return `${sign}${(a / 1e7).toFixed(2).replace(/\.00$/, '')} Cr`;
@@ -27,14 +32,20 @@ export function shortInr(v: number): string {
   return `${sign}${Math.round(a).toLocaleString('en-IN')}`;
 }
 
-export function pct(v: number, digits = 1): string {
-  if (!Number.isFinite(v)) return '—';
-  const sign = v > 0 ? '+' : v < 0 ? '−' : '';
-  return `${sign}${Math.abs(v).toFixed(digits)}%`;
+export function pct(v: Maybe, digits = 1): string {
+  if (missing(v)) return '—';
+  // A move too small for one decimal keeps a second: "−0.02%", not "−0.0%".
+  const size = Math.abs(v).toFixed(Math.abs(v) < 0.05 ? Math.max(digits, 2) : digits);
+  return `${Number(size) === 0 ? '' : v > 0 ? '+' : '−'}${size}%`;
 }
 
-export function toneOf(v: number | null | undefined): 'up' | 'down' | '' {
-  if (v == null || !Number.isFinite(v)) return '';
+/** A percentage that is a level, not a change: "24.1%". */
+export function level(v: Maybe, digits = 1): string {
+  return missing(v) ? '—' : `${v.toFixed(digits)}%`;
+}
+
+export function toneOf(v: Maybe): 'up' | 'down' | '' {
+  if (missing(v)) return '';
   if (v > 0.01) return 'up';
   if (v < -0.01) return 'down';
   return '';
@@ -65,7 +76,7 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   bulktape: () => 'Bulk deals tape',
   blocktape: () => 'Block deals tape',
   correlation: () => 'Correlation heat grid',
-  artifacts: (a) => (a ? `Visuals · ${a}` : '1,012 visual artifacts'),
+  artifacts: (a) => (a ? `Visuals · ${a}` : 'All visuals'),
   news: (a) => (a ? `News on ${a}` : 'Market headlines'),
   why: (a) => `Why ${a || 'stock'} moved`,
   ta: (a) => `Technicals · ${a || 'BSE'}`,
@@ -98,36 +109,13 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   runalgo: (a) => (a ? `Run Algo · ${a}` : 'Run Quant Algorithm'),
 };
 
-const DYNAMIC_NSE_BSE_CMDS = new Set([
-  'deepcompare', 'compare', 'pairs', 'dcf', 'fscore', 'ta', 'chart', 'price',
-  'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why',
-  'scorecard', 'move', 'events', 'results', 'breakeven', 'alert', 'delivery', 'anomalies', 'runalgo',
-]);
+export { NEEDS_HOLDINGS as REMOVED_PORTFOLIO_CMDS, webExample as normalizeNseBseExample };
 
-/**
- * Rewrites legacy INFY example commands on dynamic NSE & BSE commands into broad NSE & BSE
- * examples (RELIANCE HDFCBANK / BSE) without mutating pre-baked single-stock static packs.
- */
-export function normalizeNseBseExample(raw: string): string {
-  const t = raw.trim();
-  if (!t || !/\bINFY\b/i.test(t)) return t;
-  const cmdId = t.replace(/^\//, '').split(/\s+/)[0].toLowerCase();
-  if (!DYNAMIC_NSE_BSE_CMDS.has(cmdId)) return t;
-  if (/\bINFY\s+TCS\b/i.test(t)) {
-    return t.replace(/\bINFY\s+TCS\b/i, 'RELIANCE HDFCBANK');
-  }
-  return t.replace(/\bINFY\b/gi, 'BSE');
-}
-
-export const REMOVED_PORTFOLIO_CMDS = new Set([
-  'holdings', 'xray', 'stress', 'risk', 'healthscore', 'harvest', 'rebalplan', 'divladder', 'positions', 'margins', 'orders', 'mf',
-]);
-
-/** True if a visual command is purely broad NSE & BSE (normalized away from INFY & non-portfolio). */
+/** True if an example command is about the market or an allowed company, and needs no holdings. */
 export function isNseBseShowcaseCommand(raw: string): boolean {
-  const norm = normalizeNseBseExample(raw);
+  const norm = webExample(raw);
   const cmdId = norm.replace(/^\//, '').split(/\s+/)[0].toLowerCase();
-  return !/\bINFY\b/i.test(norm) && !REMOVED_PORTFOLIO_CMDS.has(cmdId);
+  return !/\bINFY\b/i.test(norm) && !NEEDS_HOLDINGS.has(cmdId);
 }
 
 /** Clean human-readable label for pills and user chat bubbles (never exposes raw /slash noise). */

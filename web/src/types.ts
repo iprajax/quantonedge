@@ -113,6 +113,8 @@ export interface CardPayload {
   fix?: string;
   tally?: string;
   symbols?: string[];
+  /** Set when the card is right but has nothing to list today, such as an empty ban list, so some of its tables are missing. */
+  nothingToday?: boolean;
   method?: string;
   links?: string[];
   provenance?: AnswerProvenance;
@@ -251,6 +253,8 @@ export interface CatalogData {
 
 export interface StockSeries {
   name: string;
+  /** Loaded because someone asked for it. It is not one of the leading stocks that ship in the panel, so market-wide figures skip it. */
+  lookedUp?: true;
   close: (number | null)[];
   vol: number[];
   valCr: number[];
@@ -279,6 +283,8 @@ export interface UniverseStock {
   delivPct: number;
   sector: string;
   shard: string;
+  /** An exchange-traded fund, not a company. Absent when the directory does not say. */
+  fund?: boolean;
 }
 
 export interface UniverseData {

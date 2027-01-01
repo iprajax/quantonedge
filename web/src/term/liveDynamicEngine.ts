@@ -1,238 +1,37 @@
-import type { CardBlock, CardPayload, LiveFeedsData, MarketPanelData } from '../types';
+import type { CardBlock, CardPayload } from '../types';
 import type { RunContext } from './terminalEngine';
-import { betaVsIndex, indexHistory, indexReturn } from '../core/indexHistory';
+import { betaVsIndex } from '../core/indexHistory';
 import { describeDataFreshness, formatIstTimestamp, measureDynamicFreshness } from '../core/marketRefresher';
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
+import { inr } from './format';
+import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, readInputs, shortHistory, shorten, snapOf, subjectOf, withFigures, type Known, type Snap, type Subject } from './kit';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
+import { priceOnlyCard } from './plainCards';
+import { smaSeries, spanStart } from './quantMath';
 
-function fmtInr(n: number): string {
-  return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function fmtInr(n: number | null): string {
+  return n == null ? '—' : `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-function fmtPct(n: number): string {
-  return `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+function fmtPct(n: number | null): string {
+  return n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
 }
+const fixed = (n: number | null, digits = 1, unit = '') => (n == null ? '—' : `${n.toFixed(digits)}${unit}`);
+const upDown = (n: number | null) => (n == null ? '' : n >= 0 ? 'up' : 'down');
 
-function cleanCloses(panel: MarketPanelData, sym: string): number[] {
-  const s = panel.stocks[sym];
-  if (!s?.close) return [];
-  return s.close.filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
-}
-
-function calcSma(arr: number[], period: number): number | null {
-  if (arr.length < period) return null;
-  let sum = 0;
-  for (let i = arr.length - period; i < arr.length; i++) sum += arr[i];
-  return sum / period;
+/** The stock or index asked for. BSE stands in only when nothing was typed; an unknown name is refused before this. */
+/** The stocks and indices typed, in that order; BSE Limited when nothing was. */
+function resolveTargets(arg: string, ctx: RunContext): string[] {
+  const typed = stocksIn(arg, ctx).subjects;
+  return typed.length ? typed : [indexIn(arg, ctx.panel) || 'BSE'];
 }
 
-function calcRsi(arr: number[], period = 14): number | null {
-  if (arr.length < period + 2) return null;
-  let gains = 0;
-  let losses = 0;
-  const start = arr.length - period;
-  for (let i = start; i < arr.length; i++) {
-    const d = arr[i] - arr[i - 1];
-    if (d > 0) gains += d;
-    else losses -= d;
-  }
-  const avgG = gains / period;
-  const avgL = losses / period;
-  if (avgL === 0) return 100;
-  const rs = avgG / avgL;
-  return 100 - 100 / (1 + rs);
-}
-
-function calcAnnVol(arr: number[], lookback = 60): number {
-  const slice = arr.slice(-Math.min(arr.length, lookback + 1));
-  if (slice.length < 5) return 0;
-  const rets: number[] = [];
-  for (let i = 1; i < slice.length; i++) {
-    if (slice[i - 1] > 0) rets.push((slice[i] - slice[i - 1]) / slice[i - 1]);
-  }
-  if (rets.length < 3) return 0;
-  const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-  const variance = rets.reduce((a, r) => a + (r - mean) ** 2, 0) / (rets.length - 1);
-  return Math.sqrt(Math.max(0, variance) * 252) * 100;
-}
-
-function calcMaxDd(arr: number[], lookback = 252): number {
-  const slice = arr.slice(-Math.min(arr.length, lookback));
-  let peak = 0;
-  let maxDd = 0;
-  for (const p of slice) {
-    if (p > peak) peak = p;
-    if (peak > 0) {
-      const dd = ((p - peak) / peak) * 100;
-      if (dd < maxDd) maxDd = dd;
-    }
-  }
-  return maxDd;
-}
-
-function calcSortino(arr: number[], lookback = 252): number {
-  const slice = arr.slice(-Math.min(arr.length, lookback + 1));
-  if (slice.length < 20) return 0;
-  const rets: number[] = [];
-  for (let i = 1; i < slice.length; i++) rets.push((slice[i] - slice[i - 1]) / slice[i - 1]);
-  const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-  const down = rets.filter((r) => r < 0);
-  if (!down.length) return 3;
-  const downDev = Math.sqrt(down.reduce((a, r) => a + r * r, 0) / down.length);
-  const annRet = mean * 252;
-  const annDown = downDev * Math.sqrt(252);
-  return annDown > 0 ? (annRet - 0.068) / annDown : 0;
-}
-
-interface LiveStockSnap {
-  sym: string;
-  name: string;
-  last: number;
-  chg1d: number;
-  ret1w: number;
-  ret1m: number;
-  ret3m: number;
-  ret6m: number;
-  ret1y: number;
-  cagr3y: number;
-  hi52: number;
-  lo52: number;
-  fromHi52: number;
-  sma20: number;
-  sma50: number;
-  sma200: number;
-  rsi14: number;
-  rsi2: number;
-  vol60: number;
-  maxDd1y: number;
-  sortino: number;
-  zScore20: number;
-  deliveryPct: number | null;
-  turnoverCr: number;
-  volRatio: number;
-}
-
-function computeStockSnap(sym: string, panel: MarketPanelData, feeds: LiveFeedsData): LiveStockSnap | null {
-  const cl = cleanCloses(panel, sym);
-  if (cl.length < 25) return null;
-  const last = cl[cl.length - 1];
-  const prev = cl[cl.length - 2];
-  const at = (back: number) => cl[Math.max(0, cl.length - 1 - back)];
-  const pct = (base: number) => (base > 0 ? ((last - base) / base) * 100 : 0);
-
-  const w52 = cl.slice(-Math.min(cl.length, 252));
-  const hi52 = Math.max(...w52);
-  const lo52 = Math.min(...w52);
-  const sma20 = calcSma(cl, 20) ?? last;
-  const sma50 = calcSma(cl, 50) ?? sma20;
-  const sma200 = calcSma(cl, 200) ?? sma50;
-  const rsi14 = calcRsi(cl, 14) ?? 50;
-  const rsi2 = calcRsi(cl, 2) ?? 50;
-  const vol60 = calcAnnVol(cl, 60);
-  const maxDd1y = calcMaxDd(cl, 252);
-  const sortino = calcSortino(cl, 252);
-
-  // 20-day price Z-score
-  const w20 = cl.slice(-20);
-  const mean20 = w20.reduce((a, b) => a + b, 0) / w20.length;
-  const sd20 = Math.sqrt(w20.reduce((a, x) => a + (x - mean20) ** 2, 0) / Math.max(1, w20.length - 1));
-  const zScore20 = sd20 > 0 ? (last - mean20) / sd20 : 0;
-
-  // 3Y CAGR
-  const yrs = Math.max(0.5, cl.length / 248);
-  const cagr3y = cl[0] > 0 ? (Math.pow(last / cl[0], 1 / yrs) - 1) * 100 : 0;
-
-  const del = feeds.delivery.find((d) => d.symbol.toUpperCase() === sym);
-  const vols = (panel.stocks[sym]?.vol || []).filter((v): v is number => v != null && v > 0);
-  const lastVol = vols[vols.length - 1] ?? 0;
-  const avgVol20 = vols.length > 5 ? vols.slice(-21, -1).reduce((a, b) => a + b, 0) / Math.max(1, vols.slice(-21, -1).length) : lastVol;
-  const volRatio = avgVol20 > 0 ? lastVol / avgVol20 : 1;
-  const valCrs = panel.stocks[sym]?.valCr || [];
-  const lastValCr = del?.turnoverCr ?? (valCrs[valCrs.length - 1] ?? 0);
-
-  return {
-    sym,
-    name: panel.names[sym] || sym,
-    last,
-    chg1d: pct(prev),
-    ret1w: pct(at(5)),
-    ret1m: pct(at(21)),
-    ret3m: pct(at(63)),
-    ret6m: pct(at(126)),
-    ret1y: pct(at(250)),
-    cagr3y,
-    hi52,
-    lo52,
-    fromHi52: hi52 > 0 ? ((last - hi52) / hi52) * 100 : 0,
-    sma20,
-    sma50,
-    sma200,
-    rsi14,
-    rsi2,
-    vol60,
-    maxDd1y,
-    sortino,
-    zScore20,
-    deliveryPct: del ? del.deliveryPct : null,
-    turnoverCr: Number(lastValCr || 0),
-    volRatio,
-  };
-}
-
-function getAllSnaps(panel: MarketPanelData, feeds: LiveFeedsData): LiveStockSnap[] {
-  const out: LiveStockSnap[] = [];
-  for (const sym of Object.keys(panel.stocks)) {
-    const s = computeStockSnap(sym, panel, feeds);
-    if (s) out.push(s);
-  }
-  return out;
-}
-
-/** The stock asked for. BSE stands in only when nothing was typed; an unknown name is refused before this. */
-function resolveTargetStock(arg: string, ctx: RunContext): string {
-  return stocksIn(arg, ctx).symbols[0] || (ctx.panel.stocks['BSE'] ? 'BSE' : Object.keys(ctx.panel.stocks)[0] || 'RELIANCE');
-}
-
-/** Marks a recorded pack chart with its capture date and, for a one-stock recording (`levels_INFY.json`), whose data it is. */
-export function tagArchivedViz<T extends { caption?: string }>(blk: T, pack: CardPayload): T {
-  const subject = /_([A-Z0-9&-]+)\.json$/.exec(String(pack._packFile || ''))?.[1];
-  return { ...blk, caption: `Archived reference (${subject ? `${subject} · ` : ''}${pack._packDate}) · ${blk.caption || ''}` };
-}
-
-/** Recorded charts for a market-wide command, or for `sym` only when the recording is of that stock. */
-function extractPackVizBlocks(packCard: CardPayload | null, panel: MarketPanelData, sym?: string): CardBlock[] {
-  if (!packCard?.card?.blocks?.length) return [];
-  const subjects = String(packCard._packFile || '').replace(/\.json$/, '').split('_').slice(1).filter((w) => panel.stocks[w]);
-  if (sym && subjects.length && !subjects.includes(sym)) return [];
-  // Keep ONLY visual renderer blocks (type === 'viz') so 100% of catalogued D3 renderers remain available,
-  // while replacing all stale pack KPIs/tables/verdicts with live computed today's blocks!
-  return packCard.card.blocks.flatMap((b) =>
-    b.type === 'viz' ? [tagArchivedViz(b, packCard)] : [],
-  );
-}
-
-/** The first thing the help text says, cut at a comma or a word rather than mid-word. */
-function shortTitle(help: string): string {
-  const first = help.split(/—|\.|:\s/)[0].trim();
-  if (first.length <= 62) return first;
-  const cut = first.slice(0, 62);
-  return cut.slice(0, cut.includes(', ') ? cut.lastIndexOf(', ') : cut.lastIndexOf(' ')).trim();
-}
-
-/** A year of this stock's own closes with its 50 and 200-day averages. */
-function priceChart(panel: MarketPanelData, sym: string): CardBlock | null {
-  const closes = panel.stocks[sym]?.close || [];
-  const at = closes.flatMap((c, i) => (c ? [i] : []));
-  if (at.length < 25) return null;
-  const vals = at.map((i) => closes[i] as number);
-  const from = Math.max(0, at.length - 252);
-  const avg = (n: number) =>
-    vals.slice(from).map((_, k) => {
-      const end = from + k + 1;
-      return end < n ? null : Math.round((vals.slice(end - n, end).reduce((x, y) => x + y, 0) / n) * 100) / 100;
-    });
+/** The past year's closes, or all of them for a younger stock, with the 50 and 200-day averages that exist. */
+function priceChart({ code, isIndex, series: { dates, close }, snap }: Subject): CardBlock {
+  const from = spanStart(dates, '1Y') ?? 0;
+  const avg = (n: number) => smaSeries(close, n).slice(from).map((v) => (v == null ? null : Math.round(v * 100) / 100));
   const lines = [
-    { name: sym, color: 'blue', v: vals.slice(from) as (number | null)[] },
+    { name: code, color: 'blue', v: close.slice(from) as (number | null)[] },
     { name: '50-day average', color: 'saffron', v: avg(50) },
     { name: '200-day average', color: 'violet', v: avg(200) },
   ].filter((l) => l.v.some((x) => x != null));
@@ -240,83 +39,55 @@ function priceChart(panel: MarketPanelData, sym: string): CardBlock | null {
     type: 'viz',
     viz: 'multiline',
     height: 225,
-    data: { t: at.slice(from).map((i) => panel.dates[i]), yLabel: 'Price (₹)', xLabel: `Sessions ending ${panel.asOf}`, series: lines },
-    caption: `${sym} daily closes, adjusted for splits and bonuses, to ${panel.asOf}.`,
+    data: { t: dates.slice(from), yLabel: isIndex ? 'Index level' : 'Price (₹)', xLabel: `Sessions ending ${snap.date}`, series: lines },
+    caption: `${code} daily closes${isIndex ? '' : ', adjusted for splits and bonuses,'} to ${niceDate(snap.date)}.`,
   };
 }
 
-/** A stock command asked about an index: its own closes and returns, and the recording if that is of an index. */
-function buildIndexLiveCard(id: string, name: string, title: string, ctx: RunContext, packCard: CardPayload | null): CardPayload {
-  const idx = ctx.panel.indices[name];
-  const { dates, close } = indexHistory(ctx.panel, name);
-  const year = close.slice(-252);
-  const back = (n: number) => {
-    const r = indexReturn(ctx.panel, name, n);
-    return r == null ? '—' : fmtPct(r);
-  };
-  const last = idx.close.toLocaleString('en-IN');
-  const blocks: CardBlock[] = [
-    {
-      type: 'kpis',
-      items: [
-        { label: `Close (${ctx.panel.asOf})`, value: last, change: idx.chg ?? null, sub: name },
-        { label: '1 month', value: back(21), sub: `3 months ${back(63)}` },
-        { label: '1 year', value: back(250), sub: `P/E ${idx.pe ?? '—'}` },
-        { label: '1-year range', value: year.length ? `${Math.min(...year).toLocaleString('en-IN')} – ${Math.max(...year).toLocaleString('en-IN')}` : '—', sub: 'By daily close' },
-      ],
-    },
-    ...extractPackVizBlocks(packCard, ctx.panel),
+/** Filings and news that name the company, newest first. */
+function wireBlock(sym: string, name: string, ctx: RunContext): CardBlock {
+  const symLow = sym.toLowerCase();
+  const nameLow = name.toLowerCase().split(' ')[0];
+  const about = (title: string) => title.toLowerCase().includes(symLow) || (nameLow.length > 3 && title.toLowerCase().includes(nameLow));
+  const rows = [
+    ...ctx.feeds.filings.filter((f) => about(f.title)).slice(0, 8).map((f) => ({ title: f.title, sub: `${f.kind} · ${f.pubDate}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
+    ...ctx.feeds.news.filter((n) => about(n.title)).slice(0, 6).map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
   ];
-  if (year.length > 20) {
-    blocks.push({
-      type: 'viz',
-      viz: 'multiline',
-      height: 225,
-      data: { t: dates.slice(-252), yLabel: 'Index level', xLabel: `Sessions ending ${ctx.panel.asOf}`, series: [{ name, color: 'blue', v: year }] },
-      caption: `${name} daily closes to ${ctx.panel.asOf}.`,
-    });
-  }
+  if (rows.length) return { type: 'rows', title: `Filings and news that name ${sym}`, rows };
   return {
-    card: {
-      kicker: `Index Desk · /${id} ${name} · ${ctx.panel.asOf}`,
-      accent: 'blue',
-      headline: `${name} · ${last} (${fmtPct(idx.chg || 0)}) — ${title}`,
-      sub: `Returns from NSE index closes through ${ctx.panel.asOf}`,
-      tone: (idx.chg || 0) >= 0 ? 'up' : 'blue',
-      blocks,
-    },
-    summary: `${name} (${ctx.panel.asOf}): ${last} (${fmtPct(idx.chg || 0)}), 1 month ${back(21)}, 1 year ${back(250)}.`,
-    sources: [`NSE index closes (${ctx.panel.asOf})`],
-    pills: ['/pulse', '/niftyrot', '/sectorboard', '/vix'],
+    type: 'verdict',
+    title: `No recent filing or story names ${sym}`,
+    badge: `${ctx.feeds.filings.length + ctx.feeds.news.length} checked`,
+    tone: 'blue',
+    summary: `None of the ${ctx.feeds.filings.length} exchange notices and ${ctx.feeds.news.length} news stories held here mentions ${name}.`,
   };
 }
 
-function buildStockLiveCard(
-  id: string,
-  arg: string,
-  title: string,
-  help: string,
-  ctx: RunContext,
-  packCard: CardPayload | null,
-): CardPayload {
-  const index = arg && indexIn(arg, ctx.panel);
-  if (index) return buildIndexLiveCard(id, index, title, ctx, packCard);
-  const sym = resolveTargetStock(arg, ctx);
-  const snap = computeStockSnap(sym, ctx.panel, ctx.feeds);
-  const asOf = ctx.panel.asOf;
-  const capm = betaVsIndex(ctx.panel, sym);
-  const betaText = capm ? capm.beta.toFixed(2) : '—';
-  const costOfEquity = capm ? `${(6.8 + capm.beta * 5.5).toFixed(1)}%` : '—';
-  const halfKelly = snap && snap.vol60 > 0 ? Math.max(0, Math.min(25, ((snap.ret1y - 6.8) / (snap.vol60 * snap.vol60 / 100)) * 50)) : 5;
-  const atrProxyPct = snap ? snap.vol60 / Math.sqrt(252) : 1.5;
-
+function buildStockLiveCard(id: string, arg: string, title: string, help: string, ctx: RunContext): CardPayload {
+  const [sym, ...others] = resolveTargets(arg, ctx);
+  const subject = subjectOf(sym, ctx);
   const isCorporateWire = /^(announcements|filings|companyacts|actlanes|actcal|insider|insiderlanes|concall|storyline|whatdoes|corpdna|profile|snapshot|memberships|vintage)$/.test(id);
   const isValuation = /^(wacc|ddm|peband|eyield|qoq|yoy|salesgrowth|margintrend|epstrend|profitbridge|costmix|earnvs|divhistory|divgrowth|shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs)$/.test(id);
   const isPeers = /^(peers|peersmap|mindmap|strategies|screen|find)$/.test(id);
-
-  const blocks: CardBlock[] = [];
   const gap = notOnWebBlock(id, sym);
   const gapText = gap ? `${missingDataFor(id)}: not available here` : '';
+
+  if (!subject || subject.snap.sessions < 15) {
+    const plain = priceOnlyCard(sym, ctx);
+    if (!plain.card) return plain;
+    const name = ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym;
+    return { ...plain, card: { ...plain.card, blocks: [...(gap ? [gap] : []), ...(isCorporateWire ? [wireBlock(sym, name, ctx)] : []), ...plain.card.blocks] } };
+  }
+
+  const { snap, price, isIndex } = subject;
+  const asOf = snap.date;
+  const capm = betaVsIndex(ctx.panel, sym);
+  const betaText = capm ? capm.beta.toFixed(2) : '—';
+  const costOfEquity = capm ? `${(CASH_RATE + capm.beta * 5.5).toFixed(1)}%` : '—';
+  const age = shortHistory(snap);
+  const move = snap.stale ? `last traded ${niceDate(snap.date)}` : fmtPct(snap.r1d);
+
+  const blocks: CardBlock[] = [];
   if (gap) blocks.push(gap);
   if (/^(stockbeta|wacc)$/.test(id)) {
     blocks.push({
@@ -325,126 +96,110 @@ function buildStockLiveCard(
       badge: capm ? `${capm.sessions} sessions` : 'Too short',
       tone: 'blue',
       summary: capm
-        ? `On a day the Nifty 50 moved 1%, ${sym} moved ${betaText}% on average over the last year. The index explains ${(capm.r2 * 100).toFixed(0)}% of its daily moves, and its return beyond that was ${fmtPct(capm.alpha)} a year. Cost of equity ${costOfEquity}, taking 6.8% risk-free and a 5.5% market premium.`
+        ? `On a day the Nifty 50 moved 1%, ${sym} moved ${betaText}% on average over the last year. The index explains ${(capm.r2 * 100).toFixed(0)}% of its daily moves, and its return beyond that was ${fmtPct(capm.alpha)} a year. Cost of equity ${costOfEquity}, taking ${CASH_RATE}% risk-free and a 5.5% market premium.`
         : `${sym} needs at least 60 sessions alongside the Nifty 50.`,
     });
   }
-  if (snap) {
+  const longRun = snap.cagr3y != null ? `${fmtPct(snap.cagr3y)} a year since ${niceDate(snap.since)}` : `${fmtPct(snap.sinceReturn)} since ${niceDate(snap.since)}`;
+  blocks.push({
+    type: 'kpis',
+    items: [
+      { label: `Close (${asOf})`, value: price(snap.last), change: snap.r1d, sub: move },
+      { label: '1 month / 1 year', value: `${fmtPct(snap.r1m)} / ${fmtPct(snap.r1y)}`, sub: longRun },
+      { label: 'RSI (14)', value: fixed(snap.rsi14), sub: `Yearly volatility ${fixed(snap.volAnn, 1, '%')}` },
+      isValuation
+        ? { label: 'Cost of equity / β', value: costOfEquity, sub: `β ${betaText} · deepest 1Y fall ${fixed(snap.maxDd, 1, '%')}` }
+        : snap.deliveryPct != null
+          ? { label: 'NSE delivery', value: `${snap.deliveryPct.toFixed(1)}%`, sub: `Highest close ${price(snap.hi)}` }
+          : { label: snap.hi52 == null ? `Highest since ${niceDate(snap.since)}` : '52-week high', value: price(snap.hi), sub: `${fmtPct((snap.last / snap.hi - 1) * 100)} from it` },
+    ],
+  });
+
+  const sideBySide = [subject, ...others.slice(0, 4).flatMap((code) => subjectOf(code, ctx) ?? [])];
+  if (sideBySide.length > 1) {
     blocks.push({
-      type: 'kpis',
-      items: [
-        { label: `Close (${asOf})`, value: fmtInr(snap.last), change: snap.chg1d, sub: fmtPct(snap.chg1d) },
-        { label: '1M / 1Y Return', value: fmtPct(snap.ret1m), change: snap.ret1y, sub: `1Y ${fmtPct(snap.ret1y)} · 3Y ${fmtPct(snap.cagr3y)}` },
-        { label: 'RSI-14 / Z-Score', value: snap.rsi14.toFixed(1), sub: `Z20 ${snap.zScore20 >= 0 ? '+' : ''}${snap.zScore20.toFixed(2)}σ · Vol ${snap.vol60.toFixed(1)}%` },
-        {
-          label: isValuation ? 'Cost of equity / β' : 'NSE Delivery / 52W',
-          value: isValuation ? costOfEquity : snap.deliveryPct != null ? `${snap.deliveryPct.toFixed(1)}%` : `${snap.fromHi52.toFixed(1)}%`,
-          sub: isValuation ? `β ${betaText} · MaxDD ${snap.maxDd1y.toFixed(1)}%` : `52W High ${fmtInr(snap.hi52)}`,
-        },
-      ],
+      type: 'table',
+      title: `Side by side (${asOf})`,
+      headers: ['Name', 'Close', '1M %', '1Y %', 'Yearly volatility', 'Deepest 1Y fall'],
+      rows: sideBySide.map(({ code, snap: s, price: show }) => ({
+        cells: [code, show(s.last), fmtPct(s.r1m), fmtPct(s.r1y), fixed(s.volAnn, 1, '%'), fixed(s.maxDd, 1, '%')],
+        tones: ['blue', '', upDown(s.r1m), upDown(s.r1y), '', ''],
+        action: `/quote ${code}`,
+      })),
     });
-
-    const trendLabel =
-      snap.last > snap.sma50 && snap.sma50 > snap.sma200
-        ? 'Stage-2 Uptrend (Above 50 & 200 DMA)'
-        : snap.last > snap.sma200
-          ? 'Constructive (Above 200 DMA)'
-          : 'Defensive / Below 200 DMA';
-
-    blocks.push({
-      type: 'verdict',
-      title: gap ? `${sym} price summary (${asOf})` : `Live ${title} · ${sym} (${asOf})`,
-      badge: `${asOf} Live`,
-      tone: snap.chg1d >= 0 ? 'up' : 'blue',
-      summary: `${snap.name} (${sym}) closed at ${fmtInr(snap.last)} (${fmtPct(snap.chg1d)}) on ${asOf} — ${trendLabel}. 1Y return ${fmtPct(snap.ret1y)}, Sortino ${snap.sortino.toFixed(2)}, 60D ann. vol ${snap.vol60.toFixed(1)}%, daily ATR est. ${atrProxyPct.toFixed(2)}%, β ${betaText} (cost of equity ${costOfEquity}).`,
-      items: [
-        { label: 'Moving Averages', detail: `20D ${fmtInr(snap.sma20)} · 50D ${fmtInr(snap.sma50)} · 200D ${fmtInr(snap.sma200)}`, tone: snap.last >= snap.sma50 ? 'up' : 'warn' },
-        { label: 'Risk & Sizing', detail: `MaxDD ${snap.maxDd1y.toFixed(1)}% · Half-Kelly ${halfKelly.toFixed(1)}% · Vol× ${snap.volRatio.toFixed(2)}×`, tone: 'blue' },
-      ],
-    });
-
-    if (isCorporateWire) {
-      const symLow = sym.toLowerCase();
-      const nameLow = snap.name.toLowerCase().split(' ')[0];
-      const relFilings = ctx.feeds.filings
-        .filter((f) => f.title.toLowerCase().includes(symLow) || (nameLow.length > 3 && f.title.toLowerCase().includes(nameLow)))
-        .slice(0, 8);
-      const relNews = ctx.feeds.news
-        .filter((n) => n.title.toLowerCase().includes(symLow) || (nameLow.length > 3 && n.title.toLowerCase().includes(nameLow)))
-        .slice(0, 6);
-      const combined = [
-        ...relFilings.map((f) => ({ title: f.title, sub: `${f.kind} · ${f.pubDate}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
-        ...relNews.map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
-      ];
-      blocks.push({
-        type: 'rows',
-        title: combined.length ? `Live Exchange Filings & Wire for ${sym} (${asOf})` : `Latest NSE & BSE Exchange Wire (${asOf})`,
-        rows: (combined.length ? combined : ctx.feeds.filings.slice(0, 8).map((f) => ({
-          title: f.title,
-          sub: `${f.kind} · ${f.pubDate}`,
-          badge: f.source,
-          badgeTone: 'blue' as const,
-          action: f.link || '/bse',
-        }))),
-      });
-    } else if (isPeers) {
-      let sectorName = 'NSE Leaders';
-      let peerSyms: string[] = [];
-      for (const [sec, mems] of Object.entries(ctx.panel.sectorMembers || {})) {
-        if (mems.includes(sym)) {
-          sectorName = sec;
-          peerSyms = mems.filter((m) => ctx.panel.stocks[m]).slice(0, 10);
-          break;
-        }
-      }
-      if (!peerSyms.length) peerSyms = [sym, 'BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'SBIN'].filter((s, i, a) => a.indexOf(s) === i && ctx.panel.stocks[s]);
-      const peerSnaps = peerSyms.map((s) => computeStockSnap(s, ctx.panel, ctx.feeds)).filter((x): x is LiveStockSnap => Boolean(x));
-      blocks.push({
-        type: 'table',
-        title: `Live ${sectorName} Peer Matrix (${asOf})`,
-        headers: ['Symbol', 'Close', '1D %', '1M %', '1Y %', 'RSI-14', 'Vol %'],
-        rows: peerSnaps.map((p) => ({
-          cells: [p.sym, fmtInr(p.last), fmtPct(p.chg1d), fmtPct(p.ret1m), fmtPct(p.ret1y), p.rsi14.toFixed(1), `${p.vol60.toFixed(1)}%`],
-          tones: ['blue', '', p.chg1d >= 0 ? 'up' : 'down', p.ret1m >= 0 ? 'up' : 'down', p.ret1y >= 0 ? 'up' : 'down', '', ''],
-          highlight: p.sym === sym,
-          action: `/quote ${p.sym}`,
-        })),
-      });
-    } else {
-      blocks.push({
-        type: 'table',
-        title: `Live Multi-Horizon Quantitative Breakdown · ${sym} (${asOf})`,
-        headers: ['Metric', 'Live Value', 'Context / Signal'],
-        rows: [
-          { cells: ['Last Close & 1D Move', `${fmtInr(snap.last)} (${fmtPct(snap.chg1d)})`, `Volume ${snap.volRatio.toFixed(2)}× 20D avg · Turnover ₹${snap.turnoverCr.toFixed(1)} Cr`], tones: ['', snap.chg1d >= 0 ? 'up' : 'down', ''] },
-          { cells: ['Momentum Horizon (1W / 1M / 3M / 1Y)', `${fmtPct(snap.ret1w)} / ${fmtPct(snap.ret1m)} / ${fmtPct(snap.ret3m)} / ${fmtPct(snap.ret1y)}`, `3Y CAGR ${fmtPct(snap.cagr3y)}`], tones: ['', snap.ret1y >= 0 ? 'up' : 'down', 'blue'] },
-          { cells: ['Moving Averages (20 / 50 / 200 DMA)', `${fmtInr(snap.sma20)} / ${fmtInr(snap.sma50)} / ${fmtInr(snap.sma200)}`, trendLabel], tones: ['', 'blue', snap.last > snap.sma200 ? 'up' : 'warn'] },
-          { cells: ['Oscillators (RSI-14 / RSI-2 / Z20)', `${snap.rsi14.toFixed(1)} / ${snap.rsi2.toFixed(1)} / ${snap.zScore20.toFixed(2)}σ`, snap.rsi14 > 70 ? 'Overbought stretch' : snap.rsi14 < 35 ? 'Oversold zone' : 'Neutral momentum'], tones: ['', 'blue', ''] },
-          { cells: ['Risk (Vol / MaxDD / Sortino / Cost of equity)', `${snap.vol60.toFixed(1)}% / ${snap.maxDd1y.toFixed(1)}% / ${snap.sortino.toFixed(2)} / ${costOfEquity}`, `CAPM β ${betaText} · 52W Range ${fmtInr(snap.lo52)}–${fmtInr(snap.hi52)}`], tones: ['', 'warn', ''] },
-        ],
-      });
-    }
   }
 
-  const recorded = extractPackVizBlocks(packCard, ctx.panel, sym);
-  const price = recorded.length ? null : priceChart(ctx.panel, sym);
-  blocks.push(...recorded, ...(price ? [price] : []));
+  const { sma50, sma200 } = snap;
+  const trendLabel =
+    sma50 == null || sma200 == null
+      ? `too little history for a 200-day average${age ? ` (${age})` : ''}`
+      : snap.last > sma50 && sma50 > sma200
+        ? 'above its 50 and 200-day averages'
+        : snap.last > sma200
+          ? 'above its 200-day average'
+          : 'below its 200-day average';
+
+  blocks.push({
+    type: 'verdict',
+    title: gap ? `${sym} price summary (${asOf})` : `${sym}: ${title}`,
+    badge: asOf,
+    tone: (snap.r1d ?? 0) >= 0 ? 'up' : 'blue',
+    summary: `${snap.name === sym ? sym : `${snap.name} (${sym})`} closed at ${price(snap.last)} (${move}), ${trendLabel}. ${snap.r1y != null ? `1Y return ${fmtPct(snap.r1y)}` : `Since ${niceDate(snap.since)}: ${fmtPct(snap.sinceReturn)}`}, yearly volatility ${fixed(snap.volAnn, 1, '%')}, beta ${betaText}.`,
+    items: [
+      { label: 'Averages', detail: `20D ${price(snap.sma20)} · 50D ${price(sma50)} · 200D ${price(sma200)}`, tone: sma50 != null && snap.last >= sma50 ? 'up' : 'warn' },
+      { label: 'Risk', detail: `Deepest 1Y fall ${fixed(snap.maxDd, 1, '%')}${snap.volRatio != null ? ` · Volume ${snap.volRatio.toFixed(2)}× its 20-day average` : ''}`, tone: 'blue' },
+    ],
+  });
+
+  const peers = isPeers && !isIndex ? Object.entries(ctx.panel.sectorMembers || {}).find(([, members]) => members.includes(sym)) : undefined;
+  if (isCorporateWire) {
+    blocks.push(wireBlock(sym, snap.name, ctx));
+  } else if (isPeers && !peers) {
+    blocks.push({ type: 'verdict', title: 'No peer list', badge: 'Peers', tone: 'blue', summary: `${sym} is not in any of the NSE sector lists held here, so there are no peers to compare it with.` });
+  } else if (peers) {
+    const rows = peers[1].slice(0, 12).flatMap((m) => snapOf(m, ctx) ?? []);
+    blocks.push({
+      type: 'table',
+      title: `${peers[0]} companies (${asOf})`,
+      headers: ['Symbol', 'Close', '1D %', '1M %', '1Y %', 'RSI-14', 'Vol %'],
+      rows: rows.map((p) => ({
+        cells: [p.sym, fmtInr(p.last), fmtPct(p.r1d), fmtPct(p.r1m), fmtPct(p.r1y), fixed(p.rsi14), fixed(p.volAnn, 1, '%')],
+        tones: ['blue', '', upDown(p.r1d), upDown(p.r1m), upDown(p.r1y), '', ''],
+        highlight: p.sym === sym,
+        action: `/quote ${p.sym}`,
+      })),
+    });
+  } else {
+    blocks.push({
+      type: 'table',
+      title: `${sym} over different periods (${asOf})`,
+      headers: ['Measure', 'Value', 'Meaning'],
+      rows: [
+        { cells: ['Close and day move', `${price(snap.last)} (${move})`, snap.turnoverCr == null ? 'Index level' : `₹${snap.turnoverCr.toFixed(1)} Cr traded${snap.volRatio != null ? `, volume ${snap.volRatio.toFixed(2)}× the 20-day average` : ''}`], tones: ['', upDown(snap.r1d), ''] },
+        { cells: ['1W / 1M / 3M / 1Y', `${fmtPct(snap.r1w)} / ${fmtPct(snap.r1m)} / ${fmtPct(snap.r3m)} / ${fmtPct(snap.r1y)}`, longRun], tones: ['', upDown(snap.r1y ?? snap.r1m), 'blue'] },
+        { cells: ['20 / 50 / 200-day average', `${price(snap.sma20)} / ${price(sma50)} / ${price(sma200)}`, trendLabel], tones: ['', 'blue', sma200 != null && snap.last > sma200 ? 'up' : 'warn'] },
+        { cells: ['RSI (14) / RSI (2) / distance from 20-day average', `${fixed(snap.rsi14)} / ${fixed(snap.rsi2)} / ${fixed(snap.z20, 2, 'σ')}`, snap.rsi14 == null ? 'Not enough history' : snap.rsi14 >= 70 ? 'Overbought (70 or more)' : snap.rsi14 <= 30 ? 'Oversold (30 or less)' : 'Neither overbought nor oversold'], tones: ['', 'blue', ''] },
+        { cells: ['Volatility / deepest 1Y fall / Sortino', `${fixed(snap.volAnn, 1, '%')} / ${fixed(snap.maxDd, 1, '%')} / ${fixed(snap.sortino, 2)}`, `${snap.hi52 == null ? `Range since ${niceDate(snap.since)}` : '52-week range'} ${price(snap.lo)}–${price(snap.hi)}`], tones: ['', 'warn', ''] },
+      ],
+    });
+  }
+  blocks.push(priceChart(subject));
 
   return {
     card: {
-      kicker: `Live Stock Desk · /${id} ${sym} · ${asOf}`,
+      kicker: `${isIndex ? 'Index' : 'Stock'} · /${id} ${sym} · ${asOf}`,
       accent: 'blue',
-      headline: snap ? `${sym} · ${fmtInr(snap.last)} (${fmtPct(snap.chg1d)}) — ${gapText || title}` : `${sym} · ${gapText || title}`,
-      sub: gap ? `The web version does not carry this data · Prices from the 3-year NSE/BSE panel through ${asOf}` : `${help} · Computed live on 3-year NSE/BSE panel through ${asOf}`,
-      tone: snap && snap.chg1d >= 0 ? 'up' : 'blue',
+      headline: `${sym} · ${price(snap.last)} (${move}) — ${gapText || title}`,
+      sub: gap ? `The web version does not carry this data · Prices to ${niceDate(asOf)}` : `${help} · Worked out from NSE closes to ${niceDate(asOf)}`,
+      tone: (snap.r1d ?? -1) >= 0 ? 'up' : 'blue',
       blocks,
     },
-    symbols: [sym],
-    summary: snap
-      ? `${gap ? `/${id} needs ${missingDataFor(id)}, which the web version does not have. ${sym}` : `/${id} ${sym}`} (${asOf}): ${fmtInr(snap.last)} (${fmtPct(snap.chg1d)}), 1Y ${fmtPct(snap.ret1y)}, RSI ${snap.rsi14.toFixed(1)}, 60D Vol ${snap.vol60.toFixed(1)}%.${/^(stockbeta|wacc)$/.test(id) && capm ? ` Beta ${betaText} against the Nifty 50, cost of equity ${costOfEquity}.` : ''}`
-      : `/${id} ${sym} computed live as of ${asOf}.`,
-    sources: [`3Y NSE & BSE Panel (${asOf})`, `NSE Delivery & Filings (${ctx.feeds.deliveryDate || asOf})`],
-    pills: [`/quote ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/dcf ${sym}`, `/var ${sym}`],
+    symbols: isIndex ? [] : [sym],
+    summary: `${gap ? `/${id} needs ${missingDataFor(id)}, which the web version does not have. ${sym}` : `/${id} ${sym}`} (${asOf}): ${price(snap.last)} (${move}), ${snap.r1y != null ? `1Y ${fmtPct(snap.r1y)}` : `since ${niceDate(snap.since)} ${fmtPct(snap.sinceReturn)}`}, RSI ${fixed(snap.rsi14)}, yearly volatility ${fixed(snap.volAnn, 1, '%')}.${/^(stockbeta|wacc)$/.test(id) && capm ? ` Beta ${betaText} against the Nifty 50, cost of equity ${costOfEquity}.` : ''}`,
+    sources: [`NSE price history (${asOf})`, `NSE delivery and filings (${ctx.feeds.deliveryDate || asOf})`],
+    pills: isIndex ? [`/ta ${sym}`, `/rsi ${sym}`, `/drawdown ${sym}`, '/niftyrot', '/sectorboard'] : [`/quote ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/dcf ${sym}`, `/var ${sym}`],
+    _dataDate: asOf,
+    ...(isIndex ? { _index: sym } : {}),
   };
 }
 
@@ -454,16 +209,12 @@ function buildMarketScreenerOrDeskCard(
   title: string,
   help: string,
   ctx: RunContext,
-  packCard: CardPayload | null,
 ): CardPayload {
   const asOf = ctx.panel.asOf;
-  const snaps = getAllSnaps(ctx.panel, ctx.feeds);
+  const snaps = coreSnaps(ctx);
   const nifty = ctx.panel.indices['Nifty 50'];
-  const adv = snaps.filter((s) => s.chg1d > 0.05).length;
-  const dec = snaps.filter((s) => s.chg1d < -0.05).length;
-  const above200 = snaps.filter((s) => s.last > s.sma200).length;
-  const above50 = snaps.filter((s) => s.last > s.sma50).length;
-  const nearHighs = snaps.filter((s) => s.fromHi52 >= -5).length;
+  const { rose: adv, fell: dec, above50, has50, above200, has200, label: counted } = marketBreadth(ctx).leading;
+  const nearHighs = withFigures(snaps, 'distHi52').filter((s) => s.distHi52 >= -5).length;
 
   const isIndexCmd = /^(indices|indexlist|indexpe|indexval|indexmap|indexyield|indexladder|indexrange|indexrisk|constituents|indexmix|sectors|sector|sectormovers|sectorheat|sectorbump|sectorcorr|sectorwidth|sectorvalue|sectorlead|sectorpath|sectormix|rrg)$/.test(id);
   const isDealsCmd = /^(deals|bulktape|blocktape|dealnet|dealers|dealheat|dealsize|dealsankey|dealside|dealrepeat|dealvalue|dealflow|insidermap|insidernet|promoterbuys|pitmix)$/.test(id);
@@ -474,9 +225,9 @@ function buildMarketScreenerOrDeskCard(
       type: 'kpis',
       items: [
         { label: `Nifty 50 (${nifty?.date || asOf})`, value: nifty ? nifty.close.toLocaleString('en-IN') : '—', change: nifty?.chg ?? null, sub: nifty ? `${fmtPct(nifty.chg)} · P/E ${nifty.pe ?? '—'}` : asOf },
-        { label: 'NSE Breadth', value: `${adv}↑ / ${dec}↓`, sub: `${Math.round((adv / Math.max(1, adv + dec)) * 100)}% advancing (${asOf})` },
-        { label: 'Above 200 DMA', value: `${Math.round((above200 / Math.max(1, snaps.length)) * 100)}%`, sub: `${above200}/${snaps.length} stocks · >50D ${Math.round((above50 / Math.max(1, snaps.length)) * 100)}%` },
-        { label: 'Near 52W High', value: `${nearHighs}`, sub: `Within 5% of 52W peak` },
+        { label: 'Rose / fell', value: `${adv} / ${dec}`, sub: counted },
+        { label: 'Above 200-day average', value: `${Math.round((above200 / Math.max(1, has200)) * 100)}%`, sub: `${above200} of ${has200} · 50-day ${Math.round((above50 / Math.max(1, has50)) * 100)}%` },
+        { label: 'Near 52-week high', value: `${nearHighs}`, sub: 'Within 5% of it' },
       ],
     },
   ];
@@ -502,7 +253,7 @@ function buildMarketScreenerOrDeskCard(
       title: `Live NSE Bulk & Block Deals (${ctx.feeds.deliveryDate || asOf} · ${deals.length} shown)`,
       headers: ['Date', 'Symbol', 'Side', 'Value (Cr)', 'Price', 'Client'],
       rows: deals.map((d) => ({
-        cells: [d.date, d.symbol, d.buy ? 'BUY' : 'SELL', `₹${d.valueCr.toFixed(1)} Cr`, fmtInr(d.price), d.client.slice(0, 34)],
+        cells: [d.date, d.symbol, d.buy ? 'BUY' : 'SELL', `₹${d.valueCr.toFixed(1)} Cr`, fmtInr(d.price), shorten(d.client, 36)],
         tones: ['', 'blue', d.buy ? 'up' : 'down', d.buy ? 'up' : 'down', '', ''],
         action: `/quote ${d.symbol}`,
       })),
@@ -524,76 +275,84 @@ function buildMarketScreenerOrDeskCard(
       })),
     });
   } else {
-    // Dynamic live 520-stock screener ranking customized by command ID!
-    let ranked: LiveStockSnap[] = [];
-    let criterion = `Top 1D movers on ${asOf}`;
+    const has = <K extends keyof Snap>(...keys: K[]): Known<K>[] => withFigures(snaps, ...keys);
+    let ranked: Snap[];
+    let criterion = 'Largest moves of the day';
     if (id === 'golden') {
-      ranked = snaps.filter((s) => s.sma50 > s.sma200 && s.last > s.sma50).sort((a, b) => b.ret1m - a.ret1m);
-      criterion = '50 DMA > 200 DMA Golden Trend Leaders';
+      ranked = has('sma50', 'sma200', 'r1m').filter((s) => s.sma50 > s.sma200 && s.last > s.sma50).sort((a, b) => b.r1m - a.r1m);
+      criterion = '50-day average above the 200-day';
     } else if (id === 'deathcross' || id === 'laggards') {
-      ranked = snaps.filter((s) => s.sma50 < s.sma200).sort((a, b) => a.ret3m - b.ret3m);
-      criterion = '50 DMA < 200 DMA / Relative Laggards';
-    } else if (id === 'rsi2' || id === 'oversold' || id === 'meanrev') {
-      ranked = snaps.filter((s) => (id === 'rsi2' ? s.rsi2 < 20 : s.rsi14 < 40)).sort((a, b) => a.rsi14 - b.rsi14);
-      criterion = id === 'rsi2' ? 'Connors RSI-2 < 20 Mean-Reversion Candidates' : 'Oversold RSI-14 < 40 Watchlist';
+      ranked = has('sma50', 'sma200', 'r3m').filter((s) => s.sma50 < s.sma200).sort((a, b) => a.r3m - b.r3m);
+      criterion = '50-day average below the 200-day, weakest first';
+    } else if (id === 'rsi2') {
+      ranked = has('rsi2').filter((s) => s.rsi2 < 20).sort((a, b) => a.rsi2 - b.rsi2);
+      criterion = '2-day RSI below 20';
+    } else if (id === 'oversold' || id === 'meanrev') {
+      ranked = has('rsi14').filter((s) => s.rsi14 < 40).sort((a, b) => a.rsi14 - b.rsi14);
+      criterion = '14-day RSI below 40, lowest first';
     } else if (id === 'overbought') {
-      ranked = snaps.filter((s) => s.rsi14 > 65).sort((a, b) => b.rsi14 - a.rsi14);
-      criterion = 'Overbought RSI-14 > 65 Momentum Stretch';
+      ranked = has('rsi14').filter((s) => s.rsi14 > 65).sort((a, b) => b.rsi14 - a.rsi14);
+      criterion = '14-day RSI above 65';
     } else if (id === 'lowvol' || id === 'consistent' || id === 'steadytrend') {
-      ranked = snaps.filter((s) => s.vol60 > 5 && s.ret1y > 0).sort((a, b) => a.vol60 - b.vol60);
-      criterion = 'Lowest 60D Volatility Compounders';
+      ranked = has('volAnn', 'r1y').filter((s) => s.r1y > 0).sort((a, b) => a.volAnn - b.volAnn);
+      criterion = 'Lowest yearly volatility among stocks up over a year';
     } else if (id === 'highbeta' || id === 'volrank' || id === 'volbreak') {
-      ranked = [...snaps].sort((a, b) => b.volRatio - a.volRatio);
-      criterion = 'Highest Volume Expansion vs 20D Avg';
+      ranked = has('volRatio').sort((a, b) => b.volRatio - a.volRatio);
+      criterion = 'Volume furthest above its 20-day average';
     } else if (id === 'sharpe1y' || id === 'calmar') {
-      ranked = [...snaps].sort((a, b) => b.sortino - a.sortino);
-      criterion = 'Top Risk-Adjusted Sortino / Calmar Leaders';
-    } else if (id === 'mom121' || id === 'mom6m' || id === 'mom3m' || id === 'rsleaders' || id === 'largecapmom' || id === 'midcapmom' || id === 'smallcapmom') {
-      ranked = [...snaps].sort((a, b) => (id === 'mom3m' ? b.ret3m - a.ret3m : id === 'mom6m' ? b.ret6m - a.ret6m : b.ret1y - a.ret1y));
-      criterion = 'Top Cross-Sectional Momentum Leaders';
+      ranked = has('sortino').sort((a, b) => b.sortino - a.sortino);
+      criterion = 'Best return for the falls taken (Sortino)';
+    } else if (id === 'mom3m') {
+      ranked = has('r3m').sort((a, b) => b.r3m - a.r3m);
+      criterion = 'Highest 3-month return';
+    } else if (id === 'mom6m') {
+      ranked = has('r6m').sort((a, b) => b.r6m - a.r6m);
+      criterion = 'Highest 6-month return';
+    } else if (id === 'mom121' || id === 'rsleaders' || id === 'largecapmom' || id === 'midcapmom' || id === 'smallcapmom') {
+      ranked = has('r1y').sort((a, b) => b.r1y - a.r1y);
+      criterion = 'Highest 1-year return';
     } else if (id === 'newhighs' || id === 'highs' || id === 'wk52' || id === 'turtle20' || id === 'turtle55') {
-      ranked = [...snaps].sort((a, b) => b.fromHi52 - a.fromHi52);
-      criterion = 'Closest to 52-Week Highs / Breakout Zone';
+      ranked = has('distHi52').sort((a, b) => b.distHi52 - a.distHi52);
+      criterion = 'Closest to the 52-week high';
     } else if (id === 'nearlows' || id === 'turnaround' || id === 'drawdownrec') {
-      ranked = [...snaps].sort((a, b) => a.fromHi52 - b.fromHi52);
-      criterion = 'Deepest Drawdown / Turnaround Watchlist';
+      ranked = has('distHi52').sort((a, b) => a.distHi52 - b.distHi52);
+      criterion = 'Furthest below the 52-week high';
     } else if (id === 'delivleaders' || id === 'delivdist' || id === 'delivmap' || id === 'delivscatter' || id === 'quietacc') {
-      ranked = snaps.filter((s) => s.deliveryPct != null).sort((a, b) => (b.deliveryPct || 0) - (a.deliveryPct || 0));
-      criterion = 'Highest NSE Delivery Conviction %';
+      ranked = has('deliveryPct').sort((a, b) => b.deliveryPct - a.deliveryPct);
+      criterion = 'Highest share of trades taken for delivery';
     } else if (id === 'active' || id === 'turnovertop' || id === 'volume' || id === 'tradesize') {
-      ranked = [...snaps].sort((a, b) => b.turnoverCr - a.turnoverCr);
-      criterion = 'Most Active by NSE Turnover (₹ Cr)';
+      ranked = has('turnoverCr').sort((a, b) => b.turnoverCr - a.turnoverCr);
+      criterion = 'Most money traded';
     } else if (id === 'vcp' || id === 'narrowrange' || id === 'pocketpivot') {
-      ranked = snaps.filter((s) => s.last > s.sma50 && s.vol60 > 5).sort((a, b) => a.vol60 - b.vol60);
-      criterion = 'Tight Base / VCP Contraction Above 50 DMA';
+      ranked = has('sma50', 'volAnn').filter((s) => s.last > s.sma50).sort((a, b) => a.volAnn - b.volAnn);
+      criterion = 'Lowest volatility above the 50-day average';
     } else {
-      ranked = [...snaps].sort((a, b) => Math.abs(b.chg1d) - Math.abs(a.chg1d));
-      criterion = `Top Live Movers across 520 NSE Leaders (${asOf})`;
+      ranked = has('r1d').sort((a, b) => Math.abs(b.r1d) - Math.abs(a.r1d));
     }
-    const top = (ranked.length ? ranked : snaps).slice(0, 15);
-    blocks.push({
-      type: 'table',
-      title: `Live Screen: ${criterion} (${asOf})`,
-      headers: ['Symbol', 'Close', '1D %', '1M %', '1Y %', 'RSI-14', 'Deliv %'],
-      rows: top.map((s) => ({
-        cells: [s.sym, fmtInr(s.last), fmtPct(s.chg1d), fmtPct(s.ret1m), fmtPct(s.ret1y), s.rsi14.toFixed(1), s.deliveryPct != null ? `${s.deliveryPct.toFixed(1)}%` : '—'],
-        tones: ['blue', '', s.chg1d >= 0 ? 'up' : 'down', s.ret1m >= 0 ? 'up' : 'down', s.ret1y >= 0 ? 'up' : 'down', '', ''],
-        action: `/quote ${s.sym}`,
-      })),
-    });
+    if (!ranked.length) blocks.push({ type: 'verdict', title: criterion, badge: '0 stocks', tone: 'blue', summary: `None of ${snaps.length} leading stocks passes at the close of ${asOf}.` });
+    else
+      blocks.push({
+        type: 'table',
+        title: `${criterion} (${asOf})`,
+        headers: ['Symbol', 'Close', '1D %', '1M %', '1Y %', 'RSI-14', 'Deliv %'],
+        rows: ranked.slice(0, 15).map((s) => ({
+          cells: [s.sym, fmtInr(s.last), fmtPct(s.r1d), fmtPct(s.r1m), fmtPct(s.r1y), fixed(s.rsi14), fixed(s.deliveryPct, 1, '%')],
+          tones: ['blue', '', upDown(s.r1d), upDown(s.r1m), upDown(s.r1y), '', ''],
+          action: `/quote ${s.sym}`,
+        })),
+      });
   }
 
-  blocks.push(...extractPackVizBlocks(packCard, ctx.panel));
   return {
     card: {
       kicker: `Live NSE & BSE Market Desk · /${id} · ${asOf}`,
       accent: 'green',
-      headline: `${title} · Live ${asOf}`,
-      sub: `${help} · Computed dynamically across ${snaps.length} liquid NSE stocks & ${Object.keys(ctx.panel.indices).length} indices`,
+      headline: title,
+      sub: `${help === title ? '' : `${help} · `}${snaps.length} leading NSE stocks at the close of ${niceDate(asOf)}`,
       tone: adv >= dec ? 'up' : 'blue',
       blocks,
     },
-    summary: `/${id} (${asOf}): Nifty 50 ${nifty?.close.toLocaleString('en-IN') ?? '—'} (${fmtPct(nifty?.chg ?? 0)}), Breadth ${adv}↑/${dec}↓, >200 DMA ${above200}/${snaps.length}.`,
+    summary: `/${id} (${asOf}): Nifty 50 ${nifty?.close.toLocaleString('en-IN') ?? '—'} (${fmtPct(nifty?.chg ?? 0)}), ${adv} of ${counted} rose and ${dec} fell, ${above200} of ${has200} are above their 200-day average.`,
     sources: [`3Y NSE & BSE Panel (${asOf})`, `NSE Live Feeds (${ctx.feeds.deliveryDate || asOf})`],
     pills: ['/pulse', '/anomalies', '/sectorboard', '/partoi', '/sync'],
   };
@@ -688,7 +447,6 @@ function buildDerivativesLiveCard(
   title: string,
   help: string,
   ctx: RunContext,
-  packCard: CardPayload | null,
 ): CardPayload {
   const asOf = ctx.panel.asOf;
   const partDate = ctx.feeds.participantDate || asOf;
@@ -728,7 +486,6 @@ function buildDerivativesLiveCard(
         tones: ['blue', p.futIdxNet >= 0 ? 'up' : 'down', '', p.futStkNet >= 0 ? 'up' : 'down', p.optIdxCallNet >= 0 ? 'up' : 'down', p.optIdxPutNet >= 0 ? 'up' : 'down'],
       })),
     },
-    ...extractPackVizBlocks(packCard, ctx.panel),
   ];
 
   return {
@@ -752,7 +509,6 @@ function buildFundsLiveCard(
   title: string,
   help: string,
   ctx: RunContext,
-  packCard: CardPayload | null,
 ): CardPayload {
   const asOf = ctx.panel.asOf;
   const q = arg.trim().toLowerCase();
@@ -776,7 +532,7 @@ function buildFundsLiveCard(
       type: 'kpis',
       items: [
         { label: 'AMFI Schemes Synced', value: amfi.length.toLocaleString('en-IN'), sub: `Latest NAV ${latestNavDate}` },
-        { label: 'Top Matched Scheme', value: shown[0] ? `₹${shown[0].nav.toFixed(2)}` : '—', sub: shown[0]?.name.slice(0, 28) || 'AMFI Direct' },
+        { label: 'Top Matched Scheme', value: shown[0] ? `₹${shown[0].nav.toFixed(2)}` : '—', sub: shown[0] ? shorten(shown[0].name, 40) : 'AMFI Direct' },
         { label: 'Direct vs Regular Edge', value: '~0.75%/yr', sub: 'Compounds ~15–18% extra over 20Y' },
         { label: 'Panel Close', value: asOf, sub: 'Zero-backend browser lookup' },
       ],
@@ -786,11 +542,10 @@ function buildFundsLiveCard(
       title: `Live AMFI Direct NAV Registry (${latestNavDate} · ${shown.length} shown)`,
       headers: ['Code', 'Scheme Name', 'Latest NAV', 'NAV Date'],
       rows: shown.map((f) => ({
-        cells: [f.code, f.name.slice(0, 52), `₹${f.nav.toFixed(4)}`, f.date],
+        cells: [f.code, shorten(f.name, 60), `₹${f.nav.toFixed(4)}`, f.date],
         tones: ['blue', '', 'up', ''],
       })),
     },
-    ...extractPackVizBlocks(packCard, ctx.panel),
   ];
 
   return {
@@ -813,7 +568,6 @@ function buildMacroLiveCard(
   title: string,
   help: string,
   ctx: RunContext,
-  packCard: CardPayload | null,
 ): CardPayload {
   const asOf = ctx.panel.asOf;
   const fx = ctx.feeds.fx;
@@ -854,7 +608,6 @@ function buildMacroLiveCard(
         ...(cpi ? [{ cells: ['India Consumer Inflation (CPI)', `${cpi.value}%`, `World Bank (${cpi.year})`], tones: ['blue', 'warn', ''] }] : []),
       ],
     },
-    ...extractPackVizBlocks(packCard, ctx.panel),
   ];
 
   return {
@@ -872,22 +625,70 @@ function buildMacroLiveCard(
   };
 }
 
+interface Sum {
+  label: string;
+  value: string;
+  working: string;
+  /** What was read from the command, so a misread amount is seen at once. */
+  inputs: [string, string][];
+}
+
+/** The calculators that have no card of their own. Null when an amount is zero or less. */
+function calculate(id: string, arg: string): Sum | null {
+  const years = (n: number) => `${Number(n.toFixed(1))} ${n === 1 ? 'year' : 'years'}`;
+  /** Value of ₹1 paid at the start of every month. */
+  const monthly = (rate: number, n: number) => {
+    const r = rate / 1200;
+    return r === 0 ? n * 12 : ((Math.pow(1 + r, n * 12) - 1) / r) * (1 + r);
+  };
+  if (id === 'swp') {
+    const { corpus = 1e7, out = 80000, rate = 8 } = readInputs(arg, [['corpus', 'amount'], ['out', 'amount'], ['rate', 'percent']] as const);
+    if (corpus <= 0 || out <= 0) return null;
+    const r = rate / 1200;
+    const ends = r === 0 || (corpus * r) / out < 1;
+    const months = !ends ? Infinity : r === 0 ? corpus / out : -Math.log(1 - (corpus * r) / out) / Math.log(1 + r);
+    return {
+      label: 'How long it lasts',
+      value: ends ? years(months / 12) : 'It never runs out',
+      working: ends ? `${inr(corpus)} earning ${rate}% a year pays ${inr(out)} a month for ${Math.floor(months)} months` : `${inr(corpus)} at ${rate}% a year earns at least the ${inr(out)} a month taken out`,
+      inputs: [['Money at the start', inr(corpus)], ['Taken out a month', inr(out)], ['Yearly return', `${rate}%`]],
+    };
+  }
+  const typed = readInputs(arg, [['amount', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
+  if (id === 'emi') {
+    const { amount = 5e6, rate = 8.5, years: n = 20 } = typed;
+    if (amount <= 0 || n <= 0) return null;
+    const r = rate / 1200;
+    const months = Math.round(n * 12);
+    const emi = r === 0 ? amount / months : (amount * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1);
+    return {
+      label: 'EMI a month',
+      value: fmtInr(emi),
+      working: `${inr(amount)} at ${rate}% over ${years(n)}: ${months} instalments, ${inr(emi * months)} paid in all, of which ${inr(emi * months - amount)} is interest`,
+      inputs: [['Loan', inr(amount)], ['Interest', `${rate}% a year`], ['Time', years(n)]],
+    };
+  }
+  const { amount = 1.2e6, rate = 12, years: n = 10 } = typed;
+  if (amount <= 0 || n <= 0) return null;
+  const spread = (amount / (n * 12)) * monthly(rate, n);
+  return {
+    label: 'Value at the end',
+    value: fmtInr(amount * Math.pow(1 + rate / 100, n)),
+    working: `${inr(amount)} invested at once, at ${rate}% a year for ${years(n)}. The same money spread over ${Math.round(n * 12)} months would reach ${inr(spread)}`,
+    inputs: [['Invested once', inr(amount)], ['Yearly return', `${rate}%`], ['Time', years(n)]],
+  };
+}
+
 function buildToolsLiveCard(
   id: string,
   arg: string,
   title: string,
   help: string,
   ctx: RunContext,
-  packCard: CardPayload | null,
 ): CardPayload {
   const nowMs = Date.now();
   const fresh = measureDynamicFreshness(ctx.panel, ctx.feeds, nowMs);
   const df = describeDataFreshness(ctx.panel.asOf, nowMs);
-  const nums = (arg.match(/[\d.]+/g) || []).map(Number).filter((x) => Number.isFinite(x) && x > 0);
-  const baseAmt = nums[0] || (id === 'emi' ? 5000000 : id === 'lumpsum' || id === 'swp' ? 1000000 : 15000);
-  const rate = nums[1] && nums[1] <= 35 ? nums[1] : id === 'emi' ? 8.5 : 12;
-  const yrs = nums[2] && nums[2] <= 50 ? nums[2] : 15;
-
   const blocks: CardBlock[] = [];
   if (id === 'data') {
     blocks.push(
@@ -913,31 +714,40 @@ function buildToolsLiveCard(
       },
     );
   } else {
-    const rM = rate / 100 / 12;
-    const nM = yrs * 12;
-    const sipFv = baseAmt * ((Math.pow(1 + rM, nM) - 1) / rM) * (1 + rM);
-    const lumpFv = baseAmt * Math.pow(1 + rate / 100, yrs);
-    const emiVal = (baseAmt * rM * Math.pow(1 + rM, nM)) / (Math.pow(1 + rM, nM) - 1);
-    const primaryVal = id === 'emi' ? fmtInr(emiVal) + '/mo' : id === 'lumpsum' ? fmtInr(lumpFv) : fmtInr(sipFv);
+    if (!/^(emi|lumpsum|swp)$/.test(id)) {
+      return {
+        card: {
+          kicker: `/${id}`,
+          accent: 'saffron',
+          headline: `/${id} cannot be worked out on the website yet`,
+          sub: help,
+          blocks: [{ type: 'verdict', title: 'Not available yet', badge: 'Coming later', tone: 'warn', summary: 'No figure is shown, because a figure from another calculator would mislead. These calculators work now: /sip, /lumpsum, /emi, /swp, /goal, /grow and /tax.' }],
+        },
+        summary: `/${id} cannot be worked out on the website yet.`,
+        sources: ['QuantOnEdge'],
+        pills: ['/sip 25000 12 15', '/lumpsum 12 lakh 12% 10y', '/emi 50 lakh 8.5% 20y', '/swp 1 crore 80000 8%'],
+      };
+    }
+    const sum = calculate(id, arg);
+    if (!sum) return { error: 'This needs an amount above zero.', fix: `For example ${ctx.catalog.commands.find((c) => c.id === id)?.usage || `/${id}`}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.` };
     blocks.push(
-      {
-        type: 'kpis',
-        items: [
-          { label: 'Computed Result', value: primaryVal, sub: `${rate}% p.a. · ${yrs} yrs` },
-          { label: 'Base Input', value: fmtInr(baseAmt), sub: `Custom: /${id} <amt> <rate> <yrs>` },
-          { label: 'Computed At (IST)', value: formatIstTimestamp(nowMs).split(',')[1]?.trim() || 'Live', sub: df.dataDate },
-        ],
-      },
-      {
-        type: 'verdict',
-        title: `Live ${title} Computation`,
-        badge: 'Live Math',
-        tone: 'up',
-        summary: `Calculated deterministically on-device (${formatIstTimestamp(nowMs)} IST) with base ${fmtInr(baseAmt)}, rate ${rate}% p.a., horizon ${yrs} years → ${primaryVal}.`,
-      },
+      { type: 'kpis', items: [{ label: sum.label, value: sum.value, sub: sum.working }, ...sum.inputs.map(([label, value]) => ({ label, value }))] },
+      { type: 'verdict', title: `${sum.label}: ${sum.value}`, badge: 'Worked out', tone: 'up', summary: `${sum.working}. Assumes the same rate every year; real returns vary.` },
     );
+    return {
+      card: {
+        kicker: `Calculator · /${id}`,
+        accent: 'blue',
+        headline: `${sum.value} ${sum.label.toLowerCase()}`,
+        sub: sum.inputs.map(([label, value]) => `${label} ${value}`).join(' · '),
+        tone: 'up',
+        blocks,
+      },
+      summary: `${sum.label}: ${sum.value}. ${sum.working}.`,
+      sources: ['Worked out in your browser'],
+      pills: ['/emi 50 lakh 8.5% 20y', '/lumpsum 12 lakh 12% 10y', '/sip 25000 12 15', '/goal 1 crore'],
+    };
   }
-  blocks.push(...extractPackVizBlocks(packCard, ctx.panel));
   return {
     card: {
       kicker: `Live Financial Tools · /${id} · ${ctx.panel.asOf}`,
@@ -953,146 +763,17 @@ function buildToolsLiveCard(
   };
 }
 
-/**
- * Synthesizes any required catalog native block (`block:verdict`, `block:table`, `block:movers`,
- * `block:bars`, `block:breadth`) 100% LIVE on today's `ctx.panel.asOf` & `ctx.feeds` so zero
- * commands ever pull stale 2026-12-11 text/table/mover blocks from archived packs!
- */
-export function ensureLiveCatalogNativeBlocks(
-  id: string,
-  arg: string,
-  card: CardPayload,
-  ctx: RunContext,
-): CardPayload {
-  if (!card.card?.blocks) return card;
-  const expected = ctx.catalog.visuals.filter((v) => v.cmd === id);
-  if (!expected.length) return card;
-
-  const have = new Set<string>(card.card.blocks.map((b) => (b.type === 'viz' ? b.viz : `block:${b.type}`)));
-  const need = new Set(expected.map((v) => v.renderer).filter((r) => r.startsWith('block:') && !have.has(r)));
-  if (!need.size) return card;
-
-  const asOf = ctx.panel.asOf;
-  const snaps = getAllSnaps(ctx.panel, ctx.feeds);
-  const adv = snaps.filter((s) => s.chg1d > 0.05).length;
-  const dec = snaps.filter((s) => s.chg1d < -0.05).length;
-  const unch = Math.max(0, snaps.length - adv - dec);
-  const sym = resolveTargetStock(arg, ctx);
-  const stockSnap = computeStockSnap(sym, ctx.panel, ctx.feeds);
-  const added: CardBlock[] = [];
-
-  if (need.has('block:verdict')) {
-    added.push({
-      type: 'verdict',
-      title: `Live Desk Read · /${id} (${asOf})`,
-      badge: `${asOf} Live`,
-      tone: adv >= dec ? 'up' : 'blue',
-      summary: card.summary || `Computed dynamically on ${asOf} NSE/BSE market data (${adv} advancing / ${dec} declining across ${snaps.length} liquid stocks).`,
-    });
-  }
-  if (need.has('block:breadth')) {
-    added.push({
-      type: 'breadth',
-      title: `Live NSE Market Breadth (${asOf})`,
-      up: adv,
-      down: dec,
-      flat: unch,
-    });
-  }
-  if (need.has('block:movers')) {
-    const byChg = [...snaps].sort((a, b) => b.chg1d - a.chg1d);
-    const moverRows = [...byChg.slice(0, 5), ...byChg.slice(-5).reverse()].map((s) => ({
-      symbol: s.sym,
-      sub: s.name,
-      price: s.last,
-      change: s.chg1d,
-    }));
-    added.push({
-      type: 'movers',
-      title: `Live NSE Top Movers (${asOf})`,
-      rows: moverRows,
-    });
-  }
-  if (need.has('block:bars')) {
-    const barRows = stockSnap
-      ? [
-          { label: '1W', value: stockSnap.ret1w, sub: fmtPct(stockSnap.ret1w) },
-          { label: '1M', value: stockSnap.ret1m, sub: fmtPct(stockSnap.ret1m) },
-          { label: '3M', value: stockSnap.ret3m, sub: fmtPct(stockSnap.ret3m) },
-          { label: '6M', value: stockSnap.ret6m, sub: fmtPct(stockSnap.ret6m) },
-          { label: '1Y', value: stockSnap.ret1y, sub: fmtPct(stockSnap.ret1y) },
-          { label: '3Y CAGR', value: stockSnap.cagr3y, sub: fmtPct(stockSnap.cagr3y) },
-        ]
-      : [...snaps]
-          .sort((a, b) => b.chg1d - a.chg1d)
-          .slice(0, 6)
-          .map((s) => ({ label: s.sym, value: s.chg1d, sub: fmtPct(s.chg1d) }));
-    added.push({
-      type: 'bars',
-      title: stockSnap ? `Live Multi-Horizon Returns · ${sym} (${asOf})` : `Live NSE Leaders (${asOf})`,
-      unit: '%',
-      rows: barRows,
-    });
-  }
-  if (need.has('block:table')) {
-    if (stockSnap) {
-      added.push({
-        type: 'table',
-        title: `Live Market Metrics · ${sym} (${asOf})`,
-        headers: ['Metric', 'Live Value', 'Context'],
-        rows: [
-          { cells: ['Close / 1D Change', `${fmtInr(stockSnap.last)} (${fmtPct(stockSnap.chg1d)})`, `As of ${asOf}`], tones: ['', stockSnap.chg1d >= 0 ? 'up' : 'down', ''] },
-          { cells: ['1M / 1Y / 3Y CAGR', `${fmtPct(stockSnap.ret1m)} / ${fmtPct(stockSnap.ret1y)} / ${fmtPct(stockSnap.cagr3y)}`, `52W High ${fmtInr(stockSnap.hi52)}`], tones: ['', stockSnap.ret1y >= 0 ? 'up' : 'down', 'blue'] },
-          { cells: ['Risk (60D Vol / MaxDD)', `${stockSnap.vol60.toFixed(1)}% / ${stockSnap.maxDd1y.toFixed(1)}%`, `RSI-14 ${stockSnap.rsi14.toFixed(1)}`], tones: ['', 'warn', ''] },
-        ],
-      });
-    } else {
-      const top = [...snaps].sort((a, b) => b.turnoverCr - a.turnoverCr).slice(0, 8);
-      added.push({
-        type: 'table',
-        title: `Live NSE Market Snapshot (${asOf})`,
-        headers: ['Symbol', 'Close', '1D %', '1Y %', 'RSI-14'],
-        rows: top.map((s) => ({
-          cells: [s.sym, fmtInr(s.last), fmtPct(s.chg1d), fmtPct(s.ret1y), s.rsi14.toFixed(1)],
-          tones: ['blue', '', s.chg1d >= 0 ? 'up' : 'down', s.ret1y >= 0 ? 'up' : 'down', ''],
-          action: `/quote ${s.sym}`,
-        })),
-      });
-    }
-  }
-
-  if (!added.length) return card;
-  return {
-    ...card,
-    card: {
-      ...card.card,
-      blocks: [...card.card.blocks, ...added],
-    },
-  };
-}
-
-/**
- * Universal Live Dynamic Engine for ALL remaining catalogued commands:
- * Guarantees ZERO stale 2026-12-11 data cards while retaining 100% of catalogued D3 visual renderers!
- */
-export function buildLiveDynamicCard(
-  id: string,
-  arg: string,
-  ctx: RunContext,
-  packCard: CardPayload | null,
-): CardPayload | null {
+/** The general card for a catalogued command that has no card of its own, by the group it belongs to. */
+export function buildLiveDynamicCard(id: string, arg: string, ctx: RunContext): CardPayload | null {
   const meta = ctx.catalog.commands.find((c) => c.id === id);
   if (!meta) return null;
-  const group = meta.groupTitle;
-  const title = shortTitle(meta.help) || `/${id}`;
-  const help = meta.help.replace(/\bINFY\b/g, 'BSE');
-
-  let built: CardPayload | null = null;
-  if (group === 'Stock') built = buildStockLiveCard(id, arg, title, help, ctx, packCard);
-  else if (group === 'Market') built = buildMarketScreenerOrDeskCard(id, arg, title, help, ctx, packCard);
-  else if (group === 'Derivatives') built = buildDerivativesLiveCard(id, arg, title, help, ctx, packCard);
-  else if (group === 'Funds & gold') built = buildFundsLiveCard(id, arg, title, help, ctx, packCard);
-  else if (group === 'Global & macro') built = buildMacroLiveCard(id, title, help, ctx, packCard);
-  else if (group === 'Tools' || group === 'Chat') built = buildToolsLiveCard(id, arg, title, help, ctx, packCard);
-  return built ? ensureLiveCatalogNativeBlocks(id, arg, built, ctx) : null;
+  const { groupTitle: group, help } = meta;
+  const title = helpTitle(help) || `/${id}`;
+  if (group === 'Stock') return buildStockLiveCard(id, arg, title, help, ctx);
+  if (group === 'Market') return buildMarketScreenerOrDeskCard(id, arg, title, help, ctx);
+  if (group === 'Derivatives') return buildDerivativesLiveCard(id, arg, title, help, ctx);
+  if (group === 'Funds & gold') return buildFundsLiveCard(id, arg, title, help, ctx);
+  if (group === 'Global & macro') return buildMacroLiveCard(id, title, help, ctx);
+  if (group === 'Tools' || group === 'Chat') return buildToolsLiveCard(id, arg, title, help, ctx);
+  return null;
 }

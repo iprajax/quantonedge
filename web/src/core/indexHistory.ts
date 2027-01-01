@@ -1,4 +1,5 @@
 import type { MarketPanelData } from '../types';
+import { spanReturn, type Span } from '../term/quantMath';
 
 /** An index's closes with their dates. `series` holds one value per panel date, null where NSE published none. */
 export function indexHistory(panel: MarketPanelData, name: string): { dates: string[]; close: number[] } {
@@ -15,11 +16,10 @@ export function indexHistory(panel: MarketPanelData, name: string): { dates: str
   return { dates, close };
 }
 
-/** % change over the last `sessions` trading days, or null when the history is shorter than that. */
-export function indexReturn(panel: MarketPanelData, name: string, sessions: number): number | null {
-  const { close } = indexHistory(panel, name);
-  if (close.length <= sessions) return null;
-  return (close[close.length - 1] / close[close.length - 1 - sessions] - 1) * 100;
+/** % change of an index over a span, by the same rule as a stock's. Null when its history is shorter than that. */
+export function indexReturn(panel: MarketPanelData, name: string, span: Span): number | null {
+  const { dates, close } = indexHistory(panel, name);
+  return spanReturn(dates, close, span);
 }
 
 export interface BetaStats {
@@ -30,11 +30,11 @@ export interface BetaStats {
   sessions: number;
 }
 
-/** Beta from daily returns on the same dates over the last year. Null with fewer than 60 shared sessions. */
+/** Beta of a stock, or of another index, from daily returns on the same dates over the last year. Null with fewer than 60 shared sessions. */
 export function betaVsIndex(panel: MarketPanelData, sym: string, name = 'Nifty 50', window = 252): BetaStats | null {
-  const stock = panel.stocks[sym]?.close;
+  const stock = panel.stocks[sym]?.close ?? (sym === name ? undefined : panel.indices[sym]?.series);
   const index = panel.indices[name]?.series;
-  if (!stock || !index || index.length !== panel.dates.length) return null;
+  if (!stock || !index || stock.length !== panel.dates.length || index.length !== panel.dates.length) return null;
   const x: number[] = [];
   const y: number[] = [];
   for (let i = Math.max(1, panel.dates.length - window); i < panel.dates.length; i++) {
