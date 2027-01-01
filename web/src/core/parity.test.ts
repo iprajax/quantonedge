@@ -11,7 +11,7 @@ import { guardNumbers } from './numberGuard';
 import { DEFAULT_PROFILE, extractPersonalFacts, personalizedStarters } from './personalization';
 import { REMOVED_PORTFOLIO_CMDS } from '../term/format';
 import { buildPlanWrapUpCard, planQuery } from '../term/planner';
-import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
+import { isLiveOnly, runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { buildContextPills } from '../term/contextPills';
 import { describeDesiUnits, inHandAfterTax, projectMove, sanitizeWebQuery } from './whatIfMath';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './playbook';
@@ -330,6 +330,7 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
     try {
       const cache = new Map<string, Set<string>>();
       const missing: string[] = [];
+      const old: string[] = [];
       const marketVisuals = catalog.visuals.filter((v) => v.family !== 'PORTFOLIO' && !REMOVED_PORTFOLIO_CMDS.has(v.cmd.toLowerCase()));
       for (const v of marketVisuals) {
         if (!cache.has(v.command)) {
@@ -337,14 +338,18 @@ describe('QuantOnEdge Web — 429 Commands, 1,012 Visuals & Zero-Leak Privacy', 
           const rs = new Set<string>();
           for (const b of res.card.card?.blocks || []) {
             rs.add(b.type === 'viz' ? b.viz : `block:${b.type}`);
+            if (isLiveOnly(v.cmd) && b.type === 'viz' && /^Archived reference/.test(b.caption || '')) old.push(v.command);
           }
           cache.set(v.command, rs);
         }
-        if (!cache.get(v.command)!.has(v.renderer)) {
+        // These cards are built whole from current NSE data. A chart that data cannot draw is left out, not filled with a recording.
+        if (isLiveOnly(v.cmd)) expect(cache.get(v.command)!.size, v.command).toBeGreaterThan(0);
+        else if (!cache.get(v.command)!.has(v.renderer)) {
           missing.push(`#${v.num} ${v.command} -> missing ${v.renderer}`);
         }
       }
       expect(missing, `Missing visuals:\n${missing.join('\n')}`).toEqual([]);
+      expect(old).toEqual([]);
       expect(marketVisuals.length).toBeGreaterThan(950);
     } finally {
       spy.mockRestore();

@@ -256,7 +256,8 @@ export function buildAlgoContext(panel: MarketPanelData, feeds: LiveFeedsData | 
   if (nifty?.series && nifty.series.length >= nDates) {
     const s = nifty.series.slice(-nDates);
     for (let i = 1; i < s.length; i++) {
-      benchRet[i - 1] = s[i - 1] > 0 ? s[i] / s[i - 1] - 1 : 0;
+      const [was, now] = [s[i - 1], s[i]];
+      benchRet[i - 1] = was && now ? now / was - 1 : 0;
     }
   } else {
     // Build liquid large-cap daily benchmark from Nifty 50 leaders present in panel

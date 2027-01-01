@@ -33,6 +33,7 @@ import {
 } from '../core/marketRefresher';
 import { ModelCatalogList } from './ModelCatalogList';
 import { track } from '../core/telemetry';
+import { stockCountText } from '../core/stockCount';
 
 export type SetupHubTab = 'setup' | 'artifacts' | 'schedule';
 
@@ -210,7 +211,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       }
       setDataSyncProgress({ step: 'Checking latest post-market NSE/BSE snapshot & live public AMFI feed…', pct: 55, startedAt });
       if (chosen.includes('market')) {
-        const res = await runScheduledMarketRefresh({ forceTaskId: 'daily-prices', probeLivePublicApi: webOn });
+        const res = await runScheduledMarketRefresh({ forceTaskId: 'daily-prices', probeLivePublicApi: webOn, userAsked: true });
         onDataRefreshed?.(res);
         setLastRuns(readRefreshRuns());
       }
@@ -229,7 +230,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   const runScheduleTask = async (task: RefreshTaskDef) => {
     setBusyTask(task.id);
     track('live_sync_trigger', { via: 'schedule', task: task.id });
-    const res = await runScheduledMarketRefresh({ forceTaskId: task.id, probeLivePublicApi: webOn });
+    const res = await runScheduledMarketRefresh({ forceTaskId: task.id, probeLivePublicApi: webOn, userAsked: true });
     onDataRefreshed?.(res);
     setLastRuns(readRefreshRuns());
     setBusyTask(null);
@@ -253,7 +254,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
     {
       id: 'market',
       icon: <Database size={16} className="tone-up" />,
-      title: 'Core 3-Year NSE & BSE Panel + 5,798 Ticker Directory',
+      title: `Core 3-Year NSE & BSE Panel + ${stockCountText(universe?.total)} Ticker Directory`,
       size: `${Object.keys(panel?.stocks || {}).length || 520} liquid equities × ${panel?.days ?? 743}d · ${Object.keys(panel?.indices || {}).length || 169} indices · ${freshness.label}`,
       why: 'Powers live charts, 652 anomaly detectors, stock compares, DCF valuation & IPO analysis with 0 MB AI download',
       ready: marketReady,
@@ -382,7 +383,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   <span className="kp-badge up">Data Only · Separate from AI</span>
                 </div>
                 <div className="kp-verdict-summary">
-                  Sync and verify your 3-year NSE &amp; BSE panel ({panel?.days ?? 743} sessions · {(universe?.total || 5798).toLocaleString('en-IN')} tickers), 500 strategy screens &amp; live feeds cleanly — without downloading a 680 MB AI model. Manage optional local AI models separately in the <strong>On-Browser AI Models</strong> tab.
+                  Sync and verify your 3-year NSE &amp; BSE panel ({panel?.days ?? 743} sessions · {stockCountText(universe?.total)} tickers), 500 strategy screens &amp; live feeds cleanly — without downloading a 680 MB AI model. Manage optional local AI models separately in the <strong>On-Browser AI Models</strong> tab.
                 </div>
               </div>
 

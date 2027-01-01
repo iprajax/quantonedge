@@ -69,6 +69,7 @@ import {
   measureDynamicFreshness,
   readRefreshRuns,
   runScheduledMarketRefresh,
+  setTradingHolidays,
   type LiveRefreshResult,
 } from './core/marketRefresher';
 import { parseIsoMs, resolveProvenanceState } from './state/provenanceState';
@@ -88,7 +89,9 @@ import {
 import { LocalStore } from './core/storage';
 import { MODEL_TIP_OFF_COMMAND, MODEL_TIP_TO, MODEL_TIP_USE_COMMAND, modelTipBlock, shouldSkipSummary, shouldSuggestModel, WEB_SUMMARY_CAP_MS } from './core/modelTip';
 import { initGlobalTelemetry, setTelemetryContext, track, trackPageView } from './core/telemetry';
-import { fetchCachedJson } from './core/dataCache';
+import { dropOldCaches, fetchCachedJson } from './core/dataCache';
+import { ipoPipeline } from './core/ipoBooks';
+import { stockCountText } from './core/stockCount';
 import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatFlowState } from './state/chatFlow';
 import { PageStack, shortTitle, type PageEntry } from './state/pageStack';
 import { ConversationContext } from './state/conversationContext';
@@ -503,28 +506,45 @@ export const App: React.FC = () => {
   }, [viewMode, activeThreadId]);
 
   const fullHydrateRef = useRef<Promise<void> | null>(null);
-  const coreVersionRef = useRef<string>('2026-12-16');
+  const coreRef = useRef<Promise<any> | null>(null);
+  const panelRef = useRef<MarketPanelData | null>(null);
+  const feedsRef = useRef<LiveFeedsData | null>(null);
+
+  const loadCore = useCallback(() => {
+    coreRef.current ??= fetch('./data/landing_core.json', { cache: 'no-cache' }) // it says which date's files to load
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    return coreRef.current;
+  }, []);
 
   const ensureFullDatasets = useCallback(() => {
     if (fullHydrateRef.current) return fullHydrateRef.current;
     const t0 = performance.now();
-    const ver = coreVersionRef.current || '2026-12-16';
-    fullHydrateRef.current = Promise.all([
-      fetchCachedJson<CatalogData>('./data/catalog.json', ver),
-      fetchCachedJson<MarketPanelData>('./data/market_panel.json', ver),
-      fetchCachedJson<LiveFeedsData>('./data/live_feeds.json', ver),
-      fetchCachedJson<Record<string, string[]>>('./data/pack_index.json', ver),
-      fetchCachedJson<any>('./data/universe_latest.json', ver).catch(() => null),
-    ])
+    void dropOldCaches();
+    // Saved copies are kept under the date of the data, so a new session's files replace them.
+    fullHydrateRef.current = loadCore()
+      .then((core) => {
+        const ver: string | undefined = core?.asOf;
+        return Promise.all([
+          fetchCachedJson<CatalogData>('./data/catalog.json', ver),
+          fetchCachedJson<MarketPanelData>('./data/market_panel.json', ver),
+          fetchCachedJson<LiveFeedsData>('./data/live_feeds.json', ver),
+          fetchCachedJson<Record<string, string[]>>('./data/pack_index.json', ver),
+          fetchCachedJson<any>('./data/universe_latest.json', ver).catch(() => null),
+        ]);
+      })
       .then(([cat, pan, fds, idx, univRaw]) => {
         setCatalog(cat);
         setPanel(pan);
+        panelRef.current = pan;
+        setTradingHolidays(fds.holidays?.map((h) => h.date));
         setFeeds(fds);
+        feedsRef.current = fds;
         setPackIndex(idx);
         if (univRaw) setUniverse(parseUniverseData(univRaw));
         track('app_boot_ready', {
           ms: Math.round(performance.now() - t0),
-          universe_count: pan?.universeCount || 5798,
+          universe_count: pan?.universeCount ?? 0,
           stage: 'full_hydrated',
         });
       })
@@ -533,7 +553,7 @@ export const App: React.FC = () => {
         setBootError(e instanceof Error ? e.message : 'Failed to load static market datasets.');
       });
     return fullHydrateRef.current;
-  }, []);
+  }, [loadCore]);
 
   // Trigger Stage-2 full dataset hydration immediately whenever user opens Terminal or Gallery
   useEffect(() => {
@@ -550,24 +570,19 @@ export const App: React.FC = () => {
     const bootStart = performance.now();
     const stopTelemetry = initGlobalTelemetry();
 
-    fetch('./data/landing_core.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((core) => {
-        if (!alive || !core) return;
-        if (core.asOf) coreVersionRef.current = core.asOf;
-        setPanel((prev) => prev || core);
-        track('app_boot_ready', {
-          ms: Math.round(performance.now() - bootStart),
-          universe_count: core.universeCount || 5798,
-          stage: 'landing_core',
-        });
-        if (initialViewMode() === 'terminal') {
-          void ensureFullDatasets();
-        }
-      })
-      .catch(() => {
-        if (alive) void ensureFullDatasets();
+    void loadCore().then((core) => {
+      if (!alive) return;
+      if (!core) {
+        void ensureFullDatasets();
+        return;
+      }
+      setPanel((prev) => prev || core);
+      track('app_boot_ready', {
+        ms: Math.round(performance.now() - bootStart),
+        universe_count: core.universeCount ?? 0,
+        stage: 'landing_core',
       });
+    });
 
     probeWebGpu().then(async (p) => {
       if (!alive) return;
@@ -611,16 +626,14 @@ export const App: React.FC = () => {
   }, []);
 
   const modelTipShownRef = useRef(false);
-  const panelRef = useRef<MarketPanelData | null>(null);
-  const feedsRef = useRef<LiveFeedsData | null>(null);
   useEffect(() => {
     panelRef.current = panel;
     feedsRef.current = feeds;
   }, [panel, feeds]);
 
   // Continuous dynamic freshness & auto-download loop inside Terminal:
-  // Measures exact IST clock vs panel/feeds dates and keeps retrying every 3 min (+ on tab focus / online)
-  // whenever today's market data isn't landed yet, then drops to quiet 15-min live news/FX polling once current!
+  // Measures exact IST clock vs panel/feeds dates. While today's market data isn't in yet it looks every 3 min (+ on tab
+  // focus / online) at a file under 1 KB, and downloads the data itself only once; after that, news and FX every 15 min.
   useEffect(() => {
     if (viewMode !== 'terminal') return;
     let alive = true;
@@ -638,8 +651,14 @@ export const App: React.FC = () => {
     const runCycle = async (forceNow: boolean) => {
       if (!alive) return;
       const now = Date.now();
+      if (!forceNow && document.visibilityState === 'hidden') {
+        scheduleNext(900); // nobody is looking; coming back to the tab checks straight away
+        return;
+      }
       if (!forceNow && now - lastAttemptMs < 40_000) return;
       lastAttemptMs = now;
+      await ensureFullDatasets(); // otherwise this finds nothing loaded yet and downloads it all a second time
+      if (!alive) return;
       const curPanel = panelRef.current;
       const curFeeds = feedsRef.current;
       const beforeFresh = measureDynamicFreshness(curPanel, curFeeds, now);
@@ -686,13 +705,13 @@ export const App: React.FC = () => {
       window.removeEventListener('online', onFocusOrOnline);
       document.removeEventListener('visibilitychange', onFocusOrOnline);
     };
-  }, [viewMode]);
+  }, [viewMode, ensureFullDatasets]);
 
   useEffect(() => {
     setAnimatedFaviconBusy(chatFlow.busy);
   }, [chatFlow.busy]);
 
-  // Build live StockOntology (curated Nifty 500 + full 5,798+ NSE & BSE ticker directory)
+  // Build live StockOntology (curated Nifty 500 + full NSE & BSE ticker directory)
   const ontology = useMemo(() => {
     const ont = new StockOntology();
     if (catalog?.ontology) {
@@ -1017,7 +1036,7 @@ export const App: React.FC = () => {
       ];
       if (isIpoQuery) {
         const eng = loadedEngine();
-        if (eng) lines.push(eng.buildIpoFreeformContext(query));
+        if (eng) lines.push(eng.ipoFacts(query, { feeds }));
         return lines.join('\n');
       }
       const n50 = panel.indices['Nifty 50'];
@@ -2026,6 +2045,7 @@ export const App: React.FC = () => {
             const refreshRes = await runScheduledMarketRefresh({
               forceTaskId: 'daily-prices',
               probeLivePublicApi: true,
+              userAsked: true,
               currentPanel: panel,
               currentFeeds: feeds,
             }).catch(() => null);
@@ -2916,7 +2936,7 @@ export const App: React.FC = () => {
           entities: entitiesInQuery.map((e) => e.shortName),
           steps: [
             `Runtime Mode: ${runtimeMode.mode} (${runtimeMode.sidebarTitle}) · Session time: ${guideAnsIst} IST.`,
-            `Checked 5,798 NSE/BSE stocks, 25 investing playbooks & ${catalog.commands.length} local tools for "${text}".`,
+            `Checked ${stockCountText(panel?.universeCount)} NSE/BSE stocks, 25 investing playbooks & ${catalog.commands.length} local tools for "${text}".`,
             playbookHits.length || topMatches.length
               ? `Found ${playbookHits.length} learning playbook(s) and ${topMatches.length} live desk tool(s) that work right now with 0 MB AI download.`
               : `Open-ended plain-English Q&A requires a local browser AI model — none is loaded yet.`,
@@ -2950,7 +2970,7 @@ export const App: React.FC = () => {
                 summary:
                   `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & 429 tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and we will automatically answer your question locally — zero cloud uploads.`,
                 items: [
-                  { label: 'Works Now (0 MB)', detail: `5,798 stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, 1,012 charts`, tone: 'up' },
+                  { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, 1,012 charts`, tone: 'up' },
                   { label: 'Needs Local AI', detail: 'Open-ended finance tutoring, prose answers & AI-picked anomaly scans', tone: 'violet' },
                 ],
               },
@@ -3011,7 +3031,7 @@ export const App: React.FC = () => {
                     }))
                   : [
                       { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Detect unusual moves, stealth delivery, valuation stretch & regime breaks across NSE', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
-                      { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'Open NSE IPO books, QIB vs Retail demand, 1-lot odds & 136-IPO base rates', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
+                      { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
                       { title: 'Learn 25 Proven Investing Playbooks', sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini & more', badge: 'Learn', badgeTone: 'violet', action: '/learn' },
                       { title: 'NSE & BSE Market Pulse Today', sub: 'Nifty 50, Bank Nifty, breadth, mood gauge & live treemap', badge: 'Live Desk', badgeTone: 'up', action: '/pulse' },
                     ],
@@ -3227,7 +3247,7 @@ export const App: React.FC = () => {
         { id: 'anomalies', help: `Run ${ALGO_COUNT}-algo live NSE anomaly scan or full ${ALGO_COUNT}-algo stock profile`, groupTitle: `${ALGO_COUNT}-Algo Lab` },
         { id: 'algos', help: `Browse all ${ALGO_COUNT} executable time-series & valuation anomaly families`, groupTitle: `${ALGO_COUNT}-Algo Lab` },
         { id: 'runalgo', help: 'Execute any specific algorithm ID across 520 NSE stocks (e.g. /runalgo cusum)', groupTitle: `${ALGO_COUNT}-Algo Lab` },
-        { id: 'ipo', help: 'NSE IPO Valuation, QIB vs Retail Demand, Allotment Odds & Single-IPO Deep-Dive (/ipo atomberg)', groupTitle: 'IPO Desk' },
+        { id: 'ipo', help: 'NSE IPO Valuation, QIB vs Retail Demand, Allotment Odds & Recent Listing Results', groupTitle: 'IPO Desk' },
         { id: 'gmp', help: 'Grey-market implied listing premium, valuation payoff & Mainboard vs SME reality check', groupTitle: 'IPO Desk' },
         { id: 'ace', help: 'Inspect your browser-local ACE Playbook (Generator → Reflector → Curator) & tool-rewiring rules', groupTitle: 'ACE Memory' },
         { id: 'playbook', help: 'Open ACE evolving context playbook & active chat tool-rewiring rules', groupTitle: 'ACE Memory' },
@@ -3858,6 +3878,7 @@ export const App: React.FC = () => {
   }
 
   // ==================== VIEW 2: SERENE LIQUID-GLASS LIVE TERMINAL ====================
+  const openIpos = ipoPipeline(feeds).open.length;
   const nifty = panel?.indices?.['Nifty 50'];
   const bankNifty = panel?.indices?.['Nifty Bank'];
 
@@ -3924,14 +3945,14 @@ export const App: React.FC = () => {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <Briefcase size={14} className="tone-blue" /> IPO Valuation Desk
                     </span>
-                    <span className="kp-badge blue" style={{ fontSize: 9.5 }}>4 Open</span>
+                    {openIpos > 0 && <span className="kp-badge blue" style={{ fontSize: 9.5 }}>{openIpos} Open</span>}
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/tape'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <Sparkles size={14} className="tone-blue" /> Live Signal Tape
                     </span>
                   </button>
-                  <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/fii'); }}>
+                  <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/fiidii'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <Zap size={14} className="tone-warn" /> FII / DII &amp; Deals
                     </span>

@@ -45,6 +45,7 @@ import { HexVizHero } from './HexVizHero';
 import { NativeBlocks } from './NativeBlocks';
 import { AdSlot } from './AdSlot';
 import { track } from '../core/telemetry';
+import { stockCountText } from '../core/stockCount';
 
 interface LandingPageProps {
   catalog: CatalogData | null;
@@ -81,7 +82,7 @@ const HERO_STOCKS = ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'SBIN'] 
 
 const ASK_PRESETS = [
   { label: '/ipo', cmd: '/ipo' },
-  { label: 'Atomberg IPO Valuation', cmd: '/ipo atomberg' },
+  { label: 'How recent IPOs did', cmd: '/ipogains' },
   { label: '652 Anomaly Scan', cmd: '/anomalies' },
   { label: 'ACE Memory Playbook', cmd: '/ace' },
   { label: 'RELIANCE vs HDFCBANK', cmd: 'Compare Reliance vs HDFC Bank for a long-term investor' },
@@ -93,17 +94,17 @@ const EIGHT_DESKS = [
     title: 'IPO Valuation, Demand & Odds (/ipo)',
     icon: Briefcase,
     tone: 'blue',
-    desc: 'Real NSE open IPO books (Atomberg, OYO, Lalbaba), QIB vs Retail conviction, 1-lot cost & allotment odds (1/Retail×), and 136-IPO listing reality (+13.9% Mainboard vs -6.3% SME).',
+    desc: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & rough allotment odds (1/Retail×), and how the last 180 days of listings have done against issue price.',
     actions: [
       { label: 'Open IPO Desk', cmd: '/ipo' },
-      { label: 'Atomberg Audit', cmd: '/ipo atomberg' },
+      { label: 'Recent listings', cmd: '/ipogains' },
     ],
   },
   {
     title: '652 Live Anomaly Detectors (13 Families)',
     icon: Radar,
     tone: 'up',
-    desc: 'Catch statistical breaks (CUSUM, Hurst), stealth delivery buying, valuation stretch, PEAD drift & VCP tight bases across 5,798 NSE & BSE stocks.',
+    desc: 'Catch statistical breaks (CUSUM, Hurst), stealth delivery buying, valuation stretch, PEAD drift & VCP tight bases across NSE & BSE stocks.',
     actions: [
       { label: 'Scan NSE Live', cmd: '/anomalies' },
       { label: 'All 652 Algos', cmd: '/algos catalog' },
@@ -529,14 +530,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
               <h3>IPO Valuation &amp; Demand Desk</h3>
               <p>
-                Open NSE pipeline (Atomberg 2.00×, OYO, Lalbaba), 1-lot cost &amp; allotment odds (1/Retail×), and 136-IPO listing gains (+13.9% Mainboard vs -6.3% SME).
+                IPOs open now on NSE, QIB vs Retail demand, 1-lot cost &amp; rough allotment odds (1/Retail×), and how the last 180 days of listings have done.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ipo', action: 'open_ipo' }); onLaunchTerminal('/ipo'); }}>
                   Try /ipo <ArrowRight size={11} />
                 </button>
-                <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ipo', action: 'atomberg' }); onLaunchTerminal('/ipo atomberg'); }}>
-                  Atomberg POC <ArrowRight size={11} />
+                <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ipo', action: 'ipogains' }); onLaunchTerminal('/ipogains'); }}>
+                  Recent IPO results <ArrowRight size={11} />
                 </button>
               </div>
             </article>
@@ -547,7 +548,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
               <h3>652 Live Anomaly Detectors</h3>
               <p>
-                13 executable families including 100 new valuation-stretch, PEAD drift, bulk-deal &amp; VCP base detectors running live over 5,798 NSE &amp; BSE stocks.
+                13 executable families including 100 new valuation-stretch, PEAD drift, bulk-deal &amp; VCP base detectors running live over {stockCountText(panel?.universeCount)} NSE &amp; BSE stocks.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'anomalies', action: 'scan_652' }); onLaunchTerminal('/anomalies'); }}>
@@ -620,7 +621,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="kp-dot up" />
               <span style={{ fontWeight: 700, fontSize: 13.5 }}>Live NSE &amp; BSE Finance Desk</span>
               <span className="kp-tablet-up" style={{ fontSize: 12, color: 'var(--kp-text-3)' }}>
-                {(panel?.universeCount || 5798).toLocaleString('en-IN')} Stocks · 652 Live Anomalies · IPO Valuation &amp; ACE AI
+                {stockCountText(panel?.universeCount)} Stocks · 652 Live Anomalies · IPO Valuation &amp; ACE AI
               </span>
             </div>
 
@@ -1216,7 +1217,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <input
                 value={quickPrompt}
                 onChange={(e) => setQuickPrompt(e.target.value)}
-                placeholder='Try "/ipo atomberg", "/anomalies", "/ace", "rewire with /dcf BSE and /var BSE"'
+                placeholder='Try "/ipo", "/anomalies", "/ace", "rewire with /dcf BSE and /var BSE"'
                 style={{
                   flex: '1 1 240px',
                   padding: '11px 15px',

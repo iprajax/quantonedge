@@ -22,6 +22,7 @@ import { REMOVED_PORTFOLIO_CMDS, isNseBseShowcaseCommand, normalizeNseBseExample
 import { NativeBlocks } from './NativeBlocks';
 import { BrandLogo } from './BrandLogo';
 import { track } from '../core/telemetry';
+import { stockCountText } from '../core/stockCount';
 
 interface HexVizHeroProps {
   catalog: CatalogData | null;
@@ -45,8 +46,8 @@ const HERO_INSTANT_VISUALS: VisualSpec[] = [
   { id: 'h6', num: 215, name: 'NSE Market Breadth Treemap', family: 'SECTORS', familyShort: 'Sectors', renderer: 'treemap', cmd: 'pulse', command: '/pulse', whenToUse: 'Sector breadth & gainers', decision: 'Read leadership across Nifty sectors', d3: true },
   { id: 'h7', num: 164, name: 'FII / DII / Pro OI Butterfly', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'butterfly', cmd: 'partoi', command: '/partoi', whenToUse: 'Institutional F&O positioning', decision: 'Track smart-money futures & options tilt', d3: true },
   { id: 'h8', num: 91, name: 'Historical VaR Tail-Risk Histogram', family: 'RISK', familyShort: 'Risk', renderer: 'histogram', cmd: 'var', command: '/var BSE', whenToUse: '95% / 99% downside shock', decision: 'Size position against tail losses', d3: true },
-  { id: 'h9', num: 129, name: 'Category IPO Subscription Bars', family: 'VALUATION', familyShort: 'IPOs', renderer: 'subscribe', cmd: 'ipo', command: '/ipo atomberg', whenToUse: 'QIB vs NII vs Retail bid', decision: 'Verify institutional conviction', d3: true },
-  { id: 'h10', num: 204, name: 'Sector Flow Sankey', family: 'FLOWS', familyShort: 'Flows', renderer: 'sankey', cmd: 'fii', command: '/fii', whenToUse: 'Cash & derivatives flows', decision: 'Follow institutional capital rotation', d3: true },
+  { id: 'h9', num: 129, name: 'Category IPO Subscription Bars', family: 'VALUATION', familyShort: 'IPOs', renderer: 'subscribe', cmd: 'ipo', command: '/ipo', whenToUse: 'QIB vs NII vs Retail bid', decision: 'Verify institutional conviction', d3: true },
+  { id: 'h10', num: 170, name: 'Deal Flow Sankey', family: 'FLOWS', familyShort: 'Flows', renderer: 'sankey', cmd: 'dealsankey', command: '/dealsankey', whenToUse: 'Bulk & block deals', decision: 'See who bought from whom', d3: true },
   { id: 'h11', num: 63, name: 'Market Mood & Breadth Gauge', family: 'SECTORS', familyShort: 'Sectors', renderer: 'gauge', cmd: 'pulse', command: '/pulse', whenToUse: 'Advance/decline sentiment', decision: 'Gauge overheated vs fearful tapes', d3: true },
   { id: 'h12', num: 188, name: 'Return vs Volatility Scatter', family: 'COMPARE', familyShort: 'Compare', renderer: 'scatter', cmd: 'compare', command: '/compare RELIANCE HDFCBANK', whenToUse: 'Risk-reward scatter map', decision: 'Pick higher Sharpe per unit of risk', d3: true },
   { id: 'h13', num: 241, name: 'Sector Rotation Sunburst', family: 'SECTORS', familyShort: 'Sectors', renderer: 'sunburst', cmd: 'sectorboard', command: '/sectorboard', whenToUse: 'Nested sector leadership', decision: 'Spot rotating Indian market themes', d3: true },
@@ -55,7 +56,7 @@ const HERO_INSTANT_VISUALS: VisualSpec[] = [
   { id: 'h16', num: 308, name: 'Post-Tax Waterfall', family: 'VALUATION', familyShort: 'Valuation', renderer: 'waterfall', cmd: 'tax', command: '/tax 400000', whenToUse: 'LTCG / STCG in-hand impact', decision: 'Know true net returns after Indian tax', d3: true },
   { id: 'h17', num: 175, name: 'Option Chain OI Wall Surface', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'surface', cmd: 'optionchain', command: '/optionchain NIFTY', whenToUse: 'Call/Put OI & Max Pain', decision: 'Map expiry resistance & support walls', d3: true },
   { id: 'h18', num: 266, name: '3Y Rebased Growth Multiline', family: 'COMPARE', familyShort: 'Compare', renderer: 'multiline', cmd: 'deepcompare', command: '/deepcompare RELIANCE HDFCBANK', whenToUse: '₹100 growth curve', decision: 'Track multi-year compounding lead', d3: true },
-  { id: 'h19', num: 312, name: 'Pairwise Correlation Heatgrid', family: 'RISK', familyShort: 'Risk', renderer: 'heatgrid', cmd: 'corr', command: '/corr', whenToUse: 'Portfolio diversification', decision: 'Spot redundant bets vs diversifiers', d3: true },
+  { id: 'h19', num: 879, name: 'Asset Correlation Heatgrid', family: 'RISK', familyShort: 'Risk', renderer: 'heatgrid', cmd: 'assetcorr', command: '/assetcorr', whenToUse: 'Nifty, gold, crude & dollar', decision: 'Spot redundant bets vs diversifiers', d3: true },
   { id: 'h20', num: 147, name: 'Minervini Stage-2 Breakout Bar', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'breadthbar', cmd: 'minervini', command: '/minervini', whenToUse: 'Trend template screen', decision: 'Find high-momentum Stage-2 leaders', d3: true },
   { id: 'h21', num: 229, name: 'Underwater Drawdown Curve', family: 'RISK', familyShort: 'Risk', renderer: 'underwater', cmd: 'drawdown', command: '/drawdown BSE', whenToUse: 'Peak-to-trough depth', decision: 'Stress-test historical pain tolerance', d3: true },
   { id: 'h22', num: 294, name: 'Volatility Regime Band', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'regimeband', cmd: 'ta', command: '/ta RELIANCE', whenToUse: 'Bollinger & ATR regime', decision: 'Spot volatility squeeze before breakouts', d3: true },
@@ -1123,7 +1124,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
           </h1>
 
           <p className="kp-hex-lead">
-            Audit NSE IPO valuations &amp; allotment odds, scan 652 live market anomaly detectors across 5,798 stocks, evolve a self-improving ACE Playbook, and chat with private on-browser AI (Qwen3.5 · Gemma 4) — zero servers, works even without downloading a model.
+            Audit NSE IPO valuations &amp; allotment odds, scan 652 live market anomaly detectors across {stockCountText(panel?.universeCount)} stocks, evolve a self-improving ACE Playbook, and chat with private on-browser AI (Qwen3.5 · Gemma 4) — zero servers, works even without downloading a model.
           </p>
 
           <div className="kp-hex-ctas">
@@ -1150,7 +1151,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             <div>
               <div className="kp-hex-stat-l">NSE &amp; BSE Stocks</div>
               <div className="kp-hex-stat-v">
-                {(panel?.universeCount || 5798).toLocaleString('en-IN')}
+                {stockCountText(panel?.universeCount)}
               </div>
             </div>
             <div className="kp-hex-stat-div" />

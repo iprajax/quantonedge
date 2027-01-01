@@ -34,7 +34,7 @@ import { resolveProvenanceState, viewFromProvenance, type ProvenanceStateId } fr
 import { resolveRuntimeMode } from '../state/runtimeMode';
 import { formatElapsed, formatEta } from '../components/ChatProgressLine';
 import { isAnomalyIntentQuery, planQuery } from '../term/planner';
-import { buildIpoFreeformContext, runTerminalCommand, type RunContext } from '../term/terminalEngine';
+import { ipoFacts, runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { ALGO_BY_ID, ALGO_FAMILIES, ALGO_LIBRARY } from './algoLibrary';
 import {
   buildAcePlaybookPrompt,
@@ -1298,21 +1298,19 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     const ipoRes = await runTerminalCommand('/ipo', rCtx);
     expect(ipoRes.card.error).toBeUndefined();
     expect(ipoRes.card.summary).not.toContain('Upcoming Mainboard Issue A');
-    expect(ipoRes.card.summary).toContain('Atomberg');
-    expect(ipoRes.card.card?.blocks.some((b) => b.type === 'viz' && b.viz === 'ipo')).toBe(true);
-    expect(ipoRes.card.card?.blocks.some((b) => b.type === 'viz' && b.viz === 'subscribe')).toBe(true);
+    expect(ipoRes.card.summary).toMatch(/waiting to list/);
     expect(ipoRes.card.card?.blocks.some((b) => b.type === 'table')).toBe(true);
 
+    // Atomberg listed on 18 Dec 2026, so it must be described as listed, never as open to apply.
     const atomRes = await runTerminalCommand('/ipo atomberg', rCtx);
     expect(atomRes.card.error).toBeUndefined();
     expect(atomRes.card.card?.headline).toContain('Atomberg');
-    expect(atomRes.card.summary).toContain('1-lot');
+    expect(atomRes.card.summary).toContain('listed on 18 Dec 2026 at an issue price of ₹127');
     expect(atomRes.card.card?.blocks.some((b) => b.type === 'kpis')).toBe(true);
-    expect(atomRes.card.card?.blocks.some((b) => b.type === 'viz' && b.viz === 'subscribe')).toBe(true);
 
     const gmpRes = await runTerminalCommand('/gmp', rCtx);
     expect(gmpRes.card.error).toBeUndefined();
-    expect(gmpRes.card.card?.blocks.some((b) => b.type === 'viz' && b.viz === 'percentbars')).toBe(true);
+    expect(JSON.stringify(gmpRes.card)).toContain('Grey-market premium is not shown');
     expect(gmpRes.card.summary).toContain('Mainboard');
 
     // 2. ACE Playbook: Seed -> Generator Prompt -> 👍/👎 Reflector -> Curator Dedup & Pruning
@@ -1578,11 +1576,10 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     // Verify anti-topic-bleed follow-up classifier & live IPO freeform grounding context
     expect(isFollowUpPrompt('Explain Piotroski F-Score in simple words for an Indian retail investor.')).toBe(false);
     expect(isFollowUpPrompt('What about its delivery percentage?')).toBe(true);
-    const ipoCtx = buildIpoFreeformContext('How should I judge Atomberg IPO allotment odds and QIB demand?');
+    const ipoCtx = ipoFacts('How should I judge Atomberg IPO allotment odds and QIB demand?', { feeds });
     expect(ipoCtx).toContain('Atomberg Technologies');
-    expect(ipoCtx).toContain('₹120–₹127');
-    expect(ipoCtx).toContain('QIB 0.66×');
-    expect(ipoCtx).toContain('Retail 4.92×');
+    expect(ipoCtx).toContain('already listed');
+    expect(ipoCtx).toContain('Applications are closed');
   });
 
   // =========================================================================

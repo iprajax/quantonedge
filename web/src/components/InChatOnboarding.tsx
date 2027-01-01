@@ -18,6 +18,7 @@ import {
 import type { IndexEntry } from '../types';
 import { MODEL_PRESETS, type ModelPresetId } from '../ai/litertEngine';
 import type { RuntimeModeSnapshot } from '../state/runtimeMode';
+import { stockCountText } from '../core/stockCount';
 
 interface InChatOnboardingProps {
   greetingTitle: string;
@@ -129,7 +130,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
       <div>
         <h1 className="kp-home-title">{greetingTitle}</h1>
         <p className="kp-home-sub">
-          Your private, browser-local Indian finance &amp; learning desk — 5,798 NSE &amp; BSE stocks, 652 anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional on-device AI with zero server uploads.
+          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, 652 anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional on-device AI with zero server uploads.
         </p>
       </div>
 

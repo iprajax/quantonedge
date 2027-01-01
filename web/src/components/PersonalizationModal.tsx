@@ -12,6 +12,7 @@ import { type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/lite
 import type { RuntimeModeSnapshot } from '../state/runtimeMode';
 import { ModelCatalogList } from './ModelCatalogList';
 import { track } from '../core/telemetry';
+import { stockCountText } from '../core/stockCount';
 
 interface PersonalizationModalProps {
   initialTab?: 'profile' | 'ace' | 'ai';
@@ -547,7 +548,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         <span>Always Active (Instant Desk · 0 MB)</span>
                       </div>
                       <ul>
-                        <li>5,798 NSE/BSE stocks, 652 anomaly algos, IPO valuation desk, 500 screens &amp; 1,012 charts</li>
+                        <li>{stockCountText()} NSE/BSE stocks, 652 anomaly algos, IPO valuation desk, 500 screens &amp; 1,012 charts</li>
                         <li>25 learning playbooks, comparisons, DCF, FII/DII OI &amp; tax math</li>
                       </ul>
                     </div>

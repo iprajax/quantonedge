@@ -120,7 +120,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_ipo',
       section: 'VALUATION_RULE',
-      content: 'For Indian IPOs (/ipo), weigh QIB institutional subscription against Retail froth, lot allotment odds (1/Retail×), and NSE 180-day board median (+13.9% Mainboard vs -6.3% SME).',
+      content: 'For Indian IPOs (/ipo), weigh QIB institutional subscription against Retail froth, lot allotment odds (1/Retail×), and how the last 180 days of Mainboard and SME listings have done (/ipogains).',
       helpful: 3,
       harmful: 0,
       source: 'seed',
@@ -383,7 +383,7 @@ export function reflectOnTurn(
       { label: `↻ Rewire: 652 Algos · ${cleanSym}`, command: `/anomalies ${cleanSym}`, why: 'Full 652-detector anomaly audit' },
     );
   } else if (cmdId === 'ipo' || cmdId === 'gmp') {
-    diagnosis = 'Rewiring IPO analysis toward deeper demand books, 136-IPO listing gains & issue sizing.';
+    diagnosis = 'Rewiring IPO analysis toward demand by investor group and how recent listings have done.';
     deltas.push({
       op: 'ADD',
       section: 'VALUATION_RULE',
@@ -395,8 +395,8 @@ export function reflectOnTurn(
     });
     rewireSuggestions.push(
       { label: '↻ Live Demand Book (/ipodemand)', command: '/ipodemand', why: 'QIB vs Retail subscription split' },
-      { label: '↻ 136-IPO Gains (/ipogains)', command: '/ipogains', why: 'Mainboard +13.9% vs SME -6.3% reality' },
-      { label: '↻ Issue Sizes (/iposize)', command: '/iposize', why: 'Compare ₹22,403 Cr issue sizing' },
+      { label: '↻ Recent IPO Gains (/ipogains)', command: '/ipogains', why: 'Every listing of the last 180 days against issue price' },
+      { label: '↻ SME IPOs (/smeipo)', command: '/smeipo', why: 'SME listings separately from Mainboard' },
     );
   } else {
     diagnosis = `Reflector noted ${cmd || 'this view'} missed the angle you wanted — saved a corrective bullet and suggested deeper tools below.`;

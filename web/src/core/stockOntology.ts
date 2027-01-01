@@ -124,7 +124,7 @@ export class StockOntology {
   }
 
   /**
-   * Registers the full 5,798+ NSE & BSE ticker directory (including BSE scrip codes) for instant O(1)
+   * Registers the full NSE & BSE ticker directory (including BSE scrip codes) for instant O(1)
    * resolve() and @SYMBOL lookup without bloating multi-word prose scanning.
    */
   registerUniverse(universe: UniverseIndex): void {

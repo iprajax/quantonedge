@@ -60,6 +60,13 @@ export const REFRESH_TASKS: RefreshTaskDef[] = [
 
 const IST_OFFSET_MS = 330 * 60 * 1000; // UTC+05:30 (India has no DST)
 const CLOSE_HOUR_IST = 19; // 7:00 PM IST
+const LIVE_PROBE_EVERY_MS = 15 * 60 * 1000;
+
+let tradingHolidays: ReadonlySet<string> = new Set();
+/** NSE holidays from the data build, so a closed market is not mistaken for late data. */
+export function setTradingHolidays(days: readonly string[] | undefined): void {
+  if (days?.length) tradingHolidays = new Set([...tradingHolidays, ...days]);
+}
 const LS_RUNS = 'kp_web_v1_refresh_runs';
 const LS_LIVE_META = 'kp_web_v1_live_meta';
 const LS_SYNC_STATUS = 'kp_web_v1_sync_status';
@@ -151,15 +158,14 @@ export function isTaskDue(every: RefreshFrequency, lastRunMs: number | null | un
   return lastRunMs < periodStartMs(every, nowMs);
 }
 
-/** Exact port of Refresh.latestTradingDay(now): today after 7pm IST, else previous weekday. */
+/** Today after 7pm IST, else the previous day, stepping back over weekends and NSE holidays. */
 export function latestTradingDayIst(nowMs: number = Date.now()): string {
   const p = toIstParts(nowMs);
   let cursorMs = fromIstWall(p.year, p.month, p.hour >= CLOSE_HOUR_IST ? p.day : p.day - 1, 12, 0);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 12; i++) {
     const cur = toIstParts(cursorMs);
-    if (cur.dow !== 0 && cur.dow !== 6) {
-      return formatIsoDate(cur.year, cur.month, cur.day);
-    }
+    const iso = formatIsoDate(cur.year, cur.month, cur.day);
+    if (cur.dow !== 0 && cur.dow !== 6 && !tradingHolidays.has(iso)) return iso;
     cursorMs -= 24 * 3600 * 1000;
   }
   return formatIsoDate(p.year, p.month, p.day);
@@ -186,8 +192,8 @@ export function describeDataFreshness(dataDateIso: string | undefined, nowMs: nu
   const end = new Date(`${expected}T12:00:00Z`).getTime();
   let behind = 0;
   for (let t = start + 86400000; t <= end && behind < 30; t += 86400000) {
-    const d = new Date(t).getUTCDay();
-    if (d !== 0 && d !== 6) behind++;
+    const d = new Date(t);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && !tradingHolidays.has(d.toISOString().slice(0, 10))) behind++;
   }
   return {
     dataDate: clean,
@@ -387,6 +393,9 @@ export function getMarketSessionPhase(nowMs: number = Date.now()): { phase: Mark
   if (p.dow === 0 || p.dow === 6) {
     return { phase: 'WEEKEND_CLOSED', label: 'Weekend · NSE/BSE Closed' };
   }
+  if (tradingHolidays.has(formatIsoDate(p.year, p.month, p.day))) {
+    return { phase: 'WEEKEND_CLOSED', label: 'Trading holiday · NSE/BSE Closed' };
+  }
   const mins = p.hour * 60 + p.minute;
   if (mins < 9 * 60) return { phase: 'PRE_OPEN', label: 'Pre-Market · Opens 9:15 AM IST' };
   if (mins < 9 * 60 + 15) return { phase: 'PRE_OPEN', label: 'NSE Pre-Open Call Auction (9:00–9:15 IST)' };
@@ -438,12 +447,12 @@ export function measureDynamicFreshness(
   if (!fxUpdatedAt) staleLayers.push('Live FX (USD/INR)');
 
   const needsDownload = !panelUpToDate || !feedsUpToDate || !newsFresh || !fxUpdatedAt;
-  // Aggressive 3-min retry while missing today's EOD session; gentle 15-min live news/FX refresh once EOD is landed!
+  // While a session is missing, a check every 3 minutes reads only the tiny version file (see runScheduledMarketRefresh).
   const recommendedRetrySec = !panelUpToDate || !feedsUpToDate ? 180 : 900;
 
   const summary =
     !panelUpToDate || !feedsUpToDate
-      ? `Behind ${expectedLatest} (${panelDate || 'unloaded'}) — auto-downloading latest market feeds every 3 min`
+      ? `Behind ${expectedLatest} (${panelDate || 'unloaded'}) — checking for the new session every 3 min`
       : newsFresh
         ? `Current (${panelDate} EOD + live news ${newsAgeMin ?? 0}m ago)`
         : `${panelDate} EOD synced · refreshing live headlines & FX`;
@@ -475,10 +484,21 @@ const MIRROR_BASES = [
   'https://cdn.jsdelivr.net/gh/iprajax/quantonedge@main/web/public/data',
 ];
 
+/** `data_version.json`: says what the full files hold, so they are downloaded only when they have something newer. */
+export interface DataVersion {
+  panelAsOf: string;
+  deliveryDate: string;
+  generatedAt: string;
+  optionsAsOf?: string;
+  holidays?: string[];
+}
+
+let lastLiveProbeMs = 0;
+
 const LIVE_BROWSER_RSS_FEEDS: Array<{ source: string; url: string; kind?: string }> = [
   { source: 'Economic Times', url: 'https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146843.cms' },
   { source: 'Mint', url: 'https://www.livemint.com/rss/markets' },
-  { source: 'Business Standard', url: 'https://www.business-standard.com/rss/markets-106.rss' },
+  { source: 'NDTV Profit', url: 'https://feeds.feedburner.com/ndtvprofit-latest' },
   { source: 'BSE Notice', url: 'https://www.bseindia.com/data/xml/notices.xml', kind: 'BSE Notice' },
 ];
 
@@ -530,10 +550,9 @@ export function readLiveMeta(): {
 
 /**
  * Runs due post-market IST refresh tasks (or a forced sync) across ALL CORS-open sources:
- * 1. Cache-busts same-origin `./data/market_panel.json` & `./data/live_feeds.json` (`cache: 'no-store'`).
- * 2. If same-origin `asOf < expectedLatest`, ALSO probes GitHub Raw / jsDelivr daily auto-updated mirror
- *    and automatically keeps whichever snapshot has the newer `asOf` / `deliveryDate`.
- * 3. Pulls live CORS-open public feeds right inside the browser (0 user symbols ever sent!):
+ * 1. Reads same-origin `./data/data_version.json` (under 1 KB) and downloads the panel or feeds only if it names newer ones.
+ * 2. If still behind the expected session, asks the GitHub Raw / jsDelivr mirrors the same way.
+ * 3. At most every 15 minutes, or when the user asks, pulls live CORS-open public feeds (0 user symbols ever sent!):
  *    - AMFI Nifty/Sensex/Midcap live NAVs (`api.mfapi.in`)
  *    - Live Indian market news & BSE Notices (`api.rss2json.com`)
  *    - Live USD/INR, EUR/INR, GBP/INR, JPY/INR FX (`open.er-api.com`)
@@ -547,6 +566,8 @@ export async function runScheduledMarketRefresh(opts: {
   probeLivePublicApi?: boolean;
   currentPanel?: MarketPanelData | null;
   currentFeeds?: LiveFeedsData | null;
+  /** The user pressed sync: refresh news and FX now instead of waiting for the next 15-minute turn. */
+  userAsked?: boolean;
 } = {}): Promise<LiveRefreshResult> {
   const nowMs = opts.nowMs ?? Date.now();
   const runs = readRefreshRuns();
@@ -580,51 +601,41 @@ export async function runScheduledMarketRefresh(opts: {
 
   for (const task of dueTasks) {
     if (task.id === 'daily-prices' || task.id === 'monthly-rebuild' || task.id === 'yearly-roll') {
-      // 1. Same-origin cache-busted fetch
-      const fetchInit: RequestInit = { cache: 'no-store' };
-      const [originPanel, originFeeds] = await Promise.all([
-        fetchJsonWithTimeout<MarketPanelData>(`./data/market_panel.json?v=${bust}`, fetchInit, 12000),
-        fetchJsonWithTimeout<LiveFeedsData>(`./data/live_feeds.json?v=${bust}`, fetchInit, 12000),
-      ]);
-      if (originPanel?.asOf) reachedSnapshotHost = true;
-      if (originPanel?.asOf && (!freshPanel?.asOf || originPanel.asOf >= freshPanel.asOf)) {
-        freshPanel = originPanel;
-        panelSource = 'origin';
-      }
-      if (
-        originFeeds?.deliveryDate &&
-        (!freshFeeds?.deliveryDate ||
-          originFeeds.deliveryDate > freshFeeds.deliveryDate ||
-          (originFeeds.deliveryDate === freshFeeds.deliveryDate &&
-            (originFeeds.generatedAt || '') >= (freshFeeds.generatedAt || '')))
-      ) {
-        freshFeeds = originFeeds;
-      }
-
-      // 2. If still behind expectedLatest trading day, probe GitHub / jsDelivr daily auto-committed mirror!
-      if (opts.probeLivePublicApi !== false && (!freshPanel?.asOf || freshPanel.asOf < stamp)) {
-        for (const base of MIRROR_BASES) {
-          const [mPanel, mFeeds] = await Promise.all([
-            fetchJsonWithTimeout<MarketPanelData>(`${base}/market_panel.json?v=${bust}`, { mode: 'cors', cache: 'no-store' }, 9000),
-            fetchJsonWithTimeout<LiveFeedsData>(`${base}/live_feeds.json?v=${bust}`, { mode: 'cors', cache: 'no-store' }, 9000),
-          ]);
-          let improved = false;
-          if (mPanel?.asOf) reachedSnapshotHost = true;
-          if (mPanel?.asOf && (!freshPanel?.asOf || mPanel.asOf > freshPanel.asOf)) {
-            freshPanel = mPanel;
-            panelSource = 'github-mirror';
-            improved = true;
-          }
-          if (mFeeds?.deliveryDate && (!freshFeeds?.deliveryDate || mFeeds.deliveryDate > freshFeeds.deliveryDate)) {
-            freshFeeds = mFeeds;
-            improved = true;
-          }
-          if (improved && freshPanel?.asOf && freshPanel.asOf >= stamp) break;
+      // 1 and 2. This site first, then the mirrors, but only while a session is missing.
+      const sources: { base: string; from: 'origin' | 'github-mirror' }[] = [
+        { base: './data', from: 'origin' },
+        ...(opts.probeLivePublicApi !== false ? MIRROR_BASES.map((base) => ({ base, from: 'github-mirror' as const })) : []),
+      ];
+      for (const { base, from } of sources) {
+        if (from === 'github-mirror' && freshPanel?.asOf && freshPanel.asOf >= stamp) break;
+        const init: RequestInit = { cache: 'no-store', ...(from === 'github-mirror' ? { mode: 'cors' as const } : {}) };
+        const get = <T>(file: string, timeoutMs: number) => fetchJsonWithTimeout<T>(`${base}/${file}?v=${bust}`, init, timeoutMs);
+        const version = await get<DataVersion>('data_version.json', 6000);
+        setTradingHolidays(version?.holidays);
+        const wantPanel = version?.panelAsOf ? !freshPanel?.asOf || version.panelAsOf > freshPanel.asOf : !freshPanel?.asOf;
+        const wantFeeds = version?.deliveryDate
+          ? !freshFeeds?.deliveryDate ||
+            version.deliveryDate > freshFeeds.deliveryDate ||
+            (version.deliveryDate === freshFeeds.deliveryDate && version.generatedAt > (freshFeeds.builtAt || freshFeeds.generatedAt || ''))
+          : !freshFeeds?.deliveryDate;
+        const [newPanel, newFeeds] = await Promise.all([
+          wantPanel ? get<MarketPanelData>('market_panel.json', 30000) : null,
+          wantFeeds ? get<LiveFeedsData>('live_feeds.json', 20000) : null,
+        ]);
+        if (version?.panelAsOf || newPanel?.asOf) reachedSnapshotHost = true;
+        if (newPanel?.asOf && (!freshPanel?.asOf || newPanel.asOf >= freshPanel.asOf)) {
+          freshPanel = newPanel;
+          panelSource = from;
+        }
+        if (newFeeds?.deliveryDate && (!freshFeeds?.deliveryDate || newFeeds.deliveryDate >= freshFeeds.deliveryDate)) {
+          freshFeeds = newFeeds;
         }
       }
 
       // 3. Live CORS-open public browser feeds (AMFI NAVs, Live Indian Market News/BSE Filings, Live USD/INR FX)
-      if (opts.probeLivePublicApi !== false && task.id === 'daily-prices') {
+      const probeDue = opts.userAsked || nowMs < lastLiveProbeMs || nowMs - lastLiveProbeMs >= LIVE_PROBE_EVERY_MS;
+      if (opts.probeLivePublicApi !== false && task.id === 'daily-prices' && probeDue) {
+        lastLiveProbeMs = nowMs;
         const [mfResults, fxData, rssResults] = await Promise.all([
           Promise.all(
             LIVE_MFAPI_BENCHMARKS.map(async (b) => {
@@ -726,6 +737,7 @@ export async function runScheduledMarketRefresh(opts: {
 
           freshFeeds = {
             ...freshFeeds,
+            builtAt: freshFeeds.builtAt || freshFeeds.generatedAt,
             generatedAt: new Date(nowMs).toISOString(),
             news: newNews.length ? mergeDedupItems(newNews, freshFeeds.news || [], 160) : freshFeeds.news,
             filings: newFilings.length ? mergeDedupItems(newFilings, freshFeeds.filings || [], 160) : freshFeeds.filings,
@@ -735,8 +747,8 @@ export async function runScheduledMarketRefresh(opts: {
       }
 
       // 4. Persist newest merged snapshots into Cache API so reloads never revert to older data!
-      if (freshPanel) await putCachedJson('./data/market_panel.json', freshPanel, 'synced-live');
-      if (freshFeeds) await putCachedJson('./data/live_feeds.json', freshFeeds, 'synced-live');
+      if (freshPanel && freshPanel !== opts.currentPanel) await putCachedJson('./data/market_panel.json', freshPanel, 'synced-live');
+      if (freshFeeds && freshFeeds !== opts.currentFeeds) await putCachedJson('./data/live_feeds.json', freshFeeds, 'synced-live');
     }
 
     if (task.id === 'weekly-check') {
@@ -753,7 +765,11 @@ export async function runScheduledMarketRefresh(opts: {
   }
 
   try {
-    localStorage.setItem(LS_LIVE_META, JSON.stringify({ checkedAt: nowMs, liveMfNav, liveFx }));
+    const before = readLiveMeta();
+    localStorage.setItem(
+      LS_LIVE_META,
+      JSON.stringify({ checkedAt: nowMs, liveMfNav: liveMfNav ?? before.liveMfNav, liveFx: liveFx ?? before.liveFx }),
+    );
   } catch {
     // ignore
   }

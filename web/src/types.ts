@@ -263,8 +263,8 @@ export interface IndexEntry {
   pe?: number | null;
   pb?: number | null;
   dy?: number | null;
-  dates?: string[];
-  series?: number[];
+  /** One close per `MarketPanelData.dates` entry; null where NSE published none. */
+  series?: (number | null)[];
 }
 
 export interface UniverseStock {
@@ -307,8 +307,43 @@ export interface MarketPanelData {
   sectorMembers: Record<string, string[]>;
 }
 
+export interface IpoBook {
+  symbol: string;
+  name: string;
+  board: 'Mainboard' | 'SME';
+  start: string;
+  end: string;
+  low: number | null;
+  high: number | null;
+  lot: number | null;
+  /** Times subscribed, NSE and BSE together. */
+  demand?: { qib?: number; nii?: number; retail?: number; total?: number };
+}
+
+export interface IpoListing {
+  symbol: string;
+  name: string;
+  board: 'Mainboard' | 'SME';
+  listed: string;
+  issue: number;
+  firstClose: number;
+  last: number;
+  firstGain: number;
+  gain: number;
+}
+
+export interface IpoFeed {
+  asOf: string;
+  pricesAsOf: string;
+  books: IpoBook[];
+  listed: IpoListing[];
+  stats: Partial<Record<'Mainboard' | 'SME', { count: number; aboveIssue: number; medianFirstDay: number; medianNow: number }>>;
+}
+
 export interface LiveFeedsData {
   generatedAt: string;
+  /** When the data build made this file; `generatedAt` moves on as the browser adds fresher news and FX. */
+  builtAt?: string;
   deliveryDate: string;
   delivery: { symbol: string; close: number; chg: number; deliveryPct: number; turnoverCr: number; qty: number }[];
   participantDate: string;
@@ -331,6 +366,11 @@ export interface LiveFeedsData {
   filings: { title: string; link: string; source: string; pubDate: string; summary: string; kind: string }[];
   /** PIB, RBI and SEBI releases, fetched by the data build (none of them answers a browser directly). */
   official?: { title: string; link: string; source: string; pubDate: string; summary: string }[];
+  /** Sources that sent nothing in this build; their items above are the last ones they did send. */
+  missing?: string[];
+  /** NSE cash-market trading holidays. */
+  holidays?: { date: string; name: string }[];
+  ipo?: IpoFeed;
   amfiTop: { code: string; name: string; nav: number; date: string }[];
   fiidii?: { category?: string; date?: string; buyValue?: string | number; sellValue?: string | number; netValue?: string | number }[];
   fx?: {

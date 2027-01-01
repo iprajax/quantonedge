@@ -28,7 +28,8 @@ interface ShardPayload {
   >;
 }
 
-const SHARD_CACHE_NAME = 'qoe-history-shards-v1';
+// v2: prices are split-adjusted from here on.
+const SHARD_CACHE_NAME = 'qoe-history-shards-v2';
 export const ALL_SHARDS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '0'];
 
 const loadedShards = new Set<string>();
@@ -83,20 +84,24 @@ export function parseUniverseData(raw: UniverseData): UniverseIndex {
 
 function hydrateShardIntoPanel(shard: ShardPayload, panel: MarketPanelData): number {
   const nDays = panel.dates.length;
+  // Matched by date, not position: the two files can cover different sessions for a while after a refresh.
+  const at = new Map(panel.dates.map((d, i) => [d, i]));
+  const slot = shard.dates.map((d) => at.get(d) ?? -1);
   let added = 0;
   for (const [sym, sd] of Object.entries(shard.stocks || {})) {
     if (panel.stocks[sym]) continue;
-    const offset = Math.max(0, Math.min(nDays, Number(sd.o || 0)));
+    const offset = Math.max(0, Number(sd.o || 0));
     const close: (number | null)[] = new Array(nDays).fill(null);
     const vol: number[] = new Array(nDays).fill(0);
     const valCr: number[] = new Array(nDays).fill(0);
-    const len = Math.min(sd.c.length, nDays - offset);
-    for (let i = 0; i < len; i++) {
+    for (let i = 0; i < sd.c.length; i++) {
+      const to = slot[offset + i] ?? -1;
+      if (to < 0) continue;
       const c = sd.c[i];
       const v = sd.v[i] || 0;
-      close[offset + i] = c;
-      vol[offset + i] = v;
-      valCr[offset + i] = c && v ? Math.round(((c * v) / 1e7) * 100) / 100 : 0;
+      close[to] = c;
+      vol[to] = v;
+      valCr[to] = c && v ? Math.round(((c * v) / 1e7) * 100) / 100 : 0;
     }
     panel.stocks[sym] = { name: sd.n || sym, close, vol, valCr };
     panel.names[sym] = sd.n || sym;

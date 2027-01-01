@@ -8,7 +8,7 @@
  *   - Settings -> AI Runtime & Models tab
  *
  * Clearly separates the two operational modes at every stage:
- *   1. INSTANT DESK MODE (0 MB download — 5,798 NSE & BSE stocks, 552 anomaly detectors,
+ *   1. INSTANT DESK MODE (0 MB download — every NSE & BSE stock, 552 anomaly detectors,
  *      500 strategy screens, 25 learn playbooks, 429 commands & 1,012 D3 visuals work immediately)
  *   2. FULL LOCAL AI MODE (On-browser Qwen3.5 0.8B default / Gemma 4 / 11 models — unlocks
  *      freeform finance Q&A, dynamic AI algorithm picking, and memory-aware learning with 0 bytes sent)
@@ -22,6 +22,7 @@ import {
   type WebGpuProbe,
 } from '../ai/litertEngine';
 import type { PersonalizationProfile } from '../types';
+import { stockCountText } from '../core/stockCount';
 
 export type RuntimeModeId =
   | 'INSTANT_DESK_NO_MODEL'
@@ -87,7 +88,7 @@ export interface RuntimeModeInput {
 }
 
 const WORKING_WITHOUT_MODEL: string[] = [
-  '5,798 NSE & BSE stocks — live closes, 3Y charts & 360° Ticker Wheel',
+  `${stockCountText()} NSE & BSE stocks — live closes, 3Y charts & 360° Ticker Wheel`,
   '652 live market anomaly detectors (/anomalies, /anomalies BSE) & IPO valuation desk (/ipo)',
   '500 Indian strategy screens & 25 investing playbooks (/screens, /learn)',
   '429 commands, 1,012 live visuals, stock compares, DCF, FII/DII OI & tax math',
@@ -107,7 +108,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
   const cachedCount = cachedIds.length;
   const isDefaultCached = Boolean(cachedMap[defaultId]);
   const panelDate = input.panelAsOf || '2026-12-16';
-  const stockCountLabel = (input.universeCount || 5798).toLocaleString('en-IN');
+  const stockCountLabel = stockCountText(input.universeCount);
   const profilePersonalized = Boolean(
     input.profile &&
       (input.profile.onboarded || input.profile.name.trim() || (input.memoriesCount || 0) > 0),
@@ -373,7 +374,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         sidebarSub: `${activePreset.shortName} · ${dev} Live · 0 Cloud`,
         topbarLabel: `${activePreset.shortName} Live`,
         headline: `Full Local Finance AI Active (${activePreset.shortName})`,
-        summary: `Both Instant Desk (5,798 NSE/BSE stocks, 652 algos, IPO desk, 500 screens, 1,012 visuals) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
+        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, 652 algos, IPO desk, 500 screens, 1,012 visuals) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
         whatIsDone: [
           ...WORKING_WITHOUT_MODEL,
           `On-browser ${activePreset.shortName} (${dev}) live for open-ended finance Q&A, learning & AI-chosen anomaly scans`,

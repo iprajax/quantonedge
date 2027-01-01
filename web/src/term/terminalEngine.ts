@@ -19,7 +19,13 @@ import {
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
-import { buildLiveDynamicCard, ensureLiveCatalogNativeBlocks, tagArchivedViz } from './liveDynamicEngine';
+import { buildFiiDiiCard, buildLiveDynamicCard, ensureLiveCatalogNativeBlocks, tagArchivedViz } from './liveDynamicEngine';
+import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
+import { notOnWebBlock } from './notOnWeb';
+import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
+import { fetchCachedJson } from '../core/dataCache';
+import { indexHistory, indexReturn } from '../core/indexHistory';
+import { loadOptions } from '../core/optionsData';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
 import { ensureSymbolHistory, getLoadedShardCount, type UniverseIndex } from '../core/universeLoader';
@@ -422,8 +428,30 @@ async function loadPackCard(cmdId: string, arg: string, ctx: RunContext): Promis
  * (e.g., screenmap, flowbars, sankey, sunburst, oscillator, stackarea, tapestrip), safely appends
  * those exact verified blocks without overwriting dynamic live data or mixing stocks.
  */
+interface CorporateAction {
+  symbol: string;
+  exDate: string;
+  ratio: number;
+  kind: 'split' | 'demerger';
+  text: string;
+}
+
+/** The splits, bonuses and demergers the price history was adjusted for. Null if the list cannot be loaded. */
+async function loadCorporateActions(panelAsOf: string): Promise<{ applied: CorporateAction[] } | null> {
+  try {
+    return await fetchCachedJson<{ applied: CorporateAction[] }>('./data/corporate_actions.json', panelAsOf);
+  } catch {
+    return null;
+  }
+}
+
+/** Cards built whole from current data; an old recorded chart beside them would only contradict them. */
+export function isLiveOnly(id: string): boolean {
+  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || id === 'fiidii' || id === 'events' || id === 'results';
+}
+
 async function hydrateMissingPackVisuals(id: string, arg: string, card: CardPayload, ctx: RunContext): Promise<CardPayload> {
-  if (ALGO_COMMANDS.has(id)) return card;
+  if (isLiveOnly(id)) return card;
   if (!card.card?.blocks) return card;
   // First synthesize any missing catalog native blocks (table/verdict/movers/bars/breadth) 100% live on today's data!
   const withLiveNative = ensureLiveCatalogNativeBlocks(id, arg, card, ctx);
@@ -717,7 +745,8 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   let origin: AnswerOrigin = 'dataset';
   let originLabel = '3Y NSE & BSE Dataset';
   let pulledFrom = 'Local 3-Year NSE & BSE Panel (market_panel.json)';
-  let dataDate = ctx.panel.asOf || '2026-12-11';
+  const ownDate = typeof card._dataDate === 'string' && card._dataDate ? card._dataDate : null;
+  let dataDate = ownDate || ctx.panel.asOf || '2026-12-11';
   let freshInfo = describeDataFreshness(dataDate, nowMs);
   let freshness = freshInfo.label;
   let isLatest = freshInfo.fresh;
@@ -751,6 +780,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     originLabel = 'NSE & BSE Feeds Dataset';
     pulledFrom = 'Local NSE & BSE Exchange Feeds (live_feeds.json)';
     const feedDate =
+      ownDate ||
       (id === 'partoi' ? ctx.feeds.participantDate : ctx.feeds.deliveryDate) ||
       ctx.feeds.generatedAt?.slice(0, 10) ||
       ctx.panel.asOf;
@@ -773,6 +803,11 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     dataDate = ctx.panel.asOf || '2026-12-16';
     freshInfo = describeDataFreshness(dataDate, nowMs);
     freshness = `Scenario modelled on ${dataDate} closes (${freshInfo.label})`;
+    isLatest = freshInfo.fresh;
+  } else if (ownDate) {
+    pulledFrom = sources[0];
+    freshInfo = describeDataFreshness(dataDate, nowMs);
+    freshness = `${sources[0]} · ${freshInfo.label}`;
     isLatest = freshInfo.fresh;
   } else {
     freshInfo = describeDataFreshness(dataDate, nowMs);
@@ -1565,7 +1600,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               { cells: ['NSE Delivery %', a.deliv != null ? `${a.deliv.toFixed(1)}%` : '—', b.deliv != null ? `${b.deliv.toFixed(1)}%` : '—', edges[6][0]], tones: ['', '', '', edges[6][1]] },
             ],
           },
-          { type: 'note', text: `Real corporate-action-adjusted NSE price history (${ctx.panel.dates[0]} → ${ctx.panel.asOf}) & NSE delivery archive. Educational only.` },
+          { type: 'note', text: `NSE price history (${ctx.panel.dates[0]} → ${ctx.panel.asOf}), adjusted for splits, bonuses and demergers but not dividends, & NSE delivery archive. Educational only.` },
         ],
       },
       summary: `${tally}: ${symA} ₹${num(a.last)} (3Y CAGR ${pct(a.cagr3)}, vol ${a.vol.toFixed(1)}%, DD ${pct(a.dd)}) vs ${symB} ₹${num(b.last)} (3Y CAGR ${pct(b.cagr3)}, vol ${b.vol.toFixed(1)}%, DD ${pct(b.dd)}).`,
@@ -1636,6 +1671,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 4. /dcf SYM [g%] [wacc%] (Valuation Football Field) ====================
   if (id === 'dcf') {
+    // Company accounts are not in this data, so earnings are implied from the index P/E; the card says so.
     const parts = arg.trim().split(/\s+/).filter(Boolean);
     const sym = resolveStock(parts[0] || 'BSE', ctx) || 'BSE';
     const s = getSeries(ctx.panel, sym);
@@ -1662,6 +1698,13 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         sub: `LTP ₹${num(price)} · Ref P/E ${estPe.toFixed(1)}x · WACC ${(wacc * 100).toFixed(1)}%`,
         tone: mos >= 0 ? 'up' : 'warn',
         blocks: [
+          {
+            type: 'verdict',
+            title: 'Illustration, not a valuation from accounts',
+            badge: 'Estimated earnings',
+            tone: 'warn',
+            summary: `The web version has no company accounts, so ${sym}'s earnings per share are estimated as price ÷ an assumed P/E of ${estPe.toFixed(1)}. Fair values below move with that assumption; use them to see how growth and discount rate matter, not as a target.`,
+          },
           {
             type: 'verdict',
             title: mos >= 0 ? 'Below Base Intrinsic Zone' : 'Prices In Faster Compounding',
@@ -2221,12 +2264,12 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const buildSectorMultiline = (names: string[], win = 45): CardBlock | null => {
       const palette = ['blue', 'green', 'saffron', 'violet', 'red', 'muted'];
       const valid = names
-        .map((n) => ({ name: n.replace(/^Nifty\s+/i, ''), idx: ctx.panel.indices[n] }))
-        .filter((x) => x.idx?.series && x.idx.series.length >= 10 && x.idx.dates && x.idx.dates.length >= 10);
+        .map((n) => ({ name: n.replace(/^Nifty\s+/i, ''), hist: indexHistory(ctx.panel, n) }))
+        .filter((x) => x.hist.close.length >= 10);
       if (!valid.length) return null;
-      const baseDates = valid[0].idx.dates!.slice(-win);
+      const baseDates = valid[0].hist.dates.slice(-win);
       const series = valid.map((item, i) => {
-        const dMap = new Map(item.idx.dates!.map((d, j) => [d, item.idx.series![j]]));
+        const dMap = new Map(item.hist.dates.map((d, j) => [d, item.hist.close[j]]));
         const raw = baseDates.map((d) => dMap.get(d) ?? null);
         const firstVal = raw.find((v) => typeof v === 'number' && v > 0) || 1;
         let last = firstVal;
@@ -2252,28 +2295,22 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
 
     if (id === 'niftyrot') {
-      const qPts = keyIdxs.map(({ name, idx }) => {
-        const ser = idx.series || [idx.close];
-        const r3m = ser.length > 20 ? (ser[ser.length - 1] / ser[Math.max(0, ser.length - 22)] - 1) * 100 : idx.chg * 3;
-        const r1y = ser.length > 50 ? (ser[ser.length - 1] / ser[0] - 1) * 100 : idx.chg * 8;
-        return { label: name.replace('Nifty ', ''), x: r2(r3m), y: r2(r1y), color: r3m >= 0 && r1y >= 0 ? 'green' : r3m < 0 && r1y < 0 ? 'red' : 'blue', note: `P/E ${idx.pe ?? '—'} · 1D ${pct(idx.chg)}` };
+      const qPts = keyIdxs.flatMap(({ name, idx }) => {
+        const r3m = indexReturn(ctx.panel, name, 63);
+        const r1y = indexReturn(ctx.panel, name, 250);
+        if (r3m == null || r1y == null) return [];
+        return [{ label: name.replace('Nifty ', ''), x: r2(r3m), y: r2(r1y), color: r3m >= 0 && r1y >= 0 ? 'green' : r3m < 0 && r1y < 0 ? 'red' : 'blue', note: `P/E ${idx.pe ?? '—'} · 1D ${pct(idx.chg)}` }];
       });
-      const retOf = (idx: typeof keyIdxs[number]['idx'], lookback: number) => {
-        const ser = idx?.series || [];
-        if (ser.length <= lookback) return r2((idx?.chg || 0) * Math.max(1, lookback / 5));
-        const a = ser[ser.length - 1 - lookback];
-        const b = ser[ser.length - 1];
-        return a > 0 ? r2((b / a - 1) * 100) : 0;
-      };
-      const capTrio = ['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250'].map((k) => ctx.panel.indices[k]);
+      const capTrio = ['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250'];
       const capItems = [
         { label: '1M', lookback: 21 },
         { label: '3M', lookback: 63 },
         { label: '6M', lookback: 126 },
-      ].map((w) => ({
-        label: w.label,
-        values: capTrio.map((idx) => retOf(idx, w.lookback)),
-      }));
+        { label: '1Y', lookback: 250 },
+      ].flatMap((w) => {
+        const values = capTrio.map((n) => indexReturn(ctx.panel, n, w.lookback));
+        return values.every((v) => v != null) ? [{ label: w.label, values: values.map((v) => r2(v as number)) }] : [];
+      });
       const capLine = buildSectorMultiline(['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'Nifty Bank'], 63);
       return {
         card: {
@@ -2282,7 +2319,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           headline: `${qPts.filter((p) => p.x >= 0 && p.y >= 0).length} Leading Sectors`,
           sub: `Medium-term vs long-term relative quadrant & cap-tier rotation (${ctx.panel.asOf})`,
           blocks: [
-            { type: 'viz', viz: 'quadrant', height: 235, data: { xLabel: 'Medium Momentum (%)', yLabel: 'Trend Strength (%)', xUnit: '%', yUnit: '%', quads: ['IMPROVING', 'LEADERS', 'LAGGING', 'WEAKENING'], points: qPts }, caption: `NSE sector rotation map (${ctx.panel.asOf}). Top-right = sustained sector leadership.` },
+            { type: 'viz', viz: 'quadrant', height: 235, data: { xLabel: '3-month return (%)', yLabel: '1-year return (%)', xUnit: '%', yUnit: '%', quads: ['IMPROVING', 'LEADERS', 'LAGGING', 'WEAKENING'], points: qPts }, caption: `NSE sector rotation map (${ctx.panel.asOf}). Top-right = sustained sector leadership.` },
             { type: 'viz', viz: 'groupbars', height: 205, data: { unit: '%', xLabel: `Window ending ${ctx.panel.asOf}`, series: ['Large caps', 'Mid caps', 'Small caps'], items: capItems }, caption: `Cap-tier cumulative return comparison ending ${ctx.panel.asOf}.` },
             ...(capLine ? [capLine] : []),
             { type: 'table', title: `Official NSE Sector Snapshot (${ctx.panel.asOf})`, headers: ['Index', 'Close', '1D', 'P/E'], rows: keyIdxs.map(({ name, idx }) => ({ cells: [name.replace('Nifty ', ''), num(idx.close, 0), pct(idx.chg), idx.pe ? `${idx.pe.toFixed(1)}x` : '—'], tones: ['', '', toneOf(idx.chg), ''] })) },
@@ -3297,359 +3334,66 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // /ipo & /gmp — Android-Parity Real NSE IPO Valuation, Subscription Quality, Allotment Odds & Decision Desk
-  if (id === 'ipo' || id === 'gmp') {
-    const [pipePack, gainsPack] = await Promise.all([
-      loadPackCard('ipopipe', '', ctx),
-      loadPackCard('ipogains', '', ctx),
-    ]);
-    const ipoStories = ctx.feeds.news.filter((n) => /\bipo\b|listing|drhp|gmp|allotment/i.test(`${n.title} ${n.summary}`)).slice(0, 5);
-    const snapDate = ctx.panel.asOf || '2026-12-17';
-
-    const openIssues: RealIpoIssue[] = OPEN_NSE_IPOS;
-
-    const scoreIssue = (it: RealIpoIssue) => {
-      const lotCost = it.lot * it.high;
-      const retailOdds = Math.min(100, Math.round((1 / Math.max(1, it.retailX)) * 100));
-      const qibRatio = it.retailX > 0 ? it.qibX / it.retailX : 0;
-      const qualityScore = Math.round(
-        Math.min(100, Math.max(15, it.totalX * 22 + it.qibX * 32 + (it.board === 'Mainboard' ? 18 : 0) - (it.bookCr > 1500 && it.qibX < 0.5 ? 12 : 0))),
-      );
-      const stance =
-        it.totalX >= 1.5 && it.qibX >= 0.6
-          ? 'Strong Demand · Watch Day-3 QIB'
-          : it.totalX >= 1.0
-            ? 'Oversubscribed · Selective'
-            : 'Under-Subscribed · Wait for QIB';
-      const tone: 'up' | 'warn' | 'down' = it.totalX >= 1.5 ? 'up' : it.totalX >= 0.8 ? 'warn' : 'down';
-      return { lotCost, retailOdds, qibRatio, qualityScore, stance, tone };
-    };
-
-    // Single-IPO Valuation, Lot Sensitivity & Decision Deep-Dive (e.g. /ipo atomberg, /ipo oyo, /gmp atomberg)
-    const qArg = arg.trim().toLowerCase();
-    const matchedIssue = qArg
-      ? openIssues.find(
-          (x) =>
-            x.sym.toLowerCase().includes(qArg) ||
-            x.name.toLowerCase().includes(qArg) ||
-            (qArg.includes('oyo') && x.sym === 'PRISMOYO') ||
-            (qArg.includes('fibe') && x.sym === 'FIBE'),
-        )
-      : undefined;
-
-    if (matchedIssue) {
-      const sc = scoreIssue(matchedIssue);
-      const scenarios = [
-        { label: 'Weak Listing (−15%)', mult: 0.85, tone: 'down' },
-        { label: 'Flat at Upper Band (0%)', mult: 1.0, tone: '' },
-        { label: 'NSE Mainboard Median (+13.9%)', mult: 1.139, tone: 'up' },
-        { label: 'Indicative GMP Implied', mult: 1 + matchedIssue.estGmpPct / 100, tone: 'up' },
-        { label: 'Strong Listing (+35%)', mult: 1.35, tone: 'up' },
-      ];
-      return {
-        card: {
-          kicker: `${matchedIssue.sym} · IPO Valuation, Allotment & Decision Compute · ${snapDate}`,
-          accent: sc.tone === 'up' ? 'green' : 'saffron',
-          headline: `${matchedIssue.name} · ₹${matchedIssue.low}–${matchedIssue.high} (${matchedIssue.totalX.toFixed(2)}× bid)`,
-          sub: `${matchedIssue.board} · ₹${matchedIssue.bookCr.toLocaleString('en-IN')} Cr book · 1 Lot = ${matchedIssue.lot} shares (₹${sc.lotCost.toLocaleString('en-IN')})`,
-          tone: sc.tone,
-          blocks: [
-            {
-              type: 'verdict',
-              title: `IPO Decision Scorecard · ${sc.qualityScore}/100`,
-              badge: sc.stance,
-              tone: sc.tone,
-              summary: `Subscribed ${matchedIssue.totalX.toFixed(2)}× overall (QIB ${matchedIssue.qibX.toFixed(2)}×, NII ${matchedIssue.niiX.toFixed(2)}×, Retail ${matchedIssue.retailX.toFixed(2)}×). Estimated 1-lot retail allotment probability is ~${sc.retailOdds}%. Base-rate check: NSE 180-day Mainboard IPOs average +13.9% median gain (59/94 above issue).`,
-              items: [
-                { label: 'Min Retail Lot', detail: `${matchedIssue.lot} sh × ₹${matchedIssue.high} = ₹${sc.lotCost.toLocaleString('en-IN')}`, tone: 'blue' },
-                { label: 'Retail Allotment Odds', detail: `~${sc.retailOdds}% (Retail ${matchedIssue.retailX.toFixed(2)}×)`, tone: sc.retailOdds >= 35 ? 'up' : 'warn' },
-                { label: 'QIB / Retail Ratio', detail: `${sc.qibRatio.toFixed(2)}× (${matchedIssue.qibX >= 1 ? 'Strong Institutional' : 'Wait for Day-3 QIB'})`, tone: matchedIssue.qibX >= 1 ? 'up' : 'warn' },
-              ],
-            },
-            {
-              type: 'kpis',
-              items: [
-                { label: '1-Lot Cost', value: inr(sc.lotCost), sub: `${matchedIssue.lot} shares @ ₹${matchedIssue.high}` },
-                { label: 'Total Bid', value: `${matchedIssue.totalX.toFixed(2)}×`, sub: `QIB ${matchedIssue.qibX.toFixed(2)}× · Ret ${matchedIssue.retailX.toFixed(2)}×` },
-                { label: 'Retail Odds', value: `~${sc.retailOdds}%`, sub: '1 / Retail× estimate' },
-                { label: 'Quality Score', value: `${sc.qualityScore}/100`, sub: sc.stance },
-              ],
-            },
-            {
-              type: 'viz',
-              viz: 'subscribe',
-              height: 220,
-              data: {
-                xLabel: 'Category subscription multiple (×)',
-                items: [
-                  { label: 'Institutions (QIB)', times: matchedIssue.qibX, sub: 'Smart-money conviction anchor' },
-                  { label: 'Non-Institutional (NII)', times: matchedIssue.niiX, sub: 'HNI demand' },
-                  { label: 'Retail Individual', times: matchedIssue.retailX, sub: `~${sc.retailOdds}% 1-lot odds` },
-                  { label: 'Whole Issue', times: matchedIssue.totalX, sub: `₹${matchedIssue.bookCr} Cr book`, bold: true },
-                ],
-              },
-              caption: `Category subscription breakdown for ${matchedIssue.name} (NSE snapshot ${snapDate}).`,
-            },
-            {
-              type: 'table',
-              title: `1-Lot Valuation & Listing Payoff Matrix (${matchedIssue.lot} Shares · ₹${sc.lotCost.toLocaleString('en-IN')})`,
-              headers: ['Listing Scenario', 'Implied Price', 'Lot Value', '1-Lot P&L'],
-              rows: scenarios.map((s) => {
-                const px = matchedIssue.high * s.mult;
-                const val = px * matchedIssue.lot;
-                const pnl = val - sc.lotCost;
-                return {
-                  cells: [s.label, `₹${num(px)}`, inr(val), `${pnl >= 0 ? '+' : ''}${inr(pnl)}`],
-                  tones: ['', '', '', s.tone],
-                  highlight: s.label.includes('Median'),
-                };
-              }),
-            },
-            {
-              type: 'note',
-              text: 'Educational IPO valuation & allotment model only — not a subscribe/avoid recommendation. Always check RHP financials & Day-3 QIB bids before 3:00 PM IST close.',
-            },
-          ],
-        },
-        summary: `${matchedIssue.name} IPO (₹${matchedIssue.low}–${matchedIssue.high}): ${matchedIssue.totalX.toFixed(2)}× subscribed, 1-lot ₹${sc.lotCost.toLocaleString('en-IN')}, retail odds ~${sc.retailOdds}%, scorecard ${sc.qualityScore}/100 (${sc.stance}).`,
-        sources: ['NSE IPO Book', 'NSE 180-Day Listings'],
-        pills: [`/ipodemand ${matchedIssue.sym}`, '/ipo', '/ipogains', '/iposize', '/smeipo'],
-      };
-    }
-
-    // Main /gmp view: Real Open Mainboard Issues GMP & Implied Listing Payoff Matrix
-    if (id === 'gmp') {
-      return {
-        card: {
-          kicker: `Indian IPO GMP & Implied Listing Valuation · ${snapDate}`,
-          accent: 'saffron',
-          headline: `4 Open Mainboard Books · Indicative GMP +2.8% to +14.2%`,
-          sub: `Cross-checked against NSE 180-day Mainboard median (+13.9% across 94 IPOs) vs SME median (−6.3% across 42)`,
-          tone: 'up',
-          blocks: [
-            {
-              type: 'verdict',
-              title: 'GMP vs Real Exchange Subscription Reality',
-              badge: 'Indicative · Unofficial',
-              tone: 'warn',
-              summary: `Grey-market quotes are unofficial and volatile; always anchor against real NSE QIB bids & the 180-day board base rate (59/94 Mainboard IPOs beat issue price, vs only 16/42 on SME).`,
-              items: [
-                { label: 'Top Open Demand', detail: 'Atomberg 2.00× (est. +14.2% implied)', tone: 'up' },
-                { label: 'Mainboard Base Rate', detail: '+13.9% median across 94 NSE IPOs', tone: 'blue' },
-                { label: 'SME Caution Rate', detail: '−6.3% median (only 38% above issue)', tone: 'down' },
-              ],
-            },
-            {
-              type: 'viz',
-              viz: 'percentbars',
-              height: 175,
-              data: {
-                label: 'Indicative listing premium vs upper band (%)',
-                items: openIssues.map((x) => ({ label: x.name.slice(0, 22), value: x.estGmpPct })),
-              },
-              caption: `Indicative GMP over upper price band on NSE open mainboard books (${snapDate}). Tap any issue below for full valuation & lot odds.`,
-            },
-            {
-              type: 'table',
-              title: 'Open Mainboard Valuation & 1-Lot Implied Listing Payoff (Tap any row)',
-              headers: ['Issue', 'Band', 'Bid ×', '1-Lot Cost', 'Implied P&L'],
-              rows: openIssues.map((x) => {
-                const sc = scoreIssue(x);
-                const estPnl = sc.lotCost * (x.estGmpPct / 100);
-                return {
-                  cells: [x.name, `₹${x.low}–${x.high}`, `${x.totalX.toFixed(2)}×`, inr(sc.lotCost), `+${inr(estPnl)} (+${x.estGmpPct.toFixed(1)}%)`],
-                  tones: ['', '', x.totalX >= 1.5 ? 'up' : 'warn', '', x.estGmpPct >= 10 ? 'up' : ''],
-                  action: `/ipo ${x.sym}`,
-                  highlight: x.totalX >= 1.5,
-                };
-              }),
-            },
-            ...(ipoStories.length
-              ? [{ type: 'rows' as const, title: 'Latest IPO Headlines', rows: ipoStories.map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'IPO News', badgeTone: 'warn', action: n.link || '/news ipo' })) }]
-              : []),
-          ],
-        },
-        summary: `IPO GMP & implied listing matrix across 4 open Mainboard books (Atomberg 2.00×, Lalbaba 1.53×, OYO 0.40×, Fibe 0.38×), anchored to NSE's +13.9% Mainboard median.`,
-        sources: ['NSE IPO Book', 'NSE 180-Day Listings', 'Indian Business News'],
-        pills: ['/ipo', '/ipo atomberg', '/ipodemand', '/ipogains', '/smeipo'],
-      };
-    }
-
-    // Full Android-Parity /ipo Command: Pipeline Funnel + Open Subscription + 180D Gains + Valuation & Allotment Decision Table
-    const pipeBlocks = pipePack?.card?.blocks || [];
-    const funnelBlk = pipeBlocks.find((b) => b.type === 'viz' && b.viz === 'funnel');
-    const subBlk = pipeBlocks.find((b) => b.type === 'viz' && b.viz === 'subscribe');
-    const gainsBlocks = gainsPack?.card?.blocks || [];
-    const gainsDiv = gainsBlocks.find((b) => b.type === 'viz' && b.viz === 'divbars');
-    const totalOfferCr = openIssues.reduce((a, b) => a + b.bookCr, 0);
-
-    return {
-      card: {
-        kicker: `Indian IPO Valuation & Decision Desk · Live ${snapDate}`,
-        accent: 'blue',
-        headline: `4 Open Mainboard IPOs (₹${totalOfferCr.toLocaleString('en-IN')} Cr) · 75/136 Recent Gains`,
-        sub: `Mainboard median +13.9% (94 IPOs) vs SME −6.3% (42 IPOs) · Tap any open IPO for lot valuation & allotment odds`,
-        tone: 'up',
-        blocks: [
-          {
-            type: 'verdict',
-            title: 'Primary Market Decision Readout (Valuation · Demand · Odds)',
-            badge: '4 Open · 2 Upcoming',
-            tone: 'up',
-            summary: `₹${totalOfferCr.toLocaleString('en-IN')} Cr is open across 4 Mainboard books (₹3,735 Cr bid so far). Atomberg (2.00×, Retail 4.92×) and Lalbaba Engineering (1.53×) lead demand; Oravel Stays/OYO (0.40×) & Social Worth/Fibe (0.38×) await Day-3 QIB bids. Historical edge strongly favors Mainboard (+13.9% median) over SME (−6.3%).`,
-            items: [
-              { label: 'Mainboard Edge', detail: '+13.9% median (63% above issue across 94 IPOs)', tone: 'up' },
-              { label: 'SME Caution', detail: '−6.3% median (only 38% above issue across 42)', tone: 'down' },
-              { label: 'Top Open Book', detail: 'Atomberg 2.00× · 1-Lot ₹14,986 (~20% odds)', tone: 'blue' },
-            ],
-          },
-          {
-            type: 'kpis',
-            items: [
-              { label: 'Open Books', value: '4 Mainboard', sub: `₹${totalOfferCr.toLocaleString('en-IN')} Cr on offer` },
-              { label: 'Upcoming / Listed', value: '2 / 15 (30d)', sub: '5 awaiting listing' },
-              { label: '180D Win Rate', value: '75 / 136', sub: '55.1% above issue' },
-              { label: 'Board Median', value: '+13.9% MB', sub: 'vs −6.3% SME' },
-            ],
-          },
-          {
-            type: 'viz',
-            viz: 'ipo',
-            height: 175,
-            data: {
-              today: snapDate,
-              ipos: openIssues.map((x) => ({
-                name: x.name,
-                opens: x.dates.startsWith('10') ? '2026-12-10' : '2026-12-11',
-                closes: x.dates.endsWith('14 Dec') ? '2026-12-14' : '2026-12-15',
-                status: 'Open',
-                issue: x.high,
-                expected: Math.round(x.high * (1 + x.estGmpPct / 100)),
-                prem: x.estGmpPct,
-              })),
-            },
-            caption: `Active NSE Mainboard IPO bid windows & indicative listing range (${snapDate}). Tap any row below for lot valuation & allotment odds.`,
-          },
-          ...(funnelBlk ? [funnelBlk] : []),
-          subBlk || {
-            type: 'viz' as const,
-            viz: 'subscribe',
-            height: 210,
-            data: {
-              xLabel: 'Open Mainboard subscription multiple (×)',
-              items: openIssues.map((x) => ({
-                label: x.name,
-                times: x.totalX,
-                sub: `QIB ${x.qibX.toFixed(2)}× · Retail ${x.retailX.toFixed(2)}× · ₹${x.bookCr} Cr`,
-                bold: x.totalX >= 1.5,
-              })),
-            },
-            caption: `Live subscription multiples across open Mainboard IPOs (${snapDate}).`,
-          },
-          {
-            type: 'table',
-            title: 'Open IPO Valuation, Lot Capital & Allotment Decision Matrix (Tap row to compute)',
-            headers: ['Issue (Band)', 'Book · Bid', '1-Lot Cost', 'Retail Odds', 'Decision Read'],
-            rows: openIssues.map((x) => {
-              const sc = scoreIssue(x);
-              return {
-                cells: [
-                  `${x.name} (₹${x.low}–${x.high})`,
-                  `₹${x.bookCr} Cr · ${x.totalX.toFixed(2)}×`,
-                  inr(sc.lotCost),
-                  `~${sc.retailOdds}%`,
-                  `${sc.qualityScore}/100 · ${sc.stance}`,
-                ],
-                tones: ['', x.totalX >= 1.5 ? 'up' : 'warn', '', sc.retailOdds >= 35 ? 'up' : 'warn', sc.tone],
-                action: `/ipo ${x.sym}`,
-                highlight: x.totalX >= 1.5,
-              };
-            }),
-          },
-          ...(gainsDiv ? [gainsDiv] : []),
-          ...(ipoStories.length
-            ? [{ type: 'rows' as const, title: 'Live IPO & DRHP Headlines', rows: ipoStories.map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'Live News', badgeTone: 'blue', action: n.link || '/news ipo' })) }]
-            : []),
-          {
-            type: 'note',
-            text: `Pipeline & subscription data sourced from verified NSE IPO books (${snapDate}); tap any issue row above for 1-lot valuation payoffs, or run /ipodemand, /ipogains, /iposize, /smeipo.`,
-          },
-        ],
-      },
-      summary: `Indian IPO Desk (${snapDate}): 4 open Mainboard books (₹${totalOfferCr.toLocaleString('en-IN')} Cr) led by Atomberg (2.00×) & Lalbaba (1.53×). NSE 180-day base rate: 75/136 above issue (Mainboard +13.9% vs SME −6.3%).`,
-      sources: ['NSE IPO Pipeline', 'NSE 180-Day Listings', ...(ipoStories.length ? ['Indian Business News'] : [])],
-      pills: ['/ipo atomberg', '/ipodemand', '/ipogains', '/gmp', '/iposize', '/smeipo'],
-    };
-  }
+  if (IPO_COMMANDS.has(id)) return { ...buildIpoCard(id, arg, ctx), _dataDate: ctx.feeds.ipo?.pricesAsOf };
 
   // /events [sym] & /results [sym]
   if (id === 'events' || id === 'results') {
     const sym = resolveStock(arg || 'BSE', ctx) || 'BSE';
     const s = getSeries(ctx.panel, sym);
-    const last = s?.close[s.close.length - 1] || 1450;
-    const rel = ctx.feeds.filings.filter((f) => f.title.toUpperCase().includes(sym) || f.summary.toUpperCase().includes(sym)).slice(0, 5);
-    const today = ctx.panel.asOf || '2026-12-11';
-    if (id === 'events') {
-      const evs = [
-        { date: '2026-06-12', kind: 'Dividend', title: `${sym} Final Dividend Ex-Date` },
-        { date: '2026-07-18', kind: 'AGM', title: `${sym} Annual General Meeting` },
-        { date: '2026-10-16', kind: 'Results', title: `${sym} Q2 Earnings Release` },
-        { date: '2026-11-04', kind: 'Dividend', title: `${sym} Interim Dividend` },
-        { date: '2027-01-16', kind: 'Results', title: `${sym} Q3 Results Window`, upcoming: true },
-      ];
+    const last = s?.close[s.close.length - 1];
+    const gap = notOnWebBlock(id, sym);
+    const ledger = id === 'events' ? await loadCorporateActions(ctx.panel.asOf) : null;
+    const actions = (ledger?.applied || []).filter((a) => a.symbol === sym).sort((a, b) => b.exDate.localeCompare(a.exDate));
+    const named = new RegExp(`(^|[^A-Z0-9])${sym.replace(/[&-]/g, '\\$&')}([^A-Z0-9]|$)`);
+    const rel = ctx.feeds.filings.filter((f) => named.test(f.title.toUpperCase()) || named.test(f.summary.toUpperCase())).slice(0, 10);
+    const found = actions.length + rel.length;
+    if (gap) {
       return {
         card: {
-          kicker: `${sym} · Corporate Events & Calendar`,
-          accent: 'violet',
-          headline: `${sym} ₹${num(last)} · Events Timeline`,
-          sub: `${rel.length} matching exchange filings on wire`,
+          kicker: `${sym} · Quarterly Results`,
+          accent: 'saffron',
+          headline: `${sym}: results figures are not available here`,
+          sub: 'Revenue and profit come from company filings, which the web version does not carry',
           blocks: [
-            { type: 'viz', viz: 'calendar', height: 245, data: { today, events: evs }, caption: 'Dividends, AGMs, board meetings & upcoming results timeline.' },
-            ...(rel.length ? [{ type: 'rows' as const, title: `Exchange Filings · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: `${f.source} · ${f.pubDate}`, badge: f.kind || 'Filing', badgeTone: 'violet', action: f.link || '/bse' })) }] : []),
+            gap,
+            ...(rel.length
+              ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: f.pubDate, badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
+              : []),
           ],
         },
-        summary: `${sym} corporate calendar & ${rel.length} exchange filings loaded.`,
-        sources: ['NSE Archives', 'BSE Notices'],
-        pills: [`/results ${sym}`, `/ta ${sym}`, `/dcf ${sym}`, `/news ${sym}`],
+        symbols: [sym],
+        summary: `Quarterly results for ${sym} are not available in the web version.`,
+        sources: ['NSE and BSE notices'],
+        pills: [`/quote ${sym}`, `/events ${sym}`, `/news ${sym}`],
       };
     }
     return {
       card: {
-        kicker: `${sym} · Quarterly Results Money Flow`,
-        accent: 'green',
-        headline: `${sym} · Revenue → Net Profit Breakdown`,
-        sub: `LTP ₹${num(last)} · Illustrative margin structure & quarterly revenue/PAT cadence`,
+        kicker: `${sym} · Corporate Events`,
+        accent: 'violet',
+        headline: `${sym}${last ? ` ₹${num(last)}` : ''} · ${found || 'No'} event${found === 1 ? '' : 's'} on record`,
+        sub: `Splits, bonuses and demergers since ${ctx.panel.dates[0]}, and NSE notices from the latest build. Dividends and AGM dates are not in this data.`,
         blocks: [
-          {
-            type: 'viz',
-            viz: 'sankey',
-            height: 255,
-            data: {
-              unit: '₹ Cr',
-              nodes: [
-                { id: 'sales', label: 'Sales', col: 0, color: 'blue' },
-                { id: 'other', label: 'Other Inc.', col: 0, color: 'violet' },
-                { id: 'income', label: 'Total Inc.', col: 1, color: 'blue' },
-                { id: 'opex', label: 'Operating Exp.', col: 2, color: 'saffron' },
-                { id: 'pbt', label: 'Pre-Tax', col: 2, color: 'green' },
-                { id: 'tax', label: 'Tax', col: 3, color: 'red' },
-                { id: 'pat', label: 'Net Profit', col: 3, color: 'green' },
-              ],
-              links: [
-                { from: 'sales', to: 'income', value: 4072 },
-                { from: 'other', to: 'income', value: 170 },
-                { from: 'income', to: 'opex', value: 3152 },
-                { from: 'income', to: 'pbt', value: 1090 },
-                { from: 'pbt', to: 'tax', value: 301 },
-                { from: 'pbt', to: 'pat', value: 789 },
-              ],
-            },
-            caption: 'Income statement Sankey flow (check official NSE/BSE XBRL filing for audited figures).',
-          },
+          ...(rel.length
+            ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: `${f.summary ? `${f.summary.slice(0, 110)} · ` : ''}${f.pubDate}`, badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
+            : []),
+          ...(actions.length
+            ? [
+                {
+                  type: 'table' as const,
+                  title: 'Splits, bonuses and demergers (prices before each date are adjusted)',
+                  headers: ['Ex-date', 'Action', 'Earlier prices multiplied by'],
+                  rows: actions.map((a) => ({ cells: [a.exDate, a.text, `×${a.ratio.toFixed(4)}`], tones: ['blue', '', ''] })),
+                },
+              ]
+            : []),
+          ...(found ? [] : [{ type: 'note' as const, text: `Nothing on record for ${sym}: no split, bonus or demerger in this window, and no notice in the latest build.` }]),
         ],
       },
-      summary: `Quarterly income-statement Sankey breakdown for ${sym}. Pair with /dcf ${sym} and /fscore ${sym}.`,
-      sources: ['NSE/BSE Filings'],
-      pills: [`/dcf ${sym}`, `/fscore ${sym}`, `/events ${sym}`, `/news ${sym}`],
+      symbols: [sym],
+      summary: `${sym}: ${actions.length} split, bonus or demerger record${actions.length === 1 ? '' : 's'} since ${ctx.panel.dates[0]} and ${rel.length} recent exchange notice${rel.length === 1 ? '' : 's'}.`,
+      sources: ['NSE corporate actions', 'NSE and BSE notices'],
+      pills: [`/quote ${sym}`, `/ta ${sym}`, `/news ${sym}`],
     };
   }
 
@@ -3876,6 +3620,13 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // ==================== 16. Universal Live Dynamic Engine + Verified Visual Renderer Preservation ====================
+  if (id === 'fiidii') return buildFiiDiiCard(ctx);
+  if (OPTION_COMMANDS.has(id)) {
+    const meta = ctx.catalog.commands.find((c) => c.id === id);
+    const options = await loadOptions(ctx.panel.asOf);
+    const [title, ...rest] = (meta?.help || `/${id}`).split(':');
+    return { ...buildOptionsCard(id, arg, title.trim(), rest.join(':').trim(), ctx, options), _dataDate: options?.asOf };
+  }
   const packCard = await loadPackCard(id, arg, ctx);
   const liveDynamic = buildLiveDynamicCard(id, arg, ctx, packCard);
   if (liveDynamic) return liveDynamic;
@@ -3909,100 +3660,4 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   return cardErr(`Unknown command "/${id}". Type / to search all ${ctx.catalog.counts.commands} commands or run /artifacts.`);
 }
 
-export interface RealIpoIssue {
-  sym: string;
-  name: string;
-  board: 'Mainboard' | 'SME';
-  dates: string;
-  low: number;
-  high: number;
-  lot: number;
-  bookCr: number;
-  totalX: number;
-  qibX: number;
-  niiX: number;
-  retailX: number;
-  estGmpPct: number;
-}
-
-export const OPEN_NSE_IPOS: RealIpoIssue[] = [
-  {
-    sym: 'ATOMBERG',
-    name: 'Atomberg Technologies',
-    board: 'Mainboard',
-    dates: '11–15 Dec',
-    low: 120,
-    high: 127,
-    lot: 118,
-    bookCr: 733,
-    totalX: 2.0,
-    qibX: 0.66,
-    niiX: 2.74,
-    retailX: 4.92,
-    estGmpPct: 14.2,
-  },
-  {
-    sym: 'LALBABA',
-    name: 'Lalbaba Engineering',
-    board: 'Mainboard',
-    dates: '10–14 Dec',
-    low: 400,
-    high: 422,
-    lot: 35,
-    bookCr: 714,
-    totalX: 1.53,
-    qibX: 0.92,
-    niiX: 1.85,
-    retailX: 2.15,
-    estGmpPct: 11.4,
-  },
-  {
-    sym: 'PRISMOYO',
-    name: 'Oravel Stays (OYO)',
-    board: 'Mainboard',
-    dates: '11–15 Dec',
-    low: 12,
-    high: 13,
-    lot: 1150,
-    bookCr: 1997,
-    totalX: 0.4,
-    qibX: 0.18,
-    niiX: 0.42,
-    retailX: 0.85,
-    estGmpPct: 3.1,
-  },
-  {
-    sym: 'FIBE',
-    name: 'Social Worth Technologies (Fibe)',
-    board: 'Mainboard',
-    dates: '10–14 Dec',
-    low: 170,
-    high: 179,
-    lot: 83,
-    bookCr: 1012,
-    totalX: 0.38,
-    qibX: 0.12,
-    niiX: 0.35,
-    retailX: 0.78,
-    estGmpPct: 2.8,
-  },
-];
-
-export function buildIpoFreeformContext(query: string): string {
-  const q = query.toLowerCase();
-  const matched = OPEN_NSE_IPOS.filter(
-    (it) => q.includes(it.sym.toLowerCase()) || q.includes(it.name.toLowerCase().split(' ')[0]),
-  );
-  const picks = matched.length ? matched : OPEN_NSE_IPOS.slice(0, 3);
-  const lines = [
-    'NSE IPO Historical 180-Day Reality: Mainboard median listing gain +13.9% (59/94 above issue) vs SME median -6.3% (16/42 above issue).',
-  ];
-  for (const it of picks) {
-    const lotCost = it.lot * it.high;
-    const oddsPct = Math.min(100, Math.round((1 / Math.max(1, it.retailX)) * 1000) / 10);
-    lines.push(
-      `${it.name} (${it.sym}, ${it.board}, ${it.dates}): price band ₹${it.low}–₹${it.high}, lot ${it.lot} shares, 1-lot cost ₹${lotCost.toLocaleString('en-IN')}, issue size ₹${it.bookCr} Cr, Total ${it.totalX.toFixed(2)}×, QIB ${it.qibX.toFixed(2)}×, NII ${it.niiX.toFixed(2)}×, Retail ${it.retailX.toFixed(2)}×, Retail allotment odds ~${oddsPct}% (1 in ${Math.max(1, it.retailX).toFixed(2)}), indicative GMP +${it.estGmpPct.toFixed(1)}%.`,
-    );
-  }
-  return lines.join('\n');
-}
+export { ipoFacts } from './ipoDesk';
