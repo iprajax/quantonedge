@@ -108,6 +108,7 @@ import {
   type RunContext,
 } from './term/engineLoader';
 import { ALGO_COUNT } from './core/algoCount';
+import type { LandingCore } from './core/landingData';
 import {
   ACE_SECTION_LABELS,
   buildAcePlaybookPrompt,
@@ -227,6 +228,7 @@ export const App: React.FC = () => {
   const [universe, setUniverse] = useState<UniverseIndex | null>(null);
   const [packIndex, setPackIndex] = useState<Record<string, string[]>>({});
   const [bootError, setBootError] = useState<string | null>(null);
+  const [landingCore, setLandingCore] = useState<LandingCore | null>(null);
 
   // Persisted browser-local user state
   const [profile, setProfile] = useState<PersonalizationProfile>(() => LocalStore.getProfile());
@@ -535,6 +537,7 @@ export const App: React.FC = () => {
         ]);
       })
       .then(([cat, pan, fds, idx, univRaw]) => {
+        setBootError(null);
         setCatalog(cat);
         setPanel(pan);
         panelRef.current = pan;
@@ -577,6 +580,7 @@ export const App: React.FC = () => {
         void ensureFullDatasets();
         return;
       }
+      setLandingCore(core);
       setPanel((prev) => prev || core);
       track('app_boot_ready', {
         ms: Math.round(performance.now() - bootStart),
@@ -1179,7 +1183,7 @@ export const App: React.FC = () => {
             command: text,
             steps: ['Read or changed the auto web search setting saved in this browser. Nothing was sent anywhere.'],
             sources: ['On-device setting'],
-            privacyNote: '100% browser-local · 0 bytes uploaded',
+            privacyNote: 'Worked out in your browser',
             ms: Math.max(1, Math.round(performance.now() - started)),
           },
           ms: Math.max(1, Math.round(performance.now() - started)),
@@ -1638,7 +1642,7 @@ export const App: React.FC = () => {
               ...done.map((d) => `${d.error ? '•' : '✓'} ${d.step.title}`),
             ],
             sources: wrap.sources || ['3Y NSE & BSE Dataset'],
-            privacyNote: '100% browser-local execution · 0 bytes uploaded',
+            privacyNote: 'Worked out in your browser',
             groundingNote: 'Verified resumed multi-step synthesis',
             ms: contElapsed,
           };
@@ -1745,7 +1749,7 @@ export const App: React.FC = () => {
                 'Every 👍 Like / 👎 Dislike or chat rewire command updates this Playbook incrementally with Jaccard deduplication — zero context collapse.',
               ],
               sources: ['Browser-Local ACE Playbook'],
-              privacyNote: '100% browser-local · 0 bytes uploaded',
+              privacyNote: 'Worked out in your browser',
               groundingNote: 'Structured incremental delta memory (ACE Paper)',
               ms: Math.max(1, Math.round(performance.now() - started)),
             };
@@ -1890,7 +1894,7 @@ export const App: React.FC = () => {
                 `NSE & BSE data synced through ${mDate}.`,
               ],
               sources: ['Local Runtime State Machine', `NSE & BSE Panel (${mDate})`],
-              privacyNote: '100% browser-local · 0 bytes uploaded',
+              privacyNote: 'Worked out in your browser',
               groundingNote: 'Exact live browser state',
               ms: Math.max(1, Math.round(performance.now() - started)),
             };
@@ -2216,7 +2220,7 @@ export const App: React.FC = () => {
               `Asking ${modelSpec.shortName} to pick non-static anomaly detectors from 24 shortlisted candidates (${ALGO_COUNT} total)…`,
             ],
             sources: [`${modelSpec.name} (${runningDevice})`, `652-Algo Anomaly Engine (${llmDate})`],
-            privacyNote: '100% browser-local AI tool-choice & execution · 0 bytes uploaded',
+            privacyNote: 'Chosen and worked out in your browser',
             groundingNote: 'Selecting algorithms via on-edge LLM…',
           };
 
@@ -2415,7 +2419,7 @@ export const App: React.FC = () => {
               ...rewireTrace.map((t) => `${t.ok ? '✓' : '•'} Executed ${t.label} (${t.ms} ms)`),
             ],
             sources: ['ACE Playbook', `NSE & BSE Panel (${rwDate})`],
-            privacyNote: '100% browser-local · 0 bytes uploaded',
+            privacyNote: 'Worked out in your browser',
             groundingNote: 'Tool chain executed & saved to ACE Playbook',
             ms: rwMs,
           };
@@ -2589,7 +2593,7 @@ export const App: React.FC = () => {
             pillsReason: planEntities.length
               ? `Generated from ${planEntities.map((e) => e.shortName).join(', ')} + comparison siblings.`
               : 'Generated from multi-step plan context.',
-            privacyNote: '100% browser-local execution · 0 bytes uploaded',
+            privacyNote: 'Worked out in your browser',
             groundingNote: 'Verified multi-step quantitative synthesis',
             ms: planMs,
           };
@@ -2902,7 +2906,7 @@ export const App: React.FC = () => {
           pillsReason: topMatches.length
             ? `Matched live tools for "${text}" + quick local AI setup.`
             : 'Core learning, anomaly & NSE/BSE workflows that work without downloading an AI model.',
-          privacyNote: '100% browser-local · 0 bytes sent',
+          privacyNote: 'Worked out in your browser',
           groundingNote: 'Instant Desk Mode · No LLM needed for tools below',
           ms: guideMs,
         };
@@ -3433,6 +3437,7 @@ export const App: React.FC = () => {
       {whatIfOpen && (
         <WhatIfCalculator
           panel={panel}
+          loadError={bootError}
           theme={effectiveTheme}
           onRunInTerminal={(cmd) => handleLaunchTerminal(cmd)}
           onClose={() => setWhatIfOpen(false)}
@@ -3803,11 +3808,11 @@ export const App: React.FC = () => {
       <>
         <LandingPage
           catalog={catalog}
+          core={landingCore}
           panel={panel}
-          feeds={feeds}
+          loadError={bootError}
           runCtx={sharedRunCtx}
           theme={effectiveTheme}
-          gpuProbe={gpuProbe}
           llmStatus={llmStatus}
           initialSection={landingSection}
           onRequestFullData={ensureFullDatasets}
@@ -4659,7 +4664,7 @@ export const App: React.FC = () => {
                     <Briefcase size={14} className="tone-blue" /> IPO Valuation &amp; Demand Desk
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setAlgoLabTab('live'); }}>
-                    <Radar size={14} className="tone-up" /> {ALGO_COUNT} Live Anomaly Detectors
+                    <Radar size={14} className="tone-up" /> {ALGO_COUNT} Anomaly Detectors
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setSettingsTab('ace'); }}>
                     <Brain size={14} className="tone-violet" /> ACE Playbook &amp; Tool Rewiring

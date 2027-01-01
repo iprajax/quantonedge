@@ -1,0 +1,274 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { CatalogData, LiveFeedsData, MarketPanelData } from '../types';
+import { MODEL_PRESET_LIST } from '../ai/litertEngine';
+import { FIRST_VISUALS, HERO_FAMILIES, visualsForTab } from '../components/HexVizHero';
+import { LandingPage } from '../components/LandingPage';
+import { WhatIfCalculator } from '../components/WhatIfCalculator';
+import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
+import { ALGO_COUNT } from './algoCount';
+import { ALGO_FAMILIES } from './algoLibrary';
+import { selectAlgosForQuery } from './algoRouter';
+import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, croreText, dayText, monthsBefore, type LandingCore } from './landingData';
+import { DEFAULT_PROFILE } from './personalization';
+import { STOCK_COUNT_FLOOR } from './stockCount';
+import { StockOntology } from './stockOntology';
+import { formatSignedInr, inHandAfterTax, sanitizeWebQuery } from './whatIfMath';
+
+const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+const data = <T,>(name: string) => JSON.parse(read(`public/data/${name}`)) as T;
+const catalog = data<CatalogData>('catalog.json');
+const panel = data<MarketPanelData>('market_panel.json');
+const feeds = data<LiveFeedsData>('live_feeds.json');
+const core = data<LandingCore>('landing_core.json');
+
+const ontology = new StockOntology();
+ontology.seed(catalog.ontology, panel.names, []);
+const ctx: RunContext = {
+  catalog,
+  panel,
+  feeds,
+  packIndex: data('pack_index.json'),
+  ontology,
+  watchlist: [],
+  alerts: [],
+  profile: DEFAULT_PROFILE,
+};
+
+// The option and archive files are fetched when a command needs them; here they come from the same folder on disk.
+beforeAll(() => {
+  vi.stubGlobal('fetch', async (url: string) => {
+    const file = path.resolve(process.cwd(), 'public', String(url).replace(/^\.\//, '').split('?')[0]);
+    return fs.existsSync(file) ? new Response(fs.readFileSync(file)) : new Response('', { status: 404 });
+  });
+});
+afterAll(() => vi.unstubAllGlobals());
+
+const noop = () => {};
+const landing = (props: object) =>
+  renderToStaticMarkup(
+    createElement(LandingPage, {
+      catalog: null,
+      core: null,
+      panel: null,
+      loadError: null,
+      runCtx: null,
+      theme: 'dark',
+      llmStatus: { state: 'idle' } as never,
+      onToggleTheme: noop,
+      onLaunchTerminal: noop,
+      onOpenPalette: noop,
+      onOpenSettings: noop,
+      onOpenSetup: noop,
+      onOpenStrategies: noop,
+      onTickerClick: noop,
+      ...props,
+    }),
+  );
+const textOf = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+const withCore = { core, panel: core as unknown as MarketPanelData };
+
+describe('landing data file', () => {
+  it('carries the figures of the source files with their dates', () => {
+    const { breadth, flows, fiiFutures, foBan, ipo } = core.facts!;
+    const universe = data<{ asOf: string; fields: string[]; rows: unknown[][] }>('universe_latest.json');
+    const [ex, chg] = ['ex', 'chg'].map((f) => universe.fields.indexOf(f));
+    const nse = universe.rows.filter((r) => String(r[ex]).startsWith('NSE'));
+    expect(breadth).toEqual({
+      date: universe.asOf,
+      up: nse.filter((r) => Number(r[chg]) > 0).length,
+      down: nse.filter((r) => Number(r[chg]) < 0).length,
+      flat: nse.filter((r) => !Number(r[chg])).length,
+    });
+    const row = (re: RegExp) => (feeds.fiidii as unknown as { category: string; date: string; netValue: string }[]).find((x) => re.test(x.category))!;
+    expect([flows!.fii, flows!.dii]).toEqual([Number(row(/FII/).netValue), Number(row(/DII/).netValue)]);
+    expect(new Date(`${flows!.date}T00:00:00Z`).getTime()).toBe(new Date(`${row(/FII/).date} UTC`).getTime());
+    expect(fiiFutures!.date).toBe(feeds.participantDate);
+    expect(foBan!.symbols).toEqual(feeds.foBan!.symbols);
+    expect(ipo!.stats).toEqual(feeds.ipo!.stats);
+    const listed = new Set(feeds.ipo!.listed.map((x) => x.symbol));
+    expect(ipo!.books.map((b) => b.symbol)).toEqual(feeds.ipo!.books.map((b) => b.symbol).filter((s) => !listed.has(s)));
+  });
+
+  it('counts charts and commands by the rule the app uses', () => {
+    const rule = Object.values(import.meta.glob<{ toWebCatalog: (c: CatalogData) => CatalogData }>('./webCatalog.ts', { eager: true }))[0];
+    const web = rule ? rule.toWebCatalog(catalog) : catalog;
+    expect(core.counts).toMatchObject({ visuals: web.visuals.length, commands: web.commands.length });
+  });
+});
+
+describe('landing page claims', () => {
+  it('states what the market scan really runs', async () => {
+    expect(selectAlgosForQuery('', panel, feeds).algos).toHaveLength(MARKET_SCAN_DETECTORS);
+    expect(ALGO_FAMILIES).toHaveLength(ALGO_FAMILY_COUNT);
+    const { card } = await runTerminalCommand('/anomalies', ctx);
+    expect(card.summary).toContain(`ran ${MARKET_SCAN_DETECTORS} detectors over ${core.counts!.scanStocks} NSE stocks`);
+    expect(JSON.stringify(card)).toContain(`${ALGO_FAMILY_COUNT} quant families`);
+
+    const page = textOf(landing(withCore));
+    expect(page).toContain(`runs ${MARKET_SCAN_DETECTORS} of them over ${core.counts!.scanStocks} NSE stocks on closing prices of ${dayText(core.asOf)}`);
+    expect(page).not.toMatch(/live anomaly|652 scan|zero backend|0 cloud|0 bytes|by physics|Qwen/i);
+  });
+
+  it('shows the last close and the IPO results with their date', () => {
+    const page = textOf(landing(withCore));
+    const nifty = panel.indices['Nifty 50'];
+    expect(page).toContain(`At the close of ${dayText(panel.asOf, true)}`);
+    expect(page).toContain(nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 2 }));
+    expect(page).toContain(croreText(core.facts!.flows!.fii));
+    const main = feeds.ipo!.stats.Mainboard!;
+    expect(page).toContain(`${main.aboveIssue} of ${main.count}`);
+    expect(page).toContain(`More desks (${page.match(/Workstation (\d+) Desks/)![1]})`);
+  });
+
+  it('says plainly that Google Analytics and Google ads are used', () => {
+    for (const text of [textOf(landing({})), read('index.html')]) {
+      expect(text).toContain('Google Analytics');
+      expect(text).toMatch(/Google (AdSense|ads)/);
+    }
+  });
+
+  it('keeps the rounded numbers in the share tags at or below the real ones', () => {
+    for (const text of [read('index.html'), read('public/manifest.webmanifest')]) {
+      expect(text).toContain(`${STOCK_COUNT_FLOOR.toLocaleString('en-IN')}+ NSE and BSE stocks`);
+      expect(text).toContain(`${ALGO_COUNT} anomaly detectors on closing prices`);
+      expect(text).not.toMatch(/652 live|zero (cloud|server|backend)|0 bytes|1,012|429 /i);
+    }
+    expect(textOf(landing({}))).toContain(`${MODEL_PRESET_LIST.length} AI Models`);
+  });
+
+  it('does not wait for a font server and gives the browser bar one colour', () => {
+    const html = read('index.html');
+    expect(html).not.toMatch(/fonts\.(googleapis|gstatic)/);
+    expect(html.match(/name="theme-color"/g)).toHaveLength(1);
+    const css = read('src/styles/theme.css');
+    for (const [, file] of css.matchAll(/url\('\.\.\/(assets\/fonts\/[^']+)'\)/g)) expect(fs.existsSync(path.resolve(process.cwd(), 'src', file))).toBe(true);
+    expect(css.match(/@font-face/g)!.length).toBe(css.match(/font-display: swap/g)!.length);
+  });
+});
+
+describe('prices that are not there', () => {
+  const figures = /₹\s?\d|\d{2},\d{3}|[+−]\d+(\.\d+)?%/;
+
+  it('shows no price before the data arrives, and says so when it fails', () => {
+    const desk = (html: string) => textOf(html.slice(html.indexOf('kp-workstation-sec'), html.indexOf('kp-desks-sec')));
+    expect(desk(landing({}))).toContain('Loading prices…');
+    expect(desk(landing({}))).not.toMatch(figures);
+    const failed = landing({ loadError: 'offline' });
+    expect(desk(failed)).toContain('Prices could not load. Try again');
+    expect(desk(failed)).not.toMatch(figures);
+    expect(textOf(failed)).toContain('The chart library could not load. Try again');
+    expect(textOf(landing({}))).toContain('Loading the chart library…');
+    expect(textOf(landing({}))).not.toContain('No charts matched');
+  });
+
+  it('leaves the What-If panel empty until a real price is there', () => {
+    const open = (p: MarketPanelData | null) => renderToStaticMarkup(createElement(WhatIfCalculator, { panel: p, theme: 'dark', onRunInTerminal: noop }));
+    expect(textOf(open(null))).toContain('Loading price…');
+    expect(textOf(open(null))).not.toMatch(/₹\s?\d|Send to Terminal/);
+    const year = closesOver(panel.dates, panel.stocks.BSE.close, '1Y')!.points;
+    const html = open(panel);
+    expect(html).toContain(`value="${year[year.length - 1].c}"`);
+    expect(html).toContain(`value="${year[0].c}"`);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="Price move in percent"');
+  });
+});
+
+describe('period returns', () => {
+  it('counts back by calendar date', () => {
+    expect(monthsBefore('2027-01-01', 1)).toBe('2026-12-01');
+    expect(monthsBefore('2027-03-31', 1)).toBe('2027-02-28');
+    expect(monthsBefore('2028-02-29', 12)).toBe('2027-02-28');
+    const dates = ['2026-09-30', '2026-10-01', '2026-10-05', '2026-12-01', '2027-01-01'];
+    expect(closesOver(dates, [100, 200, 400, 250, 300], '3M')).toMatchObject({ returnPct: 50, points: [{ t: '2026-10-01', c: 200 }, {}, {}, {}] });
+    expect(closesOver(dates, [100, null, 400, 250, 300], '3M')!.points[0]).toEqual({ t: '2026-09-30', c: 100 });
+    expect(closesOver(dates, [null, null, null, null, 300], '3M')).toBeNull();
+  });
+
+  it('gives the same figure from the small file and the full one', () => {
+    for (const sym of Object.keys(core.stocks)) {
+      for (const tf of ['1M', '3M', '6M', '1Y'] as const) {
+        const small = closesOver(core.dates, core.stocks[sym].close, tf)!;
+        const full = closesOver(panel.dates, panel.stocks[sym].close, tf)!;
+        expect(small.points[0].t, `${sym} ${tf}`).toBe(full.points[0].t);
+        expect(small.returnPct).toBeCloseTo(full.returnPct, 1);
+      }
+    }
+  });
+});
+
+describe('hero charts before the catalogue arrives', () => {
+  it('are real catalogue entries drawn by their own command', async () => {
+    for (const seed of FIRST_VISUALS) {
+      const real = catalog.visuals.find((v) => v.id === seed.id);
+      expect(real, seed.id).toMatchObject({ family: seed.family, renderer: seed.renderer });
+      const { card } = await runTerminalCommand(seed.command, ctx);
+      expect((card.card?.blocks || []).map((b) => (b.type === 'viz' ? b.viz : b.type)), seed.command).toContain(seed.renderer);
+    }
+  });
+
+  it('follow the chosen topic, with nothing from another one', () => {
+    for (const { id } of HERO_FAMILIES.filter((f) => f.id !== 'ALL')) {
+      for (const list of [visualsForTab(FIRST_VISUALS, id), visualsForTab(catalog.visuals, id)]) {
+        expect(list.length, id).toBeGreaterThan(0);
+        expect(list.every((v) => v.family === id)).toBe(true);
+      }
+    }
+  });
+});
+
+describe('What-If sends the question that is on screen', () => {
+  it('keeps the share count, average price, current value and sale value', async () => {
+    const run = async (cmd: string) => (await runTerminalCommand(cmd, ctx)).card.card!;
+    const close = panel.stocks.BSE.close.filter((c) => c).at(-1)!;
+    expect((await run('/move 25 BSE 150 2628')).sub).toContain('150 shares');
+    expect((await run('/move 25 BSE 150 2628')).sub).toContain('₹2,628 average price');
+    expect(JSON.stringify((await run('/move -25 BSE 10 6000')).blocks)).toContain(`"cost":60000`);
+    expect((await run('/move 10 SBIN')).sub).toContain('100 shares');
+    expect((await run(`/fd 2 100000 ${Math.round(close)}`)).sub).toContain('Behind FD');
+    const tax = inHandAfterTax(200000, 900000, 'STCG');
+    expect(JSON.stringify((await run('/tax 200000 900000 stcg')).blocks)).toContain(`"in_hand":${Math.round(tax.inHand)}`);
+    expect((await run('/goal 5000000 417000')).sub).toContain('₹4.17 L');
+  });
+
+  it('writes a loss as a loss', () => {
+    expect(formatSignedInr(-274500, true)).toBe('−₹2.75 L');
+    const loss = inHandAfterTax(-5000, 50000, 'LTCG');
+    expect(loss.tax).toBe(0);
+    expect(loss.inHand).toBeLessThan(-5000);
+  });
+});
+
+describe('words a web search sends', () => {
+  it('leaves out amounts, phone, PAN and mail', () => {
+    for (const [typed, sent] of [
+      ['worth 50,000 rupees in SBIN', 'worth in SBIN'],
+      ['4500 INR in TCS', 'in TCS'],
+      ['I have 2500 rupees', 'I have'],
+      ['lost ₹1.5L on SBIN', 'lost on SBIN'],
+      ['₹45 thousand loss', 'loss'],
+      ['call +91 98765 43210', 'call'],
+      ['call 098765-43210 now', 'call now'],
+      ['i lost 80k in paytm', 'i lost in paytm'],
+      ['i put 2.5 cr in reliance latest news', 'i put in reliance latest news'],
+      ['5L in yes bank', 'in yes bank'],
+      ['1,50,000 in sbi', 'in sbi'],
+      ['paid Rs. 3,62,500/- for BSE', 'paid for BSE'],
+      ['50 thousand rs in gold', 'in gold'],
+      ['PAN abcde1234f refund', 'PAN refund'],
+      ['mail a.b@example.com about TCS', 'mail about TCS'],
+    ]) {
+      expect(sanitizeWebQuery(typed), typed).toBe(sent);
+    }
+  });
+
+  it('keeps ordinary numbers', () => {
+    for (const q of ['nifty 50 top 10 stocks 2026', 'SBIN results Q3 2026', '2000 rupee note news', 'TCS 3M return', 'IPO on 4 Jan 2027']) {
+      expect(sanitizeWebQuery(q)).toBe(q);
+    }
+  });
+});

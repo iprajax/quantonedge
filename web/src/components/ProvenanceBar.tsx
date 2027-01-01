@@ -101,7 +101,7 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
     steps: Array.isArray(raw?.steps) ? raw.steps : [],
     sources: Array.isArray(raw?.sources) ? raw.sources : [],
     pillsReason: raw?.pillsReason,
-    privacyNote: raw?.privacyNote || '100% browser-local · 0 bytes uploaded',
+    privacyNote: raw?.privacyNote || 'Worked out in your browser',
     groundingNote: raw?.groundingNote,
     ms: raw?.ms,
   };

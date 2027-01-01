@@ -44,7 +44,7 @@ import {
 } from '../core/whatIfMath';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from '../core/playbook';
 import { loadKnowledgeBank, searchKnowledgeScreens } from '../core/knowledgeBank';
-import { ALGO_BY_ID, ALGO_FAMILY_MAP, ALGO_LIBRARY } from '../core/algoLibrary';
+import { ALGO_BY_ID, ALGO_FAMILIES, ALGO_FAMILY_MAP, ALGO_LIBRARY } from '../core/algoLibrary';
 import {
   getAlgoCatalogSummary,
   runMarketAnomalyScan,
@@ -585,7 +585,7 @@ export function buildMarketAnomalyCard(
     {
       type: 'kpis',
       items: [
-        { label: 'Library Pool', value: `${ALGO_LIBRARY.length} Algos`, sub: '12 quant families' },
+        { label: 'Library Pool', value: `${ALGO_LIBRARY.length} Algos`, sub: `${ALGO_FAMILIES.length} quant families` },
         { label: 'Algos Executed', value: `${report.algosRun.length}`, sub: modeLabel },
         { label: 'Stocks Scanned', value: `${report.scannedStocks}`, sub: `as of ${report.asOf}` },
         { label: 'Anomalies Fired', value: `${report.totalHits}`, sub: `${report.uniqueStocksHit} unique tickers` },
@@ -723,7 +723,7 @@ export function buildMarketAnomalyCard(
     summary: `${ALGO_LIBRARY.length}-Algo Anomaly Scan (${report.asOf}, ${modeLabel}): ran ${report.algosRun.length} detectors over ${report.scannedStocks} NSE stocks -> ${report.totalHits} triggers across ${report.uniqueStocksHit} stocks. Led by ${topHits.slice(0, 4).map((s) => `${s.sym} (${s.compositeScore}/100, ${s.topMetric})`).join(', ') || 'none'}.`,
     sources: [
       `${ALGO_LIBRARY.length}-Algo Anomaly Engine (${report.asOf})`,
-      '3Y NSE & BSE Panel (743d)',
+      '3Y NSE & BSE Panel',
       'Today NSE Delivery & Deals Tape',
       ...(opts?.llmModelName ? [`${opts.llmModelName} (Algo Selector)`] : []),
     ],
@@ -906,7 +906,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     sources,
     privacyNote: isLiveWeb
       ? 'Zero-leak public API call (NoHoldingInRequests enforced)'
-      : '100% browser-local compute · 0 bytes uploaded',
+      : 'Worked out in your browser',
     groundingNote: 'Exact verified figures (0 hallucinations)',
     ms,
   };
@@ -959,7 +959,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               badge: `${cat.total} live`,
               tone: 'violet',
               summary:
-                'Every algorithm executes directly in your browser over 743 NSE sessions + today’s NSE delivery & deals feeds. Ask any anomaly question in plain English and your active on-edge LLM (Qwen3.5 / Gemma 4) dynamically picks which detectors to run.',
+                `Every algorithm executes directly in your browser over ${ctx.panel.dates.length} NSE sessions + today’s NSE delivery & deals feeds. Ask any anomaly question in plain English and your active on-edge LLM (Qwen3.5 / Gemma 4) dynamically picks which detectors to run.`,
               items: [
                 { label: 'Non-Static Core', detail: `${cat.nonStaticCount} statistical, changepoint, fractal & microstructure algos`, tone: 'up' },
                 { label: 'Single-Stock Mode', detail: `Run ALL ${ALGO_LIBRARY.length} algos on any NSE stock in <25 ms`, tone: 'blue' },
@@ -967,7 +967,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
             {
               type: 'table',
-              title: '12 Quantitative Anomaly Families (Tap any family to scan NSE live)',
+              title: `${ALGO_FAMILIES.length} Quantitative Anomaly Families (Tap any family to scan NSE)`,
               headers: ['Family', 'Nature', 'Algos', 'What It Detects'],
               rows: cat.byFamily.map((f) => ({
                 cells: [f.title, f.nature, `${f.count}`, f.summary],
@@ -977,7 +977,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
           ],
         },
-        summary: `QuantOnEdge hosts ${cat.total} executable anomaly algorithms (${cat.nonStaticCount} non-static) across 12 families.`,
+        summary: `QuantOnEdge hosts ${cat.total} executable anomaly algorithms (${cat.nonStaticCount} non-static) across ${ALGO_FAMILIES.length} families.`,
         sources: [`${ALGO_LIBRARY.length}-Algo Anomaly Engine (${ctx.panel.asOf})`],
         pills: ['/anomalies', '/anomalies BSE', '/anomalies stealth accumulation', '/anomalies cusum', '/anomalies hurst', '/anomalies capm residual'],
       };
@@ -1068,7 +1068,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               blocks,
             },
             summary: `${prof.sym} (${prof.asOf}): ${prof.verdict}${topHit ? ` Top hit: ${topHit.algoName} — ${topHit.reason}` : ''}`,
-            sources: [`${ALGO_LIBRARY.length}-Algo Anomaly Engine (${prof.asOf})`, '3Y NSE History (743d)', 'Today NSE Delivery Tape'],
+            sources: [`${ALGO_LIBRARY.length}-Algo Anomaly Engine (${prof.asOf})`, `3Y NSE History (${ctx.panel.dates.length}d)`, 'Today NSE Delivery Tape'],
             symbols: [prof.sym],
             pills: [
               `/ta ${prof.sym}`,
@@ -3168,8 +3168,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const sym = rawSym ? resolveStock(rawSym, ctx) : 'BSE';
     const ltp = sym && (getSeries(ctx.panel, sym)?.close.slice(-1)[0] || ctx.universe?.bySymbol.get(sym)?.close);
     if (!sym || !ltp) return cardErr(`No NSE or BSE price found for "${rawSym || 'BSE'}".`, 'Use its NSE code, for example /move 10 SBIN.');
-    const qty = 100;
-    const avg = ltp * 0.88;
+    // The What-If panel adds its own share count and average price: /move 25 BSE 150 2628
+    const own = /^[+-]?\d+(?:\.\d+)?%?\s.*[a-z]\S*\s+(\d+)\s+(\d+(?:\.\d+)?)$/i.exec(arg.trim());
+    const qty = own ? Number(own[1]) : 100;
+    const avg = own ? Number(own[2]) : ltp * 0.88;
     const proj = projectMove({ qty, avgPrice: avg, ltp, movePct });
     const desi = describeDesiUnits(proj.profit);
     const quip = quipFor(proj.profit, proj.profitPct, 'MASALA');
@@ -3178,7 +3180,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         kicker: `QuantOnEdge Scenario · If ${sym} Moves ${pct(movePct)}`,
         accent: proj.profit >= 0 ? 'green' : 'red',
         headline: `${formatInrCompact(proj.value)} (${proj.profit >= 0 ? '+' : ''}${formatInrCompact(proj.profit)})`,
-        sub: `${qty} shares @ ₹${num(proj.price)} target (vs ₹${num(ltp)} LTP · ₹${num(avg)} sample entry)`,
+        sub: `${qty} shares @ ₹${num(proj.price)} target (vs ₹${num(ltp)} LTP · ₹${num(avg)} ${own ? 'average price' : 'sample entry'})`,
         tone: toneOf(proj.profit),
         blocks: [
           {
@@ -3202,7 +3204,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const ns = nums(arg);
     const yrs = Math.max(0.5, Math.min(30, ns[0] || 3));
     const invested = ns[1] || 300000;
-    const current = invested * 1.28;
+    const current = ns[2] || invested * 1.28;
     const rows = benchmarkRows(invested, yrs);
     const fdVal = rows.find((r) => r.name === 'Bank FD')!.value;
     const beat = current >= fdVal;

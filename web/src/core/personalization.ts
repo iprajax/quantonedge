@@ -67,7 +67,7 @@ export function greetingForProfile(p: PersonalizationProfile): { title: string; 
 export function personalizedStarters(profile: PersonalizationProfile): { label: string; prompt: string; badge: string }[] {
   const list: { label: string; prompt: string; badge: string }[] = [
     { label: 'Compare Reliance vs HDFC Bank', prompt: 'Compare Reliance vs HDFC Bank for a long-term investor', badge: 'Decision Matrix' },
-    { label: '652-Algo Live Anomaly Scan', prompt: '/anomalies', badge: '652 Algos' },
+    { label: 'Scan the market for anomalies', prompt: '/anomalies', badge: 'Anomalies' },
   ];
 
   if (profile.persona === 'PLANNER' || profile.riskStyle === 'conservative') {
