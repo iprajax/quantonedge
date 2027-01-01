@@ -23,9 +23,9 @@ export interface OptionsData {
 }
 
 /** End-of-day option chains, downloaded only when an options command asks for them. Null if they cannot be loaded. */
-export async function loadOptions(panelAsOf: string): Promise<OptionsData | null> {
+export async function loadOptions(buildTag: string): Promise<OptionsData | null> {
   try {
-    const d = await fetchCachedJson<OptionsData>('./data/options.json', panelAsOf);
+    const d = await fetchCachedJson<OptionsData>('./data/options.json', buildTag);
     return d?.chains ? d : null;
   } catch {
     return null;

@@ -5,7 +5,8 @@
  *   - Text files are stored Brotli-compressed at the highest level (about 17% smaller than gzip). The bucket serves
  *     what it stores: it never compresses by itself. Use --compression gzip if the bucket is read directly by clients
  *     that may not accept Brotli (the bucket can undo gzip for them, not Brotli); behind a CDN, Brotli is fine.
- *   - Every file gets a Cache-Control: hashed file names for a year, pages always rechecked, other text (data) four
+ *   - Every file gets a Cache-Control: hashed file names for a year, pages and the small files that say which date's data
+ *     is current always rechecked (Cloud Storage itself holds on to public files otherwise), other text (data) four
  *     hours in the browser and a day at the CDN, images a week.
  *
  * Prints the plan and stops unless --go is given.
@@ -47,7 +48,9 @@ const POLICY = {
   data: 'public,max-age=14400,s-maxage=86400,stale-while-revalidate=86400',
   image: 'public,max-age=604800',
 };
+const ALWAYS_RECHECK = new Set(['landing_core.json', 'data_version.json']);
 const kindOf = (rel) => {
+  if (ALWAYS_RECHECK.has(path.basename(rel))) return 'page';
   const ext = rel.split('.').pop().toLowerCase();
   const top = !rel.includes('/');
   if (top && ['html', 'webmanifest', 'txt', 'xml'].includes(ext)) return 'page';

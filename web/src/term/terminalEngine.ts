@@ -436,10 +436,15 @@ interface CorporateAction {
   text: string;
 }
 
+/** Names the data build on screen, so files from a second build on the same day replace those of the first. */
+function buildTag(ctx: RunContext): string {
+  return ctx.feeds.builtAt || ctx.feeds.generatedAt || ctx.panel.asOf;
+}
+
 /** The splits, bonuses and demergers the price history was adjusted for. Null if the list cannot be loaded. */
-async function loadCorporateActions(panelAsOf: string): Promise<{ applied: CorporateAction[] } | null> {
+async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAction[] } | null> {
   try {
-    return await fetchCachedJson<{ applied: CorporateAction[] }>('./data/corporate_actions.json', panelAsOf);
+    return await fetchCachedJson<{ applied: CorporateAction[] }>('./data/corporate_actions.json', tag);
   } catch {
     return null;
   }
@@ -3342,7 +3347,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const s = getSeries(ctx.panel, sym);
     const last = s?.close[s.close.length - 1];
     const gap = notOnWebBlock(id, sym);
-    const ledger = id === 'events' ? await loadCorporateActions(ctx.panel.asOf) : null;
+    const ledger = id === 'events' ? await loadCorporateActions(buildTag(ctx)) : null;
     const actions = (ledger?.applied || []).filter((a) => a.symbol === sym).sort((a, b) => b.exDate.localeCompare(a.exDate));
     const named = new RegExp(`(^|[^A-Z0-9])${sym.replace(/[&-]/g, '\\$&')}([^A-Z0-9]|$)`);
     const rel = ctx.feeds.filings.filter((f) => named.test(f.title.toUpperCase()) || named.test(f.summary.toUpperCase())).slice(0, 10);
@@ -3623,7 +3628,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'fiidii') return buildFiiDiiCard(ctx);
   if (OPTION_COMMANDS.has(id)) {
     const meta = ctx.catalog.commands.find((c) => c.id === id);
-    const options = await loadOptions(ctx.panel.asOf);
+    const options = await loadOptions(buildTag(ctx));
     const [title, ...rest] = (meta?.help || `/${id}`).split(':');
     return { ...buildOptionsCard(id, arg, title.trim(), rest.join(':').trim(), ctx, options), _dataDate: options?.asOf };
   }
