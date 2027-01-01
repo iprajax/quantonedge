@@ -90,6 +90,7 @@ import { LocalStore } from './core/storage';
 import { MODEL_TIP_OFF_COMMAND, MODEL_TIP_TO, MODEL_TIP_USE_COMMAND, modelTipBlock, shouldSkipSummary, shouldSuggestModel, WEB_SUMMARY_CAP_MS } from './core/modelTip';
 import { initGlobalTelemetry, setTelemetryContext, track, trackPageView } from './core/telemetry';
 import { dropOldCaches, fetchCachedJson } from './core/dataCache';
+import { labelStock } from './core/stockLookup';
 import { ipoPipeline } from './core/ipoBooks';
 import { stockCountText } from './core/stockCount';
 import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatFlowState } from './state/chatFlow';
@@ -923,72 +924,27 @@ export const App: React.FC = () => {
     [showToast],
   );
 
-  const resolveTicker = useCallback(
-    (raw: string): string | null => {
-      const cleaned = (raw || '')
-        .replace(/[★•]/g, ' ')
-        .replace(/₹[\d,.\s]+/g, ' ')
-        .trim();
-      if (!cleaned) return null;
-      const tryToken = (tok: string): string | null => {
-        const up = tok.trim().toUpperCase();
-        if (!up || up.length < 2 || up.length > 20) return null;
-        if (panel?.stocks?.[up]) return up;
-        if (universe?.bySymbol.has(up)) return up;
-        const ent = ontology.resolve(up);
-        if (ent && ent.type === 'STOCK' && ent.symbol) return ent.symbol;
-        return null;
-      };
-      const direct = tryToken(cleaned);
-      if (direct) return direct;
-      const first = cleaned.split(/[\s×·():/|—–-]+/)[0];
-      if (first && first !== cleaned) {
-        const hit = tryToken(first);
-        if (hit) return hit;
-      }
-      return null;
-    },
-    [ontology, panel, universe],
-  );
+  const resolveTicker = useCallback((raw: string) => labelStock(raw, { panel, universe, ontology }), [ontology, panel, universe]);
 
   const openTickerWheel = useCallback(
     (rawTicker: string, anchor?: { x: number; y: number }, strict = false) => {
-      const cleaned = (rawTicker || '')
-        .replace(/[★•]/g, ' ')
-        .replace(/₹[\d,.\s]+/g, ' ')
-        .trim();
+      const cleaned = (rawTicker || '').replace(/[★•]/g, ' ').trim();
       if (!cleaned) return;
-      const firstTok = cleaned.split(/[\s×·():/|—–-]+/)[0] || cleaned;
-      const up = firstTok.toUpperCase();
-
-      let ent: OntologySeed | undefined =
-        ontology.resolve(cleaned) || ontology.resolve(firstTok) || ontology.resolve(up);
-
-      if (!ent) {
-        const knownStock = panel?.stocks?.[up] || universe?.bySymbol.get(up);
-        if (knownStock) {
-          ent = {
-            id: `stock:${up}`,
-            type: 'STOCK',
-            name: panel?.names?.[up] || universe?.bySymbol.get(up)?.name || up,
-            shortName: up,
-            symbol: up,
-            aliases: [],
-            peers: [],
-            status: 'NSE Listed',
-          };
-        } else if (!strict && /^[A-Z0-9&-]{2,18}$/.test(up)) {
-          ent = {
-            id: `stock:${up}`,
-            type: 'STOCK',
-            name: panel?.names?.[up] || up,
-            shortName: up,
-            symbol: up,
-            aliases: [],
-            peers: [],
-            status: 'NSE Listed',
-          };
-        }
+      const sym = labelStock(cleaned, { panel, universe, ontology });
+      let ent: OntologySeed | undefined = ontology.resolveExact(sym || cleaned);
+      // Before the stock directory has loaded, a label that is all capitals is taken as a code. Part of a name never is.
+      const code = sym || (!universe && !strict && /^[A-Z0-9&-]{2,18}$/.test(cleaned) ? cleaned : null);
+      if (!ent && code) {
+        ent = {
+          id: `stock:${code}`,
+          type: 'STOCK',
+          name: panel?.names?.[code] || universe?.bySymbol.get(code)?.name || code,
+          shortName: code,
+          symbol: code,
+          aliases: [],
+          peers: [],
+          status: 'NSE Listed',
+        };
       }
 
       if (!ent) return;

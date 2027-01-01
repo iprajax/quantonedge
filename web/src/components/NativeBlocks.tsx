@@ -26,15 +26,7 @@ const NON_TICKER_WORDS = new Set([
 function detectCellTicker(raw: string, resolveTicker?: (s: string) => string | null): string | null {
   const s = (raw || '').trim();
   if (!s || s.length > 48) return null;
-  if (resolveTicker) {
-    const exact = resolveTicker(s);
-    if (exact) return exact;
-    const firstTok = s.split(/[\s(·:/|—–-]+/)[0]?.replace(/^[@★•]+/, '').trim();
-    if (firstTok && firstTok.length >= 2 && firstTok.length <= 20 && /^[A-Z0-9&-]+$/.test(firstTok)) {
-      return resolveTicker(firstTok);
-    }
-    return null;
-  }
+  if (resolveTicker) return resolveTicker(s);
   const tok = s.replace(/^[@★•]+/, '').trim();
   if (/^[A-Z][A-Z0-9&-]{1,14}$/.test(tok) && !NON_TICKER_WORDS.has(tok)) return tok;
   return null;

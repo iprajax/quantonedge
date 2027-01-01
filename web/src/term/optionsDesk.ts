@@ -1,5 +1,6 @@
 import type { CardBlock, CardPayload } from '../types';
 import type { OptionExpiry, OptionsData } from '../core/optionsData';
+import { stocksIn } from '../core/stockLookup';
 import type { RunContext } from './terminalEngine';
 
 /** Options questions that NSE's end-of-day file answers. */
@@ -13,11 +14,8 @@ const lakh = (n: number) => `${(n / 1e5).toFixed(1)} L`;
 function pickUnderlying(arg: string, data: OptionsData, ctx: RunContext): string | null {
   const words = arg.toUpperCase().split(/[^A-Z0-9&-]+/).filter(Boolean);
   if (!words.length) return 'NIFTY';
-  for (const w of words) {
-    if (data.chains[w]) return w;
-    const hit = ctx.ontology.resolve(w)?.symbol;
-    if (hit && data.chains[hit]) return hit;
-  }
+  const direct = words.find((w) => data.chains[w]) || stocksIn(arg, ctx).symbols.find((s) => data.chains[s]);
+  if (direct) return direct;
   return /\bBANK\b/.test(arg.toUpperCase()) ? 'BANKNIFTY' : /^(NIFTY|INDEX)/.test(words[0]) ? 'NIFTY' : null;
 }
 

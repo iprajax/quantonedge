@@ -13,6 +13,8 @@ import type { OptionsData } from './optionsData';
 import { DEFAULT_PROFILE } from './personalization';
 import { StockOntology } from './stockOntology';
 import { STOCK_COUNT_FLOOR } from './stockCount';
+import { labelStock, stocksIn } from './stockLookup';
+import { parseUniverseData } from './universeLoader';
 
 const dataDir = path.resolve(__dirname, '../../public/data');
 const read = <T>(f: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, f), 'utf8')) as T;
@@ -121,6 +123,55 @@ describe('cards answer with their own data', () => {
     const card = text(await run('/events RELIANCE'));
     expect(card).toContain('2024-10-28');
     expect(card).not.toMatch(/Annual General Meeting|Results Window|Interim Dividend/);
+  });
+});
+
+describe('opening the right company', () => {
+  const universe = parseUniverseData(read('universe_latest.json'));
+  const all = new StockOntology();
+  all.seed(catalog.ontology, panel.names, []);
+  all.registerUniverse(universe);
+  const full: RunContext = { ...ctx, ontology: all, universe };
+  const open = async (cmd: string): Promise<CardPayload> => (await runTerminalCommand(cmd, full)).card;
+  const names = (s: string) => stocksIn(s, full).symbols;
+
+  it('links a row to the code in its brackets, not to a company that starts with the same word', () => {
+    expect(labelStock('Sagar Defence Engineering (SDE)', full)).toBe('SDE');
+    const wrong = feeds.ipo!.listed.filter((x) => universe.bySymbol.has(x.symbol)).filter((x) => labelStock(`${x.name.replace(/ Limited$/i, '')} (${x.symbol})`, full) !== x.symbol);
+    expect(wrong).toEqual([]);
+  });
+
+  it('leaves labels that are not a stock unlinked', () => {
+    for (const s of ['Oswal Cables (₹100–₹106)', 'Market', 'Value today', 'Current Ratio', 'Indian Equities', 'MOTILAL OSWAL SELECT OPP', 'Midcap 150']) expect(labelStock(s, full), s).toBeNull();
+    for (const [s, sym] of [['SBIN', 'SBIN'], ['Tata Steel', 'TATASTEEL'], ['RELIANCE · Reliance Industries', 'RELIANCE'], ['★ INFY', 'INFY']]) expect(labelStock(s, full), s).toBe(sym);
+  });
+
+  it('reads whole company names in a command', () => {
+    expect(names('sagar defence')).toEqual(['SDE']);
+    expect(names('Tata Steel 12 11')).toEqual(['TATASTEEL']);
+    expect(names('tata steel vs jsw steel 1y')).toEqual(['TATASTEEL', 'JSWSTEEL']);
+    expect(names('hdfc bank and icici bank')).toEqual(['HDFCBANK', 'ICICIBANK']);
+    expect(names('500325')).toEqual(['RELIANCE']);
+    expect(names('sagar something')).toEqual([]);
+  });
+
+  it('opens that company, or says none matches', async () => {
+    expect((await open('/ta sagar defence')).card?.kicker).toContain('SDE');
+    expect((await open('/stockbeta Tata Steel')).card?.headline).toContain('TATASTEEL');
+    expect((await open('/monthheat NIFTY')).card?.headline).toContain('Nifty 50');
+    for (const cmd of ['/stockbeta', '/quote', '/dcf', '/events', '/shareholding', '/move 10', '/deepcompare SBIN']) expect((await open(`${cmd} notacompany`)).error, cmd).toContain('notacompany');
+  });
+
+  it('does not pass off other companies as the answer for a new listing', async () => {
+    expect((await open('/anomalies SDE')).error).toContain('SDE has too little price history');
+    expect((await open('/deepcompare SDE BSE')).error).toContain('SDE has too little price history');
+    const about = feeds.news.filter((n) => /Sagar Defence|\bSDE\b/i.test(`${n.title} ${n.summary}`)).length;
+    expect((await open('/news SDE')).card?.headline).toMatch(about ? new RegExp(`^${Math.min(12, about)} latest`) : /^Nothing about Sagar Defence Engineering/);
+  });
+
+  it('never prices a stock it has no price for', async () => {
+    const sde = universe.bySymbol.get('SDE')!.close;
+    expect((await open('/move 10 SDE')).summary).toContain(`₹${(sde * 1.1).toFixed(2)}`);
   });
 });
 

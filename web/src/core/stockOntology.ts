@@ -50,6 +50,11 @@ function stripCorp(s: string): string {
     .trim();
 }
 
+const askedName = (raw?: string | null) => (raw || '').trim().replace(/^[@★]+/, '').trim().replace(/[?!.,]+$/, '').trim();
+
+const baseName = (norm: string) =>
+  norm.replace(/\b(ipo|gmp|stock|stocks|share|shares|sector|index|news|price|chart|ltd|limited)\b/g, ' ').replace(/\s+/g, ' ').trim();
+
 /**
  * 1:1 port of Android's StockOntology.kt (including alias-hijack protection & auto-healing).
  * Runs 100% in-browser; learns newly queried IPOs/companies into IndexedDB.
@@ -211,9 +216,13 @@ export class StockOntology {
     this.dirty = true;
   }
 
+  /** The entity with exactly this code, name or alias; failing that, the shortest name that starts with it. */
   resolve(raw?: string | null): OntologySeed | undefined {
-    if (!raw) return undefined;
-    const q = raw.trim().replace(/^[@★]+/, '').trim().replace(/[?!.,]+$/, '').trim();
+    return this.resolveExact(raw) || this.resolveStart(raw);
+  }
+
+  resolveExact(raw?: string | null): OntologySeed | undefined {
+    const q = askedName(raw);
     if (!q) return undefined;
     const up = q.toUpperCase();
     const symId = this.bySymbol.get(up);
@@ -232,11 +241,16 @@ export class StockOntology {
       const sId = this.byNorm.get(stripped) || this.byCompact.get(compactKey(stripped));
       if (sId) return this.entities.get(sId);
     }
-    const base = n.replace(/\b(ipo|gmp|stock|stocks|share|shares|sector|index|news|price|chart|ltd|limited)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const base = baseName(n);
     if (base.length >= 3 && base !== n) {
       const bId = this.byNorm.get(base) || this.byCompact.get(compactKey(base));
       if (bId) return this.entities.get(bId);
     }
+    return undefined;
+  }
+
+  private resolveStart(raw?: string | null): OntologySeed | undefined {
+    const base = baseName(normKey(askedName(raw)));
     if (base.length >= 5) {
       let best: [string, string] | null = null;
       for (const [k, v] of this.byNorm) {

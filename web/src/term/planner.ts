@@ -1,5 +1,6 @@
 import type { CardPayload, OntologySeed } from '../types';
 import type { StockOntology } from '../core/stockOntology';
+import { stocksIn } from '../core/stockLookup';
 
 export interface PlanStep {
   title: string;
@@ -210,11 +211,11 @@ export function planQuery(text: string, ontology: StockOntology): Plan | null {
     const ents = ontology.findInText(t).map((m) => m.entity).filter((e) => e.type === 'STOCK' && e.symbol);
     let targetEnt = ents[0];
     if (!targetEnt) {
-      const prepM = /\b(?:on|for|of|in)\s+@?([A-Za-z0-9&-]{2,20})\b/i.exec(t);
+      const prepM = /\b(?:on|for|of|in)\s+@?([A-Za-z0-9&-]{2,20}(?:\s+[A-Za-z0-9&-]+){0,3})/i.exec(t);
       if (prepM) {
-        const cand = prepM[1].toUpperCase();
-        if (!['NSE', 'TODAY', 'MARKET', 'STOCKS', 'INDIA', 'NIFTY', 'SENSEX'].includes(cand)) {
-          const r = ontology.resolve(cand);
+        const first = prepM[1].split(/\s/)[0].toUpperCase();
+        if (!['NSE', 'TODAY', 'MARKET', 'STOCKS', 'INDIA', 'NIFTY', 'SENSEX'].includes(first)) {
+          const r = ontology.resolveExact(stocksIn(prepM[1], { ontology }).symbols[0]);
           if (r?.type === 'STOCK' && r.symbol) targetEnt = r;
         }
       }

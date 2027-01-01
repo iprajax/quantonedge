@@ -1,8 +1,9 @@
 import type { CardBlock, CardPayload, LiveFeedsData, MarketPanelData } from '../types';
 import type { RunContext } from './terminalEngine';
-import { betaVsIndex } from '../core/indexHistory';
+import { betaVsIndex, indexHistory, indexReturn } from '../core/indexHistory';
 import { describeDataFreshness, formatIstTimestamp, measureDynamicFreshness } from '../core/marketRefresher';
 import { stockCountText } from '../core/stockCount';
+import { indexIn, stocksIn } from '../core/stockLookup';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
 
 function fmtInr(n: number): string {
@@ -187,17 +188,9 @@ function getAllSnaps(panel: MarketPanelData, feeds: LiveFeedsData): LiveStockSna
   return out;
 }
 
+/** The stock asked for. BSE stands in only when nothing was typed; an unknown name is refused before this. */
 function resolveTargetStock(arg: string, ctx: RunContext): string {
-  const tokens = arg
-    .toUpperCase()
-    .split(/[^A-Z0-9&-]+/)
-    .filter((t) => t.length >= 2 && !/^\d+[MDYW]?$/.test(t));
-  for (const tok of tokens) {
-    if (ctx.panel.stocks[tok]) return tok;
-    const hit = ctx.ontology.resolve(tok);
-    if (hit?.symbol && ctx.panel.stocks[hit.symbol]) return hit.symbol;
-  }
-  return ctx.panel.stocks['BSE'] ? 'BSE' : Object.keys(ctx.panel.stocks)[0] || 'RELIANCE';
+  return stocksIn(arg, ctx).symbols[0] || (ctx.panel.stocks['BSE'] ? 'BSE' : Object.keys(ctx.panel.stocks)[0] || 'RELIANCE');
 }
 
 /** Marks a recorded pack chart with its capture date and, for a one-stock recording (`levels_INFY.json`), whose data it is. */
@@ -252,6 +245,52 @@ function priceChart(panel: MarketPanelData, sym: string): CardBlock | null {
   };
 }
 
+/** A stock command asked about an index: its own closes and returns, and the recording if that is of an index. */
+function buildIndexLiveCard(id: string, name: string, title: string, ctx: RunContext, packCard: CardPayload | null): CardPayload {
+  const idx = ctx.panel.indices[name];
+  const { dates, close } = indexHistory(ctx.panel, name);
+  const year = close.slice(-252);
+  const back = (n: number) => {
+    const r = indexReturn(ctx.panel, name, n);
+    return r == null ? '—' : fmtPct(r);
+  };
+  const last = idx.close.toLocaleString('en-IN');
+  const blocks: CardBlock[] = [
+    {
+      type: 'kpis',
+      items: [
+        { label: `Close (${ctx.panel.asOf})`, value: last, change: idx.chg ?? null, sub: name },
+        { label: '1 month', value: back(21), sub: `3 months ${back(63)}` },
+        { label: '1 year', value: back(250), sub: `P/E ${idx.pe ?? '—'}` },
+        { label: '1-year range', value: year.length ? `${Math.min(...year).toLocaleString('en-IN')} – ${Math.max(...year).toLocaleString('en-IN')}` : '—', sub: 'By daily close' },
+      ],
+    },
+    ...extractPackVizBlocks(packCard, ctx.panel),
+  ];
+  if (year.length > 20) {
+    blocks.push({
+      type: 'viz',
+      viz: 'multiline',
+      height: 225,
+      data: { t: dates.slice(-252), yLabel: 'Index level', xLabel: `Sessions ending ${ctx.panel.asOf}`, series: [{ name, color: 'blue', v: year }] },
+      caption: `${name} daily closes to ${ctx.panel.asOf}.`,
+    });
+  }
+  return {
+    card: {
+      kicker: `Index Desk · /${id} ${name} · ${ctx.panel.asOf}`,
+      accent: 'blue',
+      headline: `${name} · ${last} (${fmtPct(idx.chg || 0)}) — ${title}`,
+      sub: `Returns from NSE index closes through ${ctx.panel.asOf}`,
+      tone: (idx.chg || 0) >= 0 ? 'up' : 'blue',
+      blocks,
+    },
+    summary: `${name} (${ctx.panel.asOf}): ${last} (${fmtPct(idx.chg || 0)}), 1 month ${back(21)}, 1 year ${back(250)}.`,
+    sources: [`NSE index closes (${ctx.panel.asOf})`],
+    pills: ['/pulse', '/niftyrot', '/sectorboard', '/vix'],
+  };
+}
+
 function buildStockLiveCard(
   id: string,
   arg: string,
@@ -260,6 +299,8 @@ function buildStockLiveCard(
   ctx: RunContext,
   packCard: CardPayload | null,
 ): CardPayload {
+  const index = arg && indexIn(arg, ctx.panel);
+  if (index) return buildIndexLiveCard(id, index, title, ctx, packCard);
   const sym = resolveTargetStock(arg, ctx);
   const snap = computeStockSnap(sym, ctx.panel, ctx.feeds);
   const asOf = ctx.panel.asOf;

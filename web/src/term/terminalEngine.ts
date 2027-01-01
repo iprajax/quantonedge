@@ -25,6 +25,7 @@ import { notOnWebBlock } from './notOnWeb';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
 import { fetchCachedJson } from '../core/dataCache';
 import { indexHistory, indexReturn } from '../core/indexHistory';
+import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
 import { loadOptions } from '../core/optionsData';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
@@ -121,27 +122,37 @@ function getSeries(panel: MarketPanelData, sym: string): { dates: string[]; clos
 }
 
 function resolveStock(raw: string, ctx: RunContext): string | null {
-  const q = raw.trim().replace(/^@/, '');
-  if (!q) return null;
-  const up = q.toUpperCase();
-  // Exact BSE scrip code (e.g. 500325 -> RELIANCE)
-  const byBse = ctx.universe?.byBseCode.get(up);
-  if (byBse) return byBse.sym;
-  if (ctx.panel.stocks[up]) return up;
-  if (ctx.universe?.bySymbol.has(up)) return up;
-  const ent = ctx.ontology.resolve(q);
-  if (ent?.type === 'STOCK' && ent.symbol && (ctx.panel.stocks[ent.symbol] || ctx.universe?.bySymbol.has(ent.symbol))) {
-    return ent.symbol;
-  }
-  const low = q.toLowerCase();
-  for (const [sym, nm] of Object.entries(ctx.panel.names)) {
-    if (ctx.panel.stocks[sym] && nm.toLowerCase().includes(low)) return sym;
-  }
-  if (ctx.universe && low.length >= 3) {
-    const hit = ctx.universe.list.find((u) => u.name.toLowerCase().includes(low));
-    if (hit) return hit.sym;
-  }
-  return ent?.symbol || null;
+  return stocksIn(raw, ctx).symbols[0] || null;
+}
+
+const tooShort = (sym: string) => cardErr(`${sym} has too little price history for this (it needs 15 trading days).`, `Try /quote ${sym} for its latest price.`);
+
+const STOCK_COMMANDS = new Set([
+  'ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard', 'dcf', 'fscore', 'events', 'results',
+  'deepcompare', 'compare', 'pairs',
+]);
+
+/** Commands whose argument names stocks (or an index), going by the example in the catalogue. */
+function takesStock(id: string, ctx: RunContext): boolean {
+  if (STOCK_COMMANDS.has(id)) return true;
+  const meta = ctx.catalog.commands.find((c) => c.id === id);
+  return meta?.groupTitle === 'Stock' && /\[symbol\]|\s[A-Z]{4,}\b/i.test(meta.usage) && !/^(strategies|screens?|find|peers)$/.test(id);
+}
+
+/** Turns typed company names into codes, or says which name matched nothing, so no card falls back to another company. */
+function withStockCodes(id: string, arg: string, ctx: RunContext): { arg: string; problem?: CardPayload } {
+  if (!arg.trim() || !takesStock(id, ctx) || indexIn(arg, ctx.panel)) return { arg };
+  const { symbols, unknown, text } = stocksIn(arg, ctx);
+  const comparing = /^(deepcompare|compare|pairs|\w+vs)$/.test(id);
+  if (!unknown.length || (symbols.length && !(comparing && symbols.length < 2))) return { arg: text };
+  const like = similarStocks(unknown[0], ctx).map((u) => `${u.name} (/${id} ${u.sym})`);
+  return {
+    arg,
+    problem: cardErr(
+      `No NSE or BSE stock matches "${unknown[0]}".`,
+      like.length ? `Names that start the same way: ${like.join(', ')}.` : `Check the spelling or use its NSE code, for example /${id} SBIN.`,
+    ),
+  };
 }
 
 /** Lazily loads the A-Z 3-year NSE history shard for any ticker(s) mentioned in a command argument. */
@@ -910,11 +921,12 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   const withoutSlash = trimmed.startsWith('/') ? trimmed.slice(1) : trimmed;
   const sp = withoutSlash.indexOf(' ');
   const rawId = (sp < 0 ? withoutSlash : withoutSlash.slice(0, sp)).toLowerCase();
-  const arg = sp < 0 ? '' : withoutSlash.slice(sp + 1).trim();
+  const typed = sp < 0 ? '' : withoutSlash.slice(sp + 1).trim();
   const id = (ctx.catalog.aliases?.[rawId] || rawId).toLowerCase();
+  const { arg, problem } = withStockCodes(id, typed, ctx);
 
   await hydrateArgSymbols(arg, ctx);
-  const rawCard = await dispatchCommand(id, arg, ctx);
+  const rawCard = problem || (await dispatchCommand(id, arg, ctx));
   const hydrated = await hydrateMissingPackVisuals(id, arg, rawCard, ctx);
   const withSeeAlso = attachSeeAlso(id, arg, hydrated, ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
@@ -976,10 +988,13 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       const candidateToken = cleanArg.replace(/^@/, '').trim();
       const upper = candidateToken.toUpperCase();
       const ent = ctx.ontology.resolve(candidateToken);
-      const maybeSym =
-        (ctx.panel.stocks[upper] ? upper : null) ||
-        (ctx.universe?.bySymbol.has(upper) ? upper : null) ||
-        (ent?.type === 'STOCK' && ent.symbol ? ent.symbol : null);
+      // "momentum" is a kind of detector; only MOMENTUM in capitals is the fund with that code.
+      const detectorWord = candidateToken !== upper && upper.length > 4 && ALGO_LIBRARY.some((a) => a.name.toUpperCase().split(/[^A-Z]+/).includes(upper));
+      const maybeSym = detectorWord
+        ? null
+        : (ctx.panel.stocks[upper] ? upper : null) ||
+          (ctx.universe?.bySymbol.has(upper) ? upper : null) ||
+          (ent?.type === 'STOCK' && ent.symbol ? ent.symbol : null);
 
       if (maybeSym) {
         await ensureSymbolHistory(maybeSym, ctx.panel);
@@ -1064,6 +1079,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             ],
           };
         }
+        return tooShort(maybeSym);
       }
     }
 
@@ -1466,7 +1482,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const symB = resolveStock(tokens[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK'), ctx) || 'HDFCBANK';
     const sA = getSeries(ctx.panel, symA);
     const sB = getSeries(ctx.panel, symB);
-    if (!sA || !sB) return cardErr(`Need two NSE & BSE stocks from the 3-year panel — e.g. /deepcompare RELIANCE HDFCBANK or /deepcompare BSE MCX.`);
+    if (!sA || !sB) return tooShort(sA ? symB : symA);
     ctx.onTrackWatch?.(symA);
     ctx.onTrackWatch?.(symB);
 
@@ -1680,7 +1696,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const parts = arg.trim().split(/\s+/).filter(Boolean);
     const sym = resolveStock(parts[0] || 'BSE', ctx) || 'BSE';
     const s = getSeries(ctx.panel, sym);
-    if (!s) return cardErr(`Could not find "${parts[0] || ''}" in the 3-year NSE & BSE panel. Try /dcf BSE or /dcf RELIANCE.`);
+    if (!s) return tooShort(sym);
     const gBase = (Number(parts[1]?.replace('%', '')) || 12) / 100;
     const wacc = Math.max(0.08, Math.min(0.22, (Number(parts[2]?.replace('%', '')) || 11.5) / 100));
     const price = s.close[s.close.length - 1];
@@ -1761,7 +1777,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'fscore') {
     const sym = resolveStock(arg || 'BSE', ctx) || 'BSE';
     const s = getSeries(ctx.panel, sym);
-    if (!s) return cardErr(`Stock "${arg}" not in panel. Try /fscore BSE or /fscore RELIANCE.`);
+    if (!s) return tooShort(sym);
     const cl = s.close;
     const last = cl[cl.length - 1];
     const s50 = sma(cl, 50);
@@ -2650,18 +2666,27 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'news' || id === 'bse' || id === 'radar') {
     const q = arg.trim().toLowerCase();
     const list = id === 'news' ? ctx.feeds.news : ctx.feeds.filings;
-    const filtered = q ? list.filter((it) => it.title.toLowerCase().includes(q) || it.summary.toLowerCase().includes(q)) : list;
-    const show = (filtered.length ? filtered : list).slice(0, 12);
+    const what = id === 'news' ? 'stories' : 'filings';
+    // A company is looked for by its name as well as its code; headlines rarely use the code.
+    const sym = q ? resolveStock(arg, ctx) : null;
+    const name = sym ? (ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || '').replace(/\b(limited|ltd\.?|company|corporation|\(india\))(?=\W|$)/gi, '').trim() : '';
+    const terms = [q, sym || '', name, name.split(/\s+/).length > 2 ? name.split(/\s+/).slice(0, 2).join(' ') : ''].filter((w) => w.length >= 2);
+    const wanted = new RegExp(`(^|[^a-z0-9])(${terms.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})([^a-z0-9]|$)`, 'i');
+    const filtered = q ? list.filter((it) => wanted.test(it.title) || wanted.test(it.summary)) : list;
+    const none = Boolean(q) && !filtered.length;
+    const about = sym && name ? name : arg.trim();
+    const show = (none ? list : filtered).slice(0, 12);
+    const from = [...new Set(show.map((it) => it.source).filter(Boolean))];
     return {
       card: {
-        kicker: id === 'news' ? `Indian Market Headlines${q ? ` · ${arg}` : ''}` : `Exchange Filings & Notices${q ? ` · ${arg}` : ''}`,
+        kicker: id === 'news' ? `Indian Market Headlines${q && !none ? ` · ${about}` : ''}` : `Exchange Filings & Notices${q && !none ? ` · ${about}` : ''}`,
         accent: id === 'news' ? 'blue' : 'violet',
-        headline: `${show.length} latest ${id === 'news' ? 'stories' : 'filings'}`,
-        sub: id === 'news' ? 'Economic Times, Mint, Business Standard, BusinessLine & CNBC-TV18' : 'Direct NSE Archives RSS & BSE Exchange Notices',
+        headline: none ? `Nothing about ${about} in the latest ${list.length} ${what}` : `${show.length} latest ${show.length === 1 ? what.replace(/ies$/, 'y').replace(/s$/, '') : what}`,
+        sub: none ? `These are the latest ${what} on the whole market instead` : from.slice(0, 6).join(', '),
         blocks: [
           {
             type: 'rows',
-            title: 'Latest Wire',
+            title: none ? `Latest market ${what}, not about ${about}` : 'Latest Wire',
             rows: show.map((it) => ({
               title: it.title,
               sub: [it.source, it.pubDate, it.summary].filter(Boolean).join(' · '),
@@ -2672,8 +2697,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           },
         ],
       },
-      summary: `Loaded ${show.length} latest ${id === 'news' ? 'market stories' : 'exchange filings'}. Lead: ${show[0]?.title || '—'}.`,
-      sources: id === 'news' ? ['ET', 'Mint', 'Business Standard', 'CNBC-TV18'] : ['NSE Archives', 'BSE'],
+      summary: none
+        ? `Nothing about ${about} in the latest ${list.length} ${id === 'news' ? 'market stories' : 'exchange filings'}.`
+        : `Loaded ${show.length} latest ${id === 'news' ? 'market stories' : 'exchange filings'}. Lead: ${show[0]?.title || '—'}.`,
+      sources: from,
       pills: ['/tape', '/pulse', '/partoi', '/bse'],
     };
   }
@@ -3138,8 +3165,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const signedM = /[+-]?\d+(?:\.\d+)?/.exec(arg);
     const movePct = signedM ? Number(signedM[0]) : 20;
     const rawSym = arg.replace(/[+-]?\d+(?:\.\d+)?%?/g, '').trim();
-    const sym = (rawSym && resolveStock(rawSym, ctx)) || 'BSE';
-    const ltp = getSeries(ctx.panel, sym)?.close.slice(-1)[0] || 4038;
+    const sym = rawSym ? resolveStock(rawSym, ctx) : 'BSE';
+    const ltp = sym && (getSeries(ctx.panel, sym)?.close.slice(-1)[0] || ctx.universe?.bySymbol.get(sym)?.close);
+    if (!sym || !ltp) return cardErr(`No NSE or BSE price found for "${rawSym || 'BSE'}".`, 'Use its NSE code, for example /move 10 SBIN.');
     const qty = 100;
     const avg = ltp * 0.88;
     const proj = projectMove({ qty, avgPrice: avg, ltp, movePct });
