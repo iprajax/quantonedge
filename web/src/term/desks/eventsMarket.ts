@@ -1,7 +1,8 @@
 /** The day's market report, warning signs in chosen stocks, dividend yields, and what foreign and domestic institutions traded. */
+import { factsOf, stockFacts, type FactSource, type FactsFile } from '../../core/dataFiles';
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
-import { coreSnaps, loadHistory, marketBreadth, niceDate, plural, readPeriod, sentence, seriesOf, snapOf, type PeriodKey, type Snap } from '../kit';
+import { buildTag, coreSnaps, loadHistory, marketBreadth, niceDate, plural, readPeriod, sentence, seriesOf, snapOf, type PeriodKey, type Snap } from '../kit';
 import { SESSIONS_BACK } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { companyFilings, listed, marketEvents, notByIndex, readAsk, stockName, stories, unknownNote, type Cards, type Question } from './eventsData';
@@ -146,22 +147,33 @@ function reportCard(q: Question): CardPayload {
 // ─── /redflags ──────────────────────────────────────────────────────────────
 
 const [FALL, SWING, DROP] = [30, 45, 7];
+const [NEAR_LIMIT, NARROW, LENT] = [80, 5, 5];
 
 interface Signs {
   sym: string;
   name: string;
   signs: { flag: string; mark: string; said: string; action?: string }[];
 }
-const FLAGS = ['F&O ban', 'Big fall', 'Swings', 'Downtrend', 'Bad day', 'Regulator'];
+const FLAGS = ['F&O ban', 'F&O limit', 'Watch list', 'Narrow band', 'Borrowed', 'Big fall', 'Swings', 'Downtrend', 'Bad day', 'Regulator'];
 
-/** What can be read from closes, the ban list, filings and headlines. Each sign has a fixed limit, printed on the card. */
-function signsOf(sym: string, ctx: RunContext): Signs | null {
+/** What can be read from closes, NSE's daily lists, filings and headlines. Each sign has a fixed limit, printed on the card. */
+function signsOf(sym: string, file: FactsFile | null, ctx: RunContext): Signs | null {
   const s = snapOf(sym, ctx);
   const u = ctx.universe?.bySymbol.get(sym);
   if (!s && !u) return null;
   const signs: Signs['signs'] = [];
   const add = (flag: string, mark: string, said: string, action?: string) => signs.push({ flag, mark, said, action });
   if (ctx.feeds.foBan?.symbols.includes(sym)) add('F&O ban', 'Ban', 'On NSE\'s F&O ban list: no new futures or options positions', '/foban');
+  if (file?.stocks[sym]) {
+    const f = factsOf(sym, file);
+    const used = f.limitShares && f.openShares != null ? (f.openShares / f.limitShares) * 100 : 0;
+    if (used >= NEAR_LIMIT) add('F&O limit', `${Math.round(used)}%`, `Open futures and options use ${used.toFixed(0)}% of the limit; the ban starts above 95%`, `/foban ${sym}`);
+    const lists = [f.asm && `ASM (${f.asm[0] === 'L' ? 'long-term' : 'short-term'}, stage ${f.asm[1]})`, f.gsm != null && `GSM (stage ${f.gsm})`, f.esm != null && `ESM (stage ${f.esm})`].filter((x): x is string => Boolean(x));
+    if (lists.length) add('Watch list', lists.map((l) => l.slice(0, 3)).join(' '), `On NSE's surveillance list: ${lists.join(', ')}`, `/riskflags ${sym}`);
+    if (f.band && f.band <= NARROW) add('Narrow band', `${f.band}%`, `NSE lets it move only ${f.band}% in a day`, `/pricebands ${sym}`);
+    const lent = f.marginShares && f.shares ? (f.marginShares / f.shares) * 100 : 0;
+    if (lent >= LENT) add('Borrowed', `${Math.round(lent)}%`, `${lent.toFixed(1)}% of the company is held with money borrowed from brokers`, `/borrowed ${sym}`);
+  }
   if (s?.distHi52 != null && s.distHi52 <= -FALL) add('Big fall', `${Math.round(s.distHi52)}%`.replace('-', '−'), `${Math.abs(s.distHi52).toFixed(0)}% below its highest close of the past year`, `/drawdown ${sym}`);
   if (s?.volAnn != null && s.volAnn >= SWING) add('Swings', `${Math.round(s.volAnn)}%`, `Its price swings are large: volatility of ${s.volAnn.toFixed(0)}% a year`, `/volatility ${sym}`);
   if (s?.sma200 != null && s.last < s.sma200) add('Downtrend', `${Math.round((s.last / s.sma200 - 1) * 100)}%`.replace('-', '−'), `${Math.abs((s.last / s.sma200 - 1) * 100).toFixed(1)}% below its average close of the last 200 sessions`, `/ta ${sym}`);
@@ -184,12 +196,14 @@ async function redFlagsCard(q: Question): Promise<CardPayload> {
         blocks: [...unknownNote(ask.unknown, 'redflags', ctx, 'stock names or an index, for example /redflags SBIN ITC'), { type: 'note', text: `Checked for each stock: ${LIMITS}` }],
       },
       summary: 'The watchlist is empty. Type stock names or an index after /redflags.',
-      sources: ['NSE closing prices', 'NSE F&O ban list'],
+      sources: ['NSE closing prices', 'NSE F&O ban list', "NSE's daily lists"],
       pills: ['/redflags SBIN', '/redflags nifty 50', '/watch SBIN', '/riskflags'],
       nothingToday: true,
     };
   if (!ask.members) await Promise.all(picked.slice(0, 12).map((s) => loadHistory(s, ctx)));
-  const checked = picked.flatMap((s) => signsOf(s, ctx) || []);
+  const file = await stockFacts(buildTag(ctx));
+  const checked = picked.flatMap((s) => signsOf(s, file, ctx) || []);
+  const late = ['asm', 'gsm', 'esm'].filter((k) => !file?.dates[k as FactSource]).map((k) => k.toUpperCase());
   const flagged = checked.filter((c) => c.signs.length).sort((a, b) => b.signs.length - a.signs.length);
   const one = checked.length === 1 ? checked[0] : null;
   const from = ask.stocks.length ? 'stocks you typed' : ask.group ? `${ask.group} stocks` : 'stocks you watch';
@@ -209,18 +223,18 @@ async function redFlagsCard(q: Question): Promise<CardPayload> {
         ...(!one && counts.length > 1 && checked.length > 5 ? [{ type: 'viz' as const, viz: 'netbars', height: 50 + counts.length * 24, data: { unit: '', horizontal: true, color: 'saffron', yLabel: 'Sign', xLabel: 'Stocks', items: counts }, caption: 'How many of the stocks show each sign.' }] : []),
         ...(one ? (one.signs.length ? [{ type: 'rows' as const, title: 'What was found', rows: one.signs.map((s) => ({ title: s.said, badge: s.flag, badgeTone: 'warn', action: s.action })) }] : []) : shown.length ? [{ type: 'rows' as const, title: 'What was found', rows: shown.map((c) => ({ title: c.name, sub: c.signs.map((s) => s.said).join(' · '), value: plural(c.signs.length, 'sign'), action: `/redflags ${c.sym}` })) }] : []),
         ...unknownNote(ask.unknown, 'redflags', ctx, 'stock names or an index, for example /redflags SBIN ITC'),
-        { type: 'note', text: `Checked: ${LIMITS} NSE and BSE also keep surveillance lists (ASM, GSM, ESM). Which stocks are on them is not in the website's data: /regmap has the notices.` },
+        { type: 'note', text: `Checked: ${LIMITS}${late.length ? ` The ${late.join(', ')} ${late.length === 1 ? 'list has' : 'lists have'} not come in yet, so a stock on ${late.length === 1 ? 'it' : 'them'} is not marked.` : ''}` },
       ],
     },
     summary: `${headline}${one?.signs.length ? `: ${one.signs.map((s) => s.said).join('; ')}` : flagged.length ? `: ${listed(flagged.map((f) => `${f.name} (${f.signs.length})`), 5)}` : ''}.`,
-    sources: ['NSE closing prices', 'NSE F&O ban list', 'NSE filings', 'News feeds'],
+    sources: ['NSE closing prices', 'NSE F&O ban list', "NSE's daily lists", 'NSE filings', 'News feeds'],
     pills: one ? [`/drawdown ${one.sym}`, `/volatility ${one.sym}`, `/news ${one.sym}`, `/riskflags ${one.sym}`] : ['/foban', '/riskflags', '/penalties', '/watch'],
     symbols: picked.slice(0, 8),
     nothingToday: shown.length < 2 || undefined,
     _dataDate: ctx.panel.asOf,
   };
 }
-const LIMITS = `NSE's F&O ban; a close ${FALL}% or more below the highest of the past year; volatility of ${SWING}% a year or more; a close under the 200-session average; a fall of ${DROP}% or more in the last session; and a regulator or court matter in the latest filings or news.`;
+const LIMITS = `NSE's F&O ban; ${NEAR_LIMIT}% or more of the F&O limit in use; a place on NSE's surveillance lists (ASM, GSM, ESM); a daily price band of ${NARROW}% or less; ${LENT}% or more of the company held with borrowed money; a close ${FALL}% or more below the highest of the past year; volatility of ${SWING}% a year or more; a close under the 200-session average; a fall of ${DROP}% or more in the last session; and a regulator or court matter in the latest filings or news.`;
 
 // ─── /divleaders, /divyield ─────────────────────────────────────────────────
 

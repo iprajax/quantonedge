@@ -8,6 +8,7 @@ import { needsAmount, niceDate, olderPrice, quoteOf, readNumbers, shortHistory, 
 import { priceOnlyCard } from '../plainCards';
 import { cagr, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
+import { lentNote } from './marketBorrowed';
 import { MATHS, noHistory, noStock, outOfRange, pick, rate, rs, spanText, strayNote, subject, typedWithName, usedBlocks, type From, type Used } from './toolsInputs';
 
 // ─── What a move would do ───────────────────────────────────────────────────
@@ -365,6 +366,7 @@ async function margincheckCard(arg: string, ctx: RunContext): Promise<CardPayloa
   if (L < 1 || L > 20) return { error: 'The position has to be between 1 and 20 times your own money.', fix: `For example ${how}: ₹2 of shares for every ₹1 of your own, with a 25% margin to keep.` };
   if (floor != null && (floor <= 0 || floor >= 100)) return { error: 'The margin to keep has to be between 0% and 100%.', fix: `For example ${how}.` };
   const s = subjects[0] ? await subject(subjects[0], ctx) : null;
+  const lent = s?.isIndex ? [] : await lentNote(s?.code ?? null, ctx);
   const wipe = 100 / L;
   const call = floor == null || L === 1 ? null : (1 - (1 - 1 / L) / (1 - floor / 100)) * 100;
   const atOnce = call != null && call <= 0.005;
@@ -437,6 +439,7 @@ async function margincheckCard(arg: string, ctx: RunContext): Promise<CardPayloa
             highlight: f === wipe || f === call,
           })),
         },
+        ...lent,
         ...usedBlocks(used, `${how} (times your money, margin to keep), or add a stock, as in /margincheck 2 SBIN.`),
         {
           type: 'note',
@@ -445,9 +448,9 @@ async function margincheckCard(arg: string, ctx: RunContext): Promise<CardPayloa
       ],
     },
     summary: L === 1 ? `${headline}. ${sub}.` : `With shares worth ${mult} your own money: ${headline[0].toLowerCase()}${headline.slice(1)}. ${sub}.`,
-    sources: [MATHS, ...(s ? [`NSE closing prices to ${niceDate(s.snap.date)}`] : [])],
+    sources: [MATHS, ...(s ? [`NSE closing prices to ${niceDate(s.snap.date)}`] : []), ...(lent.length ? ['NSE margin trading list'] : [])],
     ...(s && !s.isIndex ? { symbols: [s.code] } : {}),
-    pills: ['/breakeven 50', `/var ${s && !s.isIndex ? s.code : 'SBIN'}`, `/margincheck ${L === 3 ? 2 : 3} 25%`, '/foban'],
+    pills: [s && !s.isIndex ? `/borrowed ${s.code}` : '/borrowed', '/breakeven 50', `/var ${s && !s.isIndex ? s.code : 'SBIN'}`, `/margincheck ${L === 3 ? 2 : 3} 25%`, '/foban'],
   };
 }
 

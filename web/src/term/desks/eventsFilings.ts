@@ -5,8 +5,8 @@
 import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import { stocksInSentence } from '../../core/sentenceStocks';
 import type { CardBlock, CardPayload, CardRow, LiveFeedsData } from '../../types';
-import { num, pct, r2 } from '../format';
-import { crore, niceDate, plural, quoteOf, sentence } from '../kit';
+import { r2 } from '../format';
+import { crore, niceDate, plural, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { calmName, longDate, plainName } from './askDesk';
 import {
@@ -533,11 +533,8 @@ const MEASURES: { short: string; name: string; what: string; re: RegExp }[] = [
   { short: 'Pledges', name: 'Pledged promoter shares', what: 'Companies whose owners have put up a large part of their shares as security for loans.', re: /encumbrance|pledge/i },
 ];
 
-const measureRows = (ctx: RunContext, re: RegExp | null = null): CardRow[] =>
+export const measureRows = (ctx: RunContext, re: RegExp | null = null): CardRow[] =>
   ctx.feeds.filings.filter((f) => isNotice(f) && noticeKind(f.title) === 'Surveillance' && (!re || re.test(f.title))).map((f) => ({ ...noticeRow(f), sub: `${MEASURES.find((m) => m.re.test(f.title))?.what || ''} ${f.kind}, ${formatNewsTime(f.pubDate)}`.trim() }));
-
-/** The newest notice of each measure, for cards where the notices are only a pointer. */
-const oneEach = (ctx: RunContext) => MEASURES.flatMap((m) => measureRows(ctx, m.re).slice(0, 1));
 
 function regMapCard(q: Question): CardPayload {
   const { ctx } = q;
@@ -558,7 +555,7 @@ function regMapCard(q: Question): CardPayload {
         ...(list.length ? [{ type: 'rows' as const, title: 'What each one means', rows: measureRows(ctx) }] : []),
         ...unknownNote(ask.unknown || (ask.stocks.length ? ask.stocks.join(', ') : ''), q.id, ctx, '/regmap on its own'),
         ...notByIndex(ask),
-        { type: 'note', text: 'The feed gives the titles and links only. Which stocks are on a list is inside each notice.' },
+        { type: 'note', text: 'These are the notices themselves. Which stocks are on the lists: /survmix for all of them, /riskflags and a stock for one.' },
       ],
     },
     summary: `${headline}: ${listed(rows.map((m) => m.name), 6)}.`.replace(/: \.$/, '.'),
@@ -756,113 +753,6 @@ function insiderCard(q: Question): CardPayload {
   });
 }
 
-interface MissingList {
-  kicker: string;
-  headline: string;
-  why: string;
-  /** The notices that hold the list. */
-  notices: RegExp;
-  note: string;
-  pills: string[];
-}
-const MISSING: Record<string, MissingList> = {
-  asmmap: { kicker: 'Additional surveillance (ASM) list', headline: 'The list of stocks under ASM is not in the website\'s data', why: 'The exchanges put the stocks in a file inside each notice. The feed gives the notice itself', notices: /additional surveillance|\bASM\b/i, note: 'ASM is a watch on shares with unusual price or volume moves. While a share is on it, a larger part of each trade must be paid up front, up to all of it.', pills: ['/regmap', '/gsmlist', '/redflags', '/foban'] },
-  gsmlist: { kicker: 'Graded surveillance (GSM) list', headline: 'The list of stocks under GSM is not in the website\'s data', why: 'The exchanges put the stocks in a file inside each notice. The feed gives the notice itself', notices: /graded surveillance|\bGSM\b/i, note: 'GSM is for companies whose price looks out of line with their accounts. Each stage adds limits, up to trading once a week or less.', pills: ['/regmap', '/asmmap', '/redflags', '/foban'] },
-  survmix: { kicker: 'Stocks under surveillance', headline: 'How many stocks are on each surveillance list is not in the website\'s data', why: 'The counts are in files inside the exchanges\' notices. The feed gives the notices themselves', notices: /./, note: 'ASM watches unusual price and volume moves, GSM prices out of line with a company\'s accounts, and ESM small companies with big moves.', pills: ['/regmap', '/asmmap', '/gsmlist', '/redflags'] },
-  shorts: { kicker: 'Short sales', headline: 'Short sales are not in the website\'s data', why: 'NSE publishes a daily file of shares sold short by stock. The website does not hold it', notices: /$^/, note: 'Selling short is selling shares one does not own, to buy them back later. The nearest figures here: F&O positions by kind of trader in /partoi, and the share of trades taken for delivery in /delivery.', pills: ['/partoi', '/foban', '/pcr', '/delivery SBIN'] },
-  varmargin: { kicker: 'Margin needed to trade a share', headline: 'NSE\'s margin rates are not in the website\'s data', why: 'NSE Clearing publishes a daily file of the minimum margin for every stock. The website does not hold it', notices: /$^/, note: 'The margin is the part of a trade\'s value that must be paid up front. It is set mainly by how much the price swings: /var shows that for one stock, and /margincheck what a margin call would take.', pills: ['/var SBIN', '/volatility SBIN', '/margincheck', '/foban'] },
-};
-
-function missingCard(q: Question): CardPayload {
-  const { ctx } = q;
-  const m = MISSING[q.id];
-  const ask = readAsk(q.arg, ctx, q.nowMs, KNOWS_NOTICES, true);
-  const rows = measureRows(ctx, m.notices);
-  const sym = ask.stocks[0];
-  const u = sym ? quoteOf(sym, ctx) : null;
-  return {
-    ...notHeld({
-      kicker: m.kicker,
-      headline: m.headline,
-      why: m.why,
-      instead: [
-        ...(rows.length ? [{ type: 'rows' as const, title: 'The notices that hold the lists', rows }] : []),
-        ...(u ? [{ type: 'rows' as const, title: 'What is known here', rows: [{ title: stockName(sym, ctx), sub: `${ctx.feeds.foBan?.symbols.includes(sym) ? 'On' : 'Not on'} NSE's F&O ban list of ${banDay(ctx)} · closed on ${niceDate(u.date)}`, value: `₹${num(u.close)} (${pct(u.chg, 2)})`, action: `/quote ${sym}` }] }] : []),
-        ...unknownNote(ask.unknown, q.id, ctx, 'a company name'),
-        { type: 'note', text: m.note },
-      ],
-      pills: sym ? m.pills.map((p) => p.replace('SBIN', sym)) : m.pills,
-      sources: ['NSE and BSE notices'],
-      date: feedDay(ctx),
-    }),
-    symbols: ask.stocks,
-  };
-}
-
-const banDay = (ctx: RunContext) => niceDate(new Date(`${ctx.feeds.foBan?.date} UTC`).toISOString().slice(0, 10));
-
-function riskFlagsCard(q: Question): CardPayload {
-  const { ctx } = q;
-  const ask = readAsk(q.arg, ctx, q.nowMs, /flags?|ban|risks?/, true);
-  const ban = ctx.feeds.foBan;
-  const held = Boolean(ban?.date);
-  const day = held ? banDay(ctx) : '';
-  const banned = ban?.symbols || [];
-  const inGroup = ask.members ? banned.filter((s) => ask.members!.has(s)) : banned;
-  const names = (list: string[]) => listed(list.map((s) => stockName(s, ctx)), 5);
-  const mine = ask.stocks.map((s) => ({ sym: s, on: banned.includes(s) }));
-  const headline = !held
-    ? 'The F&O ban list did not load, and the other flags are not in the website\'s data'
-    : mine.length === 1
-      ? `${stockName(mine[0].sym, ctx)} is ${mine[0].on ? 'on' : 'not on'} the F&O ban list for ${day}`
-      : mine.length
-        ? `${mine.filter((m) => m.on).length || 'None'} of ${mine.length} stocks ${mine.filter((m) => m.on).length === 1 ? 'is' : 'are'} on the F&O ban list for ${day}`
-        : inGroup.length
-          ? `${plural(inGroup.length, 'stock')}${whose(ask, ctx)} ${inGroup.length === 1 ? 'is' : 'are'} on the F&O ban list for ${day}: ${names(inGroup)}`
-          : `No stock is on the F&O ban list for ${day}${whose(ask, ctx)}`;
-  return {
-    card: {
-      kicker: 'Exchange flags',
-      accent: (mine.length ? mine.some((m) => m.on) : inGroup.length) ? 'saffron' : 'blue',
-      headline,
-      sub: 'The ban is the one flag the website holds stock by stock. ASM, GSM, ESM, price bands and margins are not in its data',
-      blocks: [
-        ...(mine.length ? [{ type: 'rows' as const, title: `F&O ban, ${day}`, rows: mine.map((m) => ({ title: stockName(m.sym, ctx), sub: m.on ? 'No new futures or options positions may be opened, only closed' : 'Not banned. Only stocks that have futures and options can be', badge: m.on ? 'On the list' : 'Not on it', badgeTone: m.on ? 'down' : 'up', action: `/redflags ${m.sym}` })) }] : []),
-        ...(!mine.length && inGroup.length ? [{ type: 'rows' as const, title: `On the ban list for ${day}`, rows: inGroup.map((s) => ({ title: stockName(s, ctx), sub: 'No new futures or options positions may be opened, only closed', badge: 'F&O ban', badgeTone: 'down', action: `/redflags ${s}` })) }] : []),
-        ...(measureRows(ctx).length ? [{ type: 'rows' as const, title: 'The other flags: notices that hold the lists', rows: oneEach(ctx) }] : []),
-        ...unknownNote(ask.unknown, q.id, ctx, 'stock names or an index, for example /riskflags SBIN ITC'),
-        { type: 'note', text: 'A share goes on the ban list when open futures and options in it pass 95% of the limit NSE sets. It comes off when they fall below 80%.' },
-      ],
-    },
-    summary: `${headline}. ASM, GSM, ESM, price bands and margins by stock are not in the website's data.`,
-    sources: ['NSE F&O ban list', 'NSE and BSE notices'],
-    pills: [mine[0] ? `/redflags ${mine[0].sym}` : '/redflags', '/foban', '/regmap', '/penalties'],
-    symbols: ask.stocks,
-    _dataDate: feedDay(ctx),
-  };
-}
-
-function bandChangesCard(q: Question): CardPayload {
-  const { ctx } = q;
-  const ask = readAsk(q.arg, ctx, q.nowMs, KNOWS_NOTICES, true);
-  const rows = measureRows(ctx, /price band/i);
-  const on = onDays(ctx.feeds.filings.filter((f) => isNotice(f) && /price band/i.test(f.title)).map((f) => istDay(newsTimeMs(f.pubDate))), ctx);
-  return notHeld({
-    kicker: 'Price-band changes',
-    headline: rows.length ? `${plural(rows.length, 'price-band notice')} ${on}; the stocks are listed inside ${rows.length === 1 ? 'it' : 'them'}` : `No price-band notice in the feed ${on.replace(/^on/, 'for')}`,
-    why: 'The website holds the notices, not the stocks and their bands',
-    instead: [
-      ...(rows.length ? [{ type: 'rows' as const, title: 'Open the notice for the list', rows }] : []),
-      ...unknownNote(ask.unknown, q.id, ctx, 'a company name'),
-      ...notByIndex(ask),
-      { type: 'note', text: 'A price band is how far a share may move in one day: 2%, 5%, 10% or 20% either way. Shares with futures and options have no fixed band. Exchanges narrow a band to slow a share down.' },
-    ],
-    pills: ['/regmap', '/circulars surveillance', '/movers', '/redflags'],
-    sources: ['BSE notices', 'NSE circulars'],
-    date: feedDay(ctx),
-  });
-}
-
 export const FILING_CARDS: Cards = {
   orderwins: kindCard,
   mna: kindCard,
@@ -877,7 +767,6 @@ export const FILING_CARDS: Cards = {
   circulars: circularsCard,
   circmix: circularsCard,
   regmap: regMapCard,
-  bandchanges: bandChangesCard,
   sebi: sebiCard,
   sebilanes: sebiLanesCard,
   penalties: penaltiesCard,
@@ -886,10 +775,4 @@ export const FILING_CARDS: Cards = {
   insidernet: insiderCard,
   promoterbuys: insiderCard,
   pitmix: insiderCard,
-  asmmap: missingCard,
-  gsmlist: missingCard,
-  survmix: missingCard,
-  shorts: missingCard,
-  varmargin: missingCard,
-  riskflags: riskFlagsCard,
 };

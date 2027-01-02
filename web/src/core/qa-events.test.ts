@@ -33,6 +33,8 @@ const item = (kind: string, title: string, summary = '', pubDate = '2027-01-01')
 const deal = (symbol: string, client: string, buy: boolean, valueCr: number, kind = 'Bulk') => ({ date: '01-JAN-2027', symbol, company: symbol, client, buy, qty: valueCr * 1e5, price: 100, valueCr, kind });
 const pinned: RunContext = {
   ...ctx,
+  // No board meetings or dividends but those of this feed; qa-lists.test.ts reads NSE's own lists.
+  dated: { meetings: [], asOf: '2027-01-02', paid: null },
   feeds: {
     ...feeds,
     generatedAt: '2027-01-02T00:09:00Z',
@@ -128,7 +130,7 @@ describe('what is coming up', () => {
     const reported = await at('/results DMART');
     expect(reported.card?.headline).toContain('Saturday 9 January 2027');
     expect(reported.card?.sub).toContain("NSE's notice of it is not in the feed");
-    expect(words(await at('/results SBIN'))).toMatch(/no results date in the latest notices.*not in the website's data/);
+    expect(words(await at('/results SBIN'))).toMatch(/has not given a date for its next results.*Last filed: interest earned ₹[\d,]+ Cr, profit ₹[\d,]+ Cr/);
   });
 
   it('/exdates gives the last day to own the share', async () => {
@@ -197,7 +199,7 @@ describe('filings', () => {
   });
 
   it('says plainly what is not in the data, and never shows deals as insider trades', async () => {
-    for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/asmmap', '/gsmlist', '/survmix', '/shorts', '/varmargin', '/divyield SBIN']) {
+    for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/divyield SBIN']) {
       const card = await run(cmd);
       expect(card.card?.headline, cmd).toContain("not in the website's data");
       for (const d of allDeals(feeds).slice(0, 5)) expect(words(card), cmd).not.toContain(d.client);
@@ -205,7 +207,7 @@ describe('filings', () => {
   });
 
   it('/riskflags and /redflags name the sign a stock really shows', async () => {
-    expect(await headline('/riskflags SAIL')).toContain('is on the F&O ban list for 4 Jan 2027');
+    expect(await headline('/riskflags SAIL')).toMatch(/^NSE has \d flags? on .*F&O ban/);
     expect(words(await at('/redflags SAIL'))).toContain("On NSE's F&O ban list");
     const sbin = snapOf('SBIN', ctx)!;
     const below = sbin.last < sbin.sma200!;

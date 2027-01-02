@@ -1,4 +1,4 @@
-import { clearDataFiles } from '../core/dataFiles';
+import { clearDataFiles, indexDaysOf, type Payouts } from '../core/dataFiles';
 import type {
   AnswerOrigin,
   AnswerProvenance,
@@ -21,11 +21,11 @@ import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
 import { withDayOf } from './desks/company';
 import { EVENT_COMMANDS } from './desks/events';
-import { istDay } from './desks/eventsData';
+import { istDay, withDates } from './desks/eventsData';
 import { comingUp } from './desks/eventsDates';
 import { PLACES_OWN_CHARTS } from './desks/funds';
 import { isLiveMarket } from './desks/market';
-import { SECTOR_COMMANDS } from './desks/sectorKit';
+import { readAsk, SECTOR_COMMANDS } from './desks/sectorKit';
 import { isStockDesk } from './desks/stock';
 import { IPO_COMMANDS } from './ipoDesk';
 import { companyOnly, companyOnlyCard, noHoldingsCard } from './plainCards';
@@ -45,6 +45,8 @@ export interface RunContext {
   packIndex: Record<string, string[]>;
   ontology: StockOntology;
   universe?: UniverseIndex | null;
+  /** NSE's board meetings ahead and dividends since December 2023, loaded for the cards that list dates: see withDates. */
+  dated?: { meetings: [string, string, string][]; asOf: string; paid: Payouts | null };
   watchlist: string[];
   alerts: PriceAlert[];
   profile: PersonalizationProfile;
@@ -106,6 +108,21 @@ function withStockCodes(id: string, arg: string, ctx: RunContext): { arg: string
 async function loadNamedStocks(id: string, arg: string, ctx: RunContext): Promise<void> {
   if (!arg.trim() || !(takesStock(id, ctx) || MAY_NAME_STOCK.has(id))) return;
   await Promise.all(stocksIn(arg, ctx).symbols.slice(0, 6).map((sym) => loadHistory(sym, ctx)));
+}
+
+/** The price file holds past closes of the best-known indices. Any other one named gets them from its own file, for this command only. */
+async function withNamedIndices(id: string, arg: string, ctx: RunContext): Promise<RunContext> {
+  const { panel } = ctx;
+  const typed = SECTOR_COMMANDS.has(id) ? readAsk(arg, ctx).places.map((p) => p.name) : [indexIn(arg, panel), ...stocksIn(arg, ctx).indices];
+  const named = [...new Set(typed)].filter((n): n is string => !!n && !!panel.indices[n] && !panel.indices[n].series);
+  if (!named.length) return ctx;
+  const indices = { ...panel.indices };
+  await Promise.all(named.map(async (name) => {
+    const days = await indexDaysOf(name, panel);
+    const at = days && new Map(days.dates.map((d, i) => [d, days.c[i]]));
+    if (at) indices[name] = { ...indices[name], series: panel.dates.map((d) => at.get(d) ?? null) };
+  }));
+  return { ...ctx, panel: { ...panel, indices } };
 }
 
 /** Adds the commands of the same subject or market to what a card suggests next. */
@@ -232,20 +249,21 @@ const withCodesNow = (ctx: RunContext): RunContext => ({
 });
 
 export async function runTerminalCommand(rawCommand: string, saved: RunContext): Promise<{ id: string; arg: string; card: CardPayload }> {
-  const ctx = withCodesNow(saved);
+  const now = withCodesNow(saved);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const trimmed = rawCommand.trim();
   const withoutSlash = trimmed.startsWith('/') ? trimmed.slice(1) : trimmed;
   const sp = withoutSlash.indexOf(' ');
   const rawId = (sp < 0 ? withoutSlash : withoutSlash.slice(0, sp)).toLowerCase();
   const typed = sp < 0 ? '' : withoutSlash.slice(sp + 1).trim();
-  const id = (Object.hasOwn(ctx.catalog.aliases || {}, rawId) ? ctx.catalog.aliases[rawId] : rawId).toLowerCase();
+  const id = (Object.hasOwn(now.catalog.aliases || {}, rawId) ? now.catalog.aliases[rawId] : rawId).toLowerCase();
+  const ctx = await withNamedIndices(id, typed, now);
   const { arg, problem } = withStockCodes(id, typed, ctx);
 
   await loadNamedStocks(id, arg, ctx);
   const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || cardErr(`Unknown command "/${id}". Type / to search all ${ctx.catalog.counts.commands} commands or run /artifacts.`);
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
-  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), ctx), ctx.catalog);
+  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), id === 'ta' || id === 'quote' ? await withDates(ctx) : ctx), ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
 }

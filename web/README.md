@@ -6,7 +6,7 @@ A market desk for Indian stocks that runs in a browser tab. The page is static f
 
 ## What it does
 
-- **Answers commands and plain questions with cards.** There are 404 commands in eight groups and a gallery of 717 charts and tables. They work as soon as the page has its data, without an AI model.
+- **Answers commands and plain questions with cards.** There are 405 commands in eight groups and a gallery of 734 charts and tables. They work as soon as the page has its data, without an AI model.
 - **Names its data.** Every card states its source and its date. The first screen states the day of the closing prices and the time of the last data build, and says so when a later trading day has closed.
 - **Scans for unusual days.** 652 detectors in 13 families look for unusual price, volume or delivery. The market scan runs a standard set of 10 over the larger NSE stocks; a scan of one stock runs all of them.
 - **Runs the AI locally, if one is wanted.** There are 11 models. Gemma 4 E2B and E4B run through LiteRT-LM; the other nine run through transformers.js. Nine of the 11 need WebGPU; SmolLM2 360M and SmolLM2 135M also run on the CPU.
@@ -17,7 +17,7 @@ A market desk for Indian stocks that runs in a browser tab. The page is static f
 ## What it does not have
 
 - Company accounts: sales, profit, balance sheets, and the P/E of single companies.
-- Shareholding, and the dividend records and insider trades of most companies.
+- Shareholding, and the insider trades of most companies.
 - Each day's open, high and low. The site holds closes, and for the leading stocks also volume and traded value.
 - Prices from during the day, overseas index levels of today and today's bond yields.
 

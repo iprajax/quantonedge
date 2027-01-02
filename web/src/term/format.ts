@@ -8,13 +8,19 @@ export const r4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 type Maybe = number | null | undefined;
 const missing = (v: Maybe): v is null | undefined => v == null || !Number.isFinite(v);
 
+const formatters = new Map<string, Intl.NumberFormat>();
+/** Kept, because making one costs far more than using it and a card can need thousands of numbers. */
+function formatter(least: number, most: number): Intl.NumberFormat {
+  const key = `${least}|${most}`;
+  let made = formatters.get(key);
+  if (!made) formatters.set(key, (made = new Intl.NumberFormat('en-IN', { minimumFractionDigits: least, maximumFractionDigits: most })));
+  return made;
+}
+
 export function num(v: Maybe, digits = 2): string {
   if (missing(v)) return '—';
   const abs = Math.abs(v);
-  const s = abs.toLocaleString('en-IN', {
-    minimumFractionDigits: abs >= 1000 ? 0 : digits,
-    maximumFractionDigits: abs >= 1000 ? 2 : digits,
-  });
+  const s = formatter(abs >= 1000 ? 0 : digits, abs >= 1000 ? 2 : digits).format(abs);
   return v < 0 ? `−${s}` : s;
 }
 

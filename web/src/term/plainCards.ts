@@ -1,4 +1,5 @@
 import type { CardPayload } from '../types';
+import { indexHistory } from '../core/indexHistory';
 import { missingDataFor } from './notOnWeb';
 import { inr, num, pct, toneOf } from './format';
 import { niceDate, quoteOf, seriesOf, type DataCtx } from './kit';
@@ -89,24 +90,26 @@ export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayloa
   };
 }
 
-/** For an index that NSE's daily file gives a close for and that has no past closes here. */
+/** For an index with too few past closes for what was asked, or none that loaded. */
 function indexCloseCard(name: string, ctx: DataCtx, asked: string): CardPayload {
   const idx = ctx.panel.indices[name];
   const date = niceDate(idx.date || ctx.panel.asOf);
+  const past = indexHistory(ctx.panel, name).dates;
+  const held = past.length ? `NSE has published it since ${niceDate(past[0])}, ${past.length} sessions` : 'Its past closes did not load';
   return {
     card: {
       kicker: `${name} · NSE index`,
       accent: idx.chg < 0 ? 'red' : 'green',
       headline: `${name} ${num(idx.close)} (${pct(idx.chg, 2)})`,
-      sub: `Close on ${date}. Latest close only, no history`,
+      sub: `Close on ${date}. ${held}`,
       tone: toneOf(idx.chg),
       blocks: [
         {
           type: 'verdict',
-          title: 'Only the latest close is available',
-          badge: 'No past closes',
+          title: past.length ? 'Too new for this' : 'Only the latest close is available',
+          badge: past.length ? 'Short history' : 'No past closes',
           tone: 'warn',
-          summary: `NSE publishes this index every day, but its past closes are not held here${asked ? `, so ${asked} cannot be shown` : ', so there is no chart, return, average or RSI'}.`,
+          summary: `${held}${asked ? `, so ${asked} cannot be shown` : ', so there is no return, average or RSI'}.`,
         },
         {
           type: 'stats',
@@ -119,7 +122,7 @@ function indexCloseCard(name: string, ctx: DataCtx, asked: string): CardPayload 
         },
       ],
     },
-    summary: `${name} closed at ${num(idx.close)} (${pct(idx.chg, 2)}) on ${date}. Its past closes are not held here.`,
+    summary: `${name} closed at ${num(idx.close)} (${pct(idx.chg, 2)}) on ${date}. ${held}.`,
     sources: [`NSE index closes (${date})`],
     pills: [`/sector ${name}`, `/indexpe ${name}`, '/indices', '/sectorboard'],
     _index: name,
