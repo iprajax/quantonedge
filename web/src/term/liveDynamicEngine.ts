@@ -68,7 +68,7 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
   const subject = subjectOf(sym, ctx);
   const isCorporateWire = /^(announcements|filings|companyacts|actlanes|actcal|insider|insiderlanes|concall|storyline|whatdoes|corpdna|profile|snapshot|memberships|vintage)$/.test(id);
   const isValuation = /^(wacc|ddm|peband|eyield|qoq|yoy|salesgrowth|margintrend|epstrend|profitbridge|costmix|earnvs|divhistory|divgrowth|shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs)$/.test(id);
-  const isPeers = /^(peers|peersmap|mindmap|strategies|screen|find)$/.test(id);
+  const isPeers = /^(peers|peersmap|mindmap)$/.test(id);
   const gap = notOnWebBlock(id, sym);
   const gapText = gap ? `${missingDataFor(id)}: not available here` : '';
 

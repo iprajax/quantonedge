@@ -1,6 +1,6 @@
 /**
- * 1:1 port of Android's Playbook.kt — all 25 quantitative & fundamental investing playbooks
- * with pure BM25 search over idea, why it works, when it struggles, how to read, and typical rules.
+ * The strategies explained by /learn: the idea, why it has worked, when it struggles and how to read it, with a search over all
+ * of that. Those without `needs` also run here on prices alone: their rules are in strategyRules.ts.
  */
 export interface PlaybookEntry {
   id: string;
@@ -90,4 +90,19 @@ export function searchPlaybook(query: string, limit = 5): PlaybookEntry[] {
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.e);
+}
+
+const nameKey = (text: string) => words(text).join(' ');
+
+/** The strategy at the start of typed text, by id, other name or full name, and the words after it. Null when none is named. */
+export function strategyNamed(text: string): { entry: PlaybookEntry; rest: string } | null {
+  const typed = text.trim().split(/\s+/);
+  for (let n = typed.length; n > 0; n--) {
+    const phrase = typed.slice(0, n).join(' ').toLowerCase();
+    const joined = phrase.replace(/[\s-]/g, '');
+    const byTag = PLAYBOOK_ENTRIES.filter((e) => e.tags.some((t) => nameKey(t) === nameKey(phrase)));
+    const entry = PLAYBOOK_ENTRIES.find((e) => e.id === (ALIASES[joined] || joined) || nameKey(e.name) === nameKey(phrase)) || (byTag.length === 1 && byTag[0]);
+    if (entry) return { entry, rest: typed.slice(n).join(' ') };
+  }
+  return null;
 }

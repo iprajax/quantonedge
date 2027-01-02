@@ -138,7 +138,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_recency',
       section: 'RISK_GUARD',
-      content: 'Distinguish live EOD panel data from archived CORS-blocked packs; quote exact market close date & sync time whenever citing ₹ figures.',
+      content: 'Say the date of the close with every ₹ figure, and never show an older figure as the latest one.',
       helpful: 4,
       harmful: 0,
       source: 'seed',
@@ -148,7 +148,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_anom',
       section: 'STRATEGY_HEURISTIC',
-      content: 'Combine statistical structural breaks (CUSUM, Hurst flip) with today’s NSE delivery % conviction rather than relying on static indicator crossovers alone.',
+      content: 'Look at whether the pace of a stock has changed (CUSUM) and how much of its volume was delivered, not at an average crossover alone.',
       helpful: 3,
       harmful: 0,
       source: 'seed',

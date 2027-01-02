@@ -1,14 +1,12 @@
 /**
- * Dynamic LLM + Regime-Aware Algorithm Selector & Live Execution Engine.
- * Bridges the 552-algorithm quantitative library (algoLibrary.ts) with:
- *   1. On-Edge LLM tool-selection (Qwen3.5 0.8B / Gemma 4 / any loaded model picks algos dynamically via JSON)
- *   2. Deterministic Regime-Aware BM25 Triage (instant, zero-latency non-static anomaly detection)
- *   3. Full 552-Algo Single-Stock Diagnostic Profiler (<25ms per stock)
- *   4. Market-Wide Multi-Algo Confluence Scanner across the leading NSE stocks (<60ms)
+ * Runs the detectors of algoLibrary.ts: a chosen set over the leading stocks, all of them on one stock, or one over every
+ * stock. Also finds the detectors that typed words mean, and lets an AI model in the browser choose from a shortlist.
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
 import { isFund, marketBreadth } from '../term/kit';
 import { panelStamp } from './dataCache';
+import { allDeals } from './deals';
+import { indexHistory } from './indexHistory';
 import { coreSymbols, type UniverseIndex } from './universeLoader';
 import {
   ALGO_BY_ID,
@@ -16,26 +14,25 @@ import {
   ALGO_FAMILY_MAP,
   ALGO_LIBRARY,
   type AlgoContext,
+  type AlgoDirection,
   type AlgoEvalResult,
   type AlgoFamilyId,
-  type AlgoNature,
+  type AlgoFamilyMeta,
   type AlgoSpec,
 } from './algoLibrary';
-import { buildSeriesView, clamp, meanArr, type SeriesView } from './algoMath';
+import { buildSeriesView, type SeriesView } from './algoMath';
 
+/** What the market did in the last session, for the AI model that picks detectors and the card's first line. */
 export interface MarketRegimeSnapshot {
   asOf: string;
   label: string;
   tone: 'up' | 'down' | 'warn';
-  niftyClose: number;
-  niftyChgPct: number;
+  niftyClose: number | null;
+  niftyChgPct: number | null;
   vix: number | null;
   advances: number;
   declines: number;
-  breadthPct: number;
-  avgDelivPct: number;
   summary: string;
-  recommendedFamilies: AlgoFamilyId[];
 }
 
 export interface AlgoHitItem {
@@ -43,76 +40,81 @@ export interface AlgoHitItem {
   algoName: string;
   family: AlgoFamilyId;
   familyShort: string;
-  nature: AlgoNature;
-  direction: 'bullish' | 'bearish' | 'neutral';
+  /** How this result is usually read */
+  direction: AlgoDirection;
   formula: string;
   score: number;
-  zScore: number;
   metric: string;
   reason: string;
 }
 
-export interface StockConfluenceHit {
+interface StockLine {
   sym: string;
   name: string;
   sector: string;
   close: number;
   dayChgPct: number;
+  /** The last session's volume as a multiple of the average of the 20 before it. Null without 20 earlier sessions. */
+  volTimes: number | null;
   delivPct?: number;
   valCr: number;
-  compositeScore: number;
-  maxZ: number;
-  bias: 'bullish' | 'bearish' | 'neutral';
+  /** The closes of the last month, for a small line beside the name */
+  spark: number[];
+}
+
+export interface StockConfluenceHit extends StockLine {
+  /** Bullish when more of its signals are usually read as a rise than as a fall, and the other way round */
+  bias: AlgoDirection;
+  bullishCount: number;
+  bearishCount: number;
   algoCount: number;
   familyCount: number;
-  topReason: string;
-  topMetric: string;
+  /** Strongest first */
   hits: AlgoHitItem[];
 }
 
 export interface AlgoRunStat {
   algo: AlgoSpec;
+  /** Stocks with enough history for this detector */
+  checked: number;
   hitCount: number;
   topSym?: string;
   topMetric?: string;
   topScore: number;
 }
 
+export type AlgoSelectionMode = 'llm' | 'standard' | 'query_matched' | 'explicit';
+
 export interface MarketAnomalyScanReport {
   asOf: string;
   regime: MarketRegimeSnapshot;
   scannedStocks: number;
   algosRun: AlgoSpec[];
-  selectionMode: 'llm' | 'regime_auto' | 'query_matched' | 'explicit';
+  selectionMode: AlgoSelectionMode;
   selectionRationale: string;
   totalHits: number;
   uniqueStocksHit: number;
+  /** Every stock with a signal: most different kinds of signal first, then most signals, then the strongest */
   stockHits: StockConfluenceHit[];
+  /** In the order they were chosen */
   algoStats: AlgoRunStat[];
-  familyCounts: { family: AlgoFamilyId; short: string; hits: number }[];
-  quadrantPoints: { x: number; y: number; label: string; group: string; size?: number }[];
   ms: number;
 }
 
-export interface StockAnomalyProfile {
+export interface StockAnomalyProfile extends StockLine {
   asOf: string;
-  sym: string;
-  name: string;
-  sector: string;
-  close: number;
-  dayChgPct: number;
-  delivPct?: number;
-  valCr: number;
+  /** Day of the last close held for this stock */
+  date: string;
+  sessions: number;
   totalAlgosEvaluated: number;
+  /** Of those, the ones this stock has enough history for */
+  checkable: number;
   triggeredCount: number;
   bullishCount: number;
   bearishCount: number;
   neutralCount: number;
-  compositeScore: number;
-  bias: 'bullish' | 'bearish' | 'neutral';
-  verdict: string;
-  byFamily: { family: AlgoFamilyId; short: string; count: number; topScore: number }[];
-  byNature: { nature: AlgoNature; count: number }[];
+  bias: AlgoDirection;
+  byFamily: { family: AlgoFamilyId; short: string; count: number; total: number }[];
   hits: AlgoHitItem[];
   ms: number;
 }
@@ -121,101 +123,71 @@ export interface SingleAlgoScanReport {
   asOf: string;
   algo: AlgoSpec;
   scannedStocks: number;
-  hits: {
-    sym: string;
-    name: string;
-    sector: string;
-    close: number;
-    dayChgPct: number;
-    delivPct?: number;
-    valCr: number;
-    result: AlgoEvalResult;
-  }[];
+  /** Stocks with enough history for this detector */
+  checked: number;
+  /** Every stock that passed, strongest first */
+  hits: (StockLine & { result: AlgoEvalResult })[];
   ms: number;
 }
 
-// ---------------------------------------------------------------------------
-// Fast per-panel caches (invalidated automatically when panel.asOf or stock count changes)
-// ---------------------------------------------------------------------------
-let cachedPanelKey = '';
-let cachedSeriesMap: Map<string, SeriesView> = new Map();
-let cachedSectorMap: Map<string, string> = new Map();
-let cachedAlgoCtxKey = '';
-let cachedAlgoCtx: AlgoContext | null = null;
+// ─── Series and lists, kept until the prices or lists change ────────────────
 
-function panelCacheKey(panel: MarketPanelData, feeds: LiveFeedsData | null): string {
-  return `${panelStamp(panel)}|${coreSymbols(panel).length}|${feeds?.deliveryDate || ''}|${feeds?.delivery?.length || 0}`;
-}
+let cachedPanelKey = '';
+let cachedSeries = new Map<string, SeriesView>();
+let cachedCtxKey = '';
+let cachedCtx: AlgoContext | null = null;
 
 export function clearAlgoCaches(): void {
   cachedPanelKey = '';
-  cachedSeriesMap.clear();
-  cachedSectorMap.clear();
-  cachedAlgoCtxKey = '';
-  cachedAlgoCtx = null;
+  cachedSeries = new Map();
+  cachedCtxKey = '';
+  cachedCtx = null;
 }
 
-function getSectorLookup(panel: MarketPanelData, universe?: UniverseIndex | null): Map<string, string> {
-  if (cachedSectorMap.size > 0) return cachedSectorMap;
-  const map = new Map<string, string>();
-  for (const [sec, members] of Object.entries(panel.sectorMembers || {})) {
-    for (const sym of members || []) {
-      if (!map.has(sym)) map.set(sym, sec);
-    }
-  }
-  if (universe) {
-    for (const u of universe.list) {
-      if (u.sector && !map.has(u.sym)) map.set(u.sym, u.sector);
-    }
-  }
-  cachedSectorMap = map;
-  return map;
+function sectorOf(sym: string, panel: MarketPanelData, universe?: UniverseIndex | null): string {
+  const listed = Object.entries(panel.sectorMembers || {}).find(([, members]) => members?.includes(sym));
+  return listed?.[0] || universe?.bySymbol.get(sym)?.sector || 'NSE Equity';
 }
 
-export function getPanelSeriesViews(
-  panel: MarketPanelData,
-  feeds: LiveFeedsData | null,
-  universe?: UniverseIndex | null,
-): Map<string, SeriesView> {
-  const key = panelCacheKey(panel, feeds);
-  if (key === cachedPanelKey && cachedSeriesMap.size > 0) {
-    return cachedSeriesMap;
-  }
+const deliveryIn = new WeakMap<LiveFeedsData, Map<string, number>>();
+function deliveryOf(sym: string, feeds: LiveFeedsData | null, universe?: UniverseIndex | null): number | undefined {
+  let listed = feeds && deliveryIn.get(feeds);
+  if (feeds && !listed) deliveryIn.set(feeds, (listed = new Map((feeds.delivery || []).map((d) => [d.symbol.toUpperCase(), d.deliveryPct]))));
+  const pct = listed?.get(sym) || universe?.bySymbol.get(sym)?.delivPct;
+  return pct && pct > 0 ? pct : undefined;
+}
 
-  const delivMap = new Map<string, number>();
-  for (const d of feeds?.delivery || []) {
-    if (d.symbol && d.deliveryPct > 0) delivMap.set(d.symbol.toUpperCase(), d.deliveryPct);
-  }
-  if (universe) {
-    for (const u of universe.list) {
-      if (u.delivPct > 0 && !delivMap.has(u.sym)) delivMap.set(u.sym, u.delivPct);
-    }
-  }
-  cachedSectorMap.clear();
-  const sectorMap = getSectorLookup(panel, universe);
+function viewOf(sym: string, panel: MarketPanelData, feeds: LiveFeedsData | null, universe?: UniverseIndex | null): SeriesView | null {
+  const st = panel.stocks?.[sym];
+  if (!st) return null;
+  return buildSeriesView(
+    sym,
+    st.name || panel.names?.[sym] || sym,
+    panel.dates,
+    st.close,
+    st.vol,
+    st.valCr,
+    deliveryOf(sym, feeds, universe),
+    sectorOf(sym, panel, universe),
+  );
+}
 
+/** The leading stocks with enough closes, without funds. */
+export function getPanelSeriesViews(panel: MarketPanelData, feeds: LiveFeedsData | null, universe?: UniverseIndex | null): Map<string, SeriesView> {
+  const key = `${panelStamp(panel)}|${coreSymbols(panel).length}|${feeds?.deliveryDate || ''}|${feeds?.delivery?.length || 0}|${universe?.list.length || 0}`;
+  if (key === cachedPanelKey) return cachedSeries;
   const out = new Map<string, SeriesView>();
   for (const sym of coreSymbols(panel)) {
     if (isFund(sym, { panel, feeds, universe })) continue;
-    const st = panel.stocks[sym];
-    const sv = buildSeriesView(
-      sym,
-      st.name || panel.names?.[sym] || sym,
-      panel.dates,
-      st.close,
-      st.vol,
-      st.valCr,
-      delivMap.get(sym),
-      sectorMap.get(sym) || 'NSE Equity',
-    );
+    const sv = viewOf(sym, panel, feeds, universe);
     if (sv) out.set(sym, sv);
   }
-
   cachedPanelKey = key;
-  cachedSeriesMap = out;
+  cachedSeries = out;
   return out;
 }
 
+/** One stock. A stock opened on its own stays out of the cached map, which is the market-wide scan's. */
 export function getSingleSeriesView(
   sym: string,
   panel: MarketPanelData,
@@ -223,376 +195,233 @@ export function getSingleSeriesView(
   universe?: UniverseIndex | null,
 ): SeriesView | null {
   const clean = sym.trim().toUpperCase();
-  const views = getPanelSeriesViews(panel, feeds, universe);
-  const existing = views.get(clean);
-  if (existing) return existing;
-
-  const st = panel.stocks?.[clean];
-  if (!st) return null;
-  let delivPct: number | undefined;
-  const fHit = feeds?.delivery?.find((d) => d.symbol.toUpperCase() === clean);
-  if (fHit && fHit.deliveryPct > 0) delivPct = fHit.deliveryPct;
-  else {
-    const uHit = universe?.bySymbol.get(clean);
-    if (uHit && uHit.delivPct > 0) delivPct = uHit.delivPct;
-  }
-  const sector = getSectorLookup(panel, universe).get(clean) || universe?.bySymbol.get(clean)?.sector || 'NSE Equity';
-  // A stock opened on its own stays out of the cached map, which is the market-wide scan's.
-  return buildSeriesView(clean, st.name || panel.names?.[clean] || clean, panel.dates, st.close, st.vol, st.valCr, delivPct, sector);
+  return getPanelSeriesViews(panel, feeds, universe).get(clean) || viewOf(clean, panel, feeds, universe);
 }
 
-/**
- * Builds a clean AlgoContext with a dense 742-day market benchmark return proxy aligned 1:1 to panel.dates.
- * Uses Nifty 50 series when dense, otherwise constructs a liquid top-30 Nifty-50 equal-weighted daily return proxy
- * so all 48 CAPM / Beta / Idiosyncratic Residual algorithms operate over full 742-session windows!
- */
+/** What the detectors read besides the stock itself: the Nifty 50's daily returns and the lists of the last session. */
 export function buildAlgoContext(panel: MarketPanelData, feeds: LiveFeedsData | null): AlgoContext {
-  const key = `${panelStamp(panel)}|${panel.dates.length}|${feeds?.bulkDeals?.length || 0}|${feeds?.foBan?.symbols?.length || 0}`;
-  if (key === cachedAlgoCtxKey && cachedAlgoCtx) return cachedAlgoCtx;
+  const deals = feeds ? allDeals(feeds) : [];
+  const key = `${panelStamp(panel)}|${deals.length}|${feeds?.foBan?.symbols?.length || 0}`;
+  if (key === cachedCtxKey && cachedCtx) return cachedCtx;
 
-  const nDates = panel.dates.length;
-  const nRet = Math.max(0, nDates - 1);
-  const benchRet = new Array<number>(nRet).fill(0);
+  const nifty = indexHistory(panel, 'Nifty 50');
+  const closeOn = new Map(nifty.dates.map((d, i) => [d, nifty.close[i]]));
+  let last = nifty.close[0];
+  const benchRet = nifty.close.length
+    ? panel.dates.slice(1).map((d) => {
+        const now = closeOn.get(d) ?? last;
+        const ret = now / last - 1;
+        last = now;
+        return ret;
+      })
+    : [];
 
-  const nifty = panel.indices?.['Nifty 50'];
-  if (nifty?.series && nifty.series.length >= nDates) {
-    const s = nifty.series.slice(-nDates);
-    for (let i = 1; i < s.length; i++) {
-      const [was, now] = [s[i - 1], s[i]];
-      benchRet[i - 1] = was && now ? now / was - 1 : 0;
-    }
-  } else {
-    // Build liquid large-cap daily benchmark from Nifty 50 leaders present in panel
-    const liquidSyms = [
-      'RELIANCE', 'HDFCBANK', 'ICICIBANK', 'TCS', 'BHARTIARTL', 'SBIN', 'LT', 'ITC', 'AXISBANK', 'KOTAKBANK',
-      'BAJFINANCE', 'HINDUNILVR', 'SUNPHARMA', 'M&M', 'NTPC', 'MARUTI', 'TITAN', 'HCLTECH', 'ULTRACEMCO', 'TATASTEEL',
-      'POWERGRID', 'ONGC', 'JSWSTEEL', 'ADANIPORTS', 'ASIANPAINT', 'COALINDIA', 'WIPRO', 'TECHM', 'CIPLA', 'DRREDDY',
-    ].filter((s) => panel.stocks[s]?.close?.length === nDates);
-
-    const fallbackSyms = liquidSyms.length >= 10 ? liquidSyms : coreSymbols(panel).slice(0, 30);
-    for (let i = 1; i < nDates; i++) {
-      let sum = 0;
-      let cnt = 0;
-      for (const s of fallbackSyms) {
-        const arr = panel.stocks[s]?.close;
-        if (!arr) continue;
-        const prev = arr[i - 1];
-        const curr = arr[i];
-        if (prev != null && curr != null && prev > 0 && curr > 0) {
-          sum += curr / prev - 1;
-          cnt++;
-        }
-      }
-      benchRet[i - 1] = cnt > 0 ? sum / cnt : 0;
-    }
-    // Anchor the final day's return to exact reported Nifty 50 day change if available
-    if (nifty && Number.isFinite(nifty.chg) && benchRet.length > 0) {
-      benchRet[benchRet.length - 1] = nifty.chg / 100;
-    }
-  }
-
-  const bulkSymbols = new Set<string>();
-  for (const b of feeds?.bulkDeals || []) if (b.symbol) bulkSymbols.add(b.symbol.toUpperCase());
-  for (const b of feeds?.blockDeals || []) if (b.symbol) bulkSymbols.add(b.symbol.toUpperCase());
-
-  const foBanSymbols = new Set<string>((feeds?.foBan?.symbols || []).map((s) => s.toUpperCase()));
-
-  cachedAlgoCtx = {
+  cachedCtx = {
     benchRet,
     todayIso: panel.asOf,
-    bulkSymbols,
-    foBanSymbols,
+    bulkSymbols: new Set(deals.map((d) => d.symbol.toUpperCase())),
+    foBanSymbols: new Set((feeds?.foBan?.symbols || []).map((s) => s.toUpperCase())),
   };
-  cachedAlgoCtxKey = key;
-  return cachedAlgoCtx;
+  cachedCtxKey = key;
+  return cachedCtx;
 }
 
-// ---------------------------------------------------------------------------
-// Today's Live Market Regime Classifier
-// ---------------------------------------------------------------------------
-export function detectMarketRegime(
-  panel: MarketPanelData,
-  feeds: LiveFeedsData | null,
-  universe?: UniverseIndex | null,
-): MarketRegimeSnapshot {
-  const views = getPanelSeriesViews(panel, feeds, universe);
-  const { rose: adv, fell: dec } = marketBreadth({ panel, feeds, universe }).leading;
-  let delivSum = 0;
-  let delivCnt = 0;
-  for (const sv of views.values()) {
-    if (sv.delivPct && sv.delivPct > 0) {
-      delivSum += sv.delivPct;
-      delivCnt++;
-    }
-  }
-  const total = Math.max(1, adv + dec);
-  const breadthPct = Math.round((adv / total) * 100);
-  const avgDelivPct = delivCnt > 0 ? Math.round((delivSum / delivCnt) * 10) / 10 : 48;
+// ─── The last session, in words ─────────────────────────────────────────────
 
+export function detectMarketRegime(panel: MarketPanelData, feeds: LiveFeedsData | null, universe?: UniverseIndex | null): MarketRegimeSnapshot {
+  const { rose, fell } = marketBreadth({ panel, feeds, universe }).leading;
   const nifty = panel.indices?.['Nifty 50'];
-  const niftyClose = nifty?.close || 0;
-  const niftyChgPct = nifty?.chg ?? 0;
-  const vixEntry = panel.indices?.['India VIX'];
-  const vix = vixEntry?.close ?? null;
-
-  let label = 'Rotational Tape';
-  let tone: 'up' | 'down' | 'warn' = 'warn';
-  let recommendedFamilies: AlgoFamilyId[] = [
-    'STAT_OUTLIER',
-    'STRUCTURAL_BREAK',
-    'MICROSTRUCTURE',
-    'TODAY_MARKET',
-    'HURST_ENTROPY',
-    'CROSS_ASSET_ALPHA',
-  ];
-
-  if ((vix != null && vix >= 18) || niftyChgPct <= -1.5) {
-    label = 'High-Vol Stress & Tail Shock';
-    tone = 'down';
-    recommendedFamilies = ['TAIL_RISK', 'CROSS_ASSET_ALPHA', 'MICROSTRUCTURE', 'STRUCTURAL_BREAK', 'MEAN_REVERSION', 'TODAY_MARKET'];
-  } else if (niftyChgPct <= -0.4 || breadthPct <= 40) {
-    label = 'Risk-Off Pullback (Seek Decoupling & Stealth Absorption)';
-    tone = 'down';
-    recommendedFamilies = ['CROSS_ASSET_ALPHA', 'TODAY_MARKET', 'MICROSTRUCTURE', 'STRUCTURAL_BREAK', 'MEAN_REVERSION', 'TAIL_RISK'];
-  } else if (niftyChgPct >= 0.6 && breadthPct >= 60) {
-    label = 'Broad Risk-On Expansion (Breakouts & Persistence)';
-    tone = 'up';
-    recommendedFamilies = ['STRUCTURAL_BREAK', 'HURST_ENTROPY', 'TODAY_MARKET', 'MICROSTRUCTURE', 'MOMENTUM_BREAKOUT', 'STAT_OUTLIER'];
-  } else if (Math.abs(niftyChgPct) <= 0.35 && (vix == null || vix < 14)) {
-    label = 'Low-Vol Compression (Squeeze & Entropy Coils)';
-    tone = 'warn';
-    recommendedFamilies = ['VOLATILITY_REGIME', 'HURST_ENTROPY', 'MICROSTRUCTURE', 'TODAY_MARKET', 'STAT_OUTLIER', 'STRUCTURAL_BREAK'];
-  }
-
-  const vixStr = vix != null ? ` · India VIX ${vix.toFixed(1)}` : '';
-  const summary = `Nifty 50 ${niftyClose ? niftyClose.toLocaleString('en-IN') : '—'} (${niftyChgPct >= 0 ? '+' : ''}${niftyChgPct.toFixed(2)}%) · Breadth ${breadthPct}% adv (${adv}↑ / ${dec}↓)${vixStr} · Avg Deliv ${avgDelivPct}%`;
-
+  const vix = panel.indices?.['India VIX']?.close ?? null;
+  const share = rose / Math.max(1, rose + fell);
+  const [label, tone] = share >= 0.6 ? (['Most stocks rose', 'up'] as const) : share <= 0.4 ? (['Most stocks fell', 'down'] as const) : (['Stocks were mixed', 'warn'] as const);
+  const index = nifty ? `Nifty 50 ${nifty.close.toLocaleString('en-IN')} (${nifty.chg > 0 ? '+' : ''}${nifty.chg.toFixed(2)}%), ` : '';
   return {
     asOf: panel.asOf,
     label,
     tone,
-    niftyClose,
-    niftyChgPct,
+    niftyClose: nifty?.close ?? null,
+    niftyChgPct: nifty?.chg ?? null,
     vix,
-    advances: adv,
-    declines: dec,
-    breadthPct,
-    avgDelivPct,
-    summary,
-    recommendedFamilies,
+    advances: rose,
+    declines: fell,
+    summary: `${index}${rose} leading stocks rose and ${fell} fell${vix != null ? `, India VIX ${vix.toFixed(1)}` : ''}`,
   };
 }
 
-// ---------------------------------------------------------------------------
-// BM25-style Search & Query Intent Matcher across all 552 Algorithms
-// ---------------------------------------------------------------------------
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9_+.-]+/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 2);
-}
+// ─── Finding detectors by words ─────────────────────────────────────────────
 
-const QUERY_SYNONYMS: Record<string, string[]> = {
-  cusum: ['cusum', 'changepoint', 'structural', 'shift', 'break'],
-  changepoint: ['cusum', 'ewma', 'welch', 'changepoint', 'regime-break'],
-  structural: ['cusum', 'ewma', 'welch', 'structural', 'break'],
-  hurst: ['hurst', 'fractal', 'persistence', 'anti-persistent', 'regime-flip'],
-  entropy: ['entropy', 'bandt-pompe', 'predictable', 'chaos', 'fractal'],
-  amihud: ['amihud', 'illiquidity', 'microstructure', 'impact', 'liquidity'],
-  stealth: ['stealth', 'absorption', 'delivery', 'accumulation', 'silent'],
-  accumulation: ['stealth', 'delivery', 'absorption', 'accumulation', 'institutional'],
-  delivery: ['delivery', 'conviction', 'stealth', 'today', 'institutional'],
-  today: ['today', 'delivery', 'turnover', 'live', 'rvol', 'stealth'],
-  capm: ['capm', 'residual', 'alpha', 'idiosyncratic', 'beta', 'decoupling'],
-  alpha: ['capm', 'residual', 'alpha', 'idiosyncratic', 'decoupling', 'rs'],
-  decoupling: ['decoupling', 'corr-breakdown', 'capm', 'beta', 'down-day'],
-  squeeze: ['squeeze', 'compression', 'bollinger', 'narrow-range', 'vol'],
-  volatility: ['vol-expansion', 'vol-compression', 'garch', 'squeeze', 'vov'],
-  reversion: ['ou', 'half-life', 'mean-reversion', 'oversold', 'rubber-band', 'rsi2'],
-  ou: ['ou', 'half-life', 'stat-arb', 'mean-reversion'],
-  statarb: ['ou', 'half-life', 'zscore', 'mad', 'mean-reversion', 'residual'],
-  outlier: ['zscore', 'mad', 'iqr', 'outlier', 'tail', 'kurtosis'],
-  zscore: ['zscore', 'mad', 'outlier', 'ewma', 'statistical'],
-  tail: ['var', 'tail-risk', 'crash', 'drawdown', 'ulcer', 'kurtosis'],
-  var: ['var', 'tail-risk', 'cvar', 'crash'],
-  breakout: ['donchian', 'breakout', '52w', 'tsmom', 'cusum'],
-  momentum: ['tsmom', 'momentum', 'ribbon', 'acceleration', 'hurst'],
-  divergence: ['divergence', 'obv', 'rsi', 'macd', 'hidden'],
-  streak: ['streak', 'exhaustion', 'post-shock', 'seasonality'],
-  seasonality: ['seasonality', 'calendar', 'dow', 'expiry', 'sip'],
-  bearish: ['bearish', 'distribution', 'crash', 'downside', 'var'],
-  bullish: ['bullish', 'accumulation', 'breakout', 'upside', 'stealth'],
-  short: ['bearish', 'distribution', 'overbought', 'exhaustion'],
-  crash: ['tail-risk', 'var', 'drawdown', 'bearish', 'climax'],
-  liquid: ['amihud', 'turnover', 'rvol', 'liquidity', 'microstructure'],
-  volume: ['rvol', 'volume', 'climax', 'obv', 'absorption', 'turnover'],
+/** A word without its plural or -ly ending, so "breakouts" meets "breakout". */
+function root(word: string): string {
+  if (/(?:sh|ch|x|ss)es$/.test(word)) return word.slice(0, -2);
+  if (word.length > 3 && /[^su]s$/.test(word)) return word.slice(0, -1);
+  return word.length > 6 ? word.replace(/ly$/, '') : word;
+}
+const wordsIn = (text: string) => text.toLowerCase().replace(/&/g, '').split(/[^a-z0-9]+/).filter(Boolean).map(root);
+
+/** Everyday and trade words for what the detectors call something else. */
+export const QUERY_SYNONYMS: Record<string, string[]> = {
+  up: ['bullish'], rising: ['bullish'], gainer: ['bullish'], bull: ['bullish'], positive: ['bullish'],
+  down: ['bearish'], falling: ['bearish'], loser: ['bearish'], bear: ['bearish'], negative: ['bearish'],
+  buying: ['accumulation'], institutional: ['accumulation', 'distribution'], selling: ['distribution'],
+  outperform: ['outperformer'], underperform: ['laggard'], underperformer: ['laggard'],
+  liquid: ['liquidity'], volatile: ['volatility'], swing: ['volatility'], calm: ['compression'], consolidation: ['tight'],
+  persistent: ['persistence'], predictable: ['entropy'], chaotic: ['chaos'], fractional: ['hurst'],
+  overvalued: ['stretch'], undervalued: ['discount'], valuation: ['stretch', 'discount'], statarb: ['reversion'], arbitrage: ['reversion'],
+  reversing: ['reversal'], pattern: ['order'], selloff: ['capitulation'], panic: ['capitulation'], crash: ['crash', 'capitulation', 'drawdown'],
+  delivered: ['delivery'], earning: ['pead'], trending: ['trend'], changepoint: ['cusum', 'ewma', 'welch'],
 };
 
-export function searchAlgos(
-  query: string,
-  familyFilter?: AlgoFamilyId | 'ALL',
-  natureFilter?: AlgoNature | 'ALL',
-  limit = 60,
-): AlgoSpec[] {
-  const pool = ALGO_LIBRARY.filter((a) => {
-    if (familyFilter && familyFilter !== 'ALL' && a.family !== familyFilter) return false;
-    if (natureFilter && natureFilter !== 'ALL' && a.nature !== natureFilter) return false;
-    return true;
-  });
+const FILLER = new Set(
+  ('find show run today now market nse bse indian india stock share company anomaly anomalie algo algorithm algorithmic detector detect detection ' +
+    'signal scan check for on in of me my the a an all any with and or to by is are has have that which what where who please give list get some ' +
+    'catalog catalogue library lab browse family families').split(' ').map(root),
+);
 
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return pool.slice(0, limit);
+interface IndexedAlgo {
+  algo: AlgoSpec;
+  /** Each word with how much it counts: 3 in the id, name or tags, 1 in the description */
+  words: Map<string, number>;
+}
+let algoIndex: { entries: IndexedAlgo[]; seenIn: Map<string, number> } | null = null;
 
-  const rawTokens = tokenize(q);
-  const expanded = new Set<string>(rawTokens);
-  for (const t of rawTokens) {
-    const syns = QUERY_SYNONYMS[t];
-    if (syns) syns.forEach((s) => expanded.add(s));
+function indexOfWords() {
+  if (!algoIndex) {
+    const seenIn = new Map<string, number>();
+    const entries = ALGO_LIBRARY.map((algo) => {
+      const words = new Map<string, number>();
+      for (const w of wordsIn(algo.description)) words.set(w, 1);
+      for (const w of wordsIn(`${algo.id} ${algo.name} ${algo.tags.join(' ')} ${algo.direction}`)) words.set(w, 3);
+      for (const w of words.keys()) seenIn.set(w, (seenIn.get(w) || 0) + 1);
+      return { algo, words };
+    });
+    algoIndex = { entries, seenIn };
+  }
+  return algoIndex;
+}
+
+const familyKey = (text: string) => wordsIn(text).join(' ');
+const FAMILY_KEYS = new Map(ALGO_FAMILIES.flatMap((f) => [f.id, f.title, f.short].map((t) => [familyKey(t), f] as const)));
+
+export interface AlgoMatch {
+  /** Best match first. Empty when no word means anything here */
+  algos: AlgoSpec[];
+  /** Typed words that no detector goes by */
+  unknown: string[];
+  /** Set when the words are the name of one family: `algos` is all of it */
+  family?: AlgoFamilyMeta;
+}
+
+/**
+ * The detectors that typed words mean. Whole words only, so "dow" does not find "drawdown"; a word no detector has is tried as
+ * the start of one. Detectors that have the most of the words come first, then the best for each word those leave out.
+ */
+export function matchAlgos(query: string): AlgoMatch {
+  const typed = query.trim().toLowerCase();
+  const exact = ALGO_BY_ID.get(typed);
+  if (exact) return { algos: [exact], unknown: [] };
+  const family = FAMILY_KEYS.get(familyKey(typed)) || FAMILY_KEYS.get(wordsIn(typed).filter((w) => !FILLER.has(w)).join(' '));
+  if (family) return { algos: ALGO_LIBRARY.filter((a) => a.family === family.id), unknown: [], family };
+
+  const { entries, seenIn } = indexOfWords();
+  const unknown: string[] = [];
+  const asked: Set<string>[] = [];
+  for (const raw of new Set(typed.replace(/&/g, '').split(/[^a-z0-9]+/).filter(Boolean))) {
+    const w = root(raw);
+    if (FILLER.has(w)) continue;
+    const meant = [...(seenIn.has(w) ? [w] : []), ...(QUERY_SYNONYMS[w] || [])];
+    if (!meant.length && w.length >= 3) meant.push(...[...seenIn.keys()].filter((k) => k.startsWith(w)));
+    if (meant.length) asked.push(new Set(meant));
+    else unknown.push(raw);
   }
 
-  const scored = pool.map((a) => {
-    let s = 0;
-    const idL = a.id.toLowerCase();
-    const nameL = a.name.toLowerCase();
-    const formL = a.formula.toLowerCase();
-    const descL = a.description.toLowerCase();
-    const famL = a.family.toLowerCase();
-    const tagsSet = new Set(a.tags.map((t) => t.toLowerCase()));
-
-    if (idL === q) s += 100;
-    if (idL.includes(q)) s += 40;
-    if (nameL.includes(q)) s += 30;
-
-    for (const tok of expanded) {
-      const isDirect = rawTokens.includes(tok);
-      const w = isDirect ? 1 : 0.65;
-      if (tagsSet.has(tok)) s += 12 * w;
-      if (idL.includes(tok)) s += 9 * w;
-      if (nameL.includes(tok)) s += 8 * w;
-      if (formL.includes(tok)) s += 5 * w;
-      if (descL.includes(tok)) s += 3 * w;
-      if (famL.includes(tok)) s += 4 * w;
-      if (a.nature === tok || a.direction === tok) s += 6 * w;
-    }
-    // Slight preference for non-static statistical/structural/microstructure/regime detectors unless user asks for patterns
-    if (a.nature !== 'pattern') s += 0.5;
-    return { a, s };
-  });
-
-  return scored
-    .filter((x) => x.s > 0.6)
-    .sort((x, y) => y.s - x.s)
-    .slice(0, limit)
-    .map((x) => x.a);
+  const worth = (e: IndexedAlgo, words: Set<string>) =>
+    Math.max(0, ...[...words].map((w) => (e.words.get(w) || 0) * Math.log(entries.length / (seenIn.get(w) || 1))));
+  let left = asked;
+  const ranked: AlgoSpec[][] = [];
+  while (left.length) {
+    const scored = entries.map((e) => {
+      const each = left.map((words) => worth(e, words));
+      return { e, has: each.filter((v) => v > 0).length, sum: each.reduce((a, b) => a + b, 0) };
+    });
+    const most = Math.max(...scored.map((s) => s.has));
+    const best = scored.filter((s) => s.has === most).sort((a, b) => b.sum - a.sum);
+    ranked.push(best.map((s) => s.e.algo));
+    left = left.filter((words) => !best.some((s) => worth(s.e, words) > 0));
+  }
+  // In turn from each group, so every word is represented near the top.
+  const algos = new Set<AlgoSpec>();
+  for (let i = 0; ranked.some((g) => i < g.length); i++) for (const g of ranked) if (g[i]) algos.add(g[i]);
+  return { algos: [...algos], unknown };
 }
 
-/**
- * Curated high-signal non-static flagship algorithms across every family
- * (guarantees default market-wide scans catch genuine statistical, structural, Hurst/entropy,
- * microstructure, today-delivery, and CAPM residual anomalies — NEVER static patterns alone!).
- */
-export const FLAGSHIP_BY_FAMILY: Record<AlgoFamilyId, string[]> = {
-  STAT_OUTLIER: ['stat_mad_up_60', 'stat_mad_dn_60', 'stat_z_up_20', 'stat_iqr_up_60', 'stat_fattail_pos_60'],
-  STRUCTURAL_BREAK: ['break_cusum_up_60_k50', 'break_cusum_dn_60_k50', 'break_ewma_up_60_l15', 'break_welch_up_15_90'],
-  VOLATILITY_REGIME: ['vol_expand_10_60', 'vol_bb_squeeze_20', 'vol_vov_spike_20', 'vol_nr_spring_7_up'],
-  HURST_ENTROPY: ['hurst_flip_trend_48_192', 'hurst_trend_128', 'entropy_low_60', 'lomackinlay_vr_q5_120'],
-  MICROSTRUCTURE: ['micro_stealth_accum_20', 'micro_amihud_absorb_20', 'micro_rvol_spike_20', 'micro_obv_div_bull_40'],
-  TODAY_MARKET: ['today_stealth_deliv_d65_v12', 'today_deliv_accum_d65_v15', 'today_deliv_dist_d65_v15', 'today_churn_d30_v14_up'],
-  CROSS_ASSET_ALPHA: ['capm_resid_up_60', 'corr_decouple_up_20_120', 'capm_alpha_top_60', 'capm_beta_high_60'],
-  MOMENTUM_BREAKOUT: ['mom_tsmom_long_60', 'mom_donchian_up_55', 'mom_accel_up_20'],
-  MEAN_REVERSION: ['mr_ou_oversold_60', 'mr_connors_rsi2_os', 'mr_rubberband_dn_20'],
-  OSCILLATOR_DIVERGENCE: ['osc_rsi_div_bull_20', 'osc_macd_bull_12_26', 'osc_rsi_div_bear_20'],
-  TAIL_RISK: ['tail_var99_breach_120', 'tail_right99_breach_120', 'tail_ulcer_stress_60'],
-  SEASONALITY_STREAK: ['seas_streak_dn_5d', 'seas_postshock_cont_60', 'seas_cal_q4_dec_up'],
-  VALUATION_EVENT: ['val_down_mkt_leader_20d', 'val_vcp_tight_base_20d', 'val_turnover_z_up_20', 'val_52w_discount_accum_30'],
-};
+/** For lists and autocomplete: the matching detectors, or all of them when nothing is typed. */
+export function searchAlgos(query: string, family: AlgoFamilyId | 'ALL' = 'ALL', direction: AlgoDirection | 'ALL' = 'ALL', limit = 60): AlgoSpec[] {
+  const pool = query.trim() ? matchAlgos(query).algos : ALGO_LIBRARY;
+  return pool.filter((a) => (family === 'ALL' || a.family === family) && (direction === 'ALL' || a.direction === direction)).slice(0, limit);
+}
 
-/**
- * Deterministic Regime-Aware Selector:
- * Picks `maxAlgos` diverse, high-signal algorithms tailored to the query and today's live market regime.
- */
+/** Detectors that differ only in their windows and limits are one kind: stat_z_up_20 and stat_z_up_60. */
+const kindOf = (a: AlgoSpec) => a.id.split('_').filter((t) => !/^[a-z]?\d+[a-z]?$/.test(t)).join('_');
+
+function kindsOf(algos: AlgoSpec[]): AlgoSpec[][] {
+  const kinds = new Map<string, AlgoSpec[]>();
+  for (const a of algos) kinds.set(kindOf(a), [...(kinds.get(kindOf(a)) || []), a]);
+  return [...kinds.values()];
+}
+
+const middle = (kind: AlgoSpec[]) => kind[Math.floor((kind.length - 1) / 2)];
+
+/** One detector of each kind in a family, with its middle window. */
+export const FLAGSHIP_BY_FAMILY = Object.fromEntries(
+  ALGO_FAMILIES.map((f) => [f.id, kindsOf(ALGO_LIBRARY.filter((a) => a.family === f.id)).map((k) => middle(k).id)]),
+) as Record<AlgoFamilyId, string[]>;
+
+/** Up to `max` of the matches: one of each kind first, at its middle window unless a number was typed, then more windows. */
+export function pickAcrossKinds(matched: AlgoSpec[], query: string, max: number): AlgoSpec[] {
+  const first = kindsOf(matched).map((k) => (/\d/.test(query) ? k[0] : middle(k)));
+  return [...new Set([...first, ...matched])].slice(0, max);
+}
+
+/** The scan when nothing is asked for: five questions, each asked of rises and of falls, so neither can hide the other. */
+export const STANDARD_SCAN = [
+  'stat_mad_up_60', 'stat_mad_dn_60',
+  'break_cusum_up_60_k50', 'break_cusum_dn_60_k50',
+  'micro_stealth_accum_20', 'micro_stealth_dist_20',
+  'today_deliv_accum_d65_v15', 'today_deliv_dist_d65_v15',
+  'capm_resid_up_60', 'capm_resid_dn_60',
+];
+
+/** The detectors a market scan should run for what was typed, one of each kind, or the standard ones. */
 export function selectAlgosForQuery(
   query: string,
   panel: MarketPanelData,
   feeds: LiveFeedsData | null,
   universe?: UniverseIndex | null,
-  maxAlgos = 10,
-): { algos: AlgoSpec[]; mode: 'regime_auto' | 'query_matched'; rationale: string; regime: MarketRegimeSnapshot } {
+  maxAlgos = STANDARD_SCAN.length,
+): { algos: AlgoSpec[]; mode: 'standard' | 'query_matched'; rationale: string; unknown: string[]; family?: AlgoFamilyMeta; regime: MarketRegimeSnapshot } {
   const regime = detectMarketRegime(panel, feeds, universe);
-  const cleanQ = (query || '')
-    .replace(/^\/?(anomalies|anomaly|algo|algos|scan|detect)\b/i, '')
-    .replace(/\b(find|show|run|today|market|nse|bse|stocks?|anomalies|anomaly|algos?|algorithms?|detect|scan|for|on|in|me|the|all)\b/gi, ' ')
-    .trim();
-
-  // If user specified a descriptive quant intent (e.g. "stealth accumulation", "cusum breakout", "hurst mean reversion")
-  if (cleanQ.length >= 2) {
-    const matched = searchAlgos(cleanQ, 'ALL', 'ALL', 40);
-    if (matched.length > 0) {
-      // Diversify across families so we don't pick 10 nearly identical parameterizations of 1 algo
-      const picked: AlgoSpec[] = [];
-      const famCount = new Map<AlgoFamilyId, number>();
-      for (const a of matched) {
-        if (picked.length >= maxAlgos) break;
-        const c = famCount.get(a.family) || 0;
-        if (c < 3) {
-          picked.push(a);
-          famCount.set(a.family, c + 1);
-        }
-      }
-      // Top up if needed
-      for (const a of matched) {
-        if (picked.length >= maxAlgos) break;
-        if (!picked.some((p) => p.id === a.id)) picked.push(a);
-      }
-      return {
-        algos: picked,
-        mode: 'query_matched',
-        rationale: `Matched "${cleanQ}" across ${ALGO_LIBRARY.length} detectors -> selected ${picked.length} non-static & regime-diverse algorithms.`,
-        regime,
-      };
-    }
+  const { algos: matched, unknown, family } = matchAlgos(query);
+  const missing = unknown.length ? `No detector goes by ${unknown.map((w) => `"${w}"`).join(', ')}. ` : '';
+  if (family) {
+    const algos = FLAGSHIP_BY_FAMILY[family.id].map((id) => ALGO_BY_ID.get(id)!);
+    return { algos, mode: 'query_matched', rationale: `One of each of the ${algos.length} kinds of detector in "${family.title}".`, unknown, family, regime };
   }
-
-  // Default: Regime-Aware Non-Static Anomaly Triage across top recommended families for today's tape
-  const picked: AlgoSpec[] = [];
-  const seen = new Set<string>();
-  const addId = (id: string) => {
-    if (seen.has(id) || picked.length >= maxAlgos) return;
-    const spec = ALGO_BY_ID.get(id);
-    if (spec) {
-      picked.push(spec);
-      seen.add(id);
-    }
-  };
-
-  // Round-robin across regime-prioritized families first
-  for (let round = 0; round < 3 && picked.length < maxAlgos; round++) {
-    for (const fam of regime.recommendedFamilies) {
-      const list = FLAGSHIP_BY_FAMILY[fam] || [];
-      if (list[round]) addId(list[round]);
-    }
+  if (matched.length) {
+    const algos = pickAcrossKinds(matched, query, maxAlgos);
+    return { algos, mode: 'query_matched', rationale: `${missing}${matched.length > algos.length ? `These fit your words best, out of ${matched.length} that match.` : 'All the detectors that match your words.'}`, unknown, regime };
   }
-  // Ensure at least 1 Statistical Z, 1 Structural Break, 1 Hurst/Entropy, 1 Microstructure, 1 Today Delivery, 1 CAPM Residual
-  for (const fam of ['STAT_OUTLIER', 'STRUCTURAL_BREAK', 'HURST_ENTROPY', 'MICROSTRUCTURE', 'TODAY_MARKET', 'CROSS_ASSET_ALPHA'] as AlgoFamilyId[]) {
-    const list = FLAGSHIP_BY_FAMILY[fam];
-    if (list[0]) addId(list[0]);
-  }
-
   return {
-    algos: picked.slice(0, maxAlgos),
-    mode: 'regime_auto',
-    rationale: `Today's regime (${regime.label}) -> auto-selected ${picked.length} multi-family detectors (CUSUM, MAD Z, Hurst/Entropy, Amihud/Stealth, Delivery, CAPM Residual).`,
+    algos: STANDARD_SCAN.slice(0, maxAlgos).map((id) => ALGO_BY_ID.get(id)!),
+    mode: 'standard',
+    rationale: `${missing}The standard scan: unusual moves, a change of pace, heavy volume, high delivery and moves the Nifty 50 does not explain, each checked for rises and for falls.`,
+    unknown,
     regime,
   };
 }
 
-// ---------------------------------------------------------------------------
-// On-Edge LLM Dynamic Algorithm Selection (Tool-Choice Prompt + Parser)
-// ---------------------------------------------------------------------------
+// ─── Letting an AI model choose ─────────────────────────────────────────────
 
-/** Builds a compact, high-diversity shortlist of 24 algorithms for the on-edge LLM to inspect & pick from. */
+/** A shortlist for the AI model: what matches the question, then the standard scan, then one of each kind in turn by family. */
 export function buildLlmCandidatePool(
   query: string,
   panel: MarketPanelData,
@@ -600,313 +429,148 @@ export function buildLlmCandidatePool(
   universe?: UniverseIndex | null,
   poolSize = 24,
 ): { regime: MarketRegimeSnapshot; candidates: AlgoSpec[] } {
-  const regime = detectMarketRegime(panel, feeds, universe);
-  const candidates: AlgoSpec[] = [];
-  const seen = new Set<string>();
-  const push = (a: AlgoSpec | undefined) => {
-    if (!a || seen.has(a.id) || candidates.length >= poolSize) return;
-    seen.add(a.id);
-    candidates.push(a);
-  };
-
-  // 1. Query-matched hits first (up to 12)
-  const qClean = (query || '').trim();
-  if (qClean) {
-    const hits = searchAlgos(qClean, 'ALL', 'ALL', 20);
-    const famUsed = new Map<AlgoFamilyId, number>();
-    for (const h of hits) {
-      if (candidates.length >= 12) break;
-      const c = famUsed.get(h.family) || 0;
-      if (c < 2) {
-        push(h);
-        famUsed.set(h.family, c + 1);
-      }
-    }
-  }
-
-  // 2. Regime-prioritized flagship non-static algos across all 12 families so the LLM has real statistical/structural/microstructure choices
-  for (const fam of regime.recommendedFamilies) {
-    for (const id of (FLAGSHIP_BY_FAMILY[fam] || []).slice(0, 2)) {
-      push(ALGO_BY_ID.get(id));
-    }
-  }
-  for (const fam of ALGO_FAMILIES) {
-    const first = FLAGSHIP_BY_FAMILY[fam.id]?.[0];
-    if (first) push(ALGO_BY_ID.get(first));
-  }
-  // Guarantee poolSize is filled with diverse non-static detectors if needed
-  for (const a of ALGO_LIBRARY) {
-    if (candidates.length >= poolSize) break;
-    if (a.nature !== 'pattern') push(a);
-  }
-
-  return { regime, candidates };
+  const ids = new Set<string>(pickAcrossKinds(matchAlgos(query).algos, query, Math.floor(poolSize / 2)).map((a) => a.id));
+  for (const id of STANDARD_SCAN) ids.add(id);
+  for (let i = 0; ids.size < poolSize; i++) for (const f of ALGO_FAMILIES) if (FLAGSHIP_BY_FAMILY[f.id][i]) ids.add(FLAGSHIP_BY_FAMILY[f.id][i]);
+  return { regime: detectMarketRegime(panel, feeds, universe), candidates: [...ids].slice(0, poolSize).map((id) => ALGO_BY_ID.get(id)!) };
 }
 
-/**
- * Compact prompt designed specifically for small on-edge LLMs (Qwen3.5 0.8B / Gemma 4 2B / LFM2.5)
- * to dynamically choose which quantitative anomaly detectors to execute on live NSE/BSE data.
- */
-export function buildLlmAlgoSelectorPrompt(
-  query: string,
-  regime: MarketRegimeSnapshot,
-  candidates: AlgoSpec[],
-): { system: string; user: string } {
-  const catalogLines = candidates
-    .map((c) => `- ${c.id} [${c.nature}/${c.direction}] ${c.name}: ${c.formula}`)
-    .join('\n');
-
-  const system =
-    'You are an institutional quantitative anomaly router operating on live NSE/BSE time-series data. ' +
-    `Given the user request, today market regime, and candidate algorithms from our ${ALGO_LIBRARY.length}-algorithm library, ` +
-    'choose 4 to 8 complementary algorithms (prefer statistical, structural-break, Hurst/entropy, microstructure, CAPM residual, and today delivery detectors over static chart patterns alone). ' +
-    'Reply ONLY with strict JSON: {"selectedAlgos":["algo_id_1","algo_id_2",...],"rationale":"one short sentence explaining why these algos fit today regime and the query"}. No markdown outside JSON.';
-
-  const user =
-    `Date: ${regime.asOf}\n` +
-    `Market Regime: ${regime.label} (${regime.summary})\n` +
-    `User Query: ${query}\n\n` +
-    `Candidate Algorithms (from ${ALGO_LIBRARY.length} total):\n${catalogLines}\n\n` +
-    `Output JSON with 4 to 8 exact algo IDs from the list above:`;
-
-  return { system, user };
-}
-
-/**
- * Robust parser for small on-edge LLM outputs (handles <think> blocks, fenced JSON, partial JSON,
- * or raw algo IDs mentioned in text) with guaranteed valid fallback.
- */
-export function parseLlmAlgoSelection(
-  rawText: string,
-  fallbackIds: string[],
-  maxAlgos = 8,
-): { algoIds: string[]; rationale: string; usedLlmChoice: boolean } {
-  const cleaned = (rawText || '')
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/```json\s*/gi, '')
-    .replace(/```/g, '')
-    .trim();
-
-  const picked: string[] = [];
-  const seen = new Set<string>();
-  let rationale = '';
-
-  const addValid = (id: unknown) => {
-    if (typeof id !== 'string') return;
-    const key = id.trim();
-    if (ALGO_BY_ID.has(key) && !seen.has(key) && picked.length < maxAlgos) {
-      seen.add(key);
-      picked.push(key);
-    }
-  };
-
-  // 1. Try direct JSON block extraction
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  if (start >= 0 && end > start) {
-    try {
-      const parsed = JSON.parse(cleaned.slice(start, end + 1)) as {
-        selectedAlgos?: unknown[];
-        algos?: unknown[];
-        algorithms?: unknown[];
-        rationale?: string;
-        reason?: string;
-      };
-      const arr = parsed.selectedAlgos || parsed.algos || parsed.algorithms;
-      if (Array.isArray(arr)) {
-        for (const item of arr) addValid(item);
-      }
-      rationale = String(parsed.rationale || parsed.reason || '').trim();
-    } catch {
-      // Fall through to regex ID extraction
-    }
-  }
-
-  // 2. Fallback: scan text for any exact algorithm IDs from our 552 catalog
-  if (picked.length < 2 && cleaned.length > 0) {
-    const idTokens = cleaned.match(/[a-z][a-z0-9_]{5,48}/g) || [];
-    for (const tok of idTokens) addValid(tok);
-  }
-
-  if (picked.length >= 2) {
-    return {
-      algoIds: picked,
-      rationale: rationale || `On-edge LLM selected ${picked.length} complementary anomaly algorithms for today's tape.`,
-      usedLlmChoice: true,
-    };
-  }
-
-  // 3. Safe fallback to regime/query selection
-  const safe = fallbackIds.filter((id) => ALGO_BY_ID.has(id)).slice(0, maxAlgos);
+export function buildLlmAlgoSelectorPrompt(query: string, regime: MarketRegimeSnapshot, candidates: AlgoSpec[]): { system: string; user: string } {
   return {
-    algoIds: safe,
-    rationale: 'Fallback to regime-aware non-static selector (LLM JSON incomplete).',
+    system:
+      'You choose which stock-market detectors answer a question. They read daily closing prices, volume and delivery of NSE stocks. ' +
+      'Choose 4 to 8 from the list that fit the question, and include both rises and falls unless the question asks for one of them. ' +
+      'Reply ONLY with strict JSON: {"selectedAlgos":["id_1","id_2",...],"rationale":"one short sentence on why these fit the question"}. No markdown outside JSON.',
+    user:
+      `Date: ${regime.asOf}\nMarket: ${regime.label} (${regime.summary})\nQuestion: ${query}\n\n` +
+      `Detectors (${candidates.length} of ${ALGO_LIBRARY.length}):\n${candidates.map((c) => `- ${c.id} [${c.direction}] ${c.name}`).join('\n')}\n\n` +
+      'Output JSON with 4 to 8 exact ids from the list above:',
+  };
+}
+
+/** Reads the model's answer: JSON, fenced JSON, or ids in plain text. With fewer than two valid ids the fallback is used. */
+export function parseLlmAlgoSelection(rawText: string, fallbackIds: string[], maxAlgos = 8): { algoIds: string[]; rationale: string; usedLlmChoice: boolean } {
+  const cleaned = (rawText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '').trim();
+  const picked = new Set<string>();
+  const add = (id: unknown) => {
+    if (typeof id === 'string' && ALGO_BY_ID.has(id.trim()) && picked.size < maxAlgos) picked.add(id.trim());
+  };
+  let rationale = '';
+  try {
+    const parsed = JSON.parse(cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1)) as Record<string, unknown>;
+    const ids = parsed.selectedAlgos || parsed.algos || parsed.algorithms;
+    if (Array.isArray(ids)) ids.forEach(add);
+    rationale = String(parsed.rationale || parsed.reason || '').trim();
+  } catch {
+    // Not JSON: look for ids in the text below.
+  }
+  if (picked.size < 2) (cleaned.match(/[a-z][a-z0-9_]{5,48}/g) || []).forEach(add);
+  if (picked.size >= 2) return { algoIds: [...picked], rationale: rationale || `The AI model chose these ${picked.size} detectors.`, usedLlmChoice: true };
+  return {
+    algoIds: fallbackIds.filter((id) => ALGO_BY_ID.has(id)).slice(0, maxAlgos),
+    rationale: 'The AI model did not name any detectors, so these were chosen by matching your words.',
     usedLlmChoice: false,
   };
 }
 
-// ---------------------------------------------------------------------------
-// Live Market-Wide Multi-Algo Confluence Scanner (leading stocks in <60ms)
-// ---------------------------------------------------------------------------
+// ─── Running them ───────────────────────────────────────────────────────────
+
+/** Enough earlier sessions to say what volume is normal. */
+const VOLUME_WINDOW = 20;
+
+function lineOf(sv: SeriesView): StockLine {
+  const before = sv.vol.slice(-VOLUME_WINDOW - 1, -1);
+  const usual = before.reduce((a, b) => a + b, 0) / before.length;
+  return {
+    sym: sv.sym,
+    name: sv.name,
+    sector: sv.sector || 'NSE Equity',
+    close: sv.lastClose,
+    dayChgPct: sv.dayChgPct,
+    volTimes: before.length === VOLUME_WINDOW && usual > 0 ? sv.vol[sv.vol.length - 1] / usual : null,
+    delivPct: sv.delivPct,
+    valCr: sv.lastValCr,
+    spark: sv.close.slice(-22),
+  };
+}
+
+function hitItem(algo: AlgoSpec, res: AlgoEvalResult): AlgoHitItem {
+  return {
+    algoId: algo.id,
+    algoName: algo.name,
+    family: algo.family,
+    familyShort: ALGO_FAMILY_MAP[algo.family].short,
+    direction: res.direction ?? algo.direction,
+    formula: algo.formula,
+    score: res.score,
+    metric: res.metric,
+    reason: res.reason,
+  };
+}
+
+const byScore = (a: AlgoHitItem, b: AlgoHitItem) => b.score - a.score;
+const countOf = (hits: AlgoHitItem[], d: AlgoDirection) => hits.filter((h) => h.direction === d).length;
+const biasOf = (up: number, down: number): AlgoDirection => (up > down ? 'bullish' : down > up ? 'bearish' : 'neutral');
+
+/** A set of detectors over the leading stocks, or over those among them named in `only`. */
 export function runMarketAnomalyScan(
   algoIds: string[],
   panel: MarketPanelData,
   feeds: LiveFeedsData | null,
   universe?: UniverseIndex | null,
-  opts?: {
-    selectionMode?: 'llm' | 'regime_auto' | 'query_matched' | 'explicit';
-    selectionRationale?: string;
-    maxStocksOut?: number;
-    sectorFilter?: string;
-  },
+  opts?: { selectionMode?: AlgoSelectionMode; selectionRationale?: string; only?: ReadonlySet<string> },
 ): MarketAnomalyScanReport {
   const t0 = performance.now();
-  const algos = algoIds.map((id) => ALGO_BY_ID.get(id)).filter((a): a is AlgoSpec => Boolean(a));
-  const regime = detectMarketRegime(panel, feeds, universe);
+  const algos = algoIds.flatMap((id) => ALGO_BY_ID.get(id) ?? []);
   const ctx = buildAlgoContext(panel, feeds);
-  const views = getPanelSeriesViews(panel, feeds, universe);
+  const views = [...getPanelSeriesViews(panel, feeds, universe).values()].filter((sv) => !opts?.only || opts.only.has(sv.sym));
 
-  const sectorFilt = opts?.sectorFilter?.trim().toLowerCase();
-  const targetViews: SeriesView[] = [];
-  for (const sv of views.values()) {
-    if (sectorFilt && !(sv.sector || '').toLowerCase().includes(sectorFilt)) continue;
-    targetViews.push(sv);
-  }
-
-  const perStockHits = new Map<string, { sv: SeriesView; hits: AlgoHitItem[] }>();
-  const algoStats: AlgoRunStat[] = [];
-  const famCountMap = new Map<AlgoFamilyId, number>();
-  let totalHits = 0;
-
-  for (const algo of algos) {
-    let hitCount = 0;
-    let topSym: string | undefined;
-    let topMetric: string | undefined;
-    let topScore = 0;
-    const famShort = ALGO_FAMILY_MAP[algo.family]?.short || algo.family;
-
-    for (let i = 0; i < targetViews.length; i++) {
-      const sv = targetViews[i];
-      let res: AlgoEvalResult;
-      try {
-        res = algo.evaluate(sv, ctx);
-      } catch {
-        continue;
-      }
-      if (!res.triggered || !Number.isFinite(res.score)) continue;
-
-      hitCount++;
-      totalHits++;
-      famCountMap.set(algo.family, (famCountMap.get(algo.family) || 0) + 1);
-      if (res.score > topScore) {
-        topScore = res.score;
-        topSym = sv.sym;
-        topMetric = res.metric;
-      }
-
-      let bucket = perStockHits.get(sv.sym);
-      if (!bucket) {
-        bucket = { sv, hits: [] };
-        perStockHits.set(sv.sym, bucket);
-      }
-      bucket.hits.push({
-        algoId: algo.id,
-        algoName: algo.name,
-        family: algo.family,
-        familyShort: famShort,
-        nature: algo.nature,
-        direction: algo.direction,
-        formula: algo.formula,
-        score: res.score,
-        zScore: Number.isFinite(res.zScore) ? res.zScore : 0,
-        metric: res.metric,
-        reason: res.reason,
-      });
+  const perStock = new Map<SeriesView, AlgoHitItem[]>();
+  const algoStats = algos.map((algo): AlgoRunStat => {
+    const stat: AlgoRunStat = { algo, checked: 0, hitCount: 0, topScore: 0 };
+    for (const sv of views) {
+      if (sv.close.length < algo.needs) continue;
+      stat.checked++;
+      const res = algo.evaluate(sv, ctx);
+      if (!res.triggered) continue;
+      stat.hitCount++;
+      if (res.score > stat.topScore) Object.assign(stat, { topScore: res.score, topSym: sv.sym, topMetric: res.metric });
+      perStock.set(sv, [...(perStock.get(sv) || []), hitItem(algo, res)]);
     }
+    return stat;
+  });
 
-    algoStats.push({ algo, hitCount, topSym, topMetric, topScore });
-  }
-
-  const stockHits: StockConfluenceHit[] = [];
-  for (const { sv, hits } of perStockHits.values()) {
-    hits.sort((a, b) => b.score - a.score);
-    const uniqueFams = new Set(hits.map((h) => h.family));
-    let bull = 0;
-    let bear = 0;
-    let maxAbsZ = 0;
-    let signedMaxZ = 0;
-    for (const h of hits) {
-      if (h.direction === 'bullish') bull += h.score;
-      else if (h.direction === 'bearish') bear += h.score;
-      if (Math.abs(h.zScore) > maxAbsZ) {
-        maxAbsZ = Math.abs(h.zScore);
-        signedMaxZ = h.zScore;
-      }
-    }
-    const bias: 'bullish' | 'bearish' | 'neutral' =
-      bull > bear * 1.15 ? 'bullish' : bear > bull * 1.15 ? 'bearish' : 'neutral';
-
-    // Multi-family confluence bonus: a stock firing Statistical + Microstructure + Structural Break ranks higher!
-    const topAvg = meanArr(hits.slice(0, 3).map((h) => h.score));
-    const confluenceBonus = Math.min(28, (hits.length - 1) * 7 + (uniqueFams.size - 1) * 6);
-    const compositeScore = Math.round(clamp(topAvg * 0.78 + confluenceBonus, 1, 100));
-
-    stockHits.push({
-      sym: sv.sym,
-      name: sv.name,
-      sector: sv.sector || 'NSE Equity',
-      close: sv.lastClose,
-      dayChgPct: Math.round(sv.dayChgPct * 100) / 100,
-      delivPct: sv.delivPct,
-      valCr: Math.round(sv.lastValCr * 10) / 10,
-      compositeScore,
-      maxZ: Math.round(signedMaxZ * 100) / 100,
-      bias,
+  const stockHits = [...perStock].map(([sv, hits]): StockConfluenceHit => {
+    const bullishCount = countOf(hits, 'bullish');
+    const bearishCount = countOf(hits, 'bearish');
+    return {
+      ...lineOf(sv),
+      bias: biasOf(bullishCount, bearishCount),
+      bullishCount,
+      bearishCount,
       algoCount: hits.length,
-      familyCount: uniqueFams.size,
-      topReason: hits[0].reason,
-      topMetric: hits[0].metric,
-      hits,
-    });
-  }
-
-  stockHits.sort((a, b) => b.compositeScore - a.compositeScore || b.algoCount - a.algoCount || Math.abs(b.maxZ) - Math.abs(a.maxZ));
-
-  const maxOut = opts?.maxStocksOut ?? 35;
-  const topStocks = stockHits.slice(0, maxOut);
-
-  const familyCounts = Array.from(famCountMap.entries())
-    .map(([family, hits]) => ({ family, short: ALGO_FAMILY_MAP[family]?.short || family, hits }))
-    .sort((a, b) => b.hits - a.hits);
-
-  const quadrantPoints = topStocks.slice(0, 26).map((s) => ({
-    x: Math.round(s.dayChgPct * 100) / 100,
-    y: s.compositeScore,
-    label: s.sym,
-    group: s.bias === 'bullish' ? 'Bullish Anomaly' : s.bias === 'bearish' ? 'Bearish / Risk' : 'Regime / Vol',
-    size: Math.min(18, 6 + s.algoCount * 2.5),
-  }));
+      familyCount: new Set(hits.map((h) => h.family)).size,
+      hits: hits.sort(byScore),
+    };
+  });
+  stockHits.sort((a, b) => b.familyCount - a.familyCount || b.algoCount - a.algoCount || b.hits[0].score - a.hits[0].score || b.valCr - a.valCr);
 
   return {
     asOf: panel.asOf,
-    regime,
-    scannedStocks: targetViews.length,
+    regime: detectMarketRegime(panel, feeds, universe),
+    scannedStocks: views.length,
     algosRun: algos,
-    selectionMode: opts?.selectionMode || 'regime_auto',
-    selectionRationale: opts?.selectionRationale || `Ran ${algos.length} quantitative anomaly detectors over ${targetViews.length} NSE stocks.`,
-    totalHits,
+    selectionMode: opts?.selectionMode || 'explicit',
+    selectionRationale: opts?.selectionRationale || '',
+    totalHits: algoStats.reduce((a, s) => a + s.hitCount, 0),
     uniqueStocksHit: stockHits.length,
-    stockHits: topStocks,
-    algoStats: algoStats.sort((a, b) => b.hitCount - a.hitCount),
-    familyCounts,
-    quadrantPoints,
-    ms: Math.round((performance.now() - t0) * 10) / 10,
+    stockHits,
+    algoStats,
+    ms: performance.now() - t0,
   };
 }
 
-// ---------------------------------------------------------------------------
-// Full 552-Algorithm Single-Stock Diagnostic Profiler (<25ms!)
-// ---------------------------------------------------------------------------
+/** Every detector on one stock. Null when it has too few closes. */
 export function runStockFullAnomalyProfile(
   sym: string,
   panel: MarketPanelData,
@@ -916,188 +580,59 @@ export function runStockFullAnomalyProfile(
   const t0 = performance.now();
   const sv = getSingleSeriesView(sym, panel, feeds, universe);
   if (!sv) return null;
-
   const ctx = buildAlgoContext(panel, feeds);
-  const hits: AlgoHitItem[] = [];
-  const famMap = new Map<AlgoFamilyId, { count: number; topScore: number }>();
-  const natMap = new Map<AlgoNature, number>();
-
-  let bullishCount = 0;
-  let bearishCount = 0;
-  let neutralCount = 0;
-
-  for (let i = 0; i < ALGO_LIBRARY.length; i++) {
-    const algo = ALGO_LIBRARY[i];
-    let res: AlgoEvalResult;
-    try {
-      res = algo.evaluate(sv, ctx);
-    } catch {
-      continue;
-    }
-    if (!res.triggered || !Number.isFinite(res.score)) continue;
-
-    if (algo.direction === 'bullish') bullishCount++;
-    else if (algo.direction === 'bearish') bearishCount++;
-    else neutralCount++;
-
-    const fPrev = famMap.get(algo.family) || { count: 0, topScore: 0 };
-    famMap.set(algo.family, { count: fPrev.count + 1, topScore: Math.max(fPrev.topScore, res.score) });
-    natMap.set(algo.nature, (natMap.get(algo.nature) || 0) + 1);
-
-    hits.push({
-      algoId: algo.id,
-      algoName: algo.name,
-      family: algo.family,
-      familyShort: ALGO_FAMILY_MAP[algo.family]?.short || algo.family,
-      nature: algo.nature,
-      direction: algo.direction,
-      formula: algo.formula,
-      score: res.score,
-      zScore: Number.isFinite(res.zScore) ? res.zScore : 0,
-      metric: res.metric,
-      reason: res.reason,
-    });
-  }
-
-  hits.sort((a, b) => b.score - a.score || Math.abs(b.zScore) - Math.abs(a.zScore));
-
-  const byFamily = Array.from(famMap.entries())
-    .map(([family, v]) => ({ family, short: ALGO_FAMILY_MAP[family]?.short || family, count: v.count, topScore: v.topScore }))
-    .sort((a, b) => b.count - a.count || b.topScore - a.topScore);
-
-  const byNature = Array.from(natMap.entries())
-    .map(([nature, count]) => ({ nature, count }))
-    .sort((a, b) => b.count - a.count);
-
-  const bias: 'bullish' | 'bearish' | 'neutral' =
-    bullishCount > bearishCount * 1.25 ? 'bullish' : bearishCount > bullishCount * 1.25 ? 'bearish' : 'neutral';
-
-  const top5Avg = hits.length > 0 ? meanArr(hits.slice(0, 5).map((h) => h.score)) : 0;
-  const compositeScore = hits.length > 0 ? Math.round(clamp(top5Avg * 0.75 + Math.min(25, byFamily.length * 4), 1, 100)) : 0;
-
-  let verdict = `Quiet tape — 0 of ${ALGO_LIBRARY.length} quantitative anomalies fired on ${sv.sym}.`;
-  if (hits.length > 0) {
-    const leadFams = byFamily.slice(0, 3).map((f) => `${f.short} (${f.count})`).join(', ');
-    verdict = `${hits.length} of ${ALGO_LIBRARY.length} algorithms triggered across ${byFamily.length} quant families (${leadFams}) · Bias: ${bias.toUpperCase()} (${bullishCount}↑ / ${bearishCount}↓ / ${neutralCount}◦).`;
-  }
-
+  const able = ALGO_LIBRARY.filter((a) => sv.close.length >= a.needs);
+  const hits = able.flatMap((algo) => {
+    const res = algo.evaluate(sv, ctx);
+    return res.triggered ? [hitItem(algo, res)] : [];
+  });
+  hits.sort(byScore);
+  const bullishCount = countOf(hits, 'bullish');
+  const bearishCount = countOf(hits, 'bearish');
   return {
+    ...lineOf(sv),
     asOf: panel.asOf,
-    sym: sv.sym,
-    name: sv.name,
-    sector: sv.sector || 'NSE Equity',
-    close: sv.lastClose,
-    dayChgPct: Math.round(sv.dayChgPct * 100) / 100,
-    delivPct: sv.delivPct,
-    valCr: Math.round(sv.lastValCr * 10) / 10,
+    date: sv.dates[sv.dates.length - 1],
+    sessions: sv.close.length,
     totalAlgosEvaluated: ALGO_LIBRARY.length,
+    checkable: able.length,
     triggeredCount: hits.length,
     bullishCount,
     bearishCount,
-    neutralCount,
-    compositeScore,
-    bias,
-    verdict,
-    byFamily,
-    byNature,
+    neutralCount: hits.length - bullishCount - bearishCount,
+    bias: biasOf(bullishCount, bearishCount),
+    byFamily: ALGO_FAMILIES.map((f) => ({
+      family: f.id,
+      short: f.short,
+      count: hits.filter((h) => h.family === f.id).length,
+      total: able.filter((a) => a.family === f.id).length,
+    }))
+      .filter((f) => f.count)
+      .sort((a, b) => b.count - a.count),
     hits,
-    ms: Math.round((performance.now() - t0) * 10) / 10,
+    ms: performance.now() - t0,
   };
 }
 
-// ---------------------------------------------------------------------------
-// Single Algorithm Execution (across the leading stocks or 1 specific stock)
-// ---------------------------------------------------------------------------
-export function runSingleAlgoScan(
-  algoId: string,
-  panel: MarketPanelData,
-  feeds: LiveFeedsData | null,
-  universe?: UniverseIndex | null,
-  targetSym?: string,
-): SingleAlgoScanReport | null {
+/** One detector over the leading stocks. */
+export function runSingleAlgoScan(algoId: string, panel: MarketPanelData, feeds: LiveFeedsData | null, universe?: UniverseIndex | null): SingleAlgoScanReport | null {
   const t0 = performance.now();
   const algo = ALGO_BY_ID.get(algoId);
   if (!algo) return null;
-
   const ctx = buildAlgoContext(panel, feeds);
-  const targets: SeriesView[] = [];
-  if (targetSym) {
-    const sv = getSingleSeriesView(targetSym, panel, feeds, universe);
-    if (sv) targets.push(sv);
-  } else {
-    const views = getPanelSeriesViews(panel, feeds, universe);
-    for (const sv of views.values()) targets.push(sv);
-  }
-
-  const hits: SingleAlgoScanReport['hits'] = [];
-  for (const sv of targets) {
-    let res: AlgoEvalResult;
-    try {
-      res = algo.evaluate(sv, ctx);
-    } catch {
-      continue;
-    }
-    if (targetSym || res.triggered) {
-      hits.push({
-        sym: sv.sym,
-        name: sv.name,
-        sector: sv.sector || 'NSE Equity',
-        close: sv.lastClose,
-        dayChgPct: Math.round(sv.dayChgPct * 100) / 100,
-        delivPct: sv.delivPct,
-        valCr: Math.round(sv.lastValCr * 10) / 10,
-        result: res,
-      });
-    }
-  }
-
-  hits.sort((a, b) => b.result.score - a.result.score || Math.abs(b.result.zScore) - Math.abs(a.result.zScore));
-
-  return {
-    asOf: panel.asOf,
-    algo,
-    scannedStocks: targets.length,
-    hits: hits.slice(0, 40),
-    ms: Math.round((performance.now() - t0) * 10) / 10,
-  };
+  const views = [...getPanelSeriesViews(panel, feeds, universe).values()];
+  const able = views.filter((sv) => sv.close.length >= algo.needs);
+  const hits = able.flatMap((sv) => {
+    const result = algo.evaluate(sv, ctx);
+    return result.triggered ? [{ ...lineOf(sv), result }] : [];
+  });
+  hits.sort((a, b) => b.result.score - a.result.score || b.valCr - a.valCr);
+  return { asOf: panel.asOf, algo, scannedStocks: views.length, checked: able.length, hits, ms: performance.now() - t0 };
 }
 
-/** Formats a concise grounded quant summary for on-edge LLM synthesis (NumberGuard-safe). */
-export function summarizeAnomalyScanForLlm(report: MarketAnomalyScanReport): string {
-  const lines = [
-    `LIVE NSE ANOMALY SCAN (${report.asOf} · ${report.scannedStocks} stocks · ${report.algosRun.length} of ${ALGO_LIBRARY.length} algorithms executed):`,
-    `Regime: ${report.regime.label} (${report.regime.summary})`,
-    `Algorithms Chosen (${report.selectionMode}): ${report.algosRun.map((a) => `${a.id} [${a.nature}]`).join(', ')}`,
-    `Rationale: ${report.selectionRationale}`,
-    `Total Triggers: ${report.totalHits} across ${report.uniqueStocksHit} stocks`,
-    `Top Confluence Anomalies:`,
-  ];
-  for (const s of report.stockHits.slice(0, 8)) {
-    const deliv = s.delivPct ? ` · Deliv ${s.delivPct.toFixed(0)}%` : '';
-    lines.push(
-      `- ${s.sym} (₹${s.close.toFixed(2)}, ${s.dayChgPct >= 0 ? '+' : ''}${s.dayChgPct.toFixed(2)}%${deliv}): Score ${s.compositeScore}/100, ${s.algoCount} algos (${s.bias}) — ${s.topReason}`,
-    );
-  }
-  return lines.join('\n');
-}
-
-export function getAlgoCatalogSummary(): {
-  total: number;
-  nonStaticCount: number;
-  byFamily: { id: AlgoFamilyId; title: string; short: string; nature: AlgoNature; count: number; summary: string }[];
-} {
-  const counts = new Map<AlgoFamilyId, number>();
-  let nonStaticCount = 0;
-  for (const a of ALGO_LIBRARY) {
-    counts.set(a.family, (counts.get(a.family) || 0) + 1);
-    if (a.nature !== 'pattern') nonStaticCount++;
-  }
+export function getAlgoCatalogSummary(): { total: number; byFamily: (AlgoFamilyMeta & { count: number })[] } {
   return {
     total: ALGO_LIBRARY.length,
-    nonStaticCount,
-    byFamily: ALGO_FAMILIES.map((f) => ({
-      ...f,
-      count: counts.get(f.id) || 0,
-    })),
+    byFamily: ALGO_FAMILIES.map((f) => ({ ...f, count: ALGO_LIBRARY.filter((a) => a.family === f.id).length })),
   };
 }

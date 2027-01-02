@@ -100,13 +100,13 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   margincheck: () => 'Margin survival curve',
   breakeven: () => 'Drawdown recovery math',
   sync: () => 'Sync local data',
-  anomalies: (a) => (a ? `${ALGO_COUNT}-Algo Anomalies · ${a}` : 'Market anomaly scan'),
-  anomaly: (a) => (a ? `${ALGO_COUNT}-Algo Anomalies · ${a}` : 'Market anomaly scan'),
-  algo: (a) => (a ? `Algo Scan · ${a}` : 'Market anomaly scan'),
-  algos: (a) => (a ? `${ALGO_COUNT} Algos · ${a}` : `${ALGO_COUNT} Anomaly Detectors`),
-  scan: (a) => (a ? `Anomaly Scan · ${a}` : 'Market anomaly scan'),
-  detect: (a) => (a ? `Detect Anomalies · ${a}` : 'Market anomaly scan'),
-  runalgo: (a) => (a ? `Run Algo · ${a}` : 'Run Quant Algorithm'),
+  anomalies: (a) => (a ? `Unusual moves · ${a}` : 'Market anomaly scan'),
+  anomaly: (a) => (a ? `Unusual moves · ${a}` : 'Market anomaly scan'),
+  algo: (a) => (a ? `Detectors · ${a}` : `${ALGO_COUNT} detectors`),
+  algos: (a) => (a ? `Detectors · ${a}` : `${ALGO_COUNT} detectors`),
+  scan: (a) => (a ? `Unusual moves · ${a}` : 'Market anomaly scan'),
+  detect: (a) => (a ? `Unusual moves · ${a}` : 'Market anomaly scan'),
+  runalgo: (a) => (a ? `Run detector · ${a}` : 'Run one detector'),
 };
 
 /** Clean human-readable label for pills and user chat bubbles (never exposes raw /slash noise). */

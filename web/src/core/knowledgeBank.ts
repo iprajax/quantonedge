@@ -1,8 +1,4 @@
-/**
- * Client-side loader & BM25/keyword search for the 500 community strategy screens
- * extracted from Android's Strategy Knowledge Bank (web/public/data/knowledge_bank.json).
- * Zero backend · lazy-loaded once on demand and cached in memory.
- */
+/** The public stock screens saved by users of Screener.in (data/knowledge_bank.json): their names, rules and themes, loaded when first asked for. */
 export interface KnowledgeScreen {
   name: string;
   query: string;
@@ -29,51 +25,66 @@ export async function loadKnowledgeBank(): Promise<KnowledgeBankData> {
       if (res.ok) {
         const json = (await res.json()) as KnowledgeBankData;
         if (Array.isArray(json.screens)) {
-          cachedBank = json;
-          return json;
+          cachedBank = { ...json, count: json.screens.length, screens: withoutRepeats(json.screens) };
+          return cachedBank;
         }
       }
     } catch {
-      // Fallback for non-browser / test environments
+      // Tried again the next time it is asked for.
     }
-    cachedBank = { source: 'Knowledge Bank', count: 0, screens: [] };
-    return cachedBank;
+    inflight = null;
+    return { source: '', count: 0, screens: [] };
   })();
 
   return inflight;
+}
+
+/** Many users have saved the same rule under another name. One of each is kept: same rule, ignoring case and spaces. */
+export function withoutRepeats(screens: KnowledgeScreen[]): KnowledgeScreen[] {
+  const seen = new Set<string>();
+  return screens.filter((s) => {
+    const rule = s.query.toLowerCase().replace(/\s+/g, '');
+    return !seen.has(rule) && Boolean(seen.add(rule));
+  });
 }
 
 export function getCachedKnowledgeBank(): KnowledgeBankData | null {
   return cachedBank;
 }
 
-export function searchKnowledgeScreens(
-  screens: KnowledgeScreen[],
-  rawQuery: string,
-  theme = 'ALL',
-  limit = 40,
-): KnowledgeScreen[] {
-  const q = rawQuery.trim().toLowerCase();
-  const terms = q.split(/\s+/).filter((t) => t.length > 1);
-  const byTheme = theme === 'ALL' ? screens : screens.filter((s) => s.themes?.includes(theme));
-  if (!terms.length) return byTheme.slice(0, limit);
+/** A word without a plural ending. */
+const root = (w: string) => (w.length > 3 && /[^su]s$/.test(w) ? w.slice(0, -1) : w);
+const wordsIn = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(root);
+const FILLER = new Set('a an and for from in of on or screen show stock the to with'.split(' '));
 
-  return byTheme
-    .map((s) => {
-      const nameL = s.name.toLowerCase();
-      const queryL = s.query.toLowerCase();
-      const themeL = (s.themes || []).join(' ').toLowerCase();
-      let score = 0;
-      if (nameL.includes(q)) score += 12;
-      for (const t of terms) {
-        if (nameL.includes(t)) score += 5;
-        if (themeL.includes(t)) score += 4;
-        if (queryL.includes(t)) score += 2;
-      }
-      return { s, score };
-    })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map((x) => x.s);
+export interface ScreenMatches {
+  /** Closest first */
+  hits: KnowledgeScreen[];
+  /** True when every one of them has all the words that any screen has */
+  all: boolean;
+  /** Typed words that no screen has */
+  unknown: string[];
+}
+
+/** The screens that have the typed words, as whole words, in their name, themes or rule. Those with all of them, or failing that with the most. */
+export function findScreens(screens: KnowledgeScreen[], rawQuery: string): ScreenMatches {
+  const typed = [...new Set(wordsIn(rawQuery))].filter((w) => !FILLER.has(w));
+  const scored = screens.map((s) => {
+    const [name, themes, rule] = [s.name, s.themes.join(' '), s.query].map((t) => new Set(wordsIn(t)));
+    return { s, each: typed.map((w) => (name.has(w) ? 5 : 0) + (themes.has(w) ? 4 : 0) + (rule.has(w) ? 2 : 0)) };
+  });
+  const known = typed.filter((_, i) => scored.some((x) => x.each[i]));
+  const has = (x: (typeof scored)[number]) => x.each.filter(Boolean).length;
+  const most = Math.max(0, ...scored.map(has));
+  const total = (x: (typeof scored)[number]) => x.each.reduce((a, b) => a + b, 0);
+  return {
+    hits: most ? scored.filter((x) => has(x) === most).sort((a, b) => total(b) - total(a)).map((x) => x.s) : [],
+    all: most === known.length,
+    unknown: typed.filter((w) => !known.includes(w)),
+  };
+}
+
+export function searchKnowledgeScreens(screens: KnowledgeScreen[], rawQuery: string, theme = 'ALL', limit = 40): KnowledgeScreen[] {
+  const pool = theme === 'ALL' ? screens : screens.filter((s) => s.themes.includes(theme));
+  return (rawQuery.trim() ? findScreens(pool, rawQuery).hits : pool).slice(0, limit);
 }

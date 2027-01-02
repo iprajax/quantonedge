@@ -1,12 +1,14 @@
 /**
- * 552 Real, Executable Quantitative Time-Series Anomaly & Algo-Trading Detectors.
- * Zero stubs · Every single algorithm evaluates live over 743-day NSE/BSE series + today's exchange feeds
- * so an on-edge LLM (Qwen3.5 0.8B / Gemma 4) or deterministic regime router can dynamically pick
- * statistical, structural-break, Hurst/entropy, microstructure, CAPM-residual, or pattern anomalies!
+ * The anomaly detectors: rules over a stock's closes, volume and turnover, its moves beside the Nifty 50, and the delivery,
+ * bulk-deal and F&O-ban lists of the last session. Each limit is written once and used by both the rule and the text that
+ * states it. A rule only ever reads the sessions it is given, so the same one can be run on any past day.
  */
 import {
+  CUSUM_BASE,
+  EWMA_RECENT,
   amihudShock,
   autoCorr,
+  benchFor,
   capmResidualStats,
   clamp,
   cusumScores,
@@ -19,7 +21,7 @@ import {
   meanArr,
   medianArr,
   modifiedZScore,
-  ouHalfLife,
+  ouPull,
   permutationEntropy,
   quantileArr,
   regimeBreakTStat,
@@ -49,6 +51,7 @@ export type AlgoFamilyId =
   | 'VALUATION_EVENT';
 
 export type AlgoNature = 'statistical' | 'structural' | 'microstructure' | 'regime' | 'cross_asset' | 'pattern';
+export type AlgoDirection = 'bullish' | 'bearish' | 'neutral';
 
 export interface AlgoFamilyMeta {
   id: AlgoFamilyId;
@@ -60,19 +63,21 @@ export interface AlgoFamilyMeta {
 
 export interface AlgoEvalResult {
   triggered: boolean;
-  /** Severity score 0..100 (higher = stronger/rarer anomaly) */
+  /** How far past its limit: 50 when just past, 75 at twice the limit's distance from normal, never 100. 50 for a yes-or-no rule. */
   score: number;
-  /** Signed Z-equivalent / standardized signal strength */
-  zScore: number;
-  /** Short tabular metric string (e.g. "Z = +3.2σ", "CUSUM 4.8", "H = 0.71") */
+  /** The measured figure, e.g. "3.2σ" */
   metric: string;
-  /** One-sentence human explanation of what anomaly fired */
+  /** What was found, in one sentence */
   reason: string;
+  /** Which way this result is usually read, for a rule that does not point one way by itself. */
+  direction?: AlgoDirection;
 }
 
 export interface AlgoContext {
-  benchRet: readonly number[]; // Nifty 50 daily returns aligned to panel dates
+  /** Nifty 50 daily returns; item i is the return into the panel's date i + 1. Empty when the index has no history. */
+  benchRet: readonly number[];
   todayIso: string;
+  /** Symbols in the bulk and block deals of the last session */
   bulkSymbols: ReadonlySet<string>;
   foBanSymbols: ReadonlySet<string>;
 }
@@ -82,8 +87,17 @@ export interface AlgoSpec {
   name: string;
   family: AlgoFamilyId;
   nature: AlgoNature;
-  direction: 'bullish' | 'bearish' | 'neutral';
+  /** How a hit is usually read. Neutral when the rule measures no direction. */
+  direction: AlgoDirection;
   window: number;
+  /** Closes a stock needs before the rule can be worked out */
+  needs: number;
+  /** Reads every close it is given, not only the last `needs` */
+  wholeHistory?: true;
+  /** The list this rule needs, when that list exists for the last session only: its past cannot be checked */
+  lastSessionOnly?: string;
+  /** Says something about the order of the daily moves, so chance alone can be measured by shuffling them */
+  chanceCheck?: true;
   formula: string;
   description: string;
   tags: string[];
@@ -91,2044 +105,1987 @@ export interface AlgoSpec {
 }
 
 export const ALGO_FAMILIES: AlgoFamilyMeta[] = [
-  { id: 'STAT_OUTLIER', title: 'Statistical Outliers & Robust Z-Scores', short: 'Statistical Z', nature: 'statistical', summary: 'Rolling Z-score, MAD Modified Z, Tukey IQR fences, multi-day return tails & skew/kurtosis shocks' },
-  { id: 'STRUCTURAL_BREAK', title: 'Structural Breaks & Changepoints', short: 'Changepoints', nature: 'structural', summary: 'Page CUSUM mean shifts, Roberts EWMA control charts & two-sample Welch regime breaks' },
-  { id: 'VOLATILITY_REGIME', title: 'Volatility Regimes & Squeeze Dynamics', short: 'Vol Regimes', nature: 'regime', summary: 'GARCH-proxy vol expansion/compression, vol-of-vol clustering, Bollinger squeezes & narrow ranges' },
-  { id: 'HURST_ENTROPY', title: 'Hurst, Fractal & Entropy Regimes', short: 'Hurst/Entropy', nature: 'regime', summary: 'R/S Hurst persistence vs mean-reversion, regime flips, Bandt-Pompe permutation entropy & Lo-MacKinlay VR' },
-  { id: 'MICROSTRUCTURE', title: 'Volume & Liquidity Microstructure', short: 'Microstructure', nature: 'microstructure', summary: 'Amihud illiquidity shocks, stealth institutional absorption, RVOL spikes, climax & OBV divergence' },
-  { id: 'TODAY_MARKET', title: "Today's Live Delivery & Market Tape", short: 'Today Live', nature: 'microstructure', summary: 'Today NSE delivery conviction, stealth accumulation, intraday churn extremes & turnover shocks' },
-  { id: 'CROSS_ASSET_ALPHA', title: 'CAPM Residual Alpha & Decoupling', short: 'CAPM Alpha', nature: 'cross_asset', summary: 'Idiosyncratic residual ε_t vs Nifty 50, rolling beta shifts, correlation breakdown & RS acceleration' },
-  { id: 'MOMENTUM_BREAKOUT', title: 'Momentum, Trend & Channel Systems', short: 'Momentum', nature: 'pattern', summary: 'Risk-adjusted TSMOM, Donchian breakouts, EMA/SMA ribbon stacks & 52W high magnets' },
-  { id: 'MEAN_REVERSION', title: 'Mean-Reversion & OU Stat-Arb', short: 'Mean Reversion', nature: 'statistical', summary: 'Ornstein-Uhlenbeck half-life fast reverters, Connors RSI-2, SMA rubber-bands & autocorrelation snaps' },
-  { id: 'OSCILLATOR_DIVERGENCE', title: 'Oscillator & Divergence Engines', short: 'Divergence', nature: 'pattern', summary: 'Bullish/bearish RSI-price divergences, MACD histogram impulses, Wilder RSI & ROC bursts' },
-  { id: 'TAIL_RISK', title: 'Tail Risk, VaR Breach & Drawdown', short: 'Tail Risk', nature: 'statistical', summary: '95%/99% historical VaR breaches, underwater drawdown acceleration, tail-ratio & Ulcer Index stress' },
-  { id: 'SEASONALITY_STREAK', title: 'Seasonality, Streaks & Post-Shock', short: 'Seasonality', nature: 'structural', summary: 'Multi-day streak exhaustion, post-2σ continuation/reversal, day-of-week & calendar month edges' },
-  { id: 'VALUATION_EVENT', title: 'Valuation, IPO Drift & Event Microstructure', short: 'Valuation/Event', nature: 'cross_asset', summary: 'EMA200 valuation stretch, 52W capitulation absorption, ₹ turnover regime bursts, PEAD/bulk-deal drift, VCP bases & down-market leadership' },
+  { id: 'STAT_OUTLIER', title: 'Unusual price moves', short: 'Unusual moves', nature: 'statistical', summary: 'A one-day or multi-day move far outside what is normal for that stock' },
+  { id: 'STRUCTURAL_BREAK', title: 'Change of pace', short: 'Change of pace', nature: 'structural', summary: 'The average daily move has shifted up or down from what it was before (CUSUM, EWMA and Welch tests)' },
+  { id: 'VOLATILITY_REGIME', title: 'Wider or calmer swings', short: 'Volatility', nature: 'regime', summary: 'Daily swings much larger or smaller than usual, Bollinger bands, quiet spells that just ended' },
+  { id: 'HURST_ENTROPY', title: 'Trending, choppy or random', short: 'Trend or noise', nature: 'regime', summary: 'Whether the moves tend to go on, turn back or follow no order (Hurst, entropy, efficiency and variance ratios)' },
+  { id: 'MICROSTRUCTURE', title: 'Volume and liquidity', short: 'Volume', nature: 'microstructure', summary: 'Volume and ₹ turnover far from normal, heavy trade with little movement, volume that disagrees with the price' },
+  { id: 'TODAY_MARKET', title: 'Last session: delivery and big moves', short: 'Last session', nature: 'microstructure', summary: 'High or low delivery with heavy volume, and large one-day moves, in the last session' },
+  { id: 'CROSS_ASSET_ALPHA', title: 'Compared with the Nifty 50', short: 'Against Nifty', nature: 'cross_asset', summary: 'Moves the index does not explain, beta, and returns ahead of or behind the Nifty 50' },
+  { id: 'MOMENTUM_BREAKOUT', title: 'Momentum and breakouts', short: 'Momentum', nature: 'pattern', summary: 'Strong runs, new highs and lows, average crossovers, moves gathering speed' },
+  { id: 'MEAN_REVERSION', title: 'Stretched prices', short: 'Stretched', nature: 'statistical', summary: 'Prices far from their own average, which some traders expect to come back' },
+  { id: 'OSCILLATOR_DIVERGENCE', title: 'RSI, MACD and rate of change', short: 'RSI and MACD', nature: 'pattern', summary: 'RSI at an extreme or moving against the price, MACD crossing zero, large changes over a period' },
+  { id: 'TAIL_RISK', title: 'Sharp falls and recoveries', short: 'Falls', nature: 'statistical', summary: 'One of the worst or best days in a long while, deep falls from a high, steady climbs' },
+  { id: 'SEASONALITY_STREAK', title: 'Streaks and calendar', short: 'Streaks, calendar', nature: 'structural', summary: 'Runs of up or down days, the day after a shock, weekdays and dates that were different in the past' },
+  { id: 'VALUATION_EVENT', title: 'Long-term average, turnover and deals', short: 'Turnover, deals', nature: 'cross_asset', summary: 'Price against its 200-day and median price, ₹ turnover bursts, bulk deals, F&O bans, tight ranges near a high' },
 ];
 
 export const ALGO_FAMILY_MAP: Record<AlgoFamilyId, AlgoFamilyMeta> = Object.fromEntries(
   ALGO_FAMILIES.map((f) => [f.id, f]),
 ) as Record<AlgoFamilyId, AlgoFamilyMeta>;
 
-const NO_HIT: AlgoEvalResult = { triggered: false, score: 0, zScore: 0, metric: '—', reason: '' };
+const NO_HIT: AlgoEvalResult = { triggered: false, score: 0, metric: '—', reason: '' };
 
-function hit(score: number, zScore: number, metric: string, reason: string): AlgoEvalResult {
-  return { triggered: true, score: Math.round(clamp(score, 1, 100)), zScore: Math.round(zScore * 100) / 100, metric, reason };
+/** `value` passed `limit`; `normal` is where it sits when nothing is going on. */
+function hit(value: number, limit: number, normal: number, metric: string, reason: string, direction?: AlgoDirection): AlgoEvalResult {
+  const times = Math.max(1, (value - normal) / (limit - normal));
+  return { triggered: true, score: Math.round(100 - 50 / times), metric, reason, direction };
 }
+const yes = (metric: string, reason: string, direction?: AlgoDirection): AlgoEvalResult => ({ triggered: true, score: 50, metric, reason, direction });
+
+const num = (v: number, digits = 1) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
+const signed = (v: number, digits = 1) => `${v > 0 ? '+' : ''}${num(v, digits)}`;
+const pc = (v: number, digits = 1) => `${signed(v, digits)}%`;
+const price = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const day = (sv: SeriesView) => pc(sv.dayChgPct, 2);
+const WAYS = ['bullish', 'bearish'] as const;
+
+/** % change over the last n sessions. */
+const change = (sv: SeriesView, n: number) => (sv.lastClose / sv.close[sv.close.length - 1 - n] - 1) * 100;
+/** The last session's volume as a multiple of the average of the `w` sessions before it. */
+const volumeTimes = (sv: SeriesView, w: number) => {
+  const avg = meanArr(sv.vol.slice(-w - 1, -1));
+  return avg > 0 ? sv.vol[sv.vol.length - 1] / avg : 0;
+};
+
+const benchCache = new WeakMap<SeriesView, { of: readonly number[]; ret: number[] }>();
+/** The index's return on each of the stock's own sessions. */
+function indexRet(sv: SeriesView, ctx: AlgoContext): number[] {
+  const known = benchCache.get(sv);
+  if (known?.of === ctx.benchRet) return known.ret;
+  const ret = ctx.benchRet.length ? benchFor(sv, ctx.benchRet) : [];
+  benchCache.set(sv, { of: ctx.benchRet, ret });
+  return ret;
+}
+
+/**
+ * Limits for the measures of order in a series. On windows this short, chance alone moves them a long way, so each limit is
+ * the value that about 1 in 100 random series passes: 20,000 random walks, and 20,000 runs of a real stock's days in shuffled order.
+ */
+const HURST_LIMITS: Record<number, { trend: number; revert: number }> = {
+  48: { trend: 0.89, revert: 0.1 },
+  64: { trend: 0.76, revert: 0.22 },
+  96: { trend: 0.72, revert: 0.27 },
+  128: { trend: 0.68, revert: 0.31 },
+  192: { trend: 0.65, revert: 0.34 },
+  252: { trend: 0.65, revert: 0.34 },
+};
+const HURST_FLIPS: [number, number, number][] = [[48, 192, 0.41], [64, 252, 0.31], [48, 128, 0.41], [64, 192, 0.27]];
+const ENTROPY_LOW: Record<number, number> = { 20: 0.57, 30: 0.71, 45: 0.78, 60: 0.82, 90: 0.86, 120: 0.88 };
+const ENTROPY_HIGH = 0.992;
+const STRAIGHT: Record<number, number> = { 10: 0.94, 20: 0.75, 40: 0.56, 60: 0.47 };
+const NO_PROGRESS: Record<number, number> = { 10: 0.013, 20: 0.009, 40: 0.007, 60: 0.005 };
+const VR_LIMITS: Record<string, [number, number]> = { '2_60': [0.7, 1.3], '2_120': [0.78, 1.22], '5_60': [0.46, 1.8], '5_120': [0.59, 1.54] };
+
+/** Monthly stock derivatives expired on the last Thursday until August 2025 and on the last Tuesday since (NSE). */
+const LAST_THURSDAY_EXPIRY = '2025-08';
+
+/** Remembers the answer for each date: the calendar rules ask about the same few hundred for every stock. */
+function perDate<T>(of: (date: string) => T): (date: string) => T {
+  const known = new Map<string, T>();
+  return (date) => {
+    if (!known.has(date)) known.set(date, of(date));
+    return known.get(date)!;
+  };
+}
+
+/** 0 for Sunday to 6 for Saturday. */
+const weekdayOf = perDate((date) => new Date(`${date}T00:00:00Z`).getUTCDay());
+
+/** Whether a date falls in the seven days ending on that month's derivatives expiry. */
+export const inExpiryWeek = perDate((date) => {
+  const [y, m, d] = date.split('-').map(Number);
+  const weekday = date.slice(0, 7) <= LAST_THURSDAY_EXPIRY ? 4 : 2;
+  const last = new Date(Date.UTC(y, m, 0));
+  const expiry = last.getUTCDate() - ((last.getUTCDay() - weekday + 7) % 7);
+  return d <= expiry && d > expiry - 7;
+});
 
 function buildAlgoLibrary(): AlgoSpec[] {
   const algos: AlgoSpec[] = [];
-  const add = (a: AlgoSpec) => algos.push(a);
+  const add = (spec: AlgoSpec) => {
+    const { evaluate, needs } = spec;
+    algos.push({ ...spec, evaluate: (sv, ctx) => (sv.close.length < needs ? NO_HIT : evaluate(sv, ctx)) });
+  };
 
-  // ==================== 1. STAT_OUTLIER (54 algos) ====================
+  // ==================== 1. STAT_OUTLIER ====================
+  const moveFamily = { family: 'STAT_OUTLIER', nature: 'statistical' } as const;
+  const Z_MIN = 2;
   for (const w of [10, 20, 40, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `stat_z_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Return Z-Score ${dir === 'bullish' ? 'Upside' : 'Downside'} Outlier (${w}D)`,
-        family: 'STAT_OUTLIER',
-        nature: 'statistical',
+        ...moveFamily,
+        id: `stat_z_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `Unusually large one-day ${sign > 0 ? 'rise' : 'fall'} (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Z = (r_t - μ_${w}) / σ_${w} ${sign > 0 ? '> +2.0σ' : '< -2.0σ'}`,
-        description: `Detects statistically rare ${dir} daily return exceeding 2σ relative to its own ${w}-day distribution.`,
-        tags: ['zscore', 'outlier', 'statistical', 'return', 'tail', dir, `${w}d`],
+        needs: w + 2,
+        formula: `Last day's move at least ${Z_MIN} standard deviations ${sign > 0 ? 'above' : 'below'} the average of the ${w} sessions before`,
+        description: `The last day's ${sign > 0 ? 'gain' : 'loss'} is far outside what this stock normally does in a day (Z-score).`,
+        tags: ['zscore', 'z-score', 'outlier', 'statistical', 'unusual', 'one-day', 'move', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
           const z = rollingZScore(sv.ret, w);
-          if (z * sign < 2.0) return NO_HIT;
-          return hit(45 + Math.abs(z) * 14, z, `Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, `Today's ${sv.dayChgPct.toFixed(2)}% move is a ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ ${w}D outlier.`);
+          return z * sign < Z_MIN ? NO_HIT : hit(z * sign, Z_MIN, 0, `${signed(z)}σ`, `Moved ${day(sv)}, ${num(Math.abs(z))} standard deviations from its average of ${w} sessions.`);
         },
       });
     }
   }
 
+  const MAD_MIN = 2.6;
   for (const w of [15, 30, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `stat_mad_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Robust MAD Modified Z-Score ${dir === 'bullish' ? 'Spike' : 'Drop'} (${w}D)`,
-        family: 'STAT_OUTLIER',
-        nature: 'statistical',
+        ...moveFamily,
+        id: `stat_mad_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `Sharp one-day ${sign > 0 ? 'rise' : 'fall'} against its usual day (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `MZ = 0.6745·(r_t - med_${w}) / MAD_${w} ${sign > 0 ? '> +2.6' : '< -2.6'}`,
-        description: `Outlier-resistant Median Absolute Deviation detector (${w}D) immune to prior volatility spikes.`,
-        tags: ['mad', 'robust', 'modified-z', 'outlier', 'non-parametric', dir, `${w}d`],
+        needs: w + 2,
+        formula: `0.6745 × (last move − median move) ÷ median distance from it, over ${w} sessions: ${sign > 0 ? '≥ +' : '≤ −'}${MAD_MIN}`,
+        description: `Like the Z-score, but by medians (MAD), so one earlier jump does not hide today's.`,
+        tags: ['mad', 'robust', 'modified-z', 'outlier', 'unusual', 'one-day', 'move', sign > 0 ? 'rise' : 'fall', 'spike', dir],
         evaluate: (sv) => {
-          const mz = modifiedZScore(sv.ret, w);
-          if (mz * sign < 2.6) return NO_HIT;
-          return hit(42 + Math.abs(mz) * 11, mz, `MAD-Z ${mz >= 0 ? '+' : ''}${mz.toFixed(2)}`, `Robust MAD score ${mz.toFixed(2)} over ${w}D confirms a genuine non-parametric tail shock.`);
+          const z = modifiedZScore(sv.ret, w);
+          return z * sign < MAD_MIN ? NO_HIT : hit(z * sign, MAD_MIN, 0, `${signed(z)} (MAD)`, `Moved ${day(sv)}, ${num(Math.abs(z))} times its usual distance from a normal day over ${w} sessions.`);
         },
       });
     }
   }
 
+  const IQR_MIN = 2;
   for (const w of [20, 40, 60, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `stat_iqr_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Tukey IQR Extreme Fence ${dir === 'bullish' ? 'Breakout' : 'Breakdown'} (${w}D)`,
-        family: 'STAT_OUTLIER',
-        nature: 'statistical',
+        ...moveFamily,
+        id: `stat_iqr_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `One-day ${sign > 0 ? 'rise' : 'fall'} far outside its normal band (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: dir === 'bullish' ? `r_t > Q3_${w} + 2.0·IQR_${w}` : `r_t < Q1_${w} - 2.0·IQR_${w}`,
-        description: `Distribution-free Tukey boxplot outlier beyond 2× interquartile range over ${w} sessions.`,
-        tags: ['iqr', 'tukey', 'quantile', 'non-parametric', 'outlier', dir],
+        needs: w + 2,
+        formula: `Last move more than ${IQR_MIN} band widths ${sign > 0 ? 'above' : 'below'} the middle half of the ${w} moves before (Tukey, IQR)`,
+        description: `The middle half of its daily moves is taken as the normal band; the last day ended far outside it.`,
+        tags: ['iqr', 'tukey', 'quantile', 'outlier', 'unusual', 'one-day', 'move', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
           const s = iqrOutlierScore(sv.ret, w);
-          if (s * sign < 2.0) return NO_HIT;
-          return hit(48 + Math.abs(s) * 12, s, `IQR ${s >= 0 ? '+' : ''}${s.toFixed(1)}×`, `Return broke ${Math.abs(s).toFixed(1)}× IQR beyond ${w}D quartile fence.`);
+          return s * sign < IQR_MIN ? NO_HIT : hit(s * sign, IQR_MIN, 0, `${num(Math.abs(s))} band widths`, `Moved ${day(sv)}, ${num(Math.abs(s))} band widths ${sign > 0 ? 'above' : 'below'} the normal band of ${w} sessions.`);
         },
       });
     }
   }
 
-  for (const horizon of [3, 5, 10, 20]) {
-    for (const baseW of [60, 120]) {
-      for (const dir of ['bullish', 'bearish'] as const) {
+  for (const days of [3, 5, 10, 20]) {
+    for (const w of [60, 120]) {
+      for (const dir of WAYS) {
         const sign = dir === 'bullish' ? 1 : -1;
         add({
-          id: `stat_cumret_${horizon}d_${dir === 'bullish' ? 'up' : 'dn'}_${baseW}`,
-          name: `${horizon}-Day Cumulative Return Z-Anomaly (${dir === 'bullish' ? 'Surge' : 'Selloff'}, ${baseW}D)`,
-          family: 'STAT_OUTLIER',
-          nature: 'statistical',
+          ...moveFamily,
+          id: `stat_cumret_${days}d_${sign > 0 ? 'up' : 'dn'}_${w}`,
+          name: `Unusually large ${days}-day ${sign > 0 ? 'rise' : 'fall'} (${w} sessions)`,
           direction: dir,
-          window: baseW,
-          formula: `Z(R_${horizon}d vs ${baseW}D rolling) ${sign > 0 ? '> +1.9σ' : '< -1.9σ'}`,
-          description: `Catches multi-day ${horizon}D cumulative drift outliers invisible to single-day filters.`,
-          tags: ['cumulative', 'multi-day', 'drift', 'zscore', 'statistical', dir, `${horizon}d`],
+          window: w,
+          needs: w + days + 1,
+          formula: `${days}-day change at least ${Z_MIN} standard deviations ${sign > 0 ? 'above' : 'below'} the average ${days}-day change of the ${w} sessions before`,
+          description: `Several ordinary days added up to a ${sign > 0 ? 'rise' : 'fall'} that is rare for this stock.`,
+          tags: ['cumulative', 'multi-day', 'drift', 'zscore', 'unusual', 'move', sign > 0 ? 'rise' : 'fall', dir],
           evaluate: (sv) => {
-            if (sv.close.length < baseW + horizon + 2) return NO_HIT;
-            const cums: number[] = [];
-            const start = sv.close.length - baseW - 1;
-            for (let i = start; i < sv.close.length; i++) {
-              cums.push(sv.close[i] / sv.close[i - horizon] - 1);
-            }
-            const z = rollingZScore(cums, baseW);
-            if (z * sign < 1.9) return NO_HIT;
-            const rPct = cums[cums.length - 1] * 100;
-            return hit(45 + Math.abs(z) * 14, z, `${horizon}D ${rPct >= 0 ? '+' : ''}${rPct.toFixed(1)}% (${z.toFixed(1)}σ)`, `${horizon}-day move of ${rPct.toFixed(1)}% is a ${z.toFixed(1)}σ anomaly over ${baseW}D.`);
+            const sums: number[] = [];
+            for (let i = sv.close.length - w - 1; i < sv.close.length; i++) sums.push(sv.close[i] / sv.close[i - days] - 1);
+            const z = rollingZScore(sums, w);
+            return z * sign < Z_MIN ? NO_HIT : hit(z * sign, Z_MIN, 0, `${days} days ${pc(change(sv, days))}`, `Moved ${pc(change(sv, days))} in ${days} sessions, ${num(Math.abs(z))} standard deviations from its average over ${w}.`);
           },
         });
       }
     }
   }
 
+  const FAT_KURT = 3.5;
+  const FAT_SKEW = 0.8;
   for (const w of [30, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+    for (const side of ['pos', 'neg'] as const) {
+      const sign = side === 'pos' ? 1 : -1;
       add({
-        id: `stat_fattail_${dir === 'bullish' ? 'pos' : 'neg'}_${w}`,
-        name: `Fat-Tail Kurtosis & ${dir === 'bullish' ? 'Right' : 'Left'}-Skew Regime (${w}D)`,
-        family: 'STAT_OUTLIER',
-        nature: 'statistical',
-        direction: dir,
+        ...moveFamily,
+        id: `stat_fattail_${side}_${w}`,
+        name: `A few very large ${sign > 0 ? 'rises' : 'falls'} stand out (${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: `Kurt_${w} > 3.5 & Skew_${w} ${sign > 0 ? '> +0.8' : '< -0.8'}`,
-        description: `Identifies non-Gaussian leptokurtic return distributions with strong ${dir} tail asymmetry.`,
-        tags: ['kurtosis', 'skewness', 'fat-tail', 'non-gaussian', 'moments', dir],
+        needs: w + 1,
+        formula: `Excess kurtosis ≥ ${FAT_KURT} and skewness ${sign > 0 ? '≥ +' : '≤ −'}${FAT_SKEW} over ${w} sessions`,
+        description: `Most days were quiet and a few ${sign > 0 ? 'rises' : 'falls'} were far larger than the rest. It describes past days, not the next one.`,
+        tags: ['kurtosis', 'skewness', 'fat-tail', 'outlier', 'unusual', 'move'],
         evaluate: (sv) => {
           const { skew, kurt } = higherMoments(sv.ret, w);
-          if (kurt < 3.5 || skew * sign < 0.8) return NO_HIT;
-          return hit(40 + Math.min(35, kurt * 3.5) + Math.abs(skew) * 12, skew, `Skew ${skew >= 0 ? '+' : ''}${skew.toFixed(2)} · Kurt ${kurt.toFixed(1)}`, `Excess kurtosis ${kurt.toFixed(1)} with ${dir} skew ${skew.toFixed(2)} over ${w}D.`);
+          return kurt < FAT_KURT || skew * sign < FAT_SKEW ? NO_HIT : hit(kurt, FAT_KURT, 0, `skew ${signed(skew)}, kurtosis ${num(kurt)}`, `Over ${w} sessions a few ${sign > 0 ? 'rises' : 'falls'} were far larger than its other days (skewness ${signed(skew, 2)}, excess kurtosis ${num(kurt)}).`);
         },
       });
     }
   }
 
-  // ==================== 2. STRUCTURAL_BREAK (48 algos) ====================
+  // ==================== 2. STRUCTURAL_BREAK ====================
+  const paceFamily = { family: 'STRUCTURAL_BREAK', nature: 'structural', chanceCheck: true } as const;
   for (const w of [30, 45, 60, 90, 120, 180]) {
-    for (const k of [0.35, 0.5]) {
-      for (const dir of ['bullish', 'bearish'] as const) {
-        const thresh = k === 0.35 ? 4.2 : 3.2;
+    for (const [k, limit] of [[0.35, 7], [0.5, 5]]) {
+      for (const dir of WAYS) {
+        const up = dir === 'bullish';
+        const base = Math.floor(w * CUSUM_BASE);
         add({
-          id: `break_cusum_${dir === 'bullish' ? 'up' : 'dn'}_${w}_k${Math.round(k * 100)}`,
-          name: `Page CUSUM ${dir === 'bullish' ? 'Upward' : 'Downward'} Changepoint (${w}D, k=${k})`,
-          family: 'STRUCTURAL_BREAK',
-          nature: 'structural',
+          ...paceFamily,
+          id: `break_cusum_${up ? 'up' : 'dn'}_${w}_k${Math.round(k * 100)}`,
+          name: `Pace has turned ${up ? 'up' : 'down'} (CUSUM, ${w} sessions, slack ${k})`,
           direction: dir,
           window: w,
-          formula: `S_${dir === 'bullish' ? '+' : '-'} = max(0, S + ${dir === 'bullish' ? 'z' : '-z'} - ${k}) > ${thresh}`,
-          description: `Sequential Page CUSUM test catching persistent structural mean-shifts over ${w}D before major breakouts.`,
-          tags: ['cusum', 'changepoint', 'structural-break', 'mean-shift', 'sequential', dir],
+          needs: w + 1,
+          formula: `Running total of how far each of the last ${w - base} moves beat ${up ? '' : 'minus '}the pace of the ${base} before, less ${k} standard deviations a day: ≥ ${limit}`,
+          description: `Small ${up ? 'gains' : 'losses'} keep adding up: the stock has been doing ${up ? 'better' : 'worse'} than its own earlier pace (Page's CUSUM).`,
+          tags: ['cusum', 'changepoint', 'structural', 'structural-break', 'break', 'mean-shift', 'pace', 'change', dir],
           evaluate: (sv) => {
             const c = cusumScores(sv.ret, w, k);
-            const val = dir === 'bullish' ? c.pos : c.neg;
-            if (val < thresh) return NO_HIT;
-            return hit(45 + (val - thresh) * 12, dir === 'bullish' ? val : -val, `CUSUM ${val.toFixed(2)}`, `Page CUSUM ${dir} structural break (${val.toFixed(2)} > ${thresh}) over ${w}D baseline.`);
+            const [v, other] = up ? [c.pos, c.neg] : [c.neg, c.pos];
+            return v < limit || v <= other ? NO_HIT : hit(v, limit, 0, `CUSUM ${num(v)}`, `Its last ${w - base} sessions ran ${up ? 'above' : 'below'} the pace of the ${base} before: the running total is ${num(v)}, the limit ${limit}.`);
           },
         });
       }
     }
   }
 
+  const EWMA_MIN = 2.6;
   for (const w of [30, 60, 120]) {
     for (const lam of [0.15, 0.3]) {
-      for (const dir of ['bullish', 'bearish'] as const) {
+      for (const dir of WAYS) {
         const sign = dir === 'bullish' ? 1 : -1;
         add({
-          id: `break_ewma_${dir === 'bullish' ? 'up' : 'dn'}_${w}_l${Math.round(lam * 100)}`,
-          name: `EWMA Control Chart ${dir === 'bullish' ? 'Upper' : 'Lower'} Breach (${w}D, λ=${lam})`,
-          family: 'STRUCTURAL_BREAK',
-          nature: 'structural',
+          ...paceFamily,
+          id: `break_ewma_${sign > 0 ? 'up' : 'dn'}_${w}_l${Math.round(lam * 100)}`,
+          name: `Recent days ${sign > 0 ? 'above' : 'below'} its normal pace (EWMA, ${w} sessions, weight ${lam})`,
           direction: dir,
           window: w,
-          formula: `Z_EWMA(λ=${lam}, ${w}D) ${sign > 0 ? '> +2.1σ' : '< -2.1σ'}`,
-          description: `Statistical process control EWMA chart detecting small persistent ${dir} regime drifts.`,
-          tags: ['ewma', 'control-chart', 'spc', 'changepoint', 'drift', dir],
+          needs: w + 1,
+          formula: `Weighted average of the last ${EWMA_RECENT} moves (weight ${lam}) at least ${EWMA_MIN} of its standard deviations ${sign > 0 ? 'above' : 'below'} the average of the ${w - EWMA_RECENT} before`,
+          description: `A control chart, as used in factories: it reacts when the last two weeks drift ${sign > 0 ? 'up' : 'down'} from normal.`,
+          tags: ['ewma', 'control-chart', 'changepoint', 'structural', 'drift', 'pace', 'change', dir],
           evaluate: (sv) => {
             const z = ewmaControlZ(sv.ret, w, lam);
-            if (z * sign < 2.1) return NO_HIT;
-            return hit(48 + Math.abs(z) * 12, z, `EWMA ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, `EWMA control limit breached at ${z.toFixed(2)}σ (λ=${lam}, ${w}D).`);
+            return z * sign < EWMA_MIN ? NO_HIT : hit(z * sign, EWMA_MIN, 0, `EWMA ${signed(z)}σ`, `The weighted average of its last ${EWMA_RECENT} moves is ${num(Math.abs(z))} standard deviations ${sign > 0 ? 'above' : 'below'} its earlier pace.`);
           },
         });
       }
     }
   }
 
-  const breakPairs: [number, number][] = [[5, 40], [10, 60], [15, 90], [20, 120], [30, 180], [40, 252]];
-  for (const [fW, sW] of breakPairs) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  const WELCH_MIN = 2.5;
+  for (const [fast, slow] of [[5, 40], [10, 60], [15, 90], [20, 120], [30, 180], [40, 252]]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `break_welch_${dir === 'bullish' ? 'up' : 'dn'}_${fW}_${sW}`,
-        name: `Welch Regime-Shift T-Test ${dir === 'bullish' ? 'Positive' : 'Negative'} (${fW}D vs ${sW}D)`,
-        family: 'STRUCTURAL_BREAK',
-        nature: 'structural',
+        ...paceFamily,
+        id: `break_welch_${sign > 0 ? 'up' : 'dn'}_${fast}_${slow}`,
+        name: `Last ${fast} sessions ${sign > 0 ? 'better' : 'worse'} than the ${slow} before (Welch test)`,
         direction: dir,
-        window: fW + sW,
-        formula: `t_Welch(μ_${fW} - μ_${sW}) ${sign > 0 ? '> +2.0' : '< -2.0'}`,
-        description: `Two-sample unequal-variance T-test verifying whether the recent ${fW}D return regime broke away from the prior ${sW}D.`,
-        tags: ['welch', 't-stat', 'regime-shift', 'hypothesis-test', 'changepoint', dir],
+        window: fast + slow,
+        needs: fast + slow + 1,
+        formula: `Welch t of the average move, last ${fast} sessions against the ${slow} before: ${sign > 0 ? '≥ +' : '≤ −'}${WELCH_MIN}`,
+        description: `Compares two stretches of days and asks whether the difference in their averages is larger than the daily noise.`,
+        tags: ['welch', 't-stat', 't-test', 'changepoint', 'structural', 'pace', 'change', dir],
         evaluate: (sv) => {
-          const t = regimeBreakTStat(sv.ret, fW, sW);
-          if (t * sign < 2.0) return NO_HIT;
-          return hit(48 + Math.abs(t) * 13, t, `t = ${t >= 0 ? '+' : ''}${t.toFixed(2)}`, `Recent ${fW}D regime statistically diverged from prior ${sW}D (Welch t=${t.toFixed(2)}).`);
+          const t = regimeBreakTStat(sv.ret, fast, slow);
+          return t * sign < WELCH_MIN ? NO_HIT : hit(t * sign, WELCH_MIN, 0, `t ${signed(t)}`, `Its last ${fast} sessions averaged ${sign > 0 ? 'more' : 'less'} than the ${slow} before (Welch t ${signed(t, 2)}), a change of ${pc(change(sv, fast))}.`);
         },
       });
     }
   }
 
-  // ==================== 3. VOLATILITY_REGIME (48 algos) ====================
-  const volPairs: [number, number][] = [[5, 30], [5, 60], [10, 60], [10, 120], [20, 120], [20, 252]];
-  for (const [fW, sW] of volPairs) {
+  // ==================== 3. VOLATILITY_REGIME ====================
+  const swings: Record<number, { wide: number; calm: number }> = { 5: { wide: 1.9, calm: 0.3 }, 10: { wide: 1.7, calm: 0.45 }, 20: { wide: 1.5, calm: 0.6 } };
+  for (const [fast, slow] of [[5, 30], [5, 60], [10, 60], [10, 120], [20, 120], [20, 252]]) {
+    const { wide, calm } = swings[fast];
+    const shared = { family: 'VOLATILITY_REGIME', nature: 'regime', direction: 'neutral', window: slow, needs: slow + 1 } as const;
     add({
-      id: `vol_expand_${fW}_${sW}`,
-      name: `Volatility Expansion Shock (${fW}D vs ${sW}D)`,
-      family: 'VOLATILITY_REGIME',
-      nature: 'regime',
-      direction: 'neutral',
-      window: sW,
-      formula: `σ_${fW} / σ_${sW} > 1.75`,
-      description: `Detects sudden GARCH-like realized volatility breakout (${fW}D vol > 1.75× ${sW}D baseline).`,
-      tags: ['volatility', 'garch', 'expansion', 'regime', 'breakout'],
+      ...shared,
+      id: `vol_expand_${fast}_${slow}`,
+      name: `Swings much wider than usual (${fast} against ${slow} sessions)`,
+      formula: `Standard deviation of daily moves, last ${fast} sessions ÷ last ${slow}: ≥ ${wide}`,
+      description: `The stock moves far more each day than it did. That says nothing about the direction.`,
+      tags: ['volatility', 'expansion', 'swings', 'wide', 'regime'],
       evaluate: (sv) => {
-        const vr = volRegimeRatio(sv.ret, fW, sW);
-        if (vr < 1.75) return NO_HIT;
-        return hit(42 + (vr - 1) * 28, vr, `Vol ${vr.toFixed(2)}×`, `${fW}D realized volatility jumped to ${vr.toFixed(2)}× its ${sW}D baseline.`);
+        const r = volRegimeRatio(sv.ret, fast, slow);
+        return r < wide ? NO_HIT : hit(r, wide, 1, `swings ${num(r)}×`, `Daily swings of the last ${fast} sessions are ${num(r)} times those of ${slow}.`);
       },
     });
     add({
-      id: `vol_compress_${fW}_${sW}`,
-      name: `Volatility Coiling / Squeeze (${fW}D vs ${sW}D)`,
-      family: 'VOLATILITY_REGIME',
-      nature: 'regime',
-      direction: 'bullish',
-      window: sW,
-      formula: `σ_${fW} / σ_${sW} < 0.48`,
-      description: `Identifies coiled springs where short-term ${fW}D volatility compressed below 48% of ${sW}D normal — pre-breakout setup.`,
-      tags: ['volatility', 'compression', 'squeeze', 'coil', 'vcp', 'pre-breakout'],
+      ...shared,
+      id: `vol_compress_${fast}_${slow}`,
+      name: `Swings much calmer than usual (${fast} against ${slow} sessions)`,
+      formula: `Standard deviation of daily moves, last ${fast} sessions ÷ last ${slow}: ≤ ${calm}`,
+      description: `The stock has gone quiet. Quiet spells end at some point, in either direction.`,
+      tags: ['volatility', 'compression', 'squeeze', 'calm', 'quiet', 'coil', 'vcp', 'regime'],
       evaluate: (sv) => {
-        const vr = volRegimeRatio(sv.ret, fW, sW);
-        if (vr <= 0 || vr > 0.48) return NO_HIT;
-        return hit(50 + (0.5 - vr) * 110, 1 / Math.max(0.1, vr), `Vol ${vr.toFixed(2)}× (Coiled)`, `${fW}D volatility compressed to ${(vr * 100).toFixed(0)}% of ${sW}D normal — coiled energy.`);
+        const r = volRegimeRatio(sv.ret, fast, slow);
+        return r > calm || r <= 0 ? NO_HIT : hit(-r, -calm, -1, `swings ${num(r, 2)}×`, `Daily swings of the last ${fast} sessions are only ${Math.round(r * 100)}% of those of ${slow}.`);
       },
     });
   }
 
+  const VOL_RUN = 5;
   for (const w of [20, 40, 60, 120]) {
-    for (const mode of ['spike', 'calm'] as const) {
+    for (const [mode, limit] of [['spike', 2], ['calm', -1.5]] as const) {
+      const sign = Math.sign(limit);
       add({
-        id: `vol_vov_${mode}_${w}`,
-        name: `Volatility-of-Volatility ${mode === 'spike' ? 'Cluster Spike' : 'Calm Regime'} (${w}D)`,
         family: 'VOLATILITY_REGIME',
         nature: 'regime',
-        direction: mode === 'spike' ? 'bearish' : 'bullish',
+        id: `vol_vov_${mode}_${w}`,
+        name: `${VOL_RUN}-day swings at ${sign > 0 ? 'a high' : 'a low'} for ${w} sessions`,
+        direction: 'neutral',
         window: w,
-        formula: mode === 'spike' ? `Z(5D rolling vol, ${w}D) > +2.0σ` : `Z(5D rolling vol, ${w}D) < -1.3σ`,
-        description: `Tracks second-order volatility instability (vol-of-vol) across ${w} trading sessions.`,
-        tags: ['vol-of-vol', 'vov', 'clustering', 'garch', 'regime'],
+        needs: w + VOL_RUN + 1,
+        formula: `Standard deviation of the last ${VOL_RUN} moves against its own values over ${w} sessions: ${num(limit)} standard deviations or ${sign > 0 ? 'more' : 'less'}`,
+        description: `How ${sign > 0 ? 'rough' : 'calm'} the last week was, measured against every other week of the period.`,
+        tags: ['volatility', 'vol-of-vol', 'vov', 'swings', sign > 0 ? 'wide' : 'calm', 'regime'],
         evaluate: (sv) => {
-          if (sv.ret.length < w + 8) return NO_HIT;
           const vols: number[] = [];
-          for (let i = sv.ret.length - w; i <= sv.ret.length; i++) {
-            vols.push(stdevArr(sv.ret.slice(i - 5, i)));
-          }
-          const z = rollingZScore(vols, vols.length);
-          if (mode === 'spike' && z < 2.0) return NO_HIT;
-          if (mode === 'calm' && z > -1.3) return NO_HIT;
-          return hit(45 + Math.abs(z) * 16, z, `VoV Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, `Vol-of-vol regime at ${z.toFixed(2)}σ over ${w}D.`);
+          for (let i = sv.ret.length - w; i <= sv.ret.length; i++) vols.push(stdevArr(sv.ret.slice(i - VOL_RUN, i)));
+          const z = rollingZScore(vols, w);
+          return z * sign < limit * sign ? NO_HIT : hit(z * sign, limit * sign, 0, `${signed(z)}σ`, `Its last ${VOL_RUN} sessions were ${sign > 0 ? 'rougher' : 'calmer'} than nearly all of the last ${w}: ${num(Math.abs(z))} standard deviations ${sign > 0 ? 'above' : 'below'} the average.`);
         },
       });
     }
   }
 
+  const SQUEEZE_LOOK = 120;
+  const SQUEEZE_SHARE = 0.08;
+  const BAND = 2;
+  /** Bollinger band of the last w closes: average, and the distance of the last close from it in standard deviations. */
+  const band = (close: readonly number[], end: number, w: number) => {
+    const seg = close.slice(end - w, end);
+    const mid = meanArr(seg);
+    const sd = Math.sqrt(meanArr(seg.map((c) => (c - mid) ** 2)));
+    return { width: (2 * BAND * sd) / mid, z: sd > 0 ? (seg[w - 1] - mid) / sd : 0 };
+  };
   for (const w of [10, 20, 30, 50]) {
     add({
-      id: `vol_bb_squeeze_${w}`,
-      name: `Bollinger Bandwidth Historical Squeeze (${w}D)`,
       family: 'VOLATILITY_REGIME',
       nature: 'pattern',
+      id: `vol_bb_squeeze_${w}`,
+      name: `Bollinger band at its narrowest (${w} sessions)`,
       direction: 'neutral',
       window: w,
-      formula: `BBWidth(${w}) in bottom 8th percentile of 120D`,
-      description: `Bollinger band width compressed to multi-month low — high-probability directional expansion ahead.`,
-      tags: ['bollinger', 'squeeze', 'bandwidth', 'volatility', 'breakout'],
+      needs: w + SQUEEZE_LOOK,
+      formula: `Width of the ${w}-session Bollinger band in the lowest ${SQUEEZE_SHARE * 100}% of the ${SQUEEZE_LOOK} sessions before`,
+      description: `The price has moved in an unusually tight range. A squeeze often ends with a larger move, but it does not say which way.`,
+      tags: ['bollinger', 'squeeze', 'bandwidth', 'narrow', 'volatility'],
       evaluate: (sv) => {
-        if (sv.close.length < w + 80) return NO_HIT;
-        const bws: number[] = [];
-        for (let i = sv.close.length - 80; i <= sv.close.length; i++) {
-          const seg = sv.close.slice(i - w, i);
-          const m = meanArr(seg);
-          const sd = stdevArr(seg, m);
-          bws.push(m > 0 ? (4 * sd) / m : 0);
-        }
-        const cur = bws[bws.length - 1];
-        const p08 = quantileArr(bws.slice(0, -1), 0.08);
-        if (cur > p08 || p08 <= 0) return NO_HIT;
-        return hit(62 + (1 - cur / p08) * 30, 2.2, `BBW ${(cur * 100).toFixed(1)}%`, `${w}D Bollinger bandwidth squeezed into bottom 8% of 80-session history.`);
+        const widths: number[] = [];
+        for (let end = sv.close.length - SQUEEZE_LOOK; end <= sv.close.length; end++) widths.push(band(sv.close, end, w).width);
+        const now = widths.pop()!;
+        const low = quantileArr(widths, SQUEEZE_SHARE);
+        return now > low || low <= 0 ? NO_HIT : hit(-now / low, -1, -2, `band ${num(now * 100)}% wide`, `Its ${w}-session Bollinger band is ${num(now * 100)}% wide, among the narrowest of ${SQUEEZE_LOOK} sessions.`);
       },
     });
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `vol_bb_walk_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Bollinger ${dir === 'bullish' ? 'Upper' : 'Lower'} Band-Walk Impulse (${w}D)`,
         family: 'VOLATILITY_REGIME',
         nature: 'pattern',
+        id: `vol_bb_walk_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `Closed ${sign > 0 ? 'above the upper' : 'below the lower'} Bollinger band (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Close ${sign > 0 ? '> SMA + 2σ' : '< SMA - 2σ'} (${w}D)`,
-        description: `Price pierced the 2σ ${w}-day Bollinger envelope signaling extreme trend impulse or stretch.`,
-        tags: ['bollinger', 'band-walk', 'envelope', 'volatility', dir],
+        needs: w,
+        formula: `Close ${sign > 0 ? 'above' : 'below'} its ${w}-session average ${sign > 0 ? 'plus' : 'minus'} ${BAND} standard deviations of those closes`,
+        description: `A strong push ${sign > 0 ? 'up' : 'down'}: the close left the band that holds most closes.`,
+        tags: ['bollinger', 'band', 'volatility', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          const z = rollingZScore(sv.close, w);
-          if (z * sign < 2.05) return NO_HIT;
-          return hit(48 + Math.abs(z) * 14, z, `BB Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, `Price closed ${Math.abs(z).toFixed(2)}σ outside its ${w}D Bollinger mean.`);
+          const { z } = band(sv.close, sv.close.length, w);
+          return z * sign <= BAND ? NO_HIT : hit(z * sign, BAND, 0, `${signed(z)}σ from average`, `Closed ${num(Math.abs(z))} standard deviations ${sign > 0 ? 'above' : 'below'} its ${w}-session average.`);
         },
       });
     }
   }
 
+  const semi: Record<number, number> = { 20: 2.3, 40: 2, 60: 1.8, 120: 1.65 };
   for (const w of [20, 40, 60, 120]) {
-    for (const dir of ['bearish', 'bullish'] as const) {
+    for (const side of ['panic', 'asymm'] as const) {
+      const falls = side === 'panic';
       add({
-        id: `vol_semidev_${dir === 'bearish' ? 'panic' : 'asymm'}_${w}`,
-        name: `${dir === 'bearish' ? 'Downside' : 'Upside'} Semi-Deviation Asymmetry (${w}D)`,
         family: 'VOLATILITY_REGIME',
         nature: 'statistical',
-        direction: dir,
+        id: `vol_semidev_${side}_${w}`,
+        name: `${falls ? 'Falls' : 'Rises'} larger than ${falls ? 'rises' : 'falls'} (${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: dir === 'bearish' ? `σ_down(${w}) / σ_up(${w}) > 1.65` : `σ_up(${w}) / σ_down(${w}) > 1.65`,
-        description: `Measures asymmetric realized volatility where ${dir === 'bearish' ? 'selloffs' : 'rallies'} carry >1.65× the volatility of opposite days.`,
-        tags: ['semi-deviation', 'asymmetry', 'sortino', 'volatility', dir],
+        needs: w + 1,
+        formula: `Typical size (root mean square) of ${falls ? 'down' : 'up'} days ÷ ${falls ? 'up' : 'down'} days over ${w} sessions: ≥ ${semi[w]}`,
+        description: `When it ${falls ? 'fell, it fell' : 'rose, it rose'} by more than it moved the other way. It compares the size of the days, not how many there were.`,
+        tags: ['semi-deviation', 'asymmetry', 'volatility', 'swings', falls ? 'falls' : 'rises'],
         evaluate: (sv) => {
-          if (sv.ret.length < w) return NO_HIT;
           const sub = sv.ret.slice(-w);
-          const up = sub.filter((r) => r > 0);
-          const dn = sub.filter((r) => r < 0);
-          if (up.length < 4 || dn.length < 4) return NO_HIT;
-          const sUp = Math.sqrt(meanArr(up.map((r) => r * r)));
-          const sDn = Math.sqrt(meanArr(dn.map((r) => r * r)));
-          const ratio = dir === 'bearish' ? sDn / Math.max(1e-6, sUp) : sUp / Math.max(1e-6, sDn);
-          if (ratio < 1.65) return NO_HIT;
-          return hit(45 + (ratio - 1) * 28, dir === 'bullish' ? ratio : -ratio, `Semi-Vol ${ratio.toFixed(2)}×`, `${dir === 'bearish' ? 'Downside' : 'Upside'} semi-deviation is ${ratio.toFixed(2)}× opposite sessions (${w}D).`);
+          const size = (xs: number[]) => Math.sqrt(meanArr(xs.map((r) => r * r)));
+          const ups = sub.filter((r) => r > 0);
+          const downs = sub.filter((r) => r < 0);
+          if (ups.length < 4 || downs.length < 4) return NO_HIT;
+          const ratio = falls ? size(downs) / size(ups) : size(ups) / size(downs);
+          return ratio < semi[w] ? NO_HIT : hit(ratio, semi[w], 1, `${num(ratio)}× larger`, `Over ${w} sessions its typical ${falls ? 'down' : 'up'} day was ${num(ratio)} times the size of its typical ${falls ? 'up' : 'down'} day.`);
         },
       });
     }
   }
 
-  for (const nr of [5, 7, 10, 14]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  const QUIET_DAY = 1.4;
+  const QUIET_TIMES = 2.8;
+  for (const n of [5, 7, 10, 14]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `vol_nr_spring_${nr}_${dir === 'bullish' ? 'up' : 'dn'}`,
-        name: `NR${nr} Compression Release (${dir === 'bullish' ? 'Up' : 'Down'})`,
         family: 'VOLATILITY_REGIME',
         nature: 'pattern',
+        id: `vol_nr_spring_${n}_${sign > 0 ? 'up' : 'dn'}`,
+        name: `Broke a quiet ${n}-day spell ${sign > 0 ? 'upwards' : 'downwards'}`,
         direction: dir,
-        window: nr + 10,
-        formula: `Prior ${nr}D range compressed & today |r_t| > 2× prior median`,
-        description: `Toby Crabel narrow-range contraction followed by an explosive ${dir} expansion bar today.`,
-        tags: ['nr7', 'nr4', 'narrow-range', 'spring', 'expansion', dir],
+        window: n,
+        needs: n + 2,
+        formula: `Median daily move of the ${n} sessions before at most ${QUIET_DAY}%, and a last-day ${sign > 0 ? 'rise' : 'fall'} of at least ${QUIET_TIMES} times that`,
+        description: `After days of small moves the stock made a large one.`,
+        tags: ['narrow-range', 'nr7', 'quiet', 'squeeze', 'volatility', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          if (sv.ret.length < nr + 10) return NO_HIT;
-          const prevAbs = sv.ret.slice(-(nr + 1), -1).map(Math.abs);
-          const medPrev = medianArr(prevAbs);
-          const today = sv.ret[sv.ret.length - 1];
-          if (today * sign <= 0 || medPrev <= 1e-6) return NO_HIT;
-          const ratio = Math.abs(today) / medPrev;
-          if (ratio < 2.8 || medPrev > 0.014) return NO_HIT;
-          return hit(52 + Math.min(40, ratio * 7), sign * ratio, `NR${nr} ${ratio.toFixed(1)}× release`, `Quiet ${nr}D range (med ${(medPrev * 100).toFixed(2)}%) broke ${dir} by ${sv.dayChgPct.toFixed(2)}% (${ratio.toFixed(1)}×).`);
+          const usual = medianArr(sv.ret.slice(-n - 1, -1).map(Math.abs)) * 100;
+          const times = usual > 0 ? (sv.dayChgPct * sign) / usual : 0;
+          return usual > QUIET_DAY || times < QUIET_TIMES ? NO_HIT : hit(times, QUIET_TIMES, 1, `${num(times)}× a usual day`, `Moved ${day(sv)} after ${n} quiet sessions with a median move of ${num(usual, 2)}%.`);
         },
       });
     }
   }
 
-  // ==================== 4. HURST_ENTROPY (44 algos) ====================
+  // ==================== 4. HURST_ENTROPY ====================
+  const orderFamily = { family: 'HURST_ENTROPY', nature: 'regime', chanceCheck: true } as const;
+  /** "Moves tend to go on" points the way the price went over the window. */
+  const wayOf = (sv: SeriesView, w: number): AlgoDirection => (change(sv, w) > 0 ? 'bullish' : change(sv, w) < 0 ? 'bearish' : 'neutral');
   for (const w of [48, 64, 96, 128, 192, 252]) {
+    const { trend, revert } = HURST_LIMITS[w];
     add({
+      ...orderFamily,
       id: `hurst_trend_${w}`,
-      name: `Hurst Persistent Trending Regime (${w}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
-      direction: 'bullish',
+      name: `Moves tend to go on (Hurst, ${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `H_RS(${w}D) > 0.63`,
-      description: `Rescaled-Range Hurst exponent > 0.63 proves long-memory trend persistence (momentum systems favored).`,
-      tags: ['hurst', 'fractal', 'long-memory', 'trending', 'persistence', 'regime'],
+      needs: w + 1,
+      formula: `Hurst exponent by R/S over ${w} sessions, corrected for short samples: ≥ ${trend} (random = 0.5)`,
+      description: `Suggests that rises were followed by rises and falls by falls. The limit is set so that about 1 random series in 100 passes it.`,
+      tags: ['hurst', 'fractal', 'persistence', 'trending', 'trend', 'regime'],
       evaluate: (sv) => {
         const h = hurstExponent(sv.ret, w);
-        if (h < 0.63) return NO_HIT;
-        return hit(48 + (h - 0.55) * 160, (h - 0.5) * 10, `H = ${h.toFixed(3)}`, `Hurst exponent ${h.toFixed(3)} (${w}D) indicates persistent long-memory trend regime.`);
+        return h < trend ? NO_HIT : hit(h, trend, 0.5, `Hurst ${num(h, 2)}`, `Hurst ${num(h, 2)} over ${w} sessions (random is 0.50), with the price ${pc(change(sv, w))}.`, wayOf(sv, w));
       },
     });
     add({
+      ...orderFamily,
       id: `hurst_revert_${w}`,
-      name: `Hurst Anti-Persistent Mean-Reverting Regime (${w}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
+      name: `Moves tend to turn back (Hurst, ${w} sessions)`,
       direction: 'neutral',
       window: w,
-      formula: `H_RS(${w}D) < 0.38`,
-      description: `Rescaled-Range Hurst exponent < 0.38 signals strong mean-reversion (fade extremes, avoid trend chases).`,
-      tags: ['hurst', 'fractal', 'anti-persistent', 'mean-reversion', 'regime'],
+      needs: w + 1,
+      formula: `Hurst exponent by R/S over ${w} sessions, corrected for short samples: ≤ ${revert} (random = 0.5)`,
+      description: `Suggests that rises were followed by falls and falls by rises. The limit is set so that about 1 random series in 100 passes it.`,
+      tags: ['hurst', 'fractal', 'anti-persistent', 'mean-reversion', 'choppy', 'regime'],
       evaluate: (sv) => {
         const h = hurstExponent(sv.ret, w);
-        if (h > 0.38) return NO_HIT;
-        return hit(48 + (0.45 - h) * 160, (h - 0.5) * 10, `H = ${h.toFixed(3)}`, `Hurst exponent ${h.toFixed(3)} (${w}D) flags statistically anti-persistent mean-reversion.`);
+        return h > revert ? NO_HIT : hit(-h, -revert, -0.5, `Hurst ${num(h, 2)}`, `Hurst ${num(h, 2)} over ${w} sessions (random is 0.50): its moves tended to cancel out.`);
       },
     });
   }
 
-  for (const [fW, sW] of [[48, 192], [64, 252], [48, 128], [64, 192]] as [number, number][]) {
-    add({
-      id: `hurst_flip_trend_${fW}_${sW}`,
-      name: `Hurst Regime Flip → Trending (${fW}D vs ${sW}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
-      direction: 'bullish',
-      window: sW,
-      formula: `H(${fW}) - H(${sW}) > +0.12 & H(${fW}) > 0.58`,
-      description: `Detects stocks transitioning FROM random/mean-reverting INTO persistent directional trend.`,
-      tags: ['hurst', 'regime-flip', 'transition', 'breakout', 'non-static'],
-      evaluate: (sv) => {
-        const hf = hurstExponent(sv.ret, fW);
-        const hs = hurstExponent(sv.ret, sW);
-        const d = hf - hs;
-        if (d < 0.12 || hf < 0.58) return NO_HIT;
-        return hit(55 + d * 180, d * 15, `ΔH +${d.toFixed(2)} (${hf.toFixed(2)})`, `Hurst flipped +${d.toFixed(2)} from ${hs.toFixed(2)} (${sW}D) to ${hf.toFixed(2)} (${fW}D) — trend birth.`);
-      },
-    });
-    add({
-      id: `hurst_flip_revert_${fW}_${sW}`,
-      name: `Hurst Regime Flip → Mean-Reverting (${fW}D vs ${sW}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
-      direction: 'neutral',
-      window: sW,
-      formula: `H(${fW}) - H(${sW}) < -0.12 & H(${fW}) < 0.44`,
-      description: `Detects trend exhaustion where Hurst memory collapses from trending to choppy/mean-reverting.`,
-      tags: ['hurst', 'regime-flip', 'exhaustion', 'mean-reversion', 'non-static'],
-      evaluate: (sv) => {
-        const hf = hurstExponent(sv.ret, fW);
-        const hs = hurstExponent(sv.ret, sW);
-        const d = hf - hs;
-        if (d > -0.12 || hf > 0.44) return NO_HIT;
-        return hit(55 + Math.abs(d) * 180, d * 15, `ΔH ${d.toFixed(2)} (${hf.toFixed(2)})`, `Hurst dropped ${d.toFixed(2)} to ${hf.toFixed(2)} (${fW}D) — trend fading to mean-reversion.`);
-      },
-    });
+  for (const [fast, slow, gap] of HURST_FLIPS) {
+    for (const mode of ['trend', 'revert'] as const) {
+      const sign = mode === 'trend' ? 1 : -1;
+      add({
+        ...orderFamily,
+        id: `hurst_flip_${mode}_${fast}_${slow}`,
+        name: `Moves ${sign > 0 ? 'go on' : 'turn back'} more than before (Hurst, ${fast} against ${slow} sessions)`,
+        direction: 'neutral',
+        window: slow,
+        needs: slow + 1,
+        formula: `Hurst over ${fast} sessions ${sign > 0 ? 'above' : 'below'} Hurst over ${slow} by ${gap} or more, and ${sign > 0 ? 'above' : 'below'} 0.5`,
+        description: `Recent moves ${sign > 0 ? 'follow on from each other' : 'cancel out'} more than they did over the longer stretch. The limit is set so that about 1 random series in 100 passes it.`,
+        tags: ['hurst', 'fractal', 'regime-flip', 'flip', sign > 0 ? 'trending' : 'mean-reversion', 'regime'],
+        evaluate: (sv) => {
+          const hf = hurstExponent(sv.ret, fast);
+          const d = hf - hurstExponent(sv.ret, slow);
+          return d * sign < gap || (hf - 0.5) * sign <= 0 ? NO_HIT : hit(d * sign, gap, 0, `Hurst ${signed(d, 2)} to ${num(hf, 2)}`, `Hurst went from ${num(hf - d, 2)} over ${slow} sessions to ${num(hf, 2)} over the last ${fast} (random is 0.50).`, sign > 0 ? wayOf(sv, fast) : undefined);
+        },
+      });
+    }
   }
 
   for (const w of [20, 30, 45, 60, 90, 120]) {
     add({
+      ...orderFamily,
       id: `entropy_low_${w}`,
-      name: `Low Permutation Entropy Orderly Flow (${w}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
-      direction: 'bullish',
+      name: `The same short pattern keeps coming back (entropy, ${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `PE_3(${w}D) < 0.78`,
-      description: `Bandt-Pompe permutation entropy fell below 0.78 — abnormally structured/institutional order flow rather than noise.`,
-      tags: ['entropy', 'permutation-entropy', 'information-theory', 'order-flow', 'structured'],
+      needs: w,
+      formula: `Permutation entropy of three closes at a time over ${w} sessions: ≤ ${ENTROPY_LOW[w]} (a random price averages about 0.95)`,
+      description: `Usually a long run of small steps the same way. The limit is set so that about 1 random series in 100 passes it.`,
+      tags: ['entropy', 'permutation-entropy', 'order', 'trending', 'regime'],
       evaluate: (sv) => {
-        const pe = permutationEntropy(sv.close, w);
-        if (pe > 0.78) return NO_HIT;
-        return hit(52 + (0.85 - pe) * 160, (0.95 - pe) * 8, `Entropy ${pe.toFixed(3)}`, `Low permutation entropy (${pe.toFixed(3)} over ${w}D) flags structured non-random trend flow.`);
+        const e = permutationEntropy(sv.close, w);
+        return e > ENTROPY_LOW[w] ? NO_HIT : hit(-e, -ENTROPY_LOW[w], -1, `entropy ${num(e, 2)}`, `Entropy ${num(e, 2)} over ${w} sessions: the same ups or downs kept repeating, with the price ${pc(change(sv, w - 1))}.`, wayOf(sv, w - 1));
       },
     });
     add({
+      ...orderFamily,
       id: `entropy_chaos_${w}`,
-      name: `Maximum Entropy / Pure Noise Regime (${w}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
+      name: `No pattern at all in the ups and downs (entropy, ${w} sessions)`,
       direction: 'neutral',
       window: w,
-      formula: `PE_3(${w}D) > 0.992`,
-      description: `Near-maximum permutation entropy (>0.992) warns trend signals are indistinguishable from white noise.`,
-      tags: ['entropy', 'noise', 'chaos', 'filter', 'information-theory'],
+      needs: w,
+      formula: `Permutation entropy of three closes at a time over ${w} sessions: ≥ ${ENTROPY_HIGH} (the most is 1)`,
+      description: `Every order of three closes came up equally often, even more evenly than in most random prices. Trend signals mean little here.`,
+      tags: ['entropy', 'permutation-entropy', 'noise', 'chaos', 'random', 'choppy', 'regime'],
       evaluate: (sv) => {
-        const pe = permutationEntropy(sv.close, w);
-        if (pe < 0.992) return NO_HIT;
-        return hit(45 + (pe - 0.99) * 3000, -1.8, `Entropy ${pe.toFixed(4)}`, `Near-maximal entropy (${pe.toFixed(4)} over ${w}D) — chaotic/unpredictable tape.`);
+        const e = permutationEntropy(sv.close, w);
+        return e < ENTROPY_HIGH ? NO_HIT : hit(e, ENTROPY_HIGH, 0.95, `entropy ${num(e, 3)}`, `Entropy ${num(e, 3)} over ${w} sessions: its ups and downs followed no order.`);
       },
     });
   }
 
   for (const w of [10, 20, 40, 60]) {
     add({
+      ...orderFamily,
       id: `kaufman_er_high_${w}`,
-      name: `Kaufman High-Efficiency Clean Trend (${w}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
-      direction: 'bullish',
+      name: `Moved in a nearly straight line (${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `ER(${w}D) = |ΔP| / Σ|Δp_i| > 0.58`,
-      description: `Price travelled in a remarkably straight institutional line with minimal noise over ${w} sessions.`,
-      tags: ['kaufman', 'efficiency-ratio', 'clean-trend', 'fractal', 'regime'],
+      needs: w + 1,
+      formula: `Kaufman efficiency ratio, net change ÷ all daily changes added up, over ${w} sessions: ≥ ${STRAIGHT[w]}`,
+      description: `The price went one way with few steps back. About 1 random series in 100 looks this straight.`,
+      tags: ['kaufman', 'efficiency-ratio', 'efficiency', 'straight', 'trend', 'trending', 'regime'],
       evaluate: (sv) => {
         const er = efficiencyRatio(sv.close, w);
-        if (er < 0.58) return NO_HIT;
-        const up = sv.close[sv.close.length - 1] >= sv.close[sv.close.length - 1 - w];
-        return hit(48 + er * 45, up ? er * 4 : -er * 4, `ER ${(er * 100).toFixed(0)}%`, `${w}D Kaufman Efficiency Ratio ${(er * 100).toFixed(0)}% (${up ? 'clean uptrend' : 'clean downtrend'}).`);
+        return er < STRAIGHT[w] ? NO_HIT : hit(er, STRAIGHT[w], 0, `${Math.round(er * 100)}% straight`, `Moved ${pc(change(sv, w))} in ${w} sessions, ${Math.round(er * 100)}% of its daily changes added up (100% is a straight line).`, wayOf(sv, w));
       },
     });
     add({
+      ...orderFamily,
       id: `kaufman_er_chop_${w}`,
-      name: `Kaufman Extreme Choppiness / Consolidation (${w}D)`,
-      family: 'HURST_ENTROPY',
-      nature: 'regime',
+      name: `Back where it started (${w} sessions)`,
       direction: 'neutral',
       window: w,
-      formula: `ER(${w}D) < 0.06`,
-      description: `Near-zero net displacement despite active daily bars — tight accumulation/distribution box.`,
-      tags: ['kaufman', 'chop', 'consolidation', 'range-bound', 'coiling'],
+      needs: w + 1,
+      formula: `Kaufman efficiency ratio, net change ÷ all daily changes added up, over ${w} sessions: ≤ ${NO_PROGRESS[w]}`,
+      description: `It moved every day and got nowhere. About 1 random series in 40 does the same.`,
+      tags: ['kaufman', 'efficiency-ratio', 'efficiency', 'chop', 'choppy', 'sideways', 'range', 'regime'],
       evaluate: (sv) => {
         const er = efficiencyRatio(sv.close, w);
-        if (er > 0.06) return NO_HIT;
-        return hit(46 + (0.08 - er) * 400, 1.5, `ER ${(er * 100).toFixed(1)}% (Box)`, `${w}D Efficiency Ratio at ${(er * 100).toFixed(1)}% — tight sideways range.`);
+        return er > NO_PROGRESS[w] ? NO_HIT : hit(-er, -NO_PROGRESS[w], -0.2, `net ${pc(change(sv, w), 2)}`, `After ${w} sessions of moves its price is ${pc(change(sv, w), 2)} from where it began.`);
       },
     });
   }
 
   for (const q of [2, 5]) {
     for (const w of [60, 120]) {
+      const [low, high] = VR_LIMITS[`${q}_${w}`];
       add({
-        id: `lomackinlay_vr_q${q}_${w}`,
-        name: `Lo-MacKinlay Variance Ratio Anomaly (q=${q}, ${w}D)`,
-        family: 'HURST_ENTROPY',
+        ...orderFamily,
         nature: 'statistical',
+        id: `lomackinlay_vr_q${q}_${w}`,
+        name: `Daily moves are not random (variance ratio, ${q} days, ${w} sessions)`,
         direction: 'neutral',
         window: w,
-        formula: `|VR(${q}, ${w}D) - 1| > 0.35`,
-        description: `Tests random-walk hypothesis: VR > 1.35 signals positive serial momentum; VR < 0.65 signals mean-reversion.`,
-        tags: ['variance-ratio', 'lo-mackinlay', 'random-walk', 'autocorrelation', 'statistical'],
+        needs: w + 1,
+        formula: `Lo-MacKinlay variance ratio of ${q}-day to one-day moves over ${w} sessions: ≤ ${low} or ≥ ${high} (random = 1)`,
+        description: `Above 1 the moves tended to go on, below 1 to turn back. About 2 random series in 100 pass one of the limits.`,
+        tags: ['variance-ratio', 'lo-mackinlay', 'random', 'random-walk', 'statistical'],
         evaluate: (sv) => {
-          const vr = varianceRatio(sv.logRet, w, q);
-          const dev = Math.abs(vr - 1);
-          if (dev < 0.35) return NO_HIT;
-          return hit(45 + dev * 65, (vr - 1) * 4, `VR(${q}) = ${vr.toFixed(2)}`, `Lo-MacKinlay VR(${q})=${vr.toFixed(2)} (${w}D) rejects random walk (${vr > 1 ? 'serial momentum' : 'mean-reversion'}).`);
+          const r = varianceRatio(sv.logRet, w, q);
+          const metric = `ratio ${num(r, 2)}`;
+          if (r >= high) return hit(r, high, 1, metric, `Variance ratio ${num(r, 2)} over ${w} sessions: its moves tended to go on, with the price ${pc(change(sv, w))}.`, wayOf(sv, w));
+          return r > low ? NO_HIT : hit(-r, -low, -1, metric, `Variance ratio ${num(r, 2)} over ${w} sessions: its moves tended to turn back.`);
         },
       });
     }
   }
 
-  // ==================== 5. MICROSTRUCTURE (52 algos) ====================
+  // ==================== 5. MICROSTRUCTURE ====================
+  const volumeFamily = { family: 'MICROSTRUCTURE', nature: 'microstructure' } as const;
+  const THIN_TIMES = 5;
+  const THICK_SHARE = 0.22;
+  const THICK_VOLUME = 1.5;
   for (const w of [20, 40, 60, 120]) {
     add({
+      ...volumeFamily,
       id: `micro_amihud_shock_${w}`,
-      name: `Amihud Illiquidity Vacuum Shock (${w}D)`,
-      family: 'MICROSTRUCTURE',
-      nature: 'microstructure',
+      name: `Moved a lot for the money traded (Amihud, ${w} sessions)`,
       direction: 'neutral',
       window: w,
-      formula: `(|r_t|/ValCr_t) / med_${w} > 3.5×`,
-      description: `Price moved violently on thin rupee liquidity (Amihud illiquidity > 3.5× ${w}D median) — order-book air pocket.`,
-      tags: ['amihud', 'illiquidity', 'microstructure', 'air-pocket', 'order-book'],
+      needs: w + 2,
+      formula: `Size of the last move per ₹ crore traded, at least ${THIN_TIMES} times its median of the ${w} sessions before; turnover at least ₹1 crore`,
+      description: `The price moved far on little trade, so few orders were standing in the way. Large orders in such a stock move the price.`,
+      tags: ['amihud', 'illiquidity', 'illiquid', 'thin', 'liquidity', 'volume'],
       evaluate: (sv) => {
-        if (sv.lastValCr < 1) return NO_HIT;
-        const sh = amihudShock(sv.ret, sv.valCr, w);
-        if (sh < 3.5) return NO_HIT;
-        return hit(48 + Math.min(45, sh * 6), sh, `Amihud ${sh.toFixed(1)}×`, `Price impact per ₹Cr spiked ${sh.toFixed(1)}× above ${w}D median — thin order book.`);
+        const t = amihudShock(sv.ret, sv.valCr, w);
+        return sv.lastValCr < 1 || t < THIN_TIMES ? NO_HIT : hit(t, THIN_TIMES, 1, `${num(t)}× per ₹ crore`, `Moved ${day(sv)} on ₹${num(sv.lastValCr)} crore: ${num(t)} times its usual move per crore.`);
       },
     });
     add({
+      ...volumeFamily,
       id: `micro_amihud_absorb_${w}`,
-      name: `Amihud Heavy Liquidity Absorption (${w}D)`,
-      family: 'MICROSTRUCTURE',
-      nature: 'microstructure',
-      direction: 'bullish',
+      name: `Heavy trade, hardly any move (Amihud, ${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `(|r_t|/ValCr_t) / med_${w} < 0.22 & RVOL > 1.5`,
-      description: `Massive rupee turnover barely moved price — classic institutional iceberg accumulation/absorption!`,
-      tags: ['amihud', 'absorption', 'iceberg', 'stealth', 'institutional', 'microstructure'],
+      needs: w + 2,
+      formula: `Move per ₹ crore traded at most ${THICK_SHARE} of its median of ${w} sessions, volume at least ${THICK_VOLUME} times average, turnover at least ₹5 crore`,
+      description: `Buyers and sellers met in size and the price stayed put. It does not show who was buying.`,
+      tags: ['amihud', 'absorption', 'stealth', 'quiet', 'liquidity', 'volume'],
       evaluate: (sv) => {
-        if (sv.lastValCr < 5 || sv.vol.length < w) return NO_HIT;
-        const sh = amihudShock(sv.ret, sv.valCr, w);
-        const avgV = meanArr(sv.vol.slice(-w, -1));
-        const rvol = avgV > 0 ? sv.vol[sv.vol.length - 1] / avgV : 0;
-        if (sh > 0.22 || rvol < 1.5) return NO_HIT;
-        return hit(58 + rvol * 10, rvol, `Absorb ${rvol.toFixed(1)}× vol / ${sv.dayChgPct.toFixed(1)}%`, `${rvol.toFixed(1)}× volume absorbed with Amihud impact ${sh.toFixed(2)}× — stealth institutional wall.`);
+        const t = amihudShock(sv.ret, sv.valCr, w);
+        const v = volumeTimes(sv, w);
+        return sv.lastValCr < 5 || t > THICK_SHARE || v < THICK_VOLUME ? NO_HIT : hit(v, THICK_VOLUME, 1, `${num(v)}× volume, ${day(sv)}`, `${num(v)} times its usual volume moved the price only ${day(sv)}.`);
       },
     });
   }
 
+  const SPIKE = 2.8;
+  const DRY = 0.3;
   for (const w of [10, 20, 40, 60, 120]) {
     add({
+      ...volumeFamily,
       id: `micro_rvol_spike_${w}`,
-      name: `Relative Volume (RVOL) Explosion (${w}D)`,
-      family: 'MICROSTRUCTURE',
-      nature: 'microstructure',
+      name: `Volume far above normal (${w} sessions)`,
       direction: 'neutral',
       window: w,
-      formula: `Vol_t / SMA(Vol, ${w}) > 2.8×`,
-      description: `Abnormal institutional participation surge exceeding 2.8× ${w}-day average volume.`,
-      tags: ['rvol', 'volume-spike', 'participation', 'microstructure', `${w}d`],
+      needs: w + 1,
+      formula: `Last session's volume at least ${SPIKE} times the average of the ${w} sessions before`,
+      description: `Far more shares changed hands than usual. Something drew attention; the volume alone does not say what.`,
+      tags: ['rvol', 'relative-volume', 'volume', 'volume-spike', 'spike', 'unusual', 'heavy'],
       evaluate: (sv) => {
-        if (sv.vol.length < w + 2) return NO_HIT;
-        const avg = meanArr(sv.vol.slice(-w, -1));
-        const rvol = avg > 0 ? sv.vol[sv.vol.length - 1] / avg : 0;
-        if (rvol < 2.8) return NO_HIT;
-        return hit(48 + Math.min(48, (rvol - 2) * 14), sv.dayChgPct >= 0 ? rvol : -rvol, `RVOL ${rvol.toFixed(1)}×`, `Today's volume hit ${rvol.toFixed(1)}× ${w}D average (${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(1)}% move).`);
+        const v = volumeTimes(sv, w);
+        return v < SPIKE ? NO_HIT : hit(v, SPIKE, 1, `${num(v)}× volume`, `Volume was ${num(v)} times its ${w}-session average, with the price ${day(sv)}.`);
       },
     });
     add({
+      ...volumeFamily,
       id: `micro_rvol_dryup_${w}`,
-      name: `Volume Dry-Up / Seller Exhaustion (${w}D)`,
-      family: 'MICROSTRUCTURE',
-      nature: 'microstructure',
-      direction: 'bullish',
+      name: `Volume dried up in an uptrend (${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `Vol_t / SMA(Vol, ${w}) < 0.30 & Price > 50-DMA`,
-      description: `Volume evaporated below 30% of ${w}D norm inside an uptrend — classic VCP supply exhaustion.`,
-      tags: ['volume-dryup', 'vcp', 'exhaustion', 'supply', 'microstructure'],
+      needs: Math.max(50, w + 1),
+      formula: `Last session's volume at most ${DRY} times the average of the ${w} sessions before, with the close above its 50-day average`,
+      description: `Hardly anyone traded, while the price stayed above its 50-day average.`,
+      tags: ['volume-dryup', 'dryup', 'dry', 'quiet', 'vcp', 'volume'],
       evaluate: (sv) => {
-        if (sv.vol.length < Math.max(55, w + 2)) return NO_HIT;
-        const avg = meanArr(sv.vol.slice(-w, -1));
-        const rvol = avg > 0 ? sv.vol[sv.vol.length - 1] / avg : 1;
-        if (rvol > 0.3 || rvol <= 0 || sv.lastClose < smaLast(sv.close, 50)) return NO_HIT;
-        return hit(52 + (0.35 - rvol) * 120, 1.8, `RVOL ${rvol.toFixed(2)}× (Dry)`, `Supply dried up to ${(rvol * 100).toFixed(0)}% of ${w}D average volume above 50-DMA.`);
+        const v = volumeTimes(sv, w);
+        return v > DRY || v <= 0 || sv.lastClose <= smaLast(sv.close, 50) ? NO_HIT : hit(-v, -DRY, -1, `${num(v, 2)}× volume`, `Volume was only ${Math.round(v * 100)}% of its ${w}-session average, with the close above its 50-day average.`);
       },
     });
   }
 
+  const HEAVY = 1.8;
+  const SMALL_MOVE = 1.3;
   for (const w of [20, 40, 60, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
+      const up = dir === 'bullish';
       add({
-        id: `micro_stealth_${dir === 'bullish' ? 'accum' : 'dist'}_${w}`,
-        name: `Stealth ${dir === 'bullish' ? 'Accumulation' : 'Distribution'} Divergence (${w}D)`,
-        family: 'MICROSTRUCTURE',
-        nature: 'microstructure',
+        ...volumeFamily,
+        id: `micro_stealth_${up ? 'accum' : 'dist'}_${w}`,
+        name: `Heavy volume with a small ${up ? 'rise' : 'fall'} (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Vol Z(${w}D) > +1.8σ & |r_t| < 1.3% (${dir === 'bullish' ? 'r>=0' : 'r<0'})`,
-        description: `High abnormal volume paired with tiny price displacement — institutional ${dir === 'bullish' ? 'stealth buying' : 'quiet distribution'}.`,
-        tags: ['stealth', 'accumulation', 'distribution', 'volume-price-divergence', 'institutional', dir],
+        needs: w + 1,
+        formula: `Volume at least ${HEAVY} standard deviations above its average of ${w} sessions, and a ${up ? 'rise' : 'fall'} of less than ${SMALL_MOVE}%`,
+        description: `Often read as quiet ${up ? 'buying (accumulation)' : 'selling (distribution)'}: a lot traded and the price barely ${up ? 'rose' : 'fell'}. The data does not show who traded.`,
+        tags: ['stealth', 'quiet', up ? 'accumulation' : 'distribution', 'volume', 'heavy', dir],
         evaluate: (sv) => {
-          const vz = rollingZScore(sv.vol, w);
-          if (vz < 1.8 || Math.abs(sv.dayChgPct) > 1.3) return NO_HIT;
-          if (dir === 'bullish' && sv.dayChgPct < -0.1) return NO_HIT;
-          if (dir === 'bearish' && sv.dayChgPct >= 0) return NO_HIT;
-          return hit(55 + vz * 10, dir === 'bullish' ? vz : -vz, `Vol +${vz.toFixed(1)}σ · ${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(2)}%`, `Stealth ${dir === 'bullish' ? 'accumulation' : 'distribution'}: +${vz.toFixed(1)}σ volume with only ${sv.dayChgPct.toFixed(2)}% price move.`);
+          const z = rollingZScore(sv.vol, w);
+          const move = up ? sv.dayChgPct : -sv.dayChgPct;
+          return z < HEAVY || move <= 0 || move >= SMALL_MOVE ? NO_HIT : hit(z, HEAVY, 0, `volume ${signed(z)}σ, ${day(sv)}`, `Volume was ${num(z)} standard deviations above average, and the price moved only ${day(sv)}.`);
         },
       });
     }
   }
 
+  const CLIMAX_VOLUME = 2.5;
   for (const w of [20, 40, 60, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `micro_climax_${dir === 'bullish' ? 'buy' : 'sell'}_${w}`,
-        name: `Volume Climax ${dir === 'bullish' ? 'Buying Thrust' : 'Selling Capitulation'} (${w}D)`,
-        family: 'MICROSTRUCTURE',
-        nature: 'microstructure',
+        ...volumeFamily,
+        id: `micro_climax_${sign > 0 ? 'buy' : 'sell'}_${w}`,
+        name: `Very large ${sign > 0 ? 'rise' : 'fall'} on very heavy volume (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Vol Z(${w}) > +2.5σ & Return Z(${w}) ${sign > 0 ? '> +2.0σ' : '< -2.0σ'}`,
-        description: `Simultaneous extreme volume + extreme return shock signaling institutional thrust or capitulation.`,
-        tags: ['climax', 'capitulation', 'volume-thrust', 'microstructure', dir],
+        needs: w + 2,
+        formula: `Volume at least ${CLIMAX_VOLUME} and the last ${sign > 0 ? 'rise' : 'fall'} at least ${Z_MIN} standard deviations from their averages of ${w} sessions`,
+        description: `Price and volume were both far from normal on the same day.`,
+        tags: ['climax', sign > 0 ? 'thrust' : 'capitulation', 'volume', 'heavy', 'unusual', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          const vz = rollingZScore(sv.vol, w);
-          const rz = rollingZScore(sv.ret, w);
-          if (vz < 2.5 || rz * sign < 2.0) return NO_HIT;
-          return hit(58 + (vz + Math.abs(rz)) * 6, rz, `Vol +${vz.toFixed(1)}σ · Ret ${rz >= 0 ? '+' : ''}${rz.toFixed(1)}σ`, `Joint climax: +${vz.toFixed(1)}σ volume + ${rz.toFixed(1)}σ return (${w}D).`);
+          const v = rollingZScore(sv.vol, w);
+          const r = rollingZScore(sv.ret, w) * sign;
+          return v < CLIMAX_VOLUME || r < Z_MIN ? NO_HIT : hit(r, Z_MIN, 0, `${day(sv)}, volume ${signed(v)}σ`, `Moved ${day(sv)} (${num(r)} standard deviations) on volume ${num(v)} above its average.`);
         },
       });
     }
   }
 
+  const SURGE_CR = 20;
   for (const w of [10, 20, 60, 120]) {
-    for (const mode of ['surge', 'collapse'] as const) {
+    for (const [mode, limit] of [['surge', 2.2], ['collapse', -1.4]] as const) {
+      const sign = Math.sign(limit);
       add({
+        ...volumeFamily,
         id: `micro_turnover_${mode}_${w}`,
-        name: `Rupee Turnover ${mode === 'surge' ? 'Surge' : 'Collapse'} Z-Score (${w}D)`,
-        family: 'MICROSTRUCTURE',
-        nature: 'microstructure',
-        direction: mode === 'surge' ? 'bullish' : 'neutral',
+        name: `₹ turnover far ${sign > 0 ? 'above' : 'below'} normal (${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: mode === 'surge' ? `Z(ValCr, ${w}D) > +2.2σ` : `Z(ValCr, ${w}D) < -1.4σ`,
-        description: `Measures abnormal rupee value traded (₹ Cr) vs ${w}-day norm to spot institutional capital rotation.`,
-        tags: ['turnover', 'rupee-flow', 'capital-rotation', 'liquidity', mode],
+        needs: w + 1,
+        formula: `₹ turnover ${num(Math.abs(limit))} standard deviations or more ${sign > 0 ? 'above' : 'below'} its average of ${w} sessions${sign > 0 ? `, and at least ₹${SURGE_CR} crore` : ''}`,
+        description: `${sign > 0 ? 'Much more' : 'Much less'} money than usual changed hands in the last session.`,
+        tags: ['turnover', 'rupee', 'liquidity', 'volume', mode, sign > 0 ? 'heavy' : 'quiet'],
         evaluate: (sv) => {
-          const tz = rollingZScore(sv.valCr, w);
-          if (mode === 'surge' && (tz < 2.2 || sv.lastValCr < 20)) return NO_HIT;
-          if (mode === 'collapse' && tz > -1.4) return NO_HIT;
-          return hit(45 + Math.abs(tz) * 12, tz, `₹${sv.lastValCr.toFixed(0)}Cr (${tz >= 0 ? '+' : ''}${tz.toFixed(1)}σ)`, `Turnover ₹${sv.lastValCr.toFixed(1)} Cr is ${tz >= 0 ? '+' : ''}${tz.toFixed(1)}σ vs ${w}D average.`);
+          const z = rollingZScore(sv.valCr, w);
+          return z * sign < limit * sign || (sign > 0 && sv.lastValCr < SURGE_CR) ? NO_HIT : hit(z * sign, limit * sign, 0, `₹${num(sv.lastValCr)} crore, ${signed(z)}σ`, `₹${num(sv.lastValCr)} crore traded, ${num(Math.abs(z))} standard deviations ${sign > 0 ? 'above' : 'below'} its ${w}-session average, with the price ${day(sv)}.`);
         },
       });
     }
   }
 
+  const OBV_MIN = 18;
   for (const w of [10, 20, 40, 60, 90]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+    for (const dir of WAYS) {
+      const up = dir === 'bullish';
+      const sign = up ? 1 : -1;
+      const priceLimit = up ? -2 : 3;
       add({
-        id: `micro_obv_div_${dir === 'bullish' ? 'bull' : 'bear'}_${w}`,
-        name: `OBV vs Price ${dir === 'bullish' ? 'Bullish' : 'Bearish'} Divergence (${w}D)`,
-        family: 'MICROSTRUCTURE',
-        nature: 'microstructure',
+        ...volumeFamily,
+        id: `micro_obv_div_${up ? 'bull' : 'bear'}_${w}`,
+        name: `Price ${up ? 'down' : 'up'}, but more volume on ${up ? 'up' : 'down'} days (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: dir === 'bullish' ? `Price ${w}D < -2% while OBV rising` : `Price ${w}D > +3% while OBV falling`,
-        description: `On-Balance Volume disagrees with price direction over ${w} sessions — smart-money divergence.`,
-        tags: ['obv', 'divergence', 'smart-money', 'volume', 'microstructure', dir],
+        needs: w + 1,
+        formula: `Price ${up ? 'down 2%' : 'up 3%'} or more over ${w} sessions while volume on ${up ? 'up' : 'down'} days beat the other days by at least ${OBV_MIN}% of the total (on-balance volume)`,
+        description: `Volume and price disagree: the price ${up ? 'fell' : 'rose'}, yet most shares changed hands on ${up ? 'rising' : 'falling'} days.`,
+        tags: ['obv', 'on-balance-volume', 'divergence', 'volume', dir],
         evaluate: (sv) => {
-          if (sv.close.length < w + 5) return NO_HIT;
-          const pChg = (sv.close[sv.close.length - 1] / sv.close[sv.close.length - 1 - w] - 1) * 100;
-          let obvDelta = 0;
-          let totVol = 0;
+          let net = 0;
+          let total = 0;
           for (let i = sv.close.length - w; i < sv.close.length; i++) {
-            const v = sv.vol[i] || 0;
-            totVol += v;
-            if (sv.close[i] > sv.close[i - 1]) obvDelta += v;
-            else if (sv.close[i] < sv.close[i - 1]) obvDelta -= v;
+            total += sv.vol[i];
+            net += Math.sign(sv.close[i] - sv.close[i - 1]) * sv.vol[i];
           }
-          const obvNorm = totVol > 0 ? obvDelta / totVol : 0;
-          if (dir === 'bullish' && (pChg > -2 || obvNorm < 0.18)) return NO_HIT;
-          if (dir === 'bearish' && (pChg < 3 || obvNorm > -0.18)) return NO_HIT;
-          return hit(52 + Math.abs(obvNorm) * 80, sign * Math.abs(obvNorm) * 6, `Price ${pChg >= 0 ? '+' : ''}${pChg.toFixed(1)}% · OBV ${obvNorm >= 0 ? '+' : ''}${(obvNorm * 100).toFixed(0)}%`, `${w}D ${dir} OBV divergence: price ${pChg.toFixed(1)}% while net volume flow is ${(obvNorm * 100).toFixed(0)}%.`);
+          const lead = total > 0 ? ((net * sign) / total) * 100 : 0;
+          const moved = change(sv, w);
+          return (up ? moved > priceLimit : moved < priceLimit) || lead < OBV_MIN ? NO_HIT : hit(lead, OBV_MIN, 0, `price ${pc(moved)}, volume ${pc(lead * sign, 0)}`, `Moved ${pc(moved)} in ${w} sessions, while ${up ? 'up' : 'down'} days had ${Math.round(lead)}% more of the volume.`);
         },
       });
     }
   }
 
-  // ==================== 6. TODAY_MARKET (44 algos) ====================
-  for (const dMin of [55, 65, 75]) {
-    for (const rvolMin of [1.0, 1.5, 2.2]) {
-      for (const dir of ['bullish', 'bearish'] as const) {
+  // ==================== 6. TODAY_MARKET ====================
+  const DELIVERY_LIST = 'delivery figures';
+  const todayFamily = { family: 'TODAY_MARKET', nature: 'microstructure', window: 20, needs: 21 } as const;
+  for (const share of [55, 65, 75]) {
+    for (const times of [1.0, 1.5, 2.2]) {
+      for (const dir of WAYS) {
+        const sign = dir === 'bullish' ? 1 : -1;
         add({
-          id: `today_deliv_${dir === 'bullish' ? 'accum' : 'dist'}_d${dMin}_v${Math.round(rvolMin * 10)}`,
-          name: `Today NSE Delivery ${dir === 'bullish' ? 'Accumulation' : 'Distribution'} (≥${dMin}%, RVOL≥${rvolMin}×)`,
-          family: 'TODAY_MARKET',
-          nature: 'microstructure',
+          ...todayFamily,
+          id: `today_deliv_${sign > 0 ? 'accum' : 'dist'}_d${share}_v${Math.round(times * 10)}`,
+          name: `${sign > 0 ? 'Rise' : 'Fall'} with high delivery (${share}%+, volume ${times}×+)`,
           direction: dir,
-          window: 20,
-          formula: `Deliv% ≥ ${dMin}% & RVOL(20D) ≥ ${rvolMin}× & DayChg ${dir === 'bullish' ? '> 0%' : '< 0%'}`,
-          description: `Live NSE EOD delivery conviction ≥${dMin}% backed by ${rvolMin}× volume on ${dir === 'bullish' ? 'green' : 'red'} close.`,
-          tags: ['today', 'delivery', 'nse-delivery', 'accumulation', 'distribution', 'institutional', dir],
+          lastSessionOnly: DELIVERY_LIST,
+          formula: `Delivery at least ${share}% of volume, volume at least ${times} times its 20-session average, and the price ${sign > 0 ? 'up' : 'down'}`,
+          description: `Most of the shares traded were kept, not sold the same day. With a ${sign > 0 ? 'rise' : 'fall'} that is often read as real ${sign > 0 ? 'buying (accumulation)' : 'selling (distribution)'}.`,
+          tags: ['today', 'delivery', sign > 0 ? 'accumulation' : 'distribution', sign > 0 ? 'rise' : 'fall', 'last-session', dir],
           evaluate: (sv) => {
-            if (!sv.delivPct || sv.delivPct < dMin || sv.vol.length < 22) return NO_HIT;
-            if (dir === 'bullish' && sv.dayChgPct <= 0) return NO_HIT;
-            if (dir === 'bearish' && sv.dayChgPct >= 0) return NO_HIT;
-            const avg = meanArr(sv.vol.slice(-21, -1));
-            const rvol = avg > 0 ? sv.vol[sv.vol.length - 1] / avg : 0;
-            if (rvol < rvolMin) return NO_HIT;
-            return hit(50 + (sv.delivPct - 50) * 0.9 + rvol * 8, dir === 'bullish' ? rvol : -rvol, `Deliv ${sv.delivPct.toFixed(1)}% · ${rvol.toFixed(1)}× vol`, `Today's settled delivery ${sv.delivPct.toFixed(1)}% on ${rvol.toFixed(1)}× vol (${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(2)}%).`);
+            const d = sv.delivPct ?? 0;
+            const v = volumeTimes(sv, 20);
+            return d < share || sv.dayChgPct * sign <= 0 || v < times ? NO_HIT : hit(d, share, 40, `${num(d)}% delivery, ${num(v)}× volume`, `${num(d)}% of its volume was delivered, on ${num(v)} times its usual volume, with the price ${day(sv)}.`);
           },
         });
       }
     }
   }
 
-  for (const rvolMin of [1.2, 1.6, 2.2]) {
-    for (const dMin of [55, 65]) {
+  const FLAT = 1.5;
+  for (const times of [1.2, 1.6, 2.2]) {
+    for (const share of [55, 65]) {
       add({
-        id: `today_stealth_deliv_d${dMin}_v${Math.round(rvolMin * 10)}`,
-        name: `Today Quiet Delivery Stealth Buying (Deliv≥${dMin}%, |Move|<1.5%, RVOL≥${rvolMin}×)`,
-        family: 'TODAY_MARKET',
-        nature: 'microstructure',
-        direction: 'bullish',
-        window: 20,
-        formula: `Deliv% ≥ ${dMin}% & |DayChg| < 1.5% & RVOL ≥ ${rvolMin}×`,
-        description: `Heavy institutional delivery today while price stayed quiet (<1.5% move) — textbook stealth accumulation.`,
-        tags: ['today', 'stealth', 'delivery', 'quiet-accumulation', 'institutional'],
+        ...todayFamily,
+        id: `today_stealth_deliv_d${share}_v${Math.round(times * 10)}`,
+        name: `High delivery, small move (${share}%+, volume ${times}×+)`,
+        direction: 'neutral',
+        lastSessionOnly: DELIVERY_LIST,
+        formula: `Delivery at least ${share}% of volume, volume at least ${times} times its 20-session average, and a move of less than ${FLAT}% either way`,
+        description: `Many shares were kept by their buyers while the price hardly moved. It does not show who was buying.`,
+        tags: ['today', 'delivery', 'stealth', 'quiet', 'accumulation', 'last-session'],
         evaluate: (sv) => {
-          if (!sv.delivPct || sv.delivPct < dMin || Math.abs(sv.dayChgPct) >= 1.5 || sv.vol.length < 22) return NO_HIT;
-          const avg = meanArr(sv.vol.slice(-21, -1));
-          const rvol = avg > 0 ? sv.vol[sv.vol.length - 1] / avg : 0;
-          if (rvol < rvolMin) return NO_HIT;
-          return hit(60 + (sv.delivPct - 50) * 0.8 + rvol * 9, rvol + 1, `Stealth ${sv.delivPct.toFixed(0)}% deliv · ${rvol.toFixed(1)}×`, `Stealth institutional delivery (${sv.delivPct.toFixed(1)}%, ${rvol.toFixed(1)}× vol) with only ${sv.dayChgPct.toFixed(2)}% price change.`);
+          const d = sv.delivPct ?? 0;
+          const v = volumeTimes(sv, 20);
+          return d < share || Math.abs(sv.dayChgPct) >= FLAT || v < times ? NO_HIT : hit(d, share, 40, `${num(d)}% delivery, ${num(v)}× volume`, `${num(d)}% of its volume was delivered, on ${num(v)} times its usual volume, while the price moved ${day(sv)}.`);
         },
       });
     }
   }
 
-  for (const dMax of [25, 30, 35]) {
-    for (const rvolMin of [1.4, 2.2]) {
-      for (const dir of ['bullish', 'bearish'] as const) {
+  for (const share of [25, 30, 35]) {
+    for (const times of [1.4, 2.2]) {
+      for (const sign of [1, -1]) {
         add({
-          id: `today_churn_d${dMax}_v${Math.round(rvolMin * 10)}_${dir === 'bullish' ? 'up' : 'dn'}`,
-          name: `Today Speculative Intraday Churn (Deliv≤${dMax}%, RVOL≥${rvolMin}×, ${dir === 'bullish' ? 'Up' : 'Down'})`,
-          family: 'TODAY_MARKET',
-          nature: 'microstructure',
-          direction: dir,
-          window: 20,
-          formula: `Deliv% ≤ ${dMax}% & RVOL ≥ ${rvolMin}× & ${dir === 'bullish' ? 'Green' : 'Red'}`,
-          description: `High-volume intraday trading with tiny settled delivery (≤${dMax}%) — day-trader / algo churn warning.`,
-          tags: ['today', 'churn', 'intraday', 'low-delivery', 'speculative', dir],
+          ...todayFamily,
+          id: `today_churn_d${share}_v${Math.round(times * 10)}_${sign > 0 ? 'up' : 'dn'}`,
+          name: `${sign > 0 ? 'Rise' : 'Fall'} with low delivery (${share}% or less, volume ${times}×+)`,
+          direction: 'neutral',
+          lastSessionOnly: DELIVERY_LIST,
+          formula: `Delivery at most ${share}% of volume, volume at least ${times} times its 20-session average, and the price ${sign > 0 ? 'up' : 'down'}`,
+          description: `Most shares were bought and sold within the day, so day traders made most of the volume behind this ${sign > 0 ? 'rise' : 'fall'}.`,
+          tags: ['today', 'delivery', 'low-delivery', 'churn', 'intraday', sign > 0 ? 'rise' : 'fall', 'last-session'],
           evaluate: (sv) => {
-            if (!sv.delivPct || sv.delivPct <= 0 || sv.delivPct > dMax || sv.vol.length < 22) return NO_HIT;
-            if (dir === 'bullish' && sv.dayChgPct <= 0) return NO_HIT;
-            if (dir === 'bearish' && sv.dayChgPct >= 0) return NO_HIT;
-            const avg = meanArr(sv.vol.slice(-21, -1));
-            const rvol = avg > 0 ? sv.vol[sv.vol.length - 1] / avg : 0;
-            if (rvol < rvolMin) return NO_HIT;
-            return hit(50 + (40 - sv.delivPct) + rvol * 7, dir === 'bullish' ? rvol : -rvol, `Deliv ${sv.delivPct.toFixed(1)}% · ${rvol.toFixed(1)}× churn`, `Heavy intraday churn: only ${sv.delivPct.toFixed(1)}% settled delivery on ${rvol.toFixed(1)}× volume.`);
+            const d = sv.delivPct ?? 0;
+            const v = volumeTimes(sv, 20);
+            return !(d > 0) || d > share || sv.dayChgPct * sign <= 0 || v < times ? NO_HIT : hit(-d, -share, -50, `${num(d)}% delivery, ${num(v)}× volume`, `Only ${num(d)}% of its volume was delivered, on ${num(v)} times its usual volume, with the price ${day(sv)}.`);
           },
         });
       }
     }
   }
 
-  for (const thresh of [3, 5, 7, 10]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  for (const limit of [3, 5, 7, 10]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `today_move_${dir === 'bullish' ? 'up' : 'dn'}_${thresh}pct`,
-        name: `Today Live Price Shock (${dir === 'bullish' ? '+' : '-'}${thresh}%+)`,
-        family: 'TODAY_MARKET',
+        ...todayFamily,
         nature: 'statistical',
+        window: 1,
+        needs: 2,
+        id: `today_move_${sign > 0 ? 'up' : 'dn'}_${limit}pct`,
+        name: `${sign > 0 ? 'Rose' : 'Fell'} ${limit}% or more in the last session`,
         direction: dir,
-        window: 20,
-        formula: `Today Chg ${sign > 0 ? `≥ +${thresh}%` : `≤ -${thresh}%`}`,
-        description: `Real-time EOD session mover exceeding ${sign > 0 ? '+' : '-'}${thresh}% on today's NSE/BSE close.`,
-        tags: ['today', 'mover', 'shock', 'big-move', 'live', dir],
-        evaluate: (sv) => {
-          if (sv.dayChgPct * sign < thresh) return NO_HIT;
-          return hit(45 + Math.abs(sv.dayChgPct) * 5, sv.dayChgPct / 2, `${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(2)}% today`, `Closed ${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(2)}% today on ₹${sv.lastValCr.toFixed(0)} Cr turnover.`);
-        },
+        formula: `Last session's change ${sign > 0 ? '≥ +' : '≤ −'}${limit}%`,
+        description: `A plain list of the largest ${sign > 0 ? 'gains' : 'losses'} of the day.`,
+        tags: ['today', 'mover', 'big-move', 'move', sign > 0 ? 'rise' : 'fall', 'last-session', dir],
+        evaluate: (sv) => (sv.dayChgPct * sign < limit ? NO_HIT : hit(sv.dayChgPct * sign, limit, 0, day(sv), `Closed ${day(sv)} on ₹${num(sv.lastValCr)} crore of turnover.`)),
       });
     }
   }
 
-  // ==================== 7. CROSS_ASSET_ALPHA (48 algos) ====================
+  // ==================== 7. CROSS_ASSET_ALPHA ====================
+  const niftyFamily = { family: 'CROSS_ASSET_ALPHA', nature: 'cross_asset' } as const;
   for (const w of [20, 40, 60, 90, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `capm_resid_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `CAPM Idiosyncratic Alpha Residual ${dir === 'bullish' ? 'Spike' : 'Drop'} (${w}D vs Nifty 50)`,
-        family: 'CROSS_ASSET_ALPHA',
-        nature: 'cross_asset',
+        ...niftyFamily,
+        id: `capm_resid_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `${sign > 0 ? 'Rise' : 'Fall'} the Nifty 50 does not explain (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Z(ε_t = r_i - α - β·r_Nifty, ${w}D) ${sign > 0 ? '> +2.0σ' : '< -2.0σ'}`,
-        description: `Strips out Nifty 50 market beta to isolate pure company-specific ${dir} anomaly shocks.`,
-        tags: ['capm', 'idiosyncratic', 'residual', 'alpha', 'market-neutral', 'nifty', dir],
+        needs: w + 1,
+        formula: `Last move less what its beta to the Nifty 50 explains, at least ${Z_MIN} standard deviations ${sign > 0 ? 'up' : 'down'} (CAPM residual, ${w} sessions)`,
+        description: `The market's own move is taken out first. What is left is about the company.`,
+        tags: ['capm', 'residual', 'idiosyncratic', 'nifty', 'alpha', 'unusual', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv, ctx) => {
-          const st = capmResidualStats(sv.ret, ctx.benchRet, w);
-          if (st.residZ * sign < 2.0) return NO_HIT;
-          return hit(52 + Math.abs(st.residZ) * 13, st.residZ, `ε = ${st.residZ >= 0 ? '+' : ''}${st.residZ.toFixed(2)}σ (β=${st.beta.toFixed(2)})`, `Pure market-neutral residual ${st.residZ >= 0 ? '+' : ''}${st.residZ.toFixed(2)}σ after stripping Nifty 50 beta (${st.beta.toFixed(2)}).`);
+          const st = capmResidualStats(sv.ret, indexRet(sv, ctx), w);
+          return st.residZ * sign < Z_MIN ? NO_HIT : hit(st.residZ * sign, Z_MIN, 0, `${signed(st.residZ)}σ, beta ${num(st.beta)}`, `Moved ${day(sv)}. After the part its beta of ${num(st.beta, 2)} to the Nifty 50 explains, ${num(Math.abs(st.residZ))} standard deviations are left.`);
         },
       });
     }
   }
 
+  const ALPHA_MIN = 35;
+  const T_MIN = 2;
   for (const w of [30, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `capm_alpha_${dir === 'bullish' ? 'top' : 'bot'}_${w}`,
-        name: `Rolling Annualized Jensen Alpha ${dir === 'bullish' ? 'Leader' : 'Laggard'} (${w}D)`,
-        family: 'CROSS_ASSET_ALPHA',
-        nature: 'cross_asset',
+        ...niftyFamily,
+        id: `capm_alpha_${sign > 0 ? 'top' : 'bot'}_${w}`,
+        name: `Well ${sign > 0 ? 'ahead of' : 'behind'} the Nifty 50 for its risk (alpha, ${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `α_ann(${w}D vs Nifty 50) ${sign > 0 ? '> +35%/yr' : '< -35%/yr'}`,
-        description: `Sustained risk-adjusted Jensen alpha generation/decay relative to Nifty 50 over ${w} sessions.`,
-        tags: ['jensen-alpha', 'capm', 'outperformer', 'factor', dir],
+        needs: w + 1,
+        formula: `Jensen's alpha against the Nifty 50 ${sign > 0 ? '≥ +' : '≤ −'}${ALPHA_MIN}% a year over ${w} sessions, with a t-value of at least ${T_MIN}`,
+        description: `Alpha is the return left after the market's share of it. The t-value keeps out stocks whose lead is no larger than their daily noise.`,
+        tags: ['alpha', 'jensen-alpha', 'capm', 'nifty', sign > 0 ? 'outperformer' : 'laggard', dir],
         evaluate: (sv, ctx) => {
-          const st = capmResidualStats(sv.ret, ctx.benchRet, w);
-          if (st.alphaAnn * sign < 35) return NO_HIT;
-          return hit(48 + Math.min(48, Math.abs(st.alphaAnn) * 0.5), st.alphaAnn / 20, `α ${st.alphaAnn >= 0 ? '+' : ''}${st.alphaAnn.toFixed(0)}%/yr`, `${w}D annualized Jensen alpha ${st.alphaAnn >= 0 ? '+' : ''}${st.alphaAnn.toFixed(1)}%/yr (β=${st.beta.toFixed(2)}).`);
+          const st = capmResidualStats(sv.ret, indexRet(sv, ctx), w);
+          return st.alphaAnn * sign < ALPHA_MIN || st.alphaT * sign < T_MIN ? NO_HIT : hit(st.alphaT * sign, T_MIN, 0, `alpha ${pc(st.alphaAnn, 0)} a year`, `Over ${w} sessions its return beyond what its beta of ${num(st.beta, 2)} explains ran at ${pc(st.alphaAnn, 0)} a year (t ${signed(st.alphaT)}).`);
         },
       });
     }
   }
 
-  for (const w of [30, 60, 120, 252]) {
+  for (const [w, betaHigh, betaLow] of [[30, 2.1, 0.1], [60, 1.9, 0.3], [120, 1.75, 0.35], [252, 1.65, 0.5]]) {
     for (const mode of ['high', 'low'] as const) {
+      const high = mode === 'high';
       add({
+        ...niftyFamily,
         id: `capm_beta_${mode}_${w}`,
-        name: `Rolling Market Beta ${mode === 'high' ? 'High-Beta Surge' : 'Defensive Low-Beta'} (${w}D)`,
-        family: 'CROSS_ASSET_ALPHA',
-        nature: 'cross_asset',
-        direction: mode === 'high' ? 'neutral' : 'bullish',
+        name: `Moves ${high ? 'much more' : 'much less'} than the Nifty 50 (beta, ${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: mode === 'high' ? `β(${w}D vs Nifty) > 1.55` : `β(${w}D vs Nifty) < 0.35`,
-        description: `Identifies extreme market sensitivity (β>1.55) or defensive non-correlated havens (β<0.35).`,
-        tags: ['beta', 'capm', 'defensive', 'low-beta', 'high-beta'],
+        needs: w + 1,
+        formula: `Beta to the Nifty 50 over ${w} sessions ${high ? `≥ ${betaHigh}` : `≤ ${betaLow}`}`,
+        description: high ? `When the index moves 1%, this stock has tended to move more than ${betaHigh}%, both ways.` : `This stock has hardly followed the index. It can still swing a lot by itself.`,
+        tags: ['beta', high ? 'high-beta' : 'low-beta', 'capm', 'nifty', ...(high ? [] : ['defensive'])],
         evaluate: (sv, ctx) => {
-          const st = capmResidualStats(sv.ret, ctx.benchRet, w);
-          if (mode === 'high' && st.beta < 1.55) return NO_HIT;
-          if (mode === 'low' && st.beta > 0.35) return NO_HIT;
-          return hit(45 + Math.abs(st.beta - 1) * 40, st.beta, `β = ${st.beta.toFixed(2)}`, `${w}D rolling beta vs Nifty 50 at ${st.beta.toFixed(2)} (r=${st.corr.toFixed(2)}).`);
+          const bench = indexRet(sv, ctx);
+          if (bench.length < w) return NO_HIT;
+          const { beta, corr } = capmResidualStats(sv.ret, bench, w);
+          const text = `For each 1% move of the Nifty 50 it has moved about ${num(beta, 2)}% over ${w} sessions (correlation ${num(corr, 2)}).`;
+          if (high) return beta < betaHigh ? NO_HIT : hit(beta, betaHigh, 1, `beta ${num(beta, 2)}`, text);
+          return beta > betaLow ? NO_HIT : hit(-beta, -betaLow, -1, `beta ${num(beta, 2)}`, text);
         },
       });
     }
   }
 
-  for (const [fW, sW] of [[15, 90], [20, 120], [30, 180], [40, 252]] as [number, number][]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      add({
-        id: `corr_decouple_${dir === 'bullish' ? 'up' : 'dn'}_${fW}_${sW}`,
-        name: `Nifty 50 Correlation Breakdown & ${dir === 'bullish' ? 'Bullish' : 'Bearish'} Decoupling (${fW}D vs ${sW}D)`,
-        family: 'CROSS_ASSET_ALPHA',
-        nature: 'cross_asset',
-        direction: dir,
-        window: sW,
-        formula: `Corr_${fW} - Corr_${sW} < -0.35 & ${fW}D Return ${dir === 'bullish' ? '> +3%' : '< -3%'}`,
-        description: `Stock broke its normal correlation to Nifty 50 and moved independently — classic idiosyncratic catalyst!`,
-        tags: ['decoupling', 'correlation-breakdown', 'catalyst', 'nifty', 'non-static', dir],
-        evaluate: (sv, ctx) => {
-          const f = capmResidualStats(sv.ret, ctx.benchRet, fW);
-          const s = capmResidualStats(sv.ret, ctx.benchRet, sW);
-          const dc = f.corr - s.corr;
-          if (dc > -0.35 || sv.close.length <= fW) return NO_HIT;
-          const rF = (sv.close[sv.close.length - 1] / sv.close[sv.close.length - 1 - fW] - 1) * 100;
-          if (dir === 'bullish' && rF < 3) return NO_HIT;
-          if (dir === 'bearish' && rF > -3) return NO_HIT;
-          return hit(58 + Math.abs(dc) * 60, dir === 'bullish' ? Math.abs(dc) * 5 : -Math.abs(dc) * 5, `Δr ${dc.toFixed(2)} · ${rF >= 0 ? '+' : ''}${rF.toFixed(1)}%`, `Nifty correlation dropped from ${s.corr.toFixed(2)} to ${f.corr.toFixed(2)} while stock moved ${rF.toFixed(1)}%.`);
-        },
-      });
-    }
-  }
-
-  for (const w of [5, 10, 20, 40, 60, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  const CORR_DROP = 0.35;
+  const OWN_WAY = 3;
+  for (const [fast, slow] of [[15, 90], [20, 120], [30, 180], [40, 252]]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
-      const spreadMin = w <= 10 ? 6 : w <= 40 ? 12 : 22;
       add({
-        id: `rs_nifty_${dir === 'bullish' ? 'lead' : 'lag'}_${w}`,
-        name: `Relative Strength ${dir === 'bullish' ? 'Outperformance' : 'Underperformance'} vs Nifty (${w}D)`,
-        family: 'CROSS_ASSET_ALPHA',
-        nature: 'cross_asset',
+        ...niftyFamily,
+        id: `corr_decouple_${sign > 0 ? 'up' : 'dn'}_${fast}_${slow}`,
+        name: `Stopped following the Nifty 50 and ${sign > 0 ? 'rose' : 'fell'} (${fast} against ${slow} sessions)`,
         direction: dir,
-        window: w,
-        formula: `R_stock(${w}D) - R_Nifty(${w}D) ${sign > 0 ? `> +${spreadMin}%` : `< -${spreadMin}%`}`,
-        description: `Strong relative strength spread vs Nifty 50 benchmark over ${w} sessions.`,
-        tags: ['relative-strength', 'rs', 'benchmark', 'nifty', 'leadership', dir],
+        window: slow,
+        needs: slow + 1,
+        formula: `Correlation with the Nifty 50 over ${fast} sessions at least ${CORR_DROP} below that over ${slow}, and a ${fast}-session ${sign > 0 ? 'rise' : 'fall'} of ${OWN_WAY}% or more`,
+        description: `It used to move with the market and has lately gone its own way.`,
+        tags: ['decoupling', 'correlation', 'nifty', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv, ctx) => {
-          if (sv.ret.length < w || ctx.benchRet.length < w) return NO_HIT;
-          const sRet = sv.ret.slice(-w).reduce((a, r) => a * (1 + r), 1) - 1;
-          const bRet = ctx.benchRet.slice(-w).reduce((a, r) => a * (1 + r), 1) - 1;
-          const sp = (sRet - bRet) * 100;
-          if (sp * sign < spreadMin) return NO_HIT;
-          return hit(45 + Math.min(50, Math.abs(sp) * 1.4), sp / 5, `RS ${sp >= 0 ? '+' : ''}${sp.toFixed(1)}%`, `${w}D spread vs Nifty 50 is ${sp >= 0 ? '+' : ''}${sp.toFixed(1)}% (${(sRet * 100).toFixed(1)}% vs ${(bRet * 100).toFixed(1)}%).`);
+          const bench = indexRet(sv, ctx);
+          if (bench.length < slow) return NO_HIT;
+          const now = capmResidualStats(sv.ret, bench, fast).corr;
+          const drop = capmResidualStats(sv.ret, bench, slow).corr - now;
+          return drop < CORR_DROP || change(sv, fast) * sign < OWN_WAY ? NO_HIT : hit(drop, CORR_DROP, 0, `correlation ${num(now, 2)}, was ${num(now + drop, 2)}`, `Its correlation with the Nifty 50 fell from ${num(now + drop, 2)} to ${num(now, 2)} while it moved ${pc(change(sv, fast))} in ${fast} sessions.`);
         },
       });
     }
   }
 
-  // ==================== 8. MOMENTUM_BREAKOUT (48 algos) ====================
+  for (const [w, lead] of [[5, 7], [10, 10], [20, 14], [40, 20], [60, 25], [120, 35]]) {
+    for (const dir of WAYS) {
+      const sign = dir === 'bullish' ? 1 : -1;
+      add({
+        ...niftyFamily,
+        id: `rs_nifty_${sign > 0 ? 'lead' : 'lag'}_${w}`,
+        name: `${sign > 0 ? 'Ahead of' : 'Behind'} the Nifty 50 by ${lead} points (${w} sessions)`,
+        direction: dir,
+        window: w,
+        needs: w + 1,
+        formula: `${w}-session return ${sign > 0 ? 'at least' : 'at most'} ${sign > 0 ? '+' : '−'}${lead} percentage points from the Nifty 50's`,
+        description: `Plain relative strength: the stock's return less the index's over the same days.`,
+        tags: ['relative-strength', 'nifty', sign > 0 ? 'leader' : 'laggard', dir],
+        evaluate: (sv, ctx) => {
+          const bench = indexRet(sv, ctx);
+          if (bench.length < w) return NO_HIT;
+          const index = (bench.slice(-w).reduce((a, r) => a * (1 + r), 1) - 1) * 100;
+          const own = change(sv, w);
+          return (own - index) * sign < lead ? NO_HIT : hit((own - index) * sign, lead, 0, `${signed(own - index)} points`, `Moved ${pc(own)} in ${w} sessions, against ${pc(index)} for the Nifty 50.`);
+        },
+      });
+    }
+  }
+
+  // ==================== 8. MOMENTUM_BREAKOUT ====================
+  const runFamily = { family: 'MOMENTUM_BREAKOUT', nature: 'pattern' } as const;
   for (const w of [10, 20, 40, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `mom_tsmom_${dir === 'bullish' ? 'long' : 'short'}_${w}`,
-        name: `Risk-Adjusted Time-Series Momentum TSMOM (${dir === 'bullish' ? 'Long' : 'Short'}, ${w}D)`,
-        family: 'MOMENTUM_BREAKOUT',
+        ...runFamily,
         nature: 'statistical',
+        id: `mom_tsmom_${sign > 0 ? 'long' : 'short'}_${w}`,
+        name: `Strong ${sign > 0 ? 'rise' : 'fall'} for how much it swings (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Sharpe_TSMOM(${w}D) = R_${w} / (σ_${w}·√${w}) ${sign > 0 ? '> +1.5' : '< -1.5'}`,
-        description: `Moskowitz-Ooi-Pedersen volatility-scaled time-series momentum score over ${w} sessions.`,
-        tags: ['tsmom', 'momentum', 'sharpe', 'risk-adjusted', 'trend-following', dir],
+        needs: w + 1,
+        formula: `${w}-session log return ÷ (standard deviation of its daily log moves × √${w}): ${sign > 0 ? '≥ +' : '≤ −'}${Z_MIN}`,
+        description: `Time-series momentum: the move is ${Z_MIN} times what its daily swings would usually add up to.`,
+        tags: ['tsmom', 'momentum', 'trend', 'trend-following', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          if (sv.close.length <= w || sv.ret.length < w) return NO_HIT;
-          const r = sv.close[sv.close.length - 1] / sv.close[sv.close.length - 1 - w] - 1;
-          const sd = stdevArr(sv.ret.slice(-w)) * Math.sqrt(w);
-          const score = sd > 1e-6 ? r / sd : 0;
-          if (score * sign < 1.5) return NO_HIT;
-          return hit(48 + Math.min(48, Math.abs(score) * 16), score, `TSMOM ${score >= 0 ? '+' : ''}${score.toFixed(2)}`, `${w}D vol-scaled momentum ${score.toFixed(2)} (${(r * 100).toFixed(1)}% return).`);
+          const moves = sv.logRet.slice(-w);
+          const sd = stdevArr(moves) * Math.sqrt(w);
+          const v = sd > 0 ? (meanArr(moves) * w * sign) / sd : 0;
+          return v < Z_MIN ? NO_HIT : hit(v, Z_MIN, 0, `${pc(change(sv, w))}, ${num(v)}σ`, `Moved ${pc(change(sv, w))} in ${w} sessions, ${num(v)} times what its daily swings usually add up to.`);
         },
       });
     }
   }
 
   for (const w of [10, 20, 40, 55, 120, 252]) {
-    add({
-      id: `mom_donchian_up_${w}`,
-      name: `Donchian ${w}-Day Channel Breakout (New High)`,
-      family: 'MOMENTUM_BREAKOUT',
-      nature: 'pattern',
-      direction: 'bullish',
-      window: w,
-      formula: `Close_t ≥ max(Close_{t-${w}..t-1})`,
-      description: `Turtle-trading Donchian ${w}-session high breakout.`,
-      tags: ['donchian', 'breakout', 'turtle', 'channel', 'new-high', 'bullish'],
-      evaluate: (sv) => {
-        if (sv.close.length <= w) return NO_HIT;
-        const hi = Math.max(...sv.close.slice(-(w + 1), -1));
-        if (sv.lastClose < hi) return NO_HIT;
-        const pctAbove = (sv.lastClose / hi - 1) * 100;
-        return hit(54 + Math.min(40, Math.log2(w) * 5 + pctAbove * 4), 2.2 + pctAbove / 2, `${w}D High (+${pctAbove.toFixed(1)}%)`, `Broke above ${w}-day Donchian ceiling ₹${hi.toFixed(1)}.`);
-      },
-    });
-    add({
-      id: `mom_donchian_dn_${w}`,
-      name: `Donchian ${w}-Day Channel Breakdown (New Low)`,
-      family: 'MOMENTUM_BREAKOUT',
-      nature: 'pattern',
-      direction: 'bearish',
-      window: w,
-      formula: `Close_t ≤ min(Close_{t-${w}..t-1})`,
-      description: `Turtle-trading Donchian ${w}-session floor breakdown.`,
-      tags: ['donchian', 'breakdown', 'turtle', 'channel', 'new-low', 'bearish'],
-      evaluate: (sv) => {
-        if (sv.close.length <= w) return NO_HIT;
-        const lo = Math.min(...sv.close.slice(-(w + 1), -1));
-        if (sv.lastClose > lo) return NO_HIT;
-        const pctBelow = (sv.lastClose / lo - 1) * 100;
-        return hit(54 + Math.min(40, Math.log2(w) * 5 + Math.abs(pctBelow) * 4), -2.2 + pctBelow / 2, `${w}D Low (${pctBelow.toFixed(1)}%)`, `Broke below ${w}-day Donchian floor ₹${lo.toFixed(1)}.`);
-      },
-    });
+    for (const dir of WAYS) {
+      const up = dir === 'bullish';
+      add({
+        ...runFamily,
+        id: `mom_donchian_${up ? 'up' : 'dn'}_${w}`,
+        name: `Closed at a new ${w}-session ${up ? 'high' : 'low'}`,
+        direction: dir,
+        window: w,
+        needs: w + 1,
+        formula: `Close ${up ? 'above the highest' : 'below the lowest'} close of the ${w} sessions before (Donchian)`,
+        description: `By closing prices: the data has no intraday highs or lows.`,
+        tags: ['donchian', up ? 'breakout' : 'breakdown', up ? 'new-high' : 'new-low', ...(w === 252 ? ['52-week'] : []), 'momentum', dir],
+        evaluate: (sv) => {
+          const before = sv.close.slice(-w - 1, -1);
+          const edge = up ? Math.max(...before) : Math.min(...before);
+          const past = (sv.lastClose / edge - 1) * 100;
+          return up ? past <= 0 ? NO_HIT : yes(`${pc(past)} past the old high`, `Closed at ${price(sv.lastClose)}, ${pc(past)} from the highest close of the ${w} sessions before.`) : past >= 0 ? NO_HIT : yes(`${pc(past)} past the old low`, `Closed at ${price(sv.lastClose)}, ${pc(past)} from the lowest close of the ${w} sessions before.`);
+        },
+      });
+    }
   }
 
-  for (const [f, s] of [[5, 20], [10, 50], [20, 50], [20, 100], [50, 200], [10, 200]] as [number, number][]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  const CROSS_AGO = 3;
+  for (const [fast, slow] of [[5, 20], [10, 50], [20, 50], [20, 100], [50, 200], [10, 200]]) {
+    for (const dir of WAYS) {
+      const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `mom_cross_${dir === 'bullish' ? 'gold' : 'death'}_${f}_${s}`,
-        name: `EMA ${f}/${s} Fresh ${dir === 'bullish' ? 'Golden Cross' : 'Death Cross'}`,
-        family: 'MOMENTUM_BREAKOUT',
-        nature: 'pattern',
+        ...runFamily,
+        id: `mom_cross_${sign > 0 ? 'up' : 'dn'}_${fast}_${slow}`,
+        name: `${fast}-day average crossed ${sign > 0 ? 'above' : 'below'} the ${slow}-day`,
         direction: dir,
-        window: s,
-        formula: `EMA(${f}) crossed ${dir === 'bullish' ? 'above' : 'below'} EMA(${s}) in last 3 sessions`,
-        description: `Fresh moving-average trend crossover (${f}/${s}) triggering within the past 3 sessions.`,
-        tags: ['ema', 'crossover', 'golden-cross', 'death-cross', 'trend', dir],
+        window: slow,
+        needs: slow + CROSS_AGO,
+        formula: `Simple average of ${fast} closes ${sign > 0 ? 'above' : 'below'} that of ${slow} now, and not ${CROSS_AGO} sessions ago`,
+        description: `${slow === 200 && fast === 50 ? `Known as a ${sign > 0 ? 'golden' : 'death'} cross. ` : ''}The averages crossed in the last ${CROSS_AGO} sessions. They follow the price, so it comes after part of the move.`,
+        tags: ['sma', 'crossover', 'cross', ...(slow === 200 && fast === 50 ? [sign > 0 ? 'golden-cross' : 'death-cross'] : []), 'moving-average', 'momentum', 'trend', dir],
         evaluate: (sv) => {
-          if (sv.close.length < s + 5) return NO_HIT;
-          const curF = emaLast(sv.close, f);
-          const curS = emaLast(sv.close, s);
-          const prevF = emaLast(sv.close.slice(0, -3), f);
-          const prevS = emaLast(sv.close.slice(0, -3), s);
-          const crossed = dir === 'bullish' ? prevF <= prevS && curF > curS : prevF >= prevS && curF < curS;
-          if (!crossed) return NO_HIT;
-          const gap = ((curF / curS) - 1) * 100;
-          return hit(64 + Math.min(30, Math.abs(gap) * 10), dir === 'bullish' ? 2.4 : -2.4, `EMA ${f}/${s} (${gap >= 0 ? '+' : ''}${gap.toFixed(2)}%)`, `Fresh ${dir} EMA(${f}/${s}) crossover within last 3 sessions.`);
+          const gap = (close: number[]) => (smaLast(close, fast) / smaLast(close, slow) - 1) * 100 * sign;
+          const now = gap(sv.close);
+          return now <= 0 || gap(sv.close.slice(0, -CROSS_AGO)) > 0 ? NO_HIT : yes(`gap ${pc(now * sign, 2)}`, `Its ${fast}-day average crossed ${sign > 0 ? 'above' : 'below'} its ${slow}-day one within the last ${CROSS_AGO} sessions.`);
         },
       });
     }
   }
 
   for (const w of [10, 20, 40, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    const fast = Math.max(3, Math.floor(w / 4));
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `mom_accel_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Momentum Second-Derivative Acceleration (${dir === 'bullish' ? 'Up' : 'Down'}, ${w}D)`,
-        family: 'MOMENTUM_BREAKOUT',
+        ...runFamily,
         nature: 'statistical',
+        id: `mom_accel_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `${sign > 0 ? 'Rise' : 'Fall'} gathering speed (last ${fast} of ${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `R_recent(${Math.max(3, Math.floor(w / 4))}D) accelerating vs R_${w}D pace`,
-        description: `Detects second-derivative trend acceleration where recent velocity surges beyond ${w}D trend slope.`,
-        tags: ['acceleration', 'velocity', 'second-derivative', 'momentum', dir],
+        needs: w + 1,
+        formula: `Average move of the last ${fast} sessions ${sign > 0 ? 'above' : 'below'} that of all ${w} by at least ${Z_MIN} standard errors, and itself ${sign > 0 ? 'positive' : 'negative'}`,
+        description: `The last ${fast} sessions went ${sign > 0 ? 'up' : 'down'} faster than the whole stretch of ${w}.`,
+        tags: ['acceleration', 'speed', 'momentum', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          const fast = Math.max(3, Math.floor(w / 4));
-          if (sv.close.length <= w) return NO_HIT;
-          const rFast = (sv.close[sv.close.length - 1] / sv.close[sv.close.length - 1 - fast] - 1) / fast;
-          const rSlow = (sv.close[sv.close.length - 1] / sv.close[sv.close.length - 1 - w] - 1) / w;
-          const acc = (rFast - rSlow) * 252 * 100;
-          if (acc * sign < 90 || rFast * sign <= 0) return NO_HIT;
-          return hit(45 + Math.min(48, Math.abs(acc) * 0.25), acc / 50, `Accel ${acc >= 0 ? '+' : ''}${acc.toFixed(0)}%/yr`, `Short-term ${fast}D velocity accelerated ${acc >= 0 ? '+' : ''}${acc.toFixed(0)}%/yr ahead of ${w}D slope.`);
+          const all = sv.ret.slice(-w);
+          const recent = meanArr(all.slice(-fast));
+          const se = stdevArr(all) * Math.sqrt(1 / fast - 1 / w);
+          const t = se > 0 ? ((recent - meanArr(all)) / se) * sign : 0;
+          return t < Z_MIN || recent * sign <= 0 ? NO_HIT : hit(t, Z_MIN, 0, `${pc(change(sv, fast))} in ${fast} sessions`, `Moved ${pc(change(sv, fast))} in its last ${fast} sessions, against ${pc(change(sv, w))} over ${w}: ${num(t)} standard errors faster.`);
         },
       });
     }
   }
 
-  // ==================== 9. MEAN_REVERSION (44 algos) ====================
+  // ==================== 9. MEAN_REVERSION ====================
+  const stretchFamily = { family: 'MEAN_REVERSION', nature: 'statistical' } as const;
+  const HALF_LIFE = 14;
+  const PULL_T = -2.9;
+  const STRETCH_Z = 1.6;
   for (const w of [40, 60, 90, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? -1 : 1; // bullish reversion fires when price is stretched DOWN!
+    for (const dir of WAYS) {
+      const below = dir === 'bullish';
       add({
-        id: `mr_ou_${dir === 'bullish' ? 'oversold' : 'overbought'}_${w}`,
-        name: `Ornstein-Uhlenbeck Fast Mean-Reverter (${dir === 'bullish' ? 'Oversold' : 'Overbought'}, ${w}D)`,
-        family: 'MEAN_REVERSION',
-        nature: 'statistical',
+        ...stretchFamily,
+        chanceCheck: true,
+        id: `mr_ou_${below ? 'oversold' : 'overbought'}_${w}`,
+        name: `Swings around its average, and now ${below ? 'below' : 'above'} it (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `OU Half-Life(${w}D) ≤ 14d & Price Z ${sign < 0 ? '< -1.6σ' : '> +1.6σ'}`,
-        description: `Mathematically verifies stationary Ornstein-Uhlenbeck pull-back (half-life ≤ 14 sessions) stretched >1.6σ.`,
-        tags: ['ornstein-uhlenbeck', 'half-life', 'stationary', 'mean-reversion', 'stat-arb', dir],
+        needs: w + 1,
+        formula: `Half of a gap closes within ${HALF_LIFE} sessions (Ornstein-Uhlenbeck), Dickey-Fuller t ≤ ${num(PULL_T)}, and the close at least ${STRETCH_Z} standard deviations ${below ? 'below' : 'above'} its average of ${w} sessions`,
+        description: `Over these sessions the price kept coming back to its average, and it is now far ${below ? 'below' : 'above'} it. The pull can end at any time.`,
+        tags: ['ornstein-uhlenbeck', 'ou', 'half-life', 'mean-reversion', 'reversion', 'stretched', below ? 'oversold' : 'overbought', dir],
         evaluate: (sv) => {
-          const hl = ouHalfLife(sv.close, w);
-          if (hl > 14) return NO_HIT;
-          const z = rollingZScore(sv.close, w);
-          if (z * sign < 1.6) return NO_HIT;
-          return hit(58 + Math.min(35, (15 - hl) * 2 + Math.abs(z) * 8), -z, `HL ${hl.toFixed(1)}d · Z ${z >= 0 ? '+' : ''}${z.toFixed(1)}σ`, `Fast OU mean-reverter (half-life ${hl.toFixed(1)}d) stretched to ${z.toFixed(2)}σ over ${w}D.`);
+          const z = rollingZScore(sv.close, w) * (below ? -1 : 1);
+          if (z < STRETCH_Z) return NO_HIT;
+          const { halfLife, t } = ouPull(sv.close, w);
+          return halfLife > HALF_LIFE || t > PULL_T ? NO_HIT : hit(z, STRETCH_Z, 0, `${num(z)}σ ${below ? 'below' : 'above'}`, `It is ${num(z)} standard deviations ${below ? 'below' : 'above'} its average of ${w} sessions; gaps like this have closed by half in about ${num(halfLife, 0)} sessions.`);
         },
       });
     }
   }
 
+  const FLUSH = 10;
+  const HOT = 92;
   for (const p of [2, 3, 4, 5]) {
     add({
-      id: `mr_connors_rsi${p}_os`,
-      name: `Connors RSI(${p}) Deep Oversold Snapback (<10 in Uptrend)`,
-      family: 'MEAN_REVERSION',
+      ...stretchFamily,
       nature: 'pattern',
+      id: `mr_connors_rsi${p}_os`,
+      name: `Short dip in a long uptrend (RSI ${p} below ${FLUSH})`,
       direction: 'bullish',
       window: 200,
-      formula: `RSI(${p}) < 10 & Close > 200-DMA`,
-      description: `Larry Connors short-period RSI(${p}) flush inside primary 200-DMA uptrend.`,
-      tags: ['connors', 'rsi2', 'oversold', 'pullback', 'mean-reversion', 'bullish'],
+      needs: 201,
+      wholeHistory: true,
+      formula: `RSI over ${p} sessions below ${FLUSH}, with the close above its 200-day average`,
+      description: `Larry Connors' pullback rule: a few days of falls inside a longer rise. Some traders expect a bounce.`,
+      tags: ['connors', 'rsi', `rsi${p}`, 'oversold', 'pullback', 'dip', 'mean-reversion', 'reversion', 'bullish'],
       evaluate: (sv) => {
-        if (sv.close.length < 205) return NO_HIT;
         const r = rsiPeriod(sv.close, p);
-        if (r > 10 || sv.lastClose < smaLast(sv.close, 200)) return NO_HIT;
-        return hit(62 + (10 - r) * 3.5, 2.5, `RSI(${p}) = ${r.toFixed(1)}`, `Deep RSI(${p})=${r.toFixed(1)} pullback while still above 200-DMA.`);
+        return r >= FLUSH || sv.lastClose <= smaLast(sv.close, 200) ? NO_HIT : hit(-r, -FLUSH, -50, `RSI ${num(r)}`, `RSI over ${p} sessions is ${num(r)}, while the close is above its 200-day average.`);
       },
     });
     add({
-      id: `mr_connors_rsi${p}_ob`,
-      name: `Connors RSI(${p}) Extreme Overbought Stretch (>92)`,
-      family: 'MEAN_REVERSION',
+      ...stretchFamily,
       nature: 'pattern',
+      id: `mr_connors_rsi${p}_ob`,
+      name: `Several strong days in a row (RSI ${p} above ${HOT})`,
       direction: 'bearish',
-      window: 50,
-      formula: `RSI(${p}) > 92`,
-      description: `Short-horizon RSI(${p}) parabolic stretch above 92 — mean-reversion pullback risk.`,
-      tags: ['connors', 'rsi2', 'overbought', 'stretch', 'mean-reversion', 'bearish'],
+      window: p,
+      needs: 50,
+      wholeHistory: true,
+      formula: `RSI over ${p} sessions above ${HOT}`,
+      description: `The last few days were nearly all up. Some traders expect a pause or a fall back; a strong stock can stay here for a while.`,
+      tags: ['connors', 'rsi', `rsi${p}`, 'overbought', 'stretched', 'mean-reversion', 'reversion', 'bearish'],
       evaluate: (sv) => {
         const r = rsiPeriod(sv.close, p);
-        if (r < 92) return NO_HIT;
-        return hit(54 + (r - 90) * 4, -2.2, `RSI(${p}) = ${r.toFixed(1)}`, `Short-term RSI(${p}) overheated at ${r.toFixed(1)}.`);
+        return r <= HOT ? NO_HIT : hit(r, HOT, 50, `RSI ${num(r)}`, `RSI over ${p} sessions is ${num(r)}.`);
       },
     });
   }
 
-  for (const w of [10, 20, 50, 100, 200]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? -1 : 1;
-      const pctCut = w <= 20 ? 9 : w <= 100 ? 16 : 24;
+  for (const [w, limit] of [[10, 9], [20, 9], [50, 16], [100, 16], [200, 24]]) {
+    for (const side of ['dn', 'up'] as const) {
+      const sign = side === 'up' ? 1 : -1;
       add({
-        id: `mr_rubberband_${dir === 'bullish' ? 'dn' : 'up'}_${w}`,
-        name: `SMA-${w} Rubber-Band Stretch (${dir === 'bullish' ? 'Below' : 'Above'} ${pctCut}%)`,
-        family: 'MEAN_REVERSION',
-        nature: 'statistical',
-        direction: dir,
+        ...stretchFamily,
+        id: `mr_rubberband_${side}_${w}`,
+        name: `More than ${limit}% ${sign > 0 ? 'above' : 'below'} its ${w}-day average`,
+        direction: 'neutral',
         window: w,
-        formula: `(Close / SMA_${w} - 1) ${sign < 0 ? `< -${pctCut}%` : `> +${pctCut}%`}`,
-        description: `Extreme distance from ${w}-day moving average suggesting rubber-band mean-reversion tension.`,
-        tags: ['rubber-band', 'sma-distance', 'mean-reversion', 'stretched', dir],
+        needs: w,
+        formula: `Close ${limit}% or more ${sign > 0 ? 'above' : 'below'} its average of ${w} sessions`,
+        description: `A long way from its average. That can mean a strong ${sign > 0 ? 'rise' : 'fall'} or one that has gone too far, so it points neither way by itself.`,
+        tags: ['rubber-band', 'sma-distance', 'moving-average', 'stretched', 'mean-reversion', 'reversion', sign > 0 ? 'above' : 'below'],
         evaluate: (sv) => {
-          if (sv.close.length < w) return NO_HIT;
-          const m = smaLast(sv.close, w);
-          const dist = (sv.lastClose / m - 1) * 100;
-          if (dist * sign < pctCut) return NO_HIT;
-          return hit(48 + Math.min(48, Math.abs(dist) * 1.3), -dist / 8, `${dist >= 0 ? '+' : ''}${dist.toFixed(1)}% vs ${w}DMA`, `Price is stretched ${dist >= 0 ? '+' : ''}${dist.toFixed(1)}% from its ${w}-DMA.`);
+          const away = (sv.lastClose / smaLast(sv.close, w) - 1) * 100;
+          return away * sign < limit ? NO_HIT : hit(away * sign, limit, 0, `${pc(away)} from average`, `Closed ${pc(away)} from its ${w}-day average.`);
         },
       });
     }
   }
 
+  const REVERSAL_MOVE = 1.5;
   for (const w of [30, 60, 90, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
+      const dip = dir === 'bullish';
       add({
-        id: `mr_autocorr_${dir === 'bullish' ? 'dip' : 'pop'}_${w}`,
-        name: `Negative Autocorrelation Reversal Setup (${dir === 'bullish' ? 'Buy Dip' : 'Fade Pop'}, ${w}D)`,
-        family: 'MEAN_REVERSION',
-        nature: 'statistical',
+        ...stretchFamily,
+        chanceCheck: true,
+        id: `mr_autocorr_${dip ? 'dip' : 'pop'}_${w}`,
+        name: `Tends to reverse the next day, and just ${dip ? 'fell' : 'rose'} (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `ρ_1(${w}D) < -0.22 & Today ${dir === 'bullish' ? '< -1.5%' : '> +1.5%'}`,
-        description: `Stock exhibits statistically negative lag-1 autocorrelation (reversals after spikes) and just printed a sharp move.`,
-        tags: ['autocorrelation', 'lag-1', 'reversal', 'stat-arb', 'statistical', dir],
+        needs: w + 1,
+        formula: `Correlation of each move with the next ≤ −2 ÷ √${w} over ${w} sessions, and a last-day ${dip ? 'fall' : 'rise'} of ${REVERSAL_MOVE}% or more`,
+        description: `On this stock a large day was more often than chance followed by one the other way. The effect is small.`,
+        tags: ['autocorrelation', 'lag-1', 'reversal', 'mean-reversion', 'reversion', dip ? 'dip' : 'pop', dir],
         evaluate: (sv) => {
-          const ac = autoCorr(sv.ret, w, 1);
-          if (ac > -0.22) return NO_HIT;
-          if (dir === 'bullish' && sv.dayChgPct > -1.5) return NO_HIT;
-          if (dir === 'bearish' && sv.dayChgPct < 1.5) return NO_HIT;
-          return hit(55 + Math.abs(ac) * 70, dir === 'bullish' ? 2.2 : -2.2, `ρ₁=${ac.toFixed(2)} · ${sv.dayChgPct.toFixed(1)}%`, `Negative lag-1 autocorr (${ac.toFixed(2)}) with today's ${sv.dayChgPct.toFixed(1)}% move favors snapback.`);
+          const limit = -2 / Math.sqrt(w);
+          const c = autoCorr(sv.ret, w, 1);
+          const move = sv.dayChgPct * (dip ? -1 : 1);
+          return c > limit || move < REVERSAL_MOVE ? NO_HIT : hit(-c, -limit, 0, `correlation ${num(c, 2)}, ${day(sv)}`, `Its moves have tended to reverse the next day (correlation ${num(c, 2)} over ${w} sessions), and it just moved ${day(sv)}.`);
         },
       });
     }
   }
 
+  const EDGE = 5;
   for (const w of [20, 40, 60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
+      const low = dir === 'bullish';
       add({
-        id: `mr_range_extreme_${dir === 'bullish' ? 'low' : 'high'}_${w}`,
-        name: `${w}-Day Percentile Range ${dir === 'bullish' ? 'Bottom 5% Value' : 'Top 97% Exhaustion'}`,
-        family: 'MEAN_REVERSION',
-        nature: 'statistical',
+        ...stretchFamily,
+        id: `mr_range_extreme_${low ? 'low' : 'high'}_${w}`,
+        name: `First step ${low ? 'up from near a low' : 'down from near a high'} (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: dir === 'bullish' ? `Rank(Close, ${w}D) ≤ 5% & Today > 0%` : `Rank(Close, ${w}D) ≥ 97% & Today < 0%`,
-        description: `Non-parametric rank-order extreme in ${w}D window printing an initial reversal bar today.`,
-        tags: ['percentile', 'rank', 'reversal', 'non-parametric', dir],
+        needs: w + 1,
+        formula: `The close before the last was among the ${low ? 'lowest' : 'highest'} ${EDGE}% of ${w} closes, and the last day ${low ? 'rose' : 'fell'}`,
+        description: `It was at the edge of its range and turned for one day. One day is not yet a change of trend.`,
+        tags: ['percentile', 'rank', 'range', 'reversal', 'turn', 'mean-reversion', 'reversion', low ? 'low' : 'high', dir],
         evaluate: (sv) => {
-          if (sv.close.length < w) return NO_HIT;
-          const sub = sv.close.slice(-w);
-          const rank = sub.filter((v) => v <= sv.lastClose).length / sub.length;
-          if (dir === 'bullish' && (rank > 0.06 || sv.dayChgPct <= 0)) return NO_HIT;
-          if (dir === 'bearish' && (rank < 0.96 || sv.dayChgPct >= 0)) return NO_HIT;
-          return hit(52 + Math.abs(sv.dayChgPct) * 8, dir === 'bullish' ? 2.0 : -2.0, `P${Math.round(rank * 100)} (${w}D) · ${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(1)}%`, `At ${Math.round(rank * 100)}th percentile of ${w}D range with turning bar today.`);
+          const closes = sv.close.slice(-w - 1, -1);
+          const last = closes[w - 1];
+          const share = (closes.filter((c) => (low ? c <= last : c >= last)).length / w) * 100;
+          return share > EDGE || (low ? sv.dayChgPct <= 0 : sv.dayChgPct >= 0) ? NO_HIT : yes(`${day(sv)} from a ${w}-session ${low ? 'low' : 'high'}`, `The day before, it closed among the ${low ? 'lowest' : 'highest'} ${EDGE}% of its last ${w} closes; the last day it moved ${day(sv)}.`);
         },
       });
     }
   }
 
-  // ==================== 10. OSCILLATOR_DIVERGENCE (42 algos) ====================
+  // ==================== 10. OSCILLATOR_DIVERGENCE ====================
+  const rsiFamily = { family: 'OSCILLATOR_DIVERGENCE', nature: 'pattern', wholeHistory: true } as const;
+  const RSI_LOW = 28;
+  const RSI_HIGH = 74;
   for (const p of [7, 9, 14, 21, 28]) {
     add({
+      ...rsiFamily,
       id: `osc_rsi_os_${p}`,
-      name: `Wilder RSI(${p}) Oversold Zone (<28)`,
-      family: 'OSCILLATOR_DIVERGENCE',
-      nature: 'pattern',
+      name: `RSI ${p} below ${RSI_LOW} (oversold)`,
       direction: 'bullish',
-      window: p * 3,
-      formula: `RSI(${p}) < 28`,
-      description: `Classic Wilder RSI(${p}) compressed below 28 indicating deeply oversold momentum.`,
+      window: p,
+      needs: p * 4,
+      formula: `RSI over ${p} sessions, by Wilder's smoothing, below ${RSI_LOW}`,
+      description: `Falls have outweighed rises by far. Some traders expect a bounce; in a steady decline RSI can stay low for weeks.`,
       tags: ['rsi', 'oversold', 'oscillator', 'bullish'],
       evaluate: (sv) => {
         const r = rsiPeriod(sv.close, p);
-        if (r >= 28) return NO_HIT;
-        return hit(48 + (28 - r) * 2.2, (30 - r) / 8, `RSI(${p}) = ${r.toFixed(1)}`, `RSI(${p}) dropped to ${r.toFixed(1)} (oversold).`);
+        return r >= RSI_LOW ? NO_HIT : hit(-r, -RSI_LOW, -50, `RSI ${num(r)}`, `RSI over ${p} sessions is ${num(r)}.`);
       },
     });
     add({
+      ...rsiFamily,
       id: `osc_rsi_ob_${p}`,
-      name: `Wilder RSI(${p}) Overbought Zone (>74)`,
-      family: 'OSCILLATOR_DIVERGENCE',
-      nature: 'pattern',
+      name: `RSI ${p} above ${RSI_HIGH} (overbought)`,
       direction: 'bearish',
-      window: p * 3,
-      formula: `RSI(${p}) > 74`,
-      description: `Wilder RSI(${p}) stretched above 74 indicating overbought momentum.`,
+      window: p,
+      needs: p * 4,
+      formula: `RSI over ${p} sessions, by Wilder's smoothing, above ${RSI_HIGH}`,
+      description: `Rises have outweighed falls by far. Some traders expect a pause; in a strong rise RSI can stay high for weeks.`,
       tags: ['rsi', 'overbought', 'oscillator', 'bearish'],
       evaluate: (sv) => {
         const r = rsiPeriod(sv.close, p);
-        if (r <= 74) return NO_HIT;
-        return hit(48 + (r - 74) * 2.4, -(r - 70) / 8, `RSI(${p}) = ${r.toFixed(1)}`, `RSI(${p}) stretched to ${r.toFixed(1)} (overbought).`);
+        return r <= RSI_HIGH ? NO_HIT : hit(r, RSI_HIGH, 50, `RSI ${num(r)}`, `RSI over ${p} sessions is ${num(r)}.`);
       },
     });
   }
 
+  const RSI_SHIFT = 6;
   for (const w of [10, 15, 20, 30, 45, 60]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
+      const up = dir === 'bullish';
+      const sign = up ? 1 : -1;
+      const priceLimit = up ? 2 : 3;
       add({
-        id: `osc_rsi_div_${dir === 'bullish' ? 'bull' : 'bear'}_${w}`,
-        name: `RSI-Price ${dir === 'bullish' ? 'Bullish' : 'Bearish'} Divergence (${w}D)`,
-        family: 'OSCILLATOR_DIVERGENCE',
-        nature: 'pattern',
-        direction: dir,
-        window: w + 20,
-        formula: dir === 'bullish' ? `Price lower vs ${w}D ago while RSI(14) higher by +5` : `Price higher vs ${w}D ago while RSI(14) lower by -5`,
-        description: `Detects momentum divergence between price and Wilder RSI(14) across ${w} trading sessions.`,
-        tags: ['divergence', 'rsi-divergence', 'reversal', 'oscillator', dir],
-        evaluate: (sv) => {
-          if (sv.close.length < w + 25) return NO_HIT;
-          const rNow = rsiPeriod(sv.close, 14);
-          const rPrev = rsiPeriod(sv.close.slice(0, -w), 14);
-          const pChg = (sv.lastClose / sv.close[sv.close.length - 1 - w] - 1) * 100;
-          const dRsi = rNow - rPrev;
-          if (dir === 'bullish' && (pChg > -2 || dRsi < 6)) return NO_HIT;
-          if (dir === 'bearish' && (pChg < 3 || dRsi > -6)) return NO_HIT;
-          return hit(54 + Math.abs(dRsi) * 2.2, dir === 'bullish' ? dRsi / 4 : dRsi / 4, `Price ${pChg >= 0 ? '+' : ''}${pChg.toFixed(1)}% · ΔRSI ${dRsi >= 0 ? '+' : ''}${dRsi.toFixed(1)}`, `${w}D ${dir} RSI divergence: price ${pChg.toFixed(1)}% while RSI shifted ${dRsi >= 0 ? '+' : ''}${dRsi.toFixed(1)}.`);
-        },
-      });
-    }
-  }
-
-  for (const [f, s] of [[8, 17], [12, 26], [16, 35], [5, 35]] as [number, number][]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      add({
-        id: `osc_macd_${dir === 'bullish' ? 'bull' : 'bear'}_${f}_${s}`,
-        name: `MACD(${f},${s}) Zero-Line ${dir === 'bullish' ? 'Bullish' : 'Bearish'} Flip`,
-        family: 'OSCILLATOR_DIVERGENCE',
-        nature: 'pattern',
-        direction: dir,
-        window: s + 10,
-        formula: `MACD(${f},${s}) crossed 0 ${dir === 'bullish' ? 'upward' : 'downward'} in last 2 sessions`,
-        description: `MACD trend oscillator crossed zero centerline cleanly over the last 2 sessions.`,
-        tags: ['macd', 'oscillator', 'crossover', 'impulse', dir],
-        evaluate: (sv) => {
-          if (sv.close.length < s + 10) return NO_HIT;
-          const mNow = emaLast(sv.close, f) - emaLast(sv.close, s);
-          const mPrev = emaLast(sv.close.slice(0, -2), f) - emaLast(sv.close.slice(0, -2), s);
-          const flipped = dir === 'bullish' ? mPrev <= 0 && mNow > 0 : mPrev >= 0 && mNow < 0;
-          if (!flipped) return NO_HIT;
-          const pctM = (mNow / sv.lastClose) * 100;
-          return hit(58 + Math.min(30, Math.abs(pctM) * 40), dir === 'bullish' ? 2.1 : -2.1, `MACD ${pctM >= 0 ? '+' : ''}${pctM.toFixed(2)}%`, `MACD(${f},${s}) flipped ${dir} across zero.`);
-        },
-      });
-    }
-  }
-
-  for (const w of [5, 10, 20, 40, 60, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
-      const minRoc = w <= 10 ? 8 : w <= 40 ? 15 : 28;
-      add({
-        id: `osc_roc_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `ROC(${w}D) Extreme ${dir === 'bullish' ? 'Impulse Surge' : 'Plunge'}`,
-        family: 'OSCILLATOR_DIVERGENCE',
-        nature: 'pattern',
+        ...rsiFamily,
+        id: `osc_rsi_div_${up ? 'bull' : 'bear'}_${w}`,
+        name: `Price ${up ? 'lower' : 'higher'} but RSI ${up ? 'higher' : 'lower'} (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `ROC(${w}D) ${sign > 0 ? `> +${minRoc}%` : `< -${minRoc}%`}`,
-        description: `Extreme ${w}-day Rate-of-Change velocity breakout.`,
-        tags: ['roc', 'rate-of-change', 'velocity', 'oscillator', dir],
+        needs: w + 56,
+        formula: `Price at least ${priceLimit}% ${up ? 'below' : 'above'} its close of ${w} sessions ago while RSI 14 is at least ${RSI_SHIFT} points ${up ? 'above' : 'below'} its value then`,
+        description: `RSI divergence: the ${up ? 'fall' : 'rise'} has lost force, which some traders read as a turn coming.`,
+        tags: ['divergence', 'rsi', 'rsi-divergence', 'reversal', 'oscillator', dir],
         evaluate: (sv) => {
-          if (sv.close.length <= w) return NO_HIT;
-          const roc = (sv.lastClose / sv.close[sv.close.length - 1 - w] - 1) * 100;
-          if (roc * sign < minRoc) return NO_HIT;
-          return hit(46 + Math.min(50, Math.abs(roc) * 1.1), roc / 8, `ROC(${w}) ${roc >= 0 ? '+' : ''}${roc.toFixed(1)}%`, `${w}D Rate-of-Change hit ${roc >= 0 ? '+' : ''}${roc.toFixed(1)}%.`);
+          const shift = rsiPeriod(sv.close, 14) - rsiPeriod(sv.close.slice(0, -w), 14);
+          const moved = change(sv, w);
+          return moved * sign > -priceLimit || shift * sign < RSI_SHIFT ? NO_HIT : hit(shift * sign, RSI_SHIFT, 0, `price ${pc(moved)}, RSI ${signed(shift, 0)}`, `In ${w} sessions the price moved ${pc(moved)} while RSI 14 went ${signed(shift)} points.`);
         },
       });
     }
   }
 
-  // ==================== 11. TAIL_RISK (40 algos) ====================
+  const FLIP_AGO = 2;
+  for (const [fast, slow] of [[8, 17], [12, 26], [16, 35], [5, 35]]) {
+    for (const dir of WAYS) {
+      const sign = dir === 'bullish' ? 1 : -1;
+      add({
+        ...rsiFamily,
+        id: `osc_macd_${sign > 0 ? 'bull' : 'bear'}_${fast}_${slow}`,
+        name: `MACD ${fast}/${slow} turned ${sign > 0 ? 'positive' : 'negative'}`,
+        direction: dir,
+        window: slow,
+        needs: slow * 3,
+        formula: `MACD (exponential average of ${fast} sessions less that of ${slow}) ${sign > 0 ? 'above' : 'below'} zero now, and not ${FLIP_AGO} sessions ago`,
+        description: `The short average has just moved ${sign > 0 ? 'above' : 'below'} the long one. This is the zero line, not the signal line.`,
+        tags: ['macd', 'oscillator', 'crossover', 'zero-line', dir],
+        evaluate: (sv) => {
+          const macd = (close: number[]) => (emaLast(close, fast) - emaLast(close, slow)) * sign;
+          const now = macd(sv.close);
+          return now <= 0 || macd(sv.close.slice(0, -FLIP_AGO)) > 0 ? NO_HIT : yes(`MACD ${signed(now * sign, 2)}`, `MACD ${fast}/${slow} went ${sign > 0 ? 'above' : 'below'} zero within the last ${FLIP_AGO} sessions.`);
+        },
+      });
+    }
+  }
+
+  for (const [w, limit] of [[5, 8], [10, 12], [20, 16], [40, 25], [60, 30], [120, 45]]) {
+    for (const dir of WAYS) {
+      const sign = dir === 'bullish' ? 1 : -1;
+      add({
+        family: 'OSCILLATOR_DIVERGENCE',
+        nature: 'pattern',
+        id: `osc_roc_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `${sign > 0 ? 'Up' : 'Down'} ${limit}% or more in ${w} sessions`,
+        direction: dir,
+        window: w,
+        needs: w + 1,
+        formula: `Change over ${w} sessions (rate of change) ${sign > 0 ? '≥ +' : '≤ −'}${limit}%`,
+        description: `A large ${sign > 0 ? 'rise' : 'fall'} by plain percentage, the same limit for every stock.`,
+        tags: ['roc', 'rate-of-change', 'oscillator', 'move', sign > 0 ? 'rise' : 'fall', dir],
+        evaluate: (sv) => {
+          const r = change(sv, w);
+          return r * sign < limit ? NO_HIT : hit(r * sign, limit, 0, pc(r), `Moved ${pc(r)} in ${w} sessions.`);
+        },
+      });
+    }
+  }
+
+  // ==================== 11. TAIL_RISK ====================
+  const fallFamily = { family: 'TAIL_RISK', nature: 'statistical' } as const;
+  const TAIL_MOVE = 2;
   for (const w of [60, 120, 180, 252, 500]) {
-    add({
-      id: `tail_var99_breach_${w}`,
-      name: `99% Historical VaR Downside Tail Breach (${w}D)`,
-      family: 'TAIL_RISK',
-      nature: 'statistical',
-      direction: 'bearish',
-      window: w,
-      formula: `r_t < Quantile_1%(r, ${w}D)`,
-      description: `Today's loss breached the worst 1% historical Value-at-Risk threshold over ${w} sessions.`,
-      tags: ['var', 'tail-risk', 'crash', 'black-swan', 'risk', 'bearish'],
-      evaluate: (sv) => {
-        if (sv.ret.length < Math.min(w, 60) + 2) return NO_HIT;
-        const win = Math.min(w, sv.ret.length - 1);
-        const q01 = quantileArr(sv.ret.slice(-(win + 1), -1), 0.01);
-        const cur = sv.ret[sv.ret.length - 1];
-        if (cur >= q01 || cur >= -0.02) return NO_HIT;
-        const mult = cur / Math.min(-1e-6, q01);
-        return hit(65 + Math.min(35, mult * 15), -3.0 * mult, `VaR99 Breach (${sv.dayChgPct.toFixed(1)}%)`, `Today's ${sv.dayChgPct.toFixed(2)}% loss breached 99% VaR (${(q01 * 100).toFixed(2)}%, ${win}D).`);
-      },
-    });
-    add({
-      id: `tail_right99_breach_${w}`,
-      name: `99% Right-Tail Explosive Upside Breakout (${w}D)`,
-      family: 'TAIL_RISK',
-      nature: 'statistical',
-      direction: 'bullish',
-      window: w,
-      formula: `r_t > Quantile_99%(r, ${w}D)`,
-      description: `Today's gain breached the top 1% historical return tail over ${w} sessions — extreme upside catalyst.`,
-      tags: ['right-tail', 'var', 'explosive', 'catalyst', 'statistical', 'bullish'],
-      evaluate: (sv) => {
-        if (sv.ret.length < Math.min(w, 60) + 2) return NO_HIT;
-        const win = Math.min(w, sv.ret.length - 1);
-        const q99 = quantileArr(sv.ret.slice(-(win + 1), -1), 0.99);
-        const cur = sv.ret[sv.ret.length - 1];
-        if (cur <= q99 || cur <= 0.02) return NO_HIT;
-        const mult = cur / Math.max(1e-6, q99);
-        return hit(65 + Math.min(35, mult * 15), 3.0 * mult, `Top 1% Tail (+${sv.dayChgPct.toFixed(1)}%)`, `Today's +${sv.dayChgPct.toFixed(2)}% surge broke the 99th percentile (${(q99 * 100).toFixed(2)}%, ${win}D).`);
-      },
-    });
-  }
-
-  for (const w of [20, 60, 120, 252, 500]) {
-    add({
-      id: `tail_dd_deep_${w}`,
-      name: `Deep Underwater Drawdown Stress (${w}D)`,
-      family: 'TAIL_RISK',
-      nature: 'statistical',
-      direction: 'bearish',
-      window: w,
-      formula: `Drawdown from ${w}D peak < -${w <= 60 ? 15 : 28}%`,
-      description: `Tracks severe peak-to-trough underwater capital drawdown across ${w} sessions.`,
-      tags: ['drawdown', 'underwater', 'stress', 'risk', 'bearish'],
-      evaluate: (sv) => {
-        const win = Math.min(w, sv.close.length);
-        const pk = Math.max(...sv.close.slice(-win));
-        const dd = (sv.lastClose / pk - 1) * 100;
-        const cut = w <= 60 ? -15 : -28;
-        if (dd > cut) return NO_HIT;
-        return hit(45 + Math.min(50, Math.abs(dd) * 1.2), dd / 10, `DD ${dd.toFixed(1)}% (${win}D)`, `Trading ${dd.toFixed(1)}% below its ${win}-day peak ₹${pk.toFixed(1)}.`);
-      },
-    });
-    add({
-      id: `tail_dd_recovery_${w}`,
-      name: `Rapid Drawdown Recovery Velocity (${w}D)`,
-      family: 'TAIL_RISK',
-      nature: 'statistical',
-      direction: 'bullish',
-      window: w,
-      formula: `Rebounded > +18% off ${w}D trough & within 12% of peak`,
-      description: `V-shaped institutional recovery reclaiming peak after a sharp drawdown.`,
-      tags: ['recovery', 'v-bottom', 'drawdown', 'resilience', 'bullish'],
-      evaluate: (sv) => {
-        const win = Math.min(w, sv.close.length);
-        const sub = sv.close.slice(-win);
-        const lo = Math.min(...sub);
-        const hi = Math.max(...sub);
-        const reb = (sv.lastClose / lo - 1) * 100;
-        const offHi = (sv.lastClose / hi - 1) * 100;
-        if (reb < 18 || offHi < -12) return NO_HIT;
-        return hit(50 + Math.min(45, reb * 0.9), reb / 10, `+${reb.toFixed(0)}% off low`, `Rebounded +${reb.toFixed(1)}% from ${win}D trough, now within ${Math.abs(offHi).toFixed(1)}% of peak.`);
-      },
-    });
-  }
-
-  for (const w of [30, 60, 120, 252, 500]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      add({
-        id: `tail_ratio_${dir === 'bullish' ? 'pos' : 'neg'}_${w}`,
-        name: `Tail-Ratio ${dir === 'bullish' ? 'Positive Convexity' : 'Left-Tail Danger'} (${w}D)`,
-        family: 'TAIL_RISK',
-        nature: 'statistical',
-        direction: dir,
-        window: w,
-        formula: dir === 'bullish' ? `|P95| / |P05| > 1.55 (${w}D)` : `|P05| / |P95| > 1.55 (${w}D)`,
-        description: `Compares 95th-percentile upside tails to 5th-percentile downside tails over ${w} sessions.`,
-        tags: ['tail-ratio', 'convexity', 'asymmetry', 'risk', dir],
-        evaluate: (sv) => {
-          const win = Math.min(w, sv.ret.length);
-          const sub = sv.ret.slice(-win);
-          const p95 = Math.max(1e-5, Math.abs(quantileArr(sub, 0.95)));
-          const p05 = Math.max(1e-5, Math.abs(quantileArr(sub, 0.05)));
-          const ratio = dir === 'bullish' ? p95 / p05 : p05 / p95;
-          if (ratio < 1.55) return NO_HIT;
-          return hit(45 + (ratio - 1) * 32, dir === 'bullish' ? ratio : -ratio, `Tail ${ratio.toFixed(2)}×`, `${dir === 'bullish' ? 'Upside' : 'Downside'} 5% tail is ${ratio.toFixed(2)}× larger than opposite tail (${win}D).`);
-        },
-      });
-    }
-  }
-
-  for (const w of [20, 40, 60, 120, 252]) {
-    for (const mode of ['stress', 'calm'] as const) {
-      add({
-        id: `tail_ulcer_${mode}_${w}`,
-        name: `Ulcer Index ${mode === 'stress' ? 'High Pain Stress' : 'Ultra-Smooth Compounder'} (${w}D)`,
-        family: 'TAIL_RISK',
-        nature: 'statistical',
-        direction: mode === 'stress' ? 'bearish' : 'bullish',
-        window: w,
-        formula: mode === 'stress' ? `UI(${w}D) > 12%` : `UI(${w}D) < 2.2% & R_${w}D > +4%`,
-        description: `Peter Martin Ulcer Index measuring depth and duration of underwater drawdowns (${w}D).`,
-        tags: ['ulcer-index', 'smooth', 'drawdown-pain', 'compounder', mode],
-        evaluate: (sv) => {
-          const win = Math.min(w, sv.close.length);
-          const sub = sv.close.slice(-win);
-          let pk = sub[0];
-          let sq = 0;
-          for (let i = 0; i < sub.length; i++) {
-            if (sub[i] > pk) pk = sub[i];
-            const ddPct = ((sub[i] / pk) - 1) * 100;
-            sq += ddPct * ddPct;
-          }
-          const ui = Math.sqrt(sq / sub.length);
-          const tot = (sub[sub.length - 1] / sub[0] - 1) * 100;
-          if (mode === 'stress' && ui < 12) return NO_HIT;
-          if (mode === 'calm' && (ui > 2.2 || tot < 4)) return NO_HIT;
-          return hit(48 + (mode === 'stress' ? ui * 2 : (3 - ui) * 18 + tot * 0.6), mode === 'calm' ? 2.1 : -ui / 5, `Ulcer ${ui.toFixed(1)}%`, `${win}D Ulcer Index ${ui.toFixed(1)}% (${mode === 'calm' ? `smooth +${tot.toFixed(1)}% climb` : 'prolonged drawdown pain'}).`);
-        },
-      });
-    }
-  }
-
-  // ==================== 12. SEASONALITY_STREAK (40 algos) ====================
-  for (const n of [3, 4, 5, 6, 7]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of ['bearish', 'bullish'] as const) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `seas_streak_${dir === 'bullish' ? 'up' : 'dn'}_${n}d`,
-        name: `${n}+ Consecutive ${dir === 'bullish' ? 'Green' : 'Red'} Sessions Streak`,
-        family: 'SEASONALITY_STREAK',
-        nature: 'structural',
+        ...fallFamily,
+        id: `tail_${sign > 0 ? 'right99' : 'var99'}_breach_${w}`,
+        name: `One of its ${sign > 0 ? 'best' : 'worst'} days in ${w} sessions`,
         direction: dir,
-        window: n + 5,
-        formula: `Consecutive ${dir === 'bullish' ? 'up' : 'down'} closes ≥ ${n} days`,
-        description: `Rare ${n}-day uninterrupted directional run signaling either institutional sweep or imminent mean-reversion.`,
-        tags: ['streak', 'consecutive', 'exhaustion', 'momentum', dir],
+        window: w,
+        needs: w + 2,
+        formula: `Last move ${sign > 0 ? 'above the 99th' : 'below the 1st'} percentile of the ${w} moves before, and a ${sign > 0 ? 'rise' : 'fall'} of more than ${TAIL_MOVE}%`,
+        description: sign > 0 ? `A gain in the best 1% of days.` : `A loss beyond the 99% historical value at risk (VaR): in the worst 1% of days.`,
+        tags: ['var', 'value-at-risk', 'tail', 'tail-risk', 'percentile', sign > 0 ? 'rise' : 'fall', ...(sign > 0 ? [] : ['crash', 'risk']), dir],
         evaluate: (sv) => {
-          const st = returnStreak(sv.ret);
-          if (st * sign < n) return NO_HIT;
-          return hit(46 + Math.abs(st) * 8, st * 0.6, `${Math.abs(st)}d ${dir === 'bullish' ? 'green' : 'red'} streak`, `${Math.abs(st)} consecutive ${dir === 'bullish' ? 'advancing' : 'declining'} sessions in a row.`);
+          const edge = quantileArr(sv.ret.slice(-w - 1, -1), sign > 0 ? 0.99 : 0.01) * 100;
+          return (sv.dayChgPct - edge) * sign <= 0 || sv.dayChgPct * sign <= TAIL_MOVE ? NO_HIT : hit(sv.dayChgPct * sign, Math.max(TAIL_MOVE, edge * sign), 0, day(sv), `Moved ${day(sv)}; only 1 day in 100 of the ${w} before was ${sign > 0 ? 'better' : 'worse'} than ${pc(edge, 2)}.`);
+        },
+      });
+    }
+  }
+
+  const NEAR_PEAK = 12;
+  for (const [w, limit, rebound] of [[20, 15, 18], [60, 20, 30], [120, 28, 45], [252, 35, 70], [500, 45, 110]]) {
+    add({
+      ...fallFamily,
+      id: `tail_dd_deep_${w}`,
+      name: `${limit}% or more below its ${w}-session high`,
+      direction: 'bearish',
+      window: w,
+      needs: w,
+      formula: `Close at least ${limit}% below the highest close of ${w} sessions`,
+      description: `How far the price stands under its recent peak (drawdown).`,
+      tags: ['drawdown', 'fall', 'below-high', 'risk', 'bearish'],
+      evaluate: (sv) => {
+        const high = Math.max(...sv.close.slice(-w));
+        const down = (1 - sv.lastClose / high) * 100;
+        return down < limit ? NO_HIT : hit(down, limit, 0, `${num(-down)}% from high`, `Closed ${num(down)}% below its highest close of ${w} sessions, ${price(high)}.`);
+      },
+    });
+    add({
+      ...fallFamily,
+      id: `tail_dd_recovery_${w}`,
+      name: `Well off its low and near its high (${w} sessions)`,
+      direction: 'bullish',
+      window: w,
+      needs: w,
+      formula: `Close at least ${rebound}% above the lowest and at most ${NEAR_PEAK}% below the highest close of ${w} sessions`,
+      description: `It has climbed a long way from its low of the period and most of the way back to its high.`,
+      tags: ['recovery', 'rebound', 'drawdown', 'rise', 'bullish'],
+      evaluate: (sv) => {
+        const closes = sv.close.slice(-w);
+        const up = (sv.lastClose / Math.min(...closes) - 1) * 100;
+        const off = (1 - sv.lastClose / Math.max(...closes)) * 100;
+        return up < rebound || off > NEAR_PEAK ? NO_HIT : hit(up, rebound, 0, `${pc(up)} from low`, `Closed ${num(up)}% above its lowest and ${num(off)}% below its highest close of ${w} sessions.`);
+      },
+    });
+  }
+
+  for (const [w, rising, falling] of [[30, 2.4, 2], [60, 2, 1.7], [120, 1.7, 1.45], [252, 1.5, 1.25], [500, 1.4, 1.1]]) {
+    for (const side of ['pos', 'neg'] as const) {
+      const rises = side === 'pos';
+      const limit = rises ? rising : falling;
+      add({
+        ...fallFamily,
+        id: `tail_ratio_${side}_${w}`,
+        name: `Its ${rises ? 'good' : 'bad'} days were larger than its ${rises ? 'bad' : 'good'} ones (${w} sessions)`,
+        direction: 'neutral',
+        window: w,
+        needs: w + 1,
+        formula: `Size of the ${rises ? '95th' : '5th'} percentile move ÷ the ${rises ? '5th' : '95th'} over ${w} sessions: ≥ ${limit}`,
+        description: `Compares a good day (better than 19 in 20) with a bad day (worse than 19 in 20). It describes past days, not the next one.`,
+        tags: ['tail-ratio', 'tail', 'asymmetry', 'percentile', rises ? 'rises' : 'falls', ...(rises ? [] : ['risk'])],
+        evaluate: (sv) => {
+          const sub = sv.ret.slice(-w);
+          const good = quantileArr(sub, 0.95) * 100;
+          const bad = -quantileArr(sub, 0.05) * 100;
+          const ratio = rises ? good / bad : bad / good;
+          return good <= 0 || bad <= 0 || ratio < limit ? NO_HIT : hit(ratio, limit, 1, `${num(ratio)}× larger`, `Over ${w} sessions a good day was ${pc(good)} and a bad day ${pc(-bad)}.`);
+        },
+      });
+    }
+  }
+
+  const CLIMB = 4;
+  for (const [w, ulcerHigh, ulcerLow] of [[20, 11, 1.5], [40, 14, 2], [60, 17, 2.5], [120, 21, 3.5], [252, 28, 5]]) {
+    for (const mode of ['stress', 'calm'] as const) {
+      const calm = mode === 'calm';
+      add({
+        ...fallFamily,
+        id: `tail_ulcer_${mode}_${w}`,
+        name: calm ? `Steady climb with small dips (${w} sessions)` : `Spent a long time far below its high (${w} sessions)`,
+        direction: calm ? 'bullish' : 'neutral',
+        window: w,
+        needs: w,
+        formula: calm ? `Ulcer index ≤ ${ulcerLow}% and a rise of ${CLIMB}% or more over ${w} sessions` : `Ulcer index ≥ ${ulcerHigh}% over ${w} sessions`,
+        description: `The Ulcer index is the typical distance below the highest close so far. ${calm ? 'A low one means the climb hardly ever gave much back.' : 'A high one means deep or long falls, even if the price has since recovered.'}`,
+        tags: ['ulcer', 'ulcer-index', 'drawdown', calm ? 'steady' : 'fall', ...(calm ? ['smooth', 'bullish'] : ['risk'])],
+        evaluate: (sv) => {
+          const closes = sv.close.slice(-w);
+          let high = closes[0];
+          let sum = 0;
+          for (const c of closes) {
+            high = Math.max(high, c);
+            sum += ((c / high - 1) * 100) ** 2;
+          }
+          const ulcer = Math.sqrt(sum / w);
+          const moved = (sv.lastClose / closes[0] - 1) * 100;
+          const metric = `ulcer ${num(ulcer)}%, price ${pc(moved)}`;
+          const text = `It moved ${pc(moved)} over ${w} sessions and stood typically ${num(ulcer)}% below its highest close so far.`;
+          if (calm) return ulcer > ulcerLow || moved < CLIMB ? NO_HIT : hit(moved, CLIMB, 0, metric, text);
+          return ulcer < ulcerHigh ? NO_HIT : hit(ulcer, ulcerHigh, 0, metric, text, moved < 0 ? 'bearish' : undefined);
+        },
+      });
+    }
+  }
+
+  // ==================== 12. SEASONALITY_STREAK ====================
+  const streakFamily = { family: 'SEASONALITY_STREAK', nature: 'structural' } as const;
+  for (const n of [3, 4, 5, 6, 7]) {
+    for (const dir of WAYS) {
+      const sign = dir === 'bullish' ? 1 : -1;
+      add({
+        ...streakFamily,
+        id: `seas_streak_${sign > 0 ? 'up' : 'dn'}_${n}d`,
+        name: `${sign > 0 ? 'Up' : 'Down'} ${n} sessions in a row or more`,
+        direction: dir,
+        window: n,
+        needs: 30,
+        formula: `At least ${n} closes in a row ${sign > 0 ? 'above' : 'below'} the one before; a day without change ends the run`,
+        description: `A plain count. By chance alone about 1 stock in ${2 ** n} is in the middle of such a run on any day.`,
+        tags: ['streak', 'consecutive', 'run', sign > 0 ? 'rise' : 'fall', dir],
+        evaluate: (sv) => {
+          const s = returnStreak(sv.ret) * sign;
+          return s < n ? NO_HIT : hit(s, n, 0, `${s} days ${sign > 0 ? 'up' : 'down'}`, `Closed ${sign > 0 ? 'higher' : 'lower'} ${s} sessions in a row, ${pc(change(sv, s))} in all.`);
         },
       });
     }
   }
 
   for (const w of [20, 40, 60, 120]) {
-    for (const mode of ['cont', 'rev'] as const) {
+    for (const [mode, limit] of [['cont', 1], ['rev', 1.5]] as const) {
+      const goesOn = mode === 'cont';
       add({
+        ...streakFamily,
         id: `seas_postshock_${mode}_${w}`,
-        name: `Post-2σ Shock Day ${mode === 'cont' ? 'Continuation' : 'Snap-Reversal'} (${w}D)`,
-        family: 'SEASONALITY_STREAK',
-        nature: 'structural',
-        direction: mode === 'cont' ? 'bullish' : 'neutral',
+        name: `The day after a shock: ${goesOn ? 'it went on' : 'it turned back'} (${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: `Yesterday |Z_${w}| > 2σ & Today ${mode === 'cont' ? 'continued >1%' : 'reversed >1.5%'}`,
-        description: `Tracks Day+1 follow-through vs immediate rejection after a >2σ shock session.`,
-        tags: ['post-shock', 'continuation', 'reversal', 'event-study', mode],
+        needs: w + 3,
+        formula: `The move before the last was ${Z_MIN} standard deviations or more from its average of ${w} sessions, and the last one went at least ${limit}% ${goesOn ? 'the same way' : 'the other way'}`,
+        description: goesOn ? `The large move was followed by more of the same.` : `Part of the large move was taken back the next day.`,
+        tags: ['post-shock', 'shock', goesOn ? 'continuation' : 'reversal', 'day-after'],
         evaluate: (sv) => {
-          if (sv.ret.length < w + 2) return NO_HIT;
-          const zPrev = rollingZScore(sv.ret.slice(0, -1), w);
-          if (Math.abs(zPrev) < 2.0) return NO_HIT;
-          const cur = sv.dayChgPct;
-          const same = zPrev * cur > 0;
-          if (mode === 'cont' && (!same || Math.abs(cur) < 1.0)) return NO_HIT;
-          if (mode === 'rev' && (same || Math.abs(cur) < 1.5)) return NO_HIT;
-          return hit(55 + Math.abs(zPrev) * 8 + Math.abs(cur) * 3, cur / 2, `T-1 ${zPrev.toFixed(1)}σ → T0 ${cur >= 0 ? '+' : ''}${cur.toFixed(1)}%`, `After ${zPrev.toFixed(1)}σ shock yesterday, stock ${mode === 'cont' ? 'extended' : 'snapped back'} ${cur.toFixed(1)}% today.`);
+          const z = rollingZScore(sv.ret.slice(0, -1), w);
+          const move = sv.dayChgPct * Math.sign(z) * (goesOn ? 1 : -1);
+          if (Math.abs(z) < Z_MIN || move < limit) return NO_HIT;
+          const first = sv.ret[sv.ret.length - 2] * 100;
+          return hit(move, limit, 0, `${pc(first)}, then ${day(sv)}`, `Moved ${pc(first)} (${num(Math.abs(z))} standard deviations) the day before, then ${day(sv)}.`, goesOn ? (z > 0 ? 'bullish' : 'bearish') : undefined);
         },
       });
     }
   }
 
-  const dows = [
-    { idx: 1, name: 'Monday' },
-    { idx: 2, name: 'Tuesday' },
-    { idx: 3, name: 'Wednesday' },
-    { idx: 4, name: 'Thursday' },
-    { idx: 5, name: 'Friday' },
-  ];
-  for (const d of dows) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+  const SEASON_T = 2;
+  const SEASON_NOTE = `With so many stocks and dates tested, about 1 in 40 passes by chance alone.`;
+  for (const [i, name] of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].entries()) {
+    for (const side of ['up', 'dn'] as const) {
+      const sign = side === 'up' ? 1 : -1;
       add({
-        id: `seas_dow_${d.name.toLowerCase()}_${dir === 'bullish' ? 'up' : 'dn'}`,
-        name: `${d.name} Day-of-Week ${dir === 'bullish' ? 'Positive' : 'Negative'} Statistical Edge (3Y)`,
-        family: 'SEASONALITY_STREAK',
+        ...streakFamily,
         nature: 'statistical',
-        direction: dir,
+        chanceCheck: true,
+        id: `seas_dow_${name.toLowerCase()}_${side}`,
+        name: `${name}s have been ${sign > 0 ? 'good' : 'poor'} days for it`,
+        direction: 'neutral',
         window: 252,
-        formula: `3Y mean return on ${d.name}s ${sign > 0 ? '> +0.28%' : '< -0.22%'} (t > 1.7)`,
-        description: `Historical 3-year weekday seasonality anomaly specifically on ${d.name} sessions.`,
-        tags: ['seasonality', 'day-of-week', d.name.toLowerCase(), 'calendar', dir],
+        needs: 252,
+        wholeHistory: true,
+        formula: `Average move on ${name}s ${sign > 0 ? 'above' : 'below'} zero with a t-value of at least ${SEASON_T}, over all the sessions held`,
+        description: `Looks back at every ${name} in the data. ${SEASON_NOTE} If many stocks pass together, it was the whole market on ${name}s, not this stock.`,
+        tags: ['seasonality', 'season', 'weekday', 'day-of-week', name.toLowerCase(), 'calendar'],
         evaluate: (sv) => {
-          const vals: number[] = [];
-          for (let i = 1; i < sv.dates.length; i++) {
-            const dow = new Date(`${sv.dates[i]}T00:00:00Z`).getUTCDay();
-            if (dow === d.idx) vals.push(sv.ret[i - 1]);
-          }
-          if (vals.length < 30) return NO_HIT;
-          const m = meanArr(vals);
-          const sd = stdevArr(vals, m);
-          const t = sd > 1e-9 ? (m / (sd / Math.sqrt(vals.length))) : 0;
-          if (t * sign < 1.85) return NO_HIT;
-          return hit(44 + Math.abs(t) * 14, t, `${d.name} ${(m * 100).toFixed(2)}% (t=${t.toFixed(1)})`, `3Y ${d.name} mean return ${(m * 100).toFixed(2)}% (t=${t.toFixed(2)}, n=${vals.length}).`);
+          const moves = sv.ret.filter((_, k) => weekdayOf(sv.dates[k + 1]) === i + 1);
+          const mean = meanArr(moves);
+          const sd = stdevArr(moves, mean);
+          const t = sd > 0 ? (mean / (sd / Math.sqrt(moves.length))) * sign : 0;
+          return t < SEASON_T ? NO_HIT : hit(t, SEASON_T, 0, `${pc(mean * 100, 2)} on average`, `Its ${moves.length} ${name}s averaged ${pc(mean * 100, 2)} (t ${signed(t * sign)}).`);
         },
       });
     }
   }
 
-  const calWindows = [
-    { id: 'cur_month', label: 'Current Calendar Month', filter: (d: string, curM: string) => d.slice(5, 7) === curM },
-    { id: 'tom', label: 'Turn-of-Month (Days 28–3)', filter: (d: string) => { const day = Number(d.slice(8, 10)); return day >= 28 || day <= 3; } },
-    { id: 'mid_month', label: 'Mid-Month Window (Days 12–18)', filter: (d: string) => { const day = Number(d.slice(8, 10)); return day >= 12 && day <= 18; } },
-    { id: 'q4_dec', label: 'Year-End December Drift', filter: (d: string) => d.slice(5, 7) === '12' },
-    { id: 'expiry_week', label: 'Monthly Expiry Week (Days 22–28)', filter: (d: string) => { const day = Number(d.slice(8, 10)); return day >= 22 && day <= 28; } },
-    { id: 'first_week', label: 'New-Month SIP Inflow Window (Days 1–7)', filter: (d: string) => Number(d.slice(8, 10)) <= 7 },
+  const monthDay = (d: string) => Number(d.slice(8, 10));
+  const calendar: { id: string; name: string; rule: string; has: (date: string, last: string) => boolean }[] = [
+    { id: 'cur_month', name: 'This calendar month', rule: 'dates in the same month of the year as the last session', has: (d, last) => d.slice(5, 7) === last.slice(5, 7) },
+    { id: 'tom', name: 'The turn of the month', rule: 'the 28th to the 3rd', has: (d) => monthDay(d) >= 28 || monthDay(d) <= 3 },
+    { id: 'mid_month', name: 'The middle of the month', rule: 'the 12th to the 18th', has: (d) => monthDay(d) >= 12 && monthDay(d) <= 18 },
+    { id: 'q4_dec', name: 'December', rule: 'dates in December', has: (d) => d.slice(5, 7) === '12' },
+    { id: 'expiry_week', name: 'The week of the monthly F&O expiry', rule: 'the 7 days ending on the last Tuesday of the month, or the last Thursday up to August 2025', has: inExpiryWeek },
+    { id: 'first_week', name: 'The first week of the month', rule: 'the 1st to the 7th', has: (d) => monthDay(d) <= 7 },
   ];
-  for (const cw of calWindows) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+  for (const c of calendar) {
+    for (const side of ['up', 'dn'] as const) {
+      const sign = side === 'up' ? 1 : -1;
       add({
-        id: `seas_cal_${cw.id}_${dir === 'bullish' ? 'up' : 'dn'}`,
-        name: `${cw.label} ${dir === 'bullish' ? 'Tailwind' : 'Headwind'} Anomaly (3Y)`,
-        family: 'SEASONALITY_STREAK',
+        ...streakFamily,
         nature: 'statistical',
-        direction: dir,
-        window: 740,
-        formula: `3Y ${cw.label} daily mean vs rest-of-year (t ${sign > 0 ? '> +1.8' : '< -1.8'})`,
-        description: `Tests 3-year calendar liquidity / SIP / expiry seasonality in ${cw.label}.`,
-        tags: ['seasonality', 'calendar', cw.id, 'liquidity-cycle', dir],
+        chanceCheck: true,
+        id: `seas_cal_${c.id}_${side}`,
+        name: `${c.name} has been ${sign > 0 ? 'better' : 'worse'} for it than other days`,
+        direction: 'neutral',
+        window: 252,
+        needs: 252,
+        wholeHistory: true,
+        formula: `Average daily move in the window (${c.rule}) ${sign > 0 ? 'above' : 'below'} that of all other days, Welch t of at least ${SEASON_T}`,
+        description: `Looks back over at most about three years, so a month has been seen only two or three times. ${SEASON_NOTE}`,
+        tags: ['seasonality', 'season', 'calendar', c.id, ...(c.id === 'expiry_week' ? ['expiry'] : []), ...(c.id === 'tom' ? ['turn-of-month'] : [])],
         evaluate: (sv) => {
-          const curM = sv.dates[sv.dates.length - 1]?.slice(5, 7) || '12';
-          const inWin: number[] = [];
-          const outWin: number[] = [];
-          for (let i = 1; i < sv.dates.length; i++) {
-            if (cw.filter(sv.dates[i], curM)) inWin.push(sv.ret[i - 1]);
-            else outWin.push(sv.ret[i - 1]);
-          }
-          if (inWin.length < 20 || outWin.length < 40) return NO_HIT;
-          const m1 = meanArr(inWin);
-          const m2 = meanArr(outWin);
-          const v1 = Math.pow(stdevArr(inWin, m1), 2);
-          const v2 = Math.pow(stdevArr(outWin, m2), 2);
-          const se = Math.sqrt(v1 / inWin.length + v2 / outWin.length);
-          const t = se > 1e-9 ? (m1 - m2) / se : 0;
-          if (t * sign < 1.85) return NO_HIT;
-          return hit(45 + Math.abs(t) * 14, t, `${cw.id} ${(m1 * 100).toFixed(2)}%/d (t=${t.toFixed(1)})`, `${cw.label} averages ${(m1 * 100).toFixed(2)}%/day vs ${(m2 * 100).toFixed(2)}% rest of year (t=${t.toFixed(2)}).`);
+          const last = sv.dates[sv.dates.length - 1];
+          const inside: number[] = [];
+          const outside: number[] = [];
+          sv.ret.forEach((r, k) => (c.has(sv.dates[k + 1], last) ? inside : outside).push(r));
+          if (inside.length < 20) return NO_HIT;
+          const [a, b] = [meanArr(inside), meanArr(outside)];
+          const se = Math.sqrt(stdevArr(inside, a) ** 2 / inside.length + stdevArr(outside, b) ** 2 / outside.length);
+          const t = se > 0 ? ((a - b) / se) * sign : 0;
+          return t < SEASON_T ? NO_HIT : hit(t, SEASON_T, 0, `${pc(a * 100, 2)} a day`, `${inside.length} such days averaged ${pc(a * 100, 2)} a day, against ${pc(b * 100, 2)} on all others (t ${signed(t * sign)}).`);
         },
       });
     }
   }
 
-  // ==================== 13. VALUATION_EVENT (+100 new high-signal detectors -> 652 total!) ====================
-  // 13A. Valuation Stretch, Equilibrium Dislocation & Capitulation Absorption (24 algos)
-  for (const pctStretch of [15, 25, 35, 50]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+  // ==================== 13. VALUATION_EVENT ====================
+  for (const limit of [15, 25, 35, 50]) {
+    for (const side of ['up', 'dn'] as const) {
+      const sign = side === 'up' ? 1 : -1;
       add({
-        id: `val_ema200_stretch_${dir === 'bullish' ? 'up' : 'dn'}_${pctStretch}`,
-        name: `Long-Term Valuation ${dir === 'bullish' ? 'Premium Stretch' : 'Deep Discount'} vs 200-EMA (${sign > 0 ? '+' : '-'}${pctStretch}%)`,
         family: 'VALUATION_EVENT',
         nature: 'statistical',
-        direction: dir === 'bullish' ? 'neutral' : 'bullish',
+        id: `val_ema200_stretch_${side}_${limit}`,
+        name: `${limit}% or more ${sign > 0 ? 'above' : 'below'} its 200-day exponential average`,
+        direction: 'neutral',
         window: 200,
-        formula: `(Close / EMA200 - 1) ${sign > 0 ? `> +${pctStretch}%` : `< -${pctStretch}%`}`,
-        description: `Flags stocks trading ${pctStretch}%+ ${dir === 'bullish' ? 'above (valuation stretch)' : 'below (mean-reversion discount)'} their 200-session exponential equilibrium.`,
-        tags: ['valuation', 'ema200', 'discount', 'stretch', 'mean-reversion', dir],
+        needs: 400,
+        wholeHistory: true,
+        formula: `Close ${limit}% or more ${sign > 0 ? 'above' : 'below'} its exponential average of 200 sessions`,
+        description: `Far from its long-term average price. This says nothing about what the company is worth: that needs its accounts.`,
+        tags: ['ema200', 'long-term-average', 'moving-average', 'stretched', 'stretch', sign > 0 ? 'above' : 'below'],
         evaluate: (sv) => {
-          if (sv.close.length < 205) return NO_HIT;
-          const e200 = emaLast(sv.close, 200);
-          if (e200 <= 0) return NO_HIT;
-          const diff = (sv.lastClose / e200 - 1) * 100;
-          if (diff * sign < pctStretch) return NO_HIT;
-          return hit(48 + Math.min(48, Math.abs(diff) * 0.9), diff / 15, `${diff >= 0 ? '+' : ''}${diff.toFixed(1)}% vs 200-EMA`, `Trades ${diff >= 0 ? '+' : ''}${diff.toFixed(1)}% vs 200-EMA (₹${e200.toFixed(0)}).`);
+          const avg = emaLast(sv.close, 200);
+          const away = (sv.lastClose / avg - 1) * 100;
+          return away * sign < limit ? NO_HIT : hit(away * sign, limit, 0, `${pc(away)} from average`, `Closed ${pc(away)} from its 200-day exponential average of ${price(avg)}.`);
         },
       });
     }
   }
 
-  for (const ddThresh of [20, 30, 40, 50]) {
+  const KEPT = 55;
+  for (const limit of [20, 30, 40, 50]) {
     add({
-      id: `val_52w_discount_accum_${ddThresh}`,
-      name: `Deep 52W Value Discount + High Delivery Accumulation (≥${ddThresh}% off high)`,
       family: 'VALUATION_EVENT',
       nature: 'microstructure',
+      id: `val_52w_discount_accum_${limit}`,
+      name: `${limit}% or more below its year's high, rising with high delivery`,
       direction: 'bullish',
       window: 252,
-      formula: `Drawdown(52W) ≤ -${ddThresh}% & Deliv% ≥ 55% & DayChg ≥ 0%`,
-      description: `Identifies beaten-down stocks (${ddThresh}%+ below 52W peak) showing fresh institutional delivery absorption.`,
-      tags: ['valuation', 'value', '52w-discount', 'delivery', 'capitulation', 'accumulation'],
+      needs: 252,
+      lastSessionOnly: DELIVERY_LIST,
+      formula: `Close at least ${limit}% below the highest close of 252 sessions, delivery at least ${KEPT}% of volume, and the last day up`,
+      description: `A beaten-down stock that rose while most of its shares were kept by their buyers.`,
+      tags: ['52w', '52-week', 'below-high', 'delivery', 'accumulation', 'today', 'bullish'],
       evaluate: (sv) => {
-        if (sv.close.length < 180 || !sv.delivPct || sv.delivPct < 55 || sv.dayChgPct < 0) return NO_HIT;
-        const hi = Math.max(...sv.close.slice(-252));
-        const dd = hi > 0 ? (sv.lastClose / hi - 1) * 100 : 0;
-        if (dd > -ddThresh) return NO_HIT;
-        return hit(56 + Math.abs(dd) * 0.5 + (sv.delivPct - 50) * 0.6, Math.abs(dd) / 12, `${dd.toFixed(0)}% off 52W · ${sv.delivPct.toFixed(0)}% deliv`, `Trades ${dd.toFixed(1)}% off 52W high with strong ${sv.delivPct.toFixed(1)}% delivery on a positive close.`);
+        const down = (1 - sv.lastClose / Math.max(...sv.close.slice(-252))) * 100;
+        const d = sv.delivPct ?? 0;
+        return down < limit || d < KEPT || sv.dayChgPct <= 0 ? NO_HIT : hit(down, limit, 0, `${num(-down)}% from high, ${num(d)}% delivery`, `Closed ${num(down)}% below its highest close of a year, ${day(sv)} on the day with ${num(d)}% delivery.`);
       },
     });
   }
 
+  const MEDIAN_Z = 2.2;
   for (const w of [60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+    for (const side of ['up', 'dn'] as const) {
+      const sign = side === 'up' ? 1 : -1;
       add({
-        id: `val_price_median_z_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Robust Median Valuation Dislocation (${w}D ${dir === 'bullish' ? 'Breakout' : 'Compression'})`,
         family: 'VALUATION_EVENT',
         nature: 'statistical',
-        direction: dir,
+        id: `val_price_median_z_${side}_${w}`,
+        name: `Far ${sign > 0 ? 'above' : 'below'} its middle price (${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: `Z_MAD(Close vs ${w}D Median) ${sign > 0 ? '> +2.2σ' : '< -2.2σ'}`,
-        description: `Measures price dislocation relative to ${w}-session robust median price using MAD dispersion.`,
-        tags: ['valuation', 'median', 'mad', 'dislocation', dir],
+        needs: w,
+        formula: `(Close − median close) ÷ (1.4826 × median distance from it) over ${w} sessions: ${sign > 0 ? '≥ +' : '≤ −'}${MEDIAN_Z}`,
+        description: `Half of its closes were above the median price and half below. It now stands far from both.`,
+        tags: ['median', 'mad', 'stretched', sign > 0 ? 'above' : 'below'],
         evaluate: (sv) => {
-          if (sv.close.length < w) return NO_HIT;
-          const sl = sv.close.slice(-w);
-          const med = medianArr(sl);
-          const absDev = sl.map((v) => Math.abs(v - med));
-          const mad = medianArr(absDev) * 1.4826;
-          if (mad <= 1e-9) return NO_HIT;
-          const z = (sv.lastClose - med) / mad;
-          if (z * sign < 2.2) return NO_HIT;
-          return hit(50 + Math.abs(z) * 11, z, `Val Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, `Price sits ${z >= 0 ? '+' : ''}${z.toFixed(2)} robust σ from ${w}D median ₹${med.toFixed(0)}.`);
+          const closes = sv.close.slice(-w);
+          const mid = medianArr(closes);
+          const spread = medianArr(closes.map((c) => Math.abs(c - mid))) * 1.4826;
+          const z = spread > 0 ? ((sv.lastClose - mid) / spread) * sign : 0;
+          return z < MEDIAN_Z ? NO_HIT : hit(z, MEDIAN_Z, 0, `${pc((sv.lastClose / mid - 1) * 100)} from median`, `Closed ${pc((sv.lastClose / mid - 1) * 100)} from its median price of ${w} sessions, ${price(mid)}: ${num(z)} times the usual spread.`);
         },
       });
     }
   }
 
+  const GAIN_TO_FALL = 2.8;
+  const LOSS_SHARE = 0.9;
   for (const w of [60, 120, 252]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+    for (const dir of WAYS) {
+      const up = dir === 'bullish';
       add({
-        id: `val_cagr_vol_asym_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Return-to-Drawdown Valuation Asymmetry (${w}D ${dir === 'bullish' ? 'Compounder' : 'Value Trap'})`,
         family: 'VALUATION_EVENT',
         nature: 'statistical',
+        id: `val_cagr_vol_asym_${up ? 'up' : 'dn'}_${w}`,
+        name: up ? `Gained much more than its deepest dip (${w} sessions)` : `Fell and hardly recovered (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `CalmarProxy(${w}D) ${sign > 0 ? '> +2.8' : '< -1.8'}`,
-        description: `Compares ${w}-session cumulative return against worst intra-window drawdown to isolate clean compounders vs deteriorating traps.`,
-        tags: ['valuation', 'calmar', 'compounder', 'quality', 'drawdown', dir],
+        needs: w,
+        formula: up ? `Gain over ${w} sessions at least ${GAIN_TO_FALL} times its deepest fall from a high on the way` : `Loss over ${w} sessions at least ${LOSS_SHARE * 100}% of its deepest fall from a high, and at least 10%`,
+        description: up ? `A climb that gave back little along the way.` : `It is still close to the bottom of its deepest fall.`,
+        tags: ['drawdown', 'calmar', up ? 'steady' : 'fall', up ? 'rise' : 'decline', dir],
         evaluate: (sv) => {
-          if (sv.close.length < w + 1) return NO_HIT;
-          const sl = sv.close.slice(-w);
-          const retPct = sl[0] > 0 ? (sl[sl.length - 1] / sl[0] - 1) * 100 : 0;
-          let peak = sl[0];
-          let maxDd = 1;
-          for (const c of sl) {
-            if (c > peak) peak = c;
-            const dd = peak > 0 ? (1 - c / peak) * 100 : 0;
-            if (dd > maxDd) maxDd = dd;
+          const closes = sv.close.slice(-w);
+          const moved = (sv.lastClose / closes[0] - 1) * 100;
+          let high = closes[0];
+          let worst = 0;
+          for (const c of closes) {
+            high = Math.max(high, c);
+            worst = Math.max(worst, (1 - c / high) * 100);
           }
-          const ratio = retPct / maxDd;
-          const thresh = sign > 0 ? 2.8 : 1.8;
-          if (ratio * sign < thresh) return NO_HIT;
-          return hit(48 + Math.min(48, Math.abs(ratio) * 9), ratio, `Ret/DD ${ratio >= 0 ? '+' : ''}${ratio.toFixed(2)}×`, `${w}D return ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}% vs max drawdown -${maxDd.toFixed(1)}% (ratio ${ratio.toFixed(2)}×).`);
+          const metric = `${pc(moved)}, deepest fall ${num(worst)}%`;
+          const text = `Moved ${pc(moved)} over ${w} sessions; its deepest fall from a high was ${num(worst)}%.`;
+          if (up) return moved <= 0 || moved < GAIN_TO_FALL * worst ? NO_HIT : hit(moved, GAIN_TO_FALL * Math.max(worst, 0.1), 0, metric, text);
+          return -moved < 10 || -moved < LOSS_SHARE * worst ? NO_HIT : hit(-moved, 10, 0, metric, text);
         },
       });
     }
   }
 
-  // 13B. Rupee Turnover Regime & Liquidity Burst Detectors (24 algos)
+  const MONEY_Z = 2.2;
   for (const w of [20, 40, 60, 120]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
+      const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `val_turnover_z_${dir === 'bullish' ? 'up' : 'dn'}_${w}`,
-        name: `Rupee Turnover Shock Z-Score (${w}D · ${dir === 'bullish' ? 'Buying' : 'Selling'})`,
         family: 'VALUATION_EVENT',
         nature: 'microstructure',
+        id: `val_turnover_z_${sign > 0 ? 'up' : 'dn'}_${w}`,
+        name: `₹ turnover far above normal on ${sign > 0 ? 'a rise' : 'a fall'} (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: `Z(₹ Turnover, ${w}D) > +2.2σ & DayChg ${dir === 'bullish' ? '> 0%' : '< 0%'}`,
-        description: `Detects institutional rupee-value turnover surges over ${w}-day baseline on ${dir} sessions.`,
-        tags: ['turnover', 'liquidity', 'rupee-flow', 'institutional', dir],
+        needs: w + 1,
+        formula: `₹ turnover at least ${MONEY_Z} standard deviations above its average of ${w} sessions, and the price ${sign > 0 ? 'up' : 'down'}`,
+        description: `Much more money than usual changed hands while the price ${sign > 0 ? 'rose' : 'fell'}.`,
+        tags: ['turnover', 'rupee', 'liquidity', 'heavy', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          if (sv.valCr.length < w + 2) return NO_HIT;
-          if (dir === 'bullish' && sv.dayChgPct <= 0) return NO_HIT;
-          if (dir === 'bearish' && sv.dayChgPct >= 0) return NO_HIT;
-          const base = sv.valCr.slice(-(w + 1), -1);
-          const m = meanArr(base);
-          const sd = stdevArr(base, m);
-          if (sd <= 1e-6) return NO_HIT;
-          const z = (sv.lastValCr - m) / sd;
-          if (z < 2.2) return NO_HIT;
-          return hit(52 + Math.min(44, z * 11), dir === 'bullish' ? z : -z, `₹${sv.lastValCr.toFixed(0)} Cr (Z=${z.toFixed(1)}σ)`, `Today's ₹${sv.lastValCr.toFixed(1)} Cr turnover spiked +${z.toFixed(1)}σ above ${w}D average ₹${m.toFixed(1)} Cr.`);
+          const z = rollingZScore(sv.valCr, w);
+          return z < MONEY_Z || sv.dayChgPct * sign <= 0 ? NO_HIT : hit(z, MONEY_Z, 0, `₹${num(sv.lastValCr)} crore, ${day(sv)}`, `₹${num(sv.lastValCr)} crore traded, ${num(z)} standard deviations above its average of ${w} sessions, with the price ${day(sv)}.`);
         },
       });
     }
   }
 
   for (const w of [20, 60, 120]) {
-    for (const mult of [2.5, 4.0, 6.0]) {
+    for (const times of [2.5, 4, 6]) {
       add({
-        id: `val_dollar_vol_brk_${w}_${Math.round(mult * 10)}x`,
-        name: `Institutional Rupee-Value Breakout (≥${mult}× ${w}D Avg)`,
         family: 'VALUATION_EVENT',
         nature: 'microstructure',
+        id: `val_dollar_vol_brk_${w}_${Math.round(times * 10)}x`,
+        name: `Rose on ${times} times its usual ₹ turnover (${w} sessions)`,
         direction: 'bullish',
         window: w,
-        formula: `₹ Turnover ≥ ${mult}× Avg(${w}D) & Close > Prev Close`,
-        description: `Massive rupee-value expansion ≥${mult}× normal ${w}D turnover confirming institutional participation.`,
-        tags: ['turnover', 'breakout', 'institutional', 'liquidity', 'rupee-value'],
+        needs: w + 1,
+        formula: `₹ turnover at least ${times} times the average of the ${w} sessions before, and the price up`,
+        description: `A rise that a lot of money took part in.`,
+        tags: ['turnover', 'rupee', 'heavy', 'rise', 'bullish'],
         evaluate: (sv) => {
-          if (sv.valCr.length < w + 2 || sv.dayChgPct <= 0) return NO_HIT;
-          const avg = meanArr(sv.valCr.slice(-(w + 1), -1));
-          if (avg <= 0.1) return NO_HIT;
-          const ratio = sv.lastValCr / avg;
-          if (ratio < mult) return NO_HIT;
-          return hit(54 + Math.min(44, ratio * 7), ratio, `${ratio.toFixed(1)}× ₹ turnover`, `₹${sv.lastValCr.toFixed(1)} Cr traded (${ratio.toFixed(1)}× its ${w}D ₹${avg.toFixed(1)} Cr mean).`);
+          const avg = meanArr(sv.valCr.slice(-w - 1, -1));
+          const v = avg > 0 ? sv.lastValCr / avg : 0;
+          return v < times || sv.dayChgPct <= 0 ? NO_HIT : hit(v, times, 1, `${num(v)}× turnover, ${day(sv)}`, `₹${num(sv.lastValCr)} crore traded, ${num(v)} times its average of ${w} sessions, with the price ${day(sv)}.`);
         },
       });
     }
   }
 
+  const BUILD = 1.8;
   for (const w of [10, 20, 30, 45]) {
     add({
-      id: `val_quiet_turnover_build_${w}`,
-      name: `Quiet Rupee-Value Accumulation (${w}D · |Chg|<1.5%)`,
       family: 'VALUATION_EVENT',
       nature: 'microstructure',
-      direction: 'bullish',
+      id: `val_quiet_turnover_build_${w}`,
+      name: `A lot of money, little movement (${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `₹ Turnover > 1.8× Avg(${w}D) & |DayChg| < 1.5%`,
-      description: `Large rupee blocks changing hands without moving price — classic institutional accumulation footprint.`,
-      tags: ['stealth', 'turnover', 'accumulation', 'quiet-buying'],
+      needs: w + 1,
+      formula: `₹ turnover at least ${BUILD} times the average of the ${w} sessions before, and a move of less than ${FLAT}% either way`,
+      description: `More money than usual changed hands and the price stayed about where it was.`,
+      tags: ['turnover', 'rupee', 'stealth', 'quiet', 'accumulation'],
       evaluate: (sv) => {
-        if (sv.valCr.length < w + 2 || Math.abs(sv.dayChgPct) >= 1.5) return NO_HIT;
-        const avg = meanArr(sv.valCr.slice(-(w + 1), -1));
-        if (avg <= 0.1) return NO_HIT;
-        const ratio = sv.lastValCr / avg;
-        if (ratio < 1.8) return NO_HIT;
-        return hit(52 + Math.min(42, ratio * 11), ratio, `${ratio.toFixed(1)}× ₹ flow · flat`, `Quiet accumulation: ${ratio.toFixed(1)}× ${w}D rupee turnover with only ${sv.dayChgPct.toFixed(2)}% price move.`);
+        const avg = meanArr(sv.valCr.slice(-w - 1, -1));
+        const v = avg > 0 ? sv.lastValCr / avg : 0;
+        return v < BUILD || Math.abs(sv.dayChgPct) >= FLAT ? NO_HIT : hit(v, BUILD, 1, `${num(v)}× turnover, ${day(sv)}`, `₹${num(sv.lastValCr)} crore traded, ${num(v)} times its average of ${w} sessions, while the price moved ${day(sv)}.`);
       },
     });
   }
 
+  const EASIER = 0.45;
   for (const w of [20, 40, 60]) {
     add({
-      id: `val_amihud_liq_improve_${w}`,
-      name: `Microstructure Liquidity Deepening (${w}D Amihud Drop)`,
       family: 'VALUATION_EVENT',
       nature: 'microstructure',
-      direction: 'bullish',
+      id: `val_amihud_liq_improve_${w}`,
+      name: `Easier to trade than before, and rising (${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `Amihud_5D < 0.45 × Amihud_${w}D & 5D Ret > 0%`,
-      description: `Price impact per rupee traded fell sharply over ${w}D — order-book liquidity is deepening on rising price.`,
-      tags: ['amihud', 'liquidity', 'depth', 'microstructure'],
+      needs: w + 6,
+      formula: `Average move per ₹ crore traded, last 5 sessions, at most ${EASIER} of that of the ${w} before (Amihud), with the price up over the 5`,
+      description: `The same money now moves the price less than it did, because more is being traded.`,
+      tags: ['amihud', 'liquidity', 'turnover'],
       evaluate: (sv) => {
-        if (sv.ret.length < w + 6 || sv.valCr.length < w + 6) return NO_HIT;
-        const am = (len: number, offset = 0) => {
-          let sum = 0;
-          let cnt = 0;
-          const end = sv.ret.length - offset;
-          const start = Math.max(0, end - len);
-          for (let i = start; i < end; i++) {
-            const vc = sv.valCr[i + 1] || 0;
-            if (vc > 0.05) {
-              sum += Math.abs(sv.ret[i]) / vc;
-              cnt++;
-            }
-          }
-          return cnt > 0 ? sum / cnt : 0;
+        const per = (from: number, to: number) => {
+          const xs: number[] = [];
+          for (let i = sv.ret.length - from; i < sv.ret.length - to; i++) if (sv.valCr[i + 1] > 0.05) xs.push(Math.abs(sv.ret[i]) / sv.valCr[i + 1]);
+          return meanArr(xs);
         };
-        const recent = am(5, 0);
-        const base = am(w, 5);
-        if (base <= 1e-9 || recent <= 0) return NO_HIT;
-        const ratio = recent / base;
-        const ret5 = sv.close.length > 6 ? (sv.lastClose / sv.close[sv.close.length - 6] - 1) * 100 : 0;
-        if (ratio > 0.45 || ret5 <= 0) return NO_HIT;
-        return hit(50 + (1 - ratio) * 45, 1 / Math.max(0.1, ratio), `Amihud ${(ratio * 100).toFixed(0)}% of ${w}D`, `Order-book impact dropped to ${(ratio * 100).toFixed(0)}% of ${w}D norm while rising +${ret5.toFixed(1)}% in 5D.`);
+        const before = per(w + 5, 5);
+        const ratio = before > 0 ? per(5, 0) / before : 1;
+        return ratio > EASIER || ratio <= 0 || change(sv, 5) <= 0 ? NO_HIT : hit(-ratio, -EASIER, -1, `${Math.round(ratio * 100)}% of before`, `A crore of trade now moves the price ${Math.round(ratio * 100)}% as much as over the ${w} sessions before; the price is ${pc(change(sv, 5))} in 5 sessions.`);
       },
     });
   }
 
-  // 13C. Event Drift (PEAD), Bulk-Deal Follow-Through & F&O Ban Squeeze (24 algos)
-  for (const h of [3, 5, 10, 15]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  const CLEAN_Z = 2.3;
+  const CLEAN_ER = 0.65;
+  for (const n of [3, 5, 10, 15]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `val_pead_drift_${dir === 'bullish' ? 'up' : 'dn'}_${h}d`,
-        name: `Post-Event Abnormal Drift Impulse (${h}D ${dir === 'bullish' ? 'PEAD Up' : 'PEAD Down'})`,
         family: 'VALUATION_EVENT',
         nature: 'structural',
+        id: `val_pead_drift_${sign > 0 ? 'up' : 'dn'}_${n}d`,
+        name: `Clean ${n}-day ${sign > 0 ? 'rise' : 'fall'} with few steps back`,
         direction: dir,
         window: 60,
-        formula: `CumRet(${h}D) > 2.3σ(60D) & Trend Efficiency > 0.65`,
-        description: `Detects clean, low-pullback ${h}-day post-event / post-earnings announcement drift without mean-reversion.`,
-        tags: ['pead', 'earnings-drift', 'event', 'drift', 'post-ipo', dir],
+        needs: 61,
+        formula: `${n}-session ${sign > 0 ? 'rise' : 'fall'} of at least ${CLEAN_Z} × its daily standard deviation (60 sessions) × √${n}, with an efficiency ratio of at least ${CLEAN_ER}`,
+        description: `A large move in nearly one direction, as often seen after news or results. The rule does not know whether there was any: see /news.`,
+        tags: ['drift', 'run', 'clean', 'straight', 'pead', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          if (sv.close.length < 65 || sv.ret.length < 62) return NO_HIT;
-          const baseSd = stdevArr(sv.ret.slice(-60));
-          if (baseSd <= 1e-6) return NO_HIT;
-          const cum = sv.close[sv.close.length - 1 - h] > 0 ? sv.lastClose / sv.close[sv.close.length - 1 - h] - 1 : 0;
-          const z = cum / (baseSd * Math.sqrt(h));
-          const er = efficiencyRatio(sv.close, h);
-          if (z * sign < 2.3 || er < 0.65) return NO_HIT;
-          return hit(54 + Math.abs(z) * 11, z, `${h}D ${(cum * 100).toFixed(1)}% (ER=${er.toFixed(2)})`, `Clean ${h}D drift ${(cum * 100 >= 0 ? '+' : '')}${(cum * 100).toFixed(1)}% (${z.toFixed(1)}σ, efficiency ${er.toFixed(2)}).`);
+          const sd = stdevArr(sv.ret.slice(-60)) * Math.sqrt(n) * 100;
+          const v = sd > 0 ? (change(sv, n) * sign) / sd : 0;
+          const er = efficiencyRatio(sv.close, n);
+          return v < CLEAN_Z || er < CLEAN_ER ? NO_HIT : hit(v, CLEAN_Z, 0, `${pc(change(sv, n))} in ${n} days`, `Moved ${pc(change(sv, n))} in ${n} sessions, ${num(v)} times its usual range and ${Math.round(er * 100)}% of the way in a straight line.`);
         },
       });
     }
   }
 
-  for (const h of [5, 10, 20]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  for (const n of [5, 10, 20]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `val_bulk_deal_follow_${dir === 'bullish' ? 'up' : 'dn'}_${h}d`,
-        name: `NSE Bulk/Block Deal ${dir === 'bullish' ? 'Momentum' : 'Distribution'} Confirmation (${h}D)`,
         family: 'VALUATION_EVENT',
         nature: 'microstructure',
+        id: `val_bulk_deal_follow_${sign > 0 ? 'up' : 'dn'}_${n}d`,
+        name: `Bulk or block deal after a ${n}-day ${sign > 0 ? 'rise' : 'fall'}`,
         direction: dir,
-        window: h,
-        formula: `In Today Bulk/Block Tape & ${h}D Return ${sign > 0 ? '> +2%' : '< -2%'}`,
-        description: `Cross-checks today's official NSE bulk/block deal tape with ${h}-session directional follow-through.`,
-        tags: ['bulk-deal', 'block-deal', 'event', 'institutional', dir],
+        window: n,
+        needs: n + 1,
+        lastSessionOnly: 'bulk and block deal list',
+        formula: `In NSE's bulk or block deals of the last session, with the price ${sign > 0 ? 'up' : 'down'} 2% or more over ${n} sessions`,
+        description: `A large trade was reported in a stock that was already ${sign > 0 ? 'rising' : 'falling'}. See /deals for who traded and on which side.`,
+        tags: ['bulk-deal', 'block-deal', 'bulk', 'deal', 'deals', 'today', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv, ctx) => {
-          if (!ctx.bulkSymbols.has(sv.sym) || sv.close.length < h + 2) return NO_HIT;
-          const r = sv.close[sv.close.length - 1 - h] > 0 ? (sv.lastClose / sv.close[sv.close.length - 1 - h] - 1) * 100 : 0;
-          if (r * sign < 2) return NO_HIT;
-          return hit(64 + Math.min(34, Math.abs(r) * 2), r / 4, `Bulk Tape · ${r >= 0 ? '+' : ''}${r.toFixed(1)}% (${h}D)`, `Active on NSE Bulk/Block tape with ${r >= 0 ? '+' : ''}${r.toFixed(1)}% ${h}D confirmation.`);
+          const r = change(sv, n);
+          return !ctx.bulkSymbols.has(sv.sym) || r * sign < 2 ? NO_HIT : hit(r * sign, 2, 0, `deal, ${pc(r)}`, `In the bulk or block deals of the last session, after moving ${pc(r)} in ${n} sessions.`);
         },
       });
     }
   }
 
-  for (const h of [5, 10, 20]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  for (const n of [5, 10, 20]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `val_foban_squeeze_${dir === 'bullish' ? 'up' : 'dn'}_${h}d`,
-        name: `NSE F&O Ban MWPL ${dir === 'bullish' ? 'Short-Squeeze' : 'Long-Unwind'} Alert (${h}D)`,
         family: 'VALUATION_EVENT',
         nature: 'cross_asset',
+        id: `val_foban_squeeze_${sign > 0 ? 'up' : 'dn'}_${n}d`,
+        name: `In the F&O ban and ${sign > 0 ? 'rising' : 'falling'} (${n} sessions)`,
         direction: dir,
-        window: h,
-        formula: `In NSE F&O Ban (≥95% MWPL) & ${h}D Move ${sign > 0 ? '> +1%' : '< -1%'}`,
-        description: `Tracks crowded derivatives underlyings in NSE's 95% MWPL ban list experiencing forced ${dir === 'bullish' ? 'short covering' : 'long liquidation'}.`,
-        tags: ['foban', 'mwpl', 'squeeze', 'derivatives', 'event', dir],
+        window: n,
+        needs: n + 1,
+        lastSessionOnly: 'F&O ban list',
+        formula: `On NSE's F&O ban list, with the price ${sign > 0 ? 'up' : 'down'} 1% or more over ${n} sessions`,
+        description: `A stock enters the ban when open futures and options reach 95% of the limit for the whole market; until it leaves, positions may only be closed.`,
+        tags: ['foban', 'ban', 'mwpl', 'f&o', 'derivatives', 'today', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv, ctx) => {
-          if (!ctx.foBanSymbols.has(sv.sym) || sv.close.length < h + 2) return NO_HIT;
-          const r = sv.close[sv.close.length - 1 - h] > 0 ? (sv.lastClose / sv.close[sv.close.length - 1 - h] - 1) * 100 : 0;
-          if (r * sign < 1) return NO_HIT;
-          return hit(66 + Math.min(32, Math.abs(r) * 2.5), r / 3, `F&O Ban · ${r >= 0 ? '+' : ''}${r.toFixed(1)}% (${h}D)`, `Restricted in NSE F&O Ban (≥95% MWPL) with ${r >= 0 ? '+' : ''}${r.toFixed(1)}% ${h}D forced-unwind move.`);
+          const r = change(sv, n);
+          return !ctx.foBanSymbols.has(sv.sym) || r * sign < 1 ? NO_HIT : hit(r * sign, 1, 0, `in ban, ${pc(r)}`, `On the F&O ban list, after moving ${pc(r)} in ${n} sessions.`);
         },
       });
     }
   }
 
-  for (const h of [10, 20]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  const PUSH = 10;
+  const SAME_DAY = 0.5;
+  for (const n of [10, 20]) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `val_impulse_persist_${dir === 'bullish' ? 'up' : 'dn'}_${h}d`,
-        name: `Multi-Week Impulse Follow-Through (${h}D ${dir === 'bullish' ? 'Continuation' : 'Breakdown'})`,
         family: 'VALUATION_EVENT',
         nature: 'structural',
+        id: `val_impulse_persist_${sign > 0 ? 'up' : 'dn'}_${n}d`,
+        name: `${n}-day ${sign > 0 ? 'rise' : 'fall'} of ${PUSH}% that went on in the last session`,
         direction: dir,
-        window: h,
-        formula: `Ret(${h}D) ${sign > 0 ? '> +10%' : '< -10%'} & Today Same-Side`,
-        description: `Flags sustained ${h}-session trend impulses continuing with fresh same-direction pressure today.`,
-        tags: ['impulse', 'continuation', 'post-ipo', 'drift', dir],
+        window: n,
+        needs: n + 1,
+        formula: `${sign > 0 ? 'Up' : 'Down'} ${PUSH}% or more over ${n} sessions, and more than ${SAME_DAY}% the same way in the last one`,
+        description: `A strong ${sign > 0 ? 'rise' : 'fall'} that has not paused yet.`,
+        tags: ['impulse', 'continuation', 'momentum', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          if (sv.close.length < h + 2) return NO_HIT;
-          const r = sv.close[sv.close.length - 1 - h] > 0 ? (sv.lastClose / sv.close[sv.close.length - 1 - h] - 1) * 100 : 0;
-          if (r * sign < 10 || sv.dayChgPct * sign <= 0.5) return NO_HIT;
-          return hit(52 + Math.min(44, Math.abs(r) * 1.5), r / 6, `${h}D ${r >= 0 ? '+' : ''}${r.toFixed(1)}% · today ${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(1)}%`, `Sustained ${h}D impulse (${r >= 0 ? '+' : ''}${r.toFixed(1)}%) extending ${sv.dayChgPct >= 0 ? '+' : ''}${sv.dayChgPct.toFixed(1)}% today.`);
+          const r = change(sv, n);
+          return r * sign < PUSH || sv.dayChgPct * sign <= SAME_DAY ? NO_HIT : hit(r * sign, PUSH, 0, `${pc(r)}, last day ${day(sv)}`, `Moved ${pc(r)} in ${n} sessions, ${day(sv)} of it on the last day.`);
         },
       });
     }
   }
 
-  // 13D. Down-Market Leadership, VCP Tight Base, Up/Down Vol Ratio & Efficiency Birth (28 algos)
+  const RED_DAY = 0.1;
+  const HELD_UP = 0.7;
   for (const w of [5, 10, 20, 40]) {
+    const fewest = Math.max(2, Math.floor(w * 0.2));
     add({
-      id: `val_down_mkt_leader_${w}d`,
-      name: `Down-Market Relative Strength Leader (${w}D Counter-Trend)`,
       family: 'VALUATION_EVENT',
       nature: 'cross_asset',
+      id: `val_down_mkt_leader_${w}d`,
+      name: `Rose on days the Nifty 50 fell (${w} sessions)`,
       direction: 'bullish',
       window: w,
-      formula: `Stock green on ≥70% of Nifty red days over ${w}D & Today > 0%`,
-      description: `Spots resilient market leaders climbing consistently on days when Nifty 50 closes red.`,
-      tags: ['leader', 'relative-strength', 'down-market', 'decoupling', 'bullish'],
+      needs: w + 1,
+      formula: `Up on at least ${HELD_UP * 100}% of the days the Nifty 50 fell more than ${RED_DAY}%, over ${w} sessions with at least ${fewest} such days, and up in the last session`,
+      description: `It held up when the market was weak.`,
+      tags: ['leader', 'relative-strength', 'nifty', 'down-market', 'decoupling', 'resilient', 'bullish'],
       evaluate: (sv, ctx) => {
-        const n = Math.min(sv.ret.length, ctx.benchRet.length);
-        if (n < w || sv.dayChgPct <= 0) return NO_HIT;
-        let redNifty = 0;
-        let greenStock = 0;
-        for (let i = n - w; i < n; i++) {
-          if (ctx.benchRet[i] < -0.001) {
-            redNifty++;
-            if (sv.ret[i] > 0) greenStock++;
-          }
-        }
-        if (redNifty < Math.max(2, Math.floor(w * 0.2))) return NO_HIT;
-        const ratio = greenStock / redNifty;
-        if (ratio < 0.7) return NO_HIT;
-        return hit(56 + ratio * 38, ratio * 3, `${greenStock}/${redNifty} Nifty-red days green`, `Finished green on ${greenStock} of ${redNifty} Nifty down sessions over ${w}D (${Math.round(ratio * 100)}%).`);
+        const bench = indexRet(sv, ctx).slice(-w);
+        const own = sv.ret.slice(-w);
+        const weak = own.filter((_, i) => bench[i] < -RED_DAY / 100);
+        const held = weak.filter((r) => r > 0).length;
+        return weak.length < fewest || held / weak.length < HELD_UP || sv.dayChgPct <= 0 ? NO_HIT : hit(held / weak.length, HELD_UP, 0.5, `up on ${held} of ${weak.length} weak days`, `Rose on ${held} of the ${weak.length} days the Nifty 50 fell in ${w} sessions.`);
       },
     });
   }
 
+  const TIGHT = 8;
+  const NEAR_HIGH = 10;
+  const CALMER = 0.75;
   for (const w of [10, 15, 20, 30]) {
     add({
-      id: `val_vcp_tight_base_${w}d`,
-      name: `VCP Tight Volatility Contraction Base (${w}D Near 52W High)`,
       family: 'VALUATION_EVENT',
       nature: 'regime',
-      direction: 'bullish',
+      id: `val_vcp_tight_base_${w}d`,
+      name: `Tight range near its year's high (${w} sessions)`,
+      direction: 'neutral',
       window: w,
-      formula: `Range(${w}D) < 8% & Within 10% of 52W High & Vol Ratio < 0.75`,
-      description: `Mark Minervini-style VCP tight base near 52W highs where volatility contracts right before expansion.`,
-      tags: ['vcp', 'minervini', 'base', 'tight', 'breakout', 'contraction'],
+      needs: 252,
+      formula: `Highest close at most ${TIGHT}% above the lowest over ${w} sessions, within ${NEAR_HIGH}% of the highest close of 252, and daily swings at most ${CALMER} of those of 90 sessions`,
+      description: `The volatility contraction pattern (VCP) some traders wait for. The range can break either way.`,
+      tags: ['vcp', 'minervini', 'tight', 'base', 'range', 'squeeze', 'calm', 'near-high'],
       evaluate: (sv) => {
-        if (sv.close.length < 252) return NO_HIT;
-        const sl = sv.close.slice(-w);
-        const hiW = Math.max(...sl);
-        const loW = Math.min(...sl);
-        const rangePct = loW > 0 ? (hiW / loW - 1) * 100 : 100;
-        const hi52 = Math.max(...sv.close.slice(-252));
-        const fromHi = hi52 > 0 ? (sv.lastClose / hi52 - 1) * 100 : -100;
-        const vr = volRegimeRatio(sv.ret, w, 90);
-        if (rangePct > 8 || fromHi < -10 || vr > 0.75) return NO_HIT;
-        return hit(58 + (8 - rangePct) * 4 + (0.8 - vr) * 20, 2.5 + (8 - rangePct) * 0.2, `Range ${rangePct.toFixed(1)}% · ${fromHi.toFixed(1)}% off 52W`, `Tight ${w}D VCP coil (${rangePct.toFixed(1)}% band, vol ${(vr * 100).toFixed(0)}% of 90D) just ${Math.abs(fromHi).toFixed(1)}% below 52W high.`);
+        const closes = sv.close.slice(-w);
+        const range = (Math.max(...closes) / Math.min(...closes) - 1) * 100;
+        const off = (1 - sv.lastClose / Math.max(...sv.close.slice(-252))) * 100;
+        const calm = volRegimeRatio(sv.ret, w, 90);
+        return range > TIGHT || off > NEAR_HIGH || calm > CALMER ? NO_HIT : hit(-calm, -CALMER, -1, `${num(range)}% range, ${num(off)}% below high`, `Its closes stayed within ${num(range)}% for ${w} sessions, ${num(off)}% below its highest close of a year, with swings at ${Math.round(calm * 100)}% of normal.`);
       },
     });
   }
 
-  for (const w of [10, 20, 40, 60]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+  for (const [w, oneSided] of [[10, 5], [20, 3.5], [40, 3], [60, 2.6]]) {
+    for (const dir of WAYS) {
+      const up = dir === 'bullish';
       add({
-        id: `val_up_down_vol_ratio_${dir === 'bullish' ? 'up' : 'dn'}_${w}d`,
-        name: `Institutional Up/Down Volume Asymmetry (${w}D ${dir === 'bullish' ? 'Accumulation' : 'Distribution'})`,
         family: 'VALUATION_EVENT',
         nature: 'microstructure',
+        id: `val_up_down_vol_ratio_${up ? 'up' : 'dn'}_${w}d`,
+        name: `Most volume came on ${up ? 'up' : 'down'} days (${w} sessions)`,
         direction: dir,
         window: w,
-        formula: dir === 'bullish' ? `UpVol(${w}D) / DownVol(${w}D) > 2.2×` : `DownVol(${w}D) / UpVol(${w}D) > 2.2×`,
-        description: `Compares total volume traded on green sessions vs red sessions over ${w} days to expose sustained institutional flow.`,
-        tags: ['up-down-volume', 'accumulation', 'distribution', 'institutional', dir],
+        needs: w + 1,
+        formula: `Shares traded on ${up ? 'rising' : 'falling'} days at least ${oneSided} times those on ${up ? 'falling' : 'rising'} days, over ${w} sessions`,
+        description: `Often read as steady ${up ? 'buying (accumulation)' : 'selling (distribution)'}. It partly reflects that there were more ${up ? 'rising' : 'falling'} days.`,
+        tags: ['up-down-volume', 'volume', up ? 'accumulation' : 'distribution', dir],
         evaluate: (sv) => {
-          if (sv.ret.length < w || sv.vol.length < w + 1) return NO_HIT;
-          let upV = 0;
-          let dnV = 0;
-          const n = sv.ret.length;
-          for (let i = n - w; i < n; i++) {
-            const v = sv.vol[i + 1] || 0;
-            if (sv.ret[i] > 0) upV += v;
-            else if (sv.ret[i] < 0) dnV += v;
+          let ups = 0;
+          let downs = 0;
+          for (let i = sv.ret.length - w; i < sv.ret.length; i++) {
+            if (sv.ret[i] > 0) ups += sv.vol[i + 1];
+            else if (sv.ret[i] < 0) downs += sv.vol[i + 1];
           }
-          if (upV <= 0 || dnV <= 0) return NO_HIT;
-          const ratio = dir === 'bullish' ? upV / dnV : dnV / upV;
-          if (ratio < 2.2) return NO_HIT;
-          return hit(48 + Math.min(48, (ratio - 1) * 18), dir === 'bullish' ? ratio : -ratio, `${dir === 'bullish' ? 'Up/Dn' : 'Dn/Up'} Vol ${ratio.toFixed(2)}×`, `${w}D ${dir === 'bullish' ? 'up-day' : 'down-day'} volume dominates ${ratio.toFixed(2)}× over opposite days.`);
+          const ratio = up ? ups / downs : downs / ups;
+          return !Number.isFinite(ratio) || ratio < oneSided ? NO_HIT : hit(ratio, oneSided, 1, `${num(ratio)}× on ${up ? 'up' : 'down'} days`, `${num(ratio)} times as many shares traded on ${up ? 'rising' : 'falling'} days as on ${up ? 'falling' : 'rising'} ones in ${w} sessions.`);
         },
       });
     }
   }
 
+  const WAS_AIMLESS = 0.3;
+  const NEW_MOVE = 3;
   for (const w of [10, 20, 40, 60]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
+    for (const dir of WAYS) {
       const sign = dir === 'bullish' ? 1 : -1;
       add({
-        id: `val_efficiency_birth_${dir === 'bullish' ? 'up' : 'dn'}_${w}d`,
-        name: `Kaufman Efficiency Trend Emergence (${w}D ${dir === 'bullish' ? 'Uptrend' : 'Downtrend'})`,
         family: 'VALUATION_EVENT',
         nature: 'regime',
+        chanceCheck: true,
+        id: `val_efficiency_birth_${sign > 0 ? 'up' : 'dn'}_${w}d`,
+        name: `New straight ${sign > 0 ? 'rise' : 'fall'} after going nowhere (${w} sessions)`,
         direction: dir,
-        window: w,
-        formula: `ER(${w}D) > 0.62 & Directional Move ${sign > 0 ? '> 0' : '< 0'}`,
-        description: `Measures straight-line signal-to-noise efficiency (>0.62) indicating clean institutional trend persistence.`,
-        tags: ['kaufman', 'efficiency', 'trend-birth', 'regime', dir],
+        window: w * 2,
+        needs: w * 2 + 1,
+        formula: `Efficiency ratio over ${w} sessions ≥ ${STRAIGHT[w]} with a ${sign > 0 ? 'rise' : 'fall'} of ${NEW_MOVE}% or more, after ${w} sessions at ${WAS_AIMLESS} or less`,
+        description: `The stock drifted without direction and then went ${sign > 0 ? 'up' : 'down'} in nearly a straight line.`,
+        tags: ['kaufman', 'efficiency', 'straight', 'new-trend', 'trend', sign > 0 ? 'rise' : 'fall', dir],
         evaluate: (sv) => {
-          if (sv.close.length < w + 2) return NO_HIT;
           const er = efficiencyRatio(sv.close, w);
-          const chg = sv.close[sv.close.length - 1 - w] > 0 ? (sv.lastClose / sv.close[sv.close.length - 1 - w] - 1) * 100 : 0;
-          if (er < 0.62 || chg * sign <= 3) return NO_HIT;
-          return hit(50 + (er - 0.5) * 90, sign * er * 4, `ER = ${er.toFixed(2)} (${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%)`, `High ${w}D trend efficiency (${er.toFixed(2)}) with clean ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% directional path.`);
+          const moved = change(sv, w);
+          return er < STRAIGHT[w] || moved * sign < NEW_MOVE || efficiencyRatio(sv.close.slice(0, -w), w) > WAS_AIMLESS ? NO_HIT : hit(er, STRAIGHT[w], 0, `${pc(moved)}, ${Math.round(er * 100)}% straight`, `Moved ${pc(moved)} in ${w} sessions, ${Math.round(er * 100)}% of its daily changes added up, after ${w} sessions without direction.`);
         },
       });
     }
   }
 
+  const SKEW_MIN = 1.1;
+  const SKEW_KURT = 1.5;
   for (const w of [30, 60]) {
-    for (const dir of ['bullish', 'bearish'] as const) {
-      const sign = dir === 'bullish' ? 1 : -1;
+    for (const side of ['up', 'dn'] as const) {
+      const sign = side === 'up' ? 1 : -1;
       add({
-        id: `val_skew_convex_${dir === 'bullish' ? 'up' : 'dn'}_${w}d`,
-        name: `Return Convexity & Skewness Regime (${w}D ${dir === 'bullish' ? 'Positive Skew' : 'Negative Skew'})`,
         family: 'VALUATION_EVENT',
         nature: 'statistical',
-        direction: dir,
+        id: `val_skew_convex_${side}_${w}d`,
+        name: `Its largest days were mostly ${sign > 0 ? 'rises' : 'falls'} (skewness, ${w} sessions)`,
+        direction: 'neutral',
         window: w,
-        formula: `Skew(${w}D) ${sign > 0 ? '> +1.1' : '< -1.1'} & ExcessKurt > 1.5`,
-        description: `Detects asymmetric ${dir === 'bullish' ? 'right-tail upside convexity' : 'left-tail crash skew'} over ${w} sessions.`,
-        tags: ['skewness', 'convexity', 'kurtosis', 'tail', dir],
+        needs: w + 1,
+        formula: `Skewness ${sign > 0 ? '≥ +' : '≤ −'}${SKEW_MIN} and excess kurtosis ≥ ${SKEW_KURT} over ${w} sessions`,
+        description: `The far ends of its daily moves lie on the ${sign > 0 ? 'up' : 'down'} side. It describes past days, not the next one.`,
+        tags: ['skewness', 'kurtosis', 'tail', 'asymmetry', sign > 0 ? 'rises' : 'falls'],
         evaluate: (sv) => {
-          if (sv.ret.length < w) return NO_HIT;
-          const hm = higherMoments(sv.ret, w);
-          if (hm.skew * sign < 1.1 || hm.kurt < 1.5) return NO_HIT;
-          return hit(48 + Math.min(48, Math.abs(hm.skew) * 18 + hm.kurt * 3), hm.skew, `Skew ${hm.skew >= 0 ? '+' : ''}${hm.skew.toFixed(2)} · K=${hm.kurt.toFixed(1)}`, `${w}D distribution shows strong ${dir === 'bullish' ? 'upside' : 'downside'} asymmetry (skew ${hm.skew.toFixed(2)}, kurtosis ${hm.kurt.toFixed(1)}).`);
+          const { skew, kurt } = higherMoments(sv.ret, w);
+          return skew * sign < SKEW_MIN || kurt < SKEW_KURT ? NO_HIT : hit(skew * sign, SKEW_MIN, 0, `skew ${signed(skew)}`, `Over ${w} sessions its largest moves were mostly ${sign > 0 ? 'rises' : 'falls'} (skewness ${signed(skew, 2)}).`);
         },
       });
     }

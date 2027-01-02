@@ -15,7 +15,7 @@ export const NEEDS_HOLDINGS: ReadonlySet<string> = new Set([
 ]);
 
 /** Short forms that the Android app points at a holdings command, and the public command that answers them here. */
-const ALIASES: Record<string, string> = { score: 'scorecard', beta: 'stockbeta', mutual_funds: 'amfi', map: 'heatmap' };
+const ALIASES: Record<string, string> = { playbook: 'ace', score: 'scorecard', beta: 'stockbeta', mutual_funds: 'amfi', map: 'heatmap' };
 
 /** An example command, or help text, with an allowed company in place of Infosys. For examples only: never for what a user typed. */
 export function webExample(text: string): string {
@@ -26,7 +26,7 @@ export function webExample(text: string): string {
 }
 
 /** Help that promised holdings, a broker link or a grey-market premium, in terms of what the website really shows. */
-const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
+const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help' | 'method'>>> = {
   setup: { help: 'Set up in one tap: AI model, market history, knowledge bank and web search' },
   sync: { help: 'Check and refresh the price history, exchange feeds and reference lists saved in this browser' },
   brief: { help: 'The market in brief: trend, the week, sectors and unusual moves' },
@@ -41,7 +41,26 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
   watch: { help: "Your watchlist, or any symbols you type: the day's move, trend and distance from the high" },
   fscore: { help: 'Nine checks on one stock: price trend, risk and how much is bought for delivery' },
   regime: { help: "The market's state today: how many stocks are in an uptrend, new highs and lows, and volatility" },
-  strategies: { help: 'The rules in the playbook and how each did in a backtest' },
+  anomalies: {
+    help: 'Leading NSE stocks that did something unusual for themselves in the last session, or name one stock or a kind of signal',
+    method: `Ten detectors run over the leading NSE stocks: unusual moves, a change of pace, heavy volume, high delivery and moves the Nifty 50 does not explain, each for rises and for falls. Words such as "volatility squeeze" run the detectors that fit them instead, and a stock's name runs all ${ALGO_COUNT} on it. Only closes, volume and delivery are used.`,
+  },
+  strategies: {
+    help: 'The strategies in the playbook: how the ones that use prices did over the past year, and the stocks each picks now',
+    method: 'Each rule picks stocks at every month end from the closes up to that day and holds them in equal parts for the month. Its year is set beside all the leading stocks in equal parts and the Nifty 50. Brokerage, taxes and dividends are left out, and the test uses the list of leading stocks as it is today.',
+  },
+  screen: {
+    help: 'Run one strategy by name: its rule, the stocks it picks now and what it made over the past year',
+    method: 'The rule is applied to the last close of the leading NSE stocks. For the past year it picks again at every month end from the closes up to that day. Brokerage, taxes and dividends are left out, and the test uses the list of leading stocks as it is today.',
+  },
+  screens: {
+    help: 'Search public stock screens from Screener.in by idea, such as low debt: what each one asks for, and a link to run it there',
+    method: 'Whole words are looked for in the name, themes and rule of each screen. Those with all the words come first. Screens that repeat the rule of another are left out.',
+  },
+  find: {
+    help: 'Leading NSE stocks that meet conditions in plain words, such as above 200 day, near 52 week high, oversold, up 20% in a year',
+    method: 'Each condition is read from your words and shown with the number of stocks that meet it alone. A stock has to meet all of them. Words that cannot be checked are named. It uses closing prices, volume and delivery; there are no company accounts here.',
+  },
   data: { help: 'AI models and market data kept in this browser: download, refresh or delete' },
   alert: { help: 'A list of prices to watch for, kept in this browser and shown next to the latest close' },
   artifacts: { help: 'Browse every chart and table here by topic, and when to use each' },
@@ -75,9 +94,9 @@ const FAMILY_OF: Record<string, string> = { glidepath: 'WEALTH', montecarlo: 'WE
 
 const ANOMALY_LAB = { group: 'ALGO_LAB', groupTitle: `${ALGO_COUNT}-Algo Lab`, needsWeb: false, method: '', visualCount: 0, renderers: [] };
 const WEB_COMMANDS: CommandMeta[] = [
-  { id: 'algos', usage: '/algos catalog', help: `Browse all ${ALGO_COUNT} anomaly detectors by family`, ...ANOMALY_LAB },
-  { id: 'ace', usage: '/ace', help: 'See and edit the rules the chat has learned from your feedback, kept in this browser', ...ANOMALY_LAB, groupTitle: 'ACE Memory' },
-  { id: 'runalgo', usage: '/runalgo cusum SBIN', help: 'Run one anomaly detector over the leading stocks, or on one stock', ...ANOMALY_LAB },
+  { id: 'algos', usage: '/algos catalog', help: `The ${ALGO_COUNT} anomaly detectors by family, or those that fit a word such as rsi`, ...ANOMALY_LAB },
+  { id: 'ace', usage: '/ace', help: 'The rules the chat follows and those it learned from your likes and dislikes, kept in this browser', ...ANOMALY_LAB, groupTitle: 'ACE Memory' },
+  { id: 'runalgo', usage: '/runalgo cusum SBIN', help: 'Run one detector over the leading stocks, with how often it was right before, or on one stock', ...ANOMALY_LAB },
 ];
 
 /** The charts each example command really draws here, written by scripts/drawable-visuals.mjs (npm run visuals). */

@@ -114,7 +114,6 @@ import {
 import { ALGO_COUNT } from './core/algoCount';
 import type { LandingCore } from './core/landingData';
 import {
-  ACE_SECTION_LABELS,
   LS_ACE_KEY,
   buildAcePlaybookPrompt,
   createSeedAcePlaybook,
@@ -1836,144 +1835,6 @@ export const App: React.FC = () => {
             await runWebTurn(arg, d.use && d.kind ? d.kind : 'explicit', 'You asked for a web search.', false);
             return;
           }
-          if (/^\/(?:ace|playbook)\b/i.test(text)) {
-            const aNow = Date.now();
-            const aDate = sharedRunCtx.panel.asOf;
-            const aAnsIst = formatIstTimestamp(aNow);
-            const totalHelpful = acePlaybook.bullets.reduce((s, b) => s + b.helpful, 0);
-            const totalHarmful = acePlaybook.bullets.reduce((s, b) => s + b.harmful, 0);
-            const rewireRules = acePlaybook.bullets.filter((b) => b.rewireTools?.length);
-            const aView = resolveProvenanceState({
-              origin: 'dataset',
-              dataDate: aDate,
-              computedAtMs: aNow,
-              answeredAtIst: aAnsIst,
-              ms: Math.max(1, Math.round(performance.now() - started)),
-              pulledFrom: 'Browser-Local ACE Evolving Playbook (Indexed/Local Storage)',
-              isLatestOverride: true,
-              nowMs: aNow,
-            });
-            const aProv: AnswerProvenance = {
-              origin: 'dataset',
-              originLabel: `ACE Playbook · ${acePlaybook.bullets.length} Bullets`,
-              connectivity: aView.connectivity,
-              dataAgeLabel: aView.dataAgeText,
-              pulledFrom: 'Browser-Local ACE Evolving Playbook (Generator → Reflector → Curator)',
-              dataDate: aDate,
-              computedAtMs: aNow,
-              answeredAtIst: aAnsIst,
-              isLatest: true,
-              freshnessBadge: aView.topRightBadge,
-              dataFreshness: 'Live local memory',
-              modelUsed: 'ACE Context Engine (Generator → Reflector → Curator)',
-              command: text,
-              steps: [
-                `Loaded ${acePlaybook.bullets.length} structured Playbook bullets (${rewireRules.length} executable tool-rewiring rules).`,
-                `Cumulative Reflector signals: +${totalHelpful} helpful, -${totalHarmful} harmful across ${acePlaybook.reflectionsCount} reflection(s) & ${acePlaybook.curationsCount} curation(s).`,
-                'Every 👍 Like / 👎 Dislike or chat rewire command updates this Playbook incrementally with Jaccard deduplication — zero context collapse.',
-              ],
-              sources: ['Browser-Local ACE Playbook'],
-              privacyNote: 'Worked out in your browser',
-              groundingNote: 'Structured incremental delta memory (ACE Paper)',
-              ms: Math.max(1, Math.round(performance.now() - started)),
-            };
-            const aceCard: CardPayload = {
-              card: {
-                kicker: 'ACE · Agentic Context Engineering (Generator → Reflector → Curator)',
-                accent: 'violet',
-                headline: `${acePlaybook.bullets.length} Evolving Playbook Bullets · ${rewireRules.length} Tool Rewires`,
-                sub: 'Click 👍 Like or 👎 Dislike on any answer to trigger the Reflector, or type "rewire with /dcf and /var" or "always add /dcf when checking a stock" right in chat.',
-                tone: 'violet',
-                blocks: [
-                  {
-                    type: 'verdict',
-                    title: 'How Your Private ACE Playbook Improves Every Session',
-                    badge: `+${totalHelpful} / -${totalHarmful}`,
-                    tone: 'violet',
-                    summary:
-                      'Instead of rewriting or collapsing memory into vague notes, ACE keeps itemized Playbook bullets with +helpful/-harmful scores, semantic deduplication, and executable tool-rewiring rules that re-route tools directly inside chat.',
-                    items: [
-                      { label: 'Generator', detail: 'Injects top matching bullets into local AI + priority tool pills', tone: 'blue' },
-                      { label: 'Reflector', detail: 'Diagnoses every 👍 Like / 👎 Dislike & proposes instant rewired tools', tone: 'up' },
-                      { label: 'Curator', detail: 'Merges atomic deltas with Jaccard dedup — never forgets key rules', tone: 'violet' },
-                    ],
-                  },
-                  {
-                    type: 'kpis',
-                    items: [
-                      { label: 'Active Bullets', value: `${acePlaybook.bullets.length}`, sub: 'Itemized rules' },
-                      { label: 'Helpful Signals', value: `+${totalHelpful}`, sub: `-${totalHarmful} flagged` },
-                      { label: 'Reflections Run', value: `${acePlaybook.reflectionsCount}`, sub: `${acePlaybook.curationsCount} curations` },
-                      { label: 'Active Tool Rewires', value: `${rewireRules.length}`, sub: 'Auto-attached in chat' },
-                    ],
-                  },
-                  {
-                    type: 'table',
-                    title: 'Top Evolving Playbook Bullets (Local Browser Memory)',
-                    headers: ['Section', 'Score', 'Rule / Tool Rewire', 'Source'],
-                    rows: acePlaybook.bullets.slice(0, 10).map((b) => ({
-                      cells: [
-                        ACE_SECTION_LABELS[b.section],
-                        `+${b.helpful}/-${b.harmful}`,
-                        `${b.content.slice(0, 84)}${b.content.length > 84 ? '…' : ''}${b.rewireTools?.length ? ` [${b.rewireTools.join(' + ')}]` : ''}`,
-                        b.source,
-                      ],
-                      tones: ['blue', b.helpful >= b.harmful ? 'up' : 'down', '', ''],
-                      action: b.rewireTools?.[0] ? `${b.rewireTools[0]}` : '@@open-ace',
-                    })),
-                  },
-                  {
-                    type: 'rows',
-                    title: 'Try Live Tool Rewiring or Manage Playbook',
-                    rows: [
-                      {
-                        title: 'Open ACE Playbook Manager (Curate, Score & Prune Rules)',
-                        sub: 'Inspect every section, manually add tool-rewiring rules, or reset to seed bullets',
-                        badge: 'ACE Studio',
-                        badgeTone: 'violet',
-                        action: '@@open-ace',
-                      },
-                      {
-                        title: 'Try Now: "rewire with /dcf BSE and /var BSE"',
-                        sub: 'Chains reverse-DCF valuation + 95%/99% tail-risk VaR and saves the pattern to ACE',
-                        badge: 'Rewire Now',
-                        badgeTone: 'up',
-                        action: 'rewire with /dcf BSE and /var BSE',
-                      },
-                      {
-                        title: 'Try Now: "always add /fscore when checking a stock"',
-                        sub: 'Curates a persistent TOOL_ROUTING rule so /fscore auto-attaches on future stock checks',
-                        badge: 'Persist Rule',
-                        badgeTone: 'blue',
-                        action: 'always add /fscore when checking a stock',
-                      },
-                    ],
-                  },
-                ],
-              },
-              summary: `ACE Playbook active: ${acePlaybook.bullets.length} bullets (+${totalHelpful}/-${totalHarmful}), ${rewireRules.length} live tool-rewiring rule(s).`,
-              sources: aProv.sources,
-              provenance: aProv,
-              pills: ['@@open-ace', '/ipo', '/anomalies', '/pulse'],
-            };
-            const aTurn: ChatTurn = {
-              id: uid('a'),
-              role: 'assistant',
-              text: aceCard.summary || '',
-              card: aceCard,
-              command: text,
-              pills: aceCard.pills,
-              sources: aceCard.sources,
-              provenance: aProv,
-              ms: aProv.ms,
-              via: 'app',
-              ts: Date.now(),
-            };
-            appendTurns(threadId, [aTurn]);
-            flow({ type: 'Done' });
-            return;
-          }
-
           if (/^\/(?:welcome|mode|status)\b/i.test(text)) {
             const mNow = Date.now();
             const mDate = sharedRunCtx.panel.asOf;
@@ -2285,12 +2146,12 @@ export const App: React.FC = () => {
             entities: entitiesInQuery.map((e) => e.shortName),
             steps: [
               `State: ${algoView.state} (${algoView.connectivity.toUpperCase()}) · Session time: ${ansIst} IST (expected latest trading day: ${latestTradingDayIst(llmNow)}).`,
-              `Detected live market regime: ${regime.label}.`,
-              `Asking ${modelSpec.shortName} to pick non-static anomaly detectors from 24 shortlisted candidates (${ALGO_COUNT} total)…`,
+              `The market on ${llmDate}: ${regime.summary}`,
+              `Asking ${modelSpec.shortName} to pick detectors from the ${candidates.length} closest to your words, out of ${ALGO_COUNT}…`,
             ],
             sources: [`${modelSpec.name} (${runningDevice})`, `${ALGO_COUNT}-Algo Anomaly Engine (${llmDate})`],
             privacyNote: 'Chosen and worked out in your browser',
-            groundingNote: 'Selecting algorithms via on-edge LLM…',
+            groundingNote: 'The AI model is picking the detectors…',
           };
 
           appendTurns(
@@ -2357,25 +2218,22 @@ export const App: React.FC = () => {
             hits: report.uniqueStocksHit,
             ms: Math.round(report.ms),
           });
-          const card = buildMarketAnomalyCard(report, {
-            title: `${parsed.usedLlmChoice ? `${modelSpec.shortName} Chose` : 'Matched'} ${report.algosRun.length} Algos · ${report.uniqueStocksHit} NSE Hits`,
-            llmModelName: modelSpec.shortName,
-          });
+          const card = buildMarketAnomalyCard(report, { llmModelName: modelSpec.shortName });
 
           const elapsed = Math.round(performance.now() - started);
           const finalProv: AnswerProvenance = {
             ...initProv,
             steps: [
               `Session time: ${formatIstTimestamp(llmNow)} IST (expected latest trading day: ${latestTradingDayIst(llmNow)}).`,
-              `Live market regime: ${regime.label} (${regime.summary}).`,
+              `The market on ${llmDate}: ${regime.summary}`,
               parsed.usedLlmChoice
-                ? `${modelSpec.shortName} dynamically chose ${parsed.algoIds.length} of ${ALGO_COUNT} algorithms: ${parsed.algoIds.join(', ')}.`
-                : `Fallback regime-aware selection picked ${parsed.algoIds.length} of ${ALGO_COUNT} algorithms: ${parsed.algoIds.join(', ')}.`,
-              `Rationale: ${parsed.rationale}`,
-              `Executed ${report.algosRun.length} algorithms over ${report.scannedStocks} NSE stocks in ${report.ms.toFixed(0)} ms -> ${report.totalHits} anomaly triggers across ${report.uniqueStocksHit} stocks.`,
+                ? `${modelSpec.shortName} chose ${parsed.algoIds.length} of ${ALGO_COUNT} detectors: ${parsed.algoIds.join(', ')}.`
+                : `The model gave no usable choice, so the ${parsed.algoIds.length} detectors closest to your words ran: ${parsed.algoIds.join(', ')}.`,
+              `Why: ${parsed.rationale}`,
+              `Ran ${report.algosRun.length} detectors over ${report.scannedStocks} NSE stocks in ${report.ms.toFixed(0)} ms: ${report.totalHits} signals in ${report.uniqueStocksHit} stocks.`,
             ],
             sources: card.sources || initProv.sources,
-            groundingNote: '100% deterministic math execution of LLM-chosen algorithms (0 hallucinated numbers)',
+            groundingNote: 'The AI model only chose which detectors to run. Every figure is worked out from the prices',
             ms: elapsed,
           };
 
@@ -2999,7 +2857,7 @@ export const App: React.FC = () => {
                       return { title: action, sub: c.help, badge: c.groupTitle, badgeTone: 'blue', action };
                     })
                   : [
-                      { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Detect unusual moves, stealth delivery, valuation stretch & regime breaks across NSE', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
+                      { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Unusual moves, heavy volume, high delivery and changes of pace among the leading NSE stocks', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
                       { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
                       { title: 'Learn 25 Proven Investing Playbooks', sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini & more', badge: 'Learn', badgeTone: 'violet', action: '/learn' },
                       { title: 'NSE & BSE Market Pulse Today', sub: 'Nifty 50, Bank Nifty, breadth, mood gauge & live treemap', badge: 'Live Desk', badgeTone: 'up', action: '/pulse' },
@@ -3238,7 +3096,7 @@ export const App: React.FC = () => {
         kind: 'algo' as const,
         title: `/runalgo ${a.id}`,
         sub: `${a.name} · ${a.formula}`,
-        badge: a.nature,
+        badge: a.direction === 'bullish' ? 'Rise' : a.direction === 'bearish' ? 'Fall' : 'Either',
         insert: `/runalgo ${a.id} `,
         runCommand: `/runalgo ${a.id}`,
       }));
@@ -3510,6 +3368,10 @@ export const App: React.FC = () => {
 
       {strategyHubTab && (
         <StrategyHubModal
+          panel={panel}
+          feeds={feeds}
+          universe={universe}
+          catalog={catalog}
           initialTab={strategyHubTab}
           onRunCommand={(cmd) => handleLaunchTerminal(cmd)}
           onClose={() => setStrategyHubTab(null)}
@@ -3521,11 +3383,11 @@ export const App: React.FC = () => {
           panel={panel}
           feeds={feeds}
           universe={universe}
+          ontology={ontology}
           llmReady={litertEngine.ready}
           llmModelName={MODEL_PRESETS[llmStatus.state === 'ready' ? llmStatus.preset : activePreset].shortName}
           initialTab={algoLabTab}
           onRunCommand={(cmd) => handleLaunchTerminal(cmd)}
-          onTickerClick={openTickerWheel}
           onClose={() => setAlgoLabTab(null)}
         />
       )}

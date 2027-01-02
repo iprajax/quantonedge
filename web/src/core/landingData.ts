@@ -2,7 +2,7 @@ import { spanStart } from '../term/quantMath';
 import type { IndexEntry, IpoFeed, MarketPanelData } from '../types';
 import { niceDate } from './stockHistory';
 
-/** The market scan (/anomalies) picks this many detectors; naming a stock runs the whole library. Checked by qa-landing.test.ts. */
+/** The market scan (/anomalies) runs this many detectors (STANDARD_SCAN in algoRouter.ts); naming a stock runs the whole library. Checked by qa-landing.test.ts. */
 export const MARKET_SCAN_DETECTORS = 10;
 /** `ALGO_FAMILIES.length`, kept here so the first download does not need the library. Checked by qa-landing.test.ts. */
 export const ALGO_FAMILY_COUNT = 13;
