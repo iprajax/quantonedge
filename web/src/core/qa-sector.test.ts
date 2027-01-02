@@ -256,7 +256,8 @@ describe('recorded charts', () => {
   it('are left out for an index that has none of its own', async () => {
     const c = await run('/indexpe Nifty Realty');
     expect(vizzes(c).filter((v) => v.caption?.startsWith(RECORDED))).toEqual([]);
-    expect(c.card!.sub).toContain('not held here');
+    // Its own past, with the day it was recorded, or a plain word that there is none.
+    expect(c.card!.sub).toMatch(/On \d+ \w+ \d{4}, the last day its past was recorded here, the P\/E was [\d.]+|not held here/);
   });
 });
 

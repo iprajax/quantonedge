@@ -1,7 +1,7 @@
 /** One mutual fund, or two: NAV and returns, a past SIP, rolling years, falls from a high. All from the fund's own NAV history. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, shortInr, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, shortInr, toneOf } from '../format';
 import { count, daysBetween, niceDate, note, plural } from '../kit';
 import { drawdownSeries, median, quantile } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -330,7 +330,7 @@ function fallsCard(all: Navs): CardPayload {
         chart('underwater', 230, { t: line.map((p) => p.t), dd: line.map((p) => r2(dd[p.v])), marks: { peak: deepest.high, trough: deepest.low, ...(deepest.back ? { recovered: deepest.back } : {}) }, yLabel: 'Below its highest so far (%)', xLabel: 'Date' }, `How far the NAV stood below its highest so far, ${niceDate(h.dates[0])} to ${niceDate(now.date)}.`),
         ...(falls.length
           ? [
-              chart('rankbars', 60 + 24 * Math.min(8, falls.length), { unit: '%', digits: 1, yLabel: 'Month of the low', xLabel: 'Fall from the high (%)', items: falls.slice(0, 8).map((f, i) => ({ rank: i + 1, label: niceDate(f.low).replace(/^\d+ /, ''), value: r2(f.pct), hl: !f.back, note: `High ${niceDate(f.high)}, low ${niceDate(f.low)}, ${f.back ? `regained ${niceDate(f.back)}` : 'not regained yet'}` })) }, 'The deepest falls of more than 5%, by the month of the low.'),
+              chart('rankbars', 60 + 24 * Math.min(8, falls.length), { unit: '%', digits: 1, yLabel: 'Month of the low', xLabel: 'Fall from the high (%)', items: falls.slice(0, 8).map((f, i) => ({ rank: i + 1, label: niceDate(f.low).replace(/^\d+ /, ''), value: r4(f.pct), hl: !f.back, note: `High ${niceDate(f.high)}, low ${niceDate(f.low)}, ${f.back ? `regained ${niceDate(f.back)}` : 'not regained yet'}` })) }, 'The deepest falls of more than 5%, by the month of the low.'),
               { type: 'table', title: `${plural(falls.length, 'fall')} of more than 5%${falls.length > 8 ? ', deepest 8' : ''}`, headers: ['Fall', 'High', 'Low', 'Days to regain'], rows: falls.slice(0, 8).map((f) => ({ cells: [pct(f.pct), niceDate(f.high), niceDate(f.low), f.back ? count(daysBetween(f.low, f.back)) : 'not yet'], tones: ['down', '', '', f.back ? '' : 'warn'] })) } as CardBlock,
             ]
           : [note('No fall reached 5% in this history.')]),

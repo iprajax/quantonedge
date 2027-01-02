@@ -1,6 +1,6 @@
 import { betaVsIndex, indexHistory } from '../../core/indexHistory';
 import type { CardPayload, TableRow } from '../../types';
-import { level, num, pct, r2, toneOf } from '../format';
+import { level, num, pct, r2, r4, toneOf } from '../format';
 import { CASH_RATE, correlationOf, listed, moved, niceDate, plural, seriesOf, type Series } from '../kit';
 import { cagr, dailyReturns, mean, median, smaSeries, stdev } from '../quantMath';
 import { monthMoves, runs, shareBelow, yearMoves, type MonthMove } from './stockMath';
@@ -43,7 +43,7 @@ function returnsCard(a: Ask): CardPayload {
         type: 'viz',
         viz: 'netbars',
         height: 52 + spans.length * 22,
-        data: { unit: '%', signed: true, horizontal: true, yLabel: `Period to ${a.on}`, xLabel: 'Price change (%)', items: spans.map((s) => ({ label: s.label, value: r2(s.change), note: s.nifty == null || own ? '' : `Nifty 50 ${pct(s.nifty)}` })) },
+        data: { unit: '%', signed: true, horizontal: true, yLabel: `Period to ${a.on}`, xLabel: 'Price change (%)', items: spans.map((s) => ({ label: s.label, value: r4(s.change), note: s.nifty == null || own ? '' : `Nifty 50 ${pct(s.nifty)}` })) },
         caption: `${PRICE_ONLY} 1 week to 6 months are 5, 21, 63 and 126 sessions; a year or more goes by the calendar.`,
       },
       spanTable(a, own ? 'Change over each period' : 'Against the Nifty 50, difference in points'),
@@ -445,7 +445,7 @@ function weekdayCard(a: Ask): CardPayload {
     blocks: [
       {
         type: 'viz', viz: 'divbars', height: 175,
-        data: { unit: '%', digits: 2, yLabel: 'Weekday', xLabel: 'Average change in the day', legend: ['Rose', 'Fell'], items: stats.map((x) => ({ label: x.name.slice(0, 3), value: r2(x.avg) || 0, note: `up on ${x.up} of ${x.v.length}` })) },
+        data: { unit: '%', digits: 2, yLabel: 'Weekday', xLabel: 'Average change in the day', legend: ['Rose', 'Fell'], items: stats.map((x) => ({ label: x.name.slice(0, 3), value: r4(x.avg) || 0, note: `up on ${x.up} of ${x.v.length}` })) },
         caption: `Average change from the close before, ${a.span}.${weekend.length ? ` ${plural(weekend.length, 'special weekend session')} left out.` : ''}`,
       },
       years.length > 1 && {

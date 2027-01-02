@@ -289,10 +289,12 @@ export function readAsk(arg: string, ctx: RunContext): Ask {
 
 /** Two decimals, as NSE prints an index's move. */
 export const pct2 = (v: number | null | undefined) => pct(v, 2);
-export const times = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}×`);
 export const day = (ctx: RunContext) => niceDate(ctx.panel.asOf);
 /** "₹83,050 Cr". */
 export const r1 = (v: number) => Math.round(v * 10) / 10;
+/** One decimal, rounded as the charts round it: 19.45 is 19.5 in the table, the headline and on the bar. */
+export const oneDp = (v: number) => r1(v).toFixed(1);
+export const times = (v: number | null | undefined) => (v == null ? '—' : `${oneDp(v)}×`);
 
 /** Notes that belong at the top: words not understood, and a period cut to the history held. */
 export function askNotes(ask: Ask, accepts: string): CardBlock[] {

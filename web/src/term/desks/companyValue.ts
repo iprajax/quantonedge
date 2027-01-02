@@ -7,6 +7,7 @@ import { CASH_RATE, listed, niceDate, note, readInputs, sectorOf, seriesOf, snap
 import { missingBlock } from '../notOnWeb';
 import { priceOnlyCard } from '../plainCards';
 import { dcfValue, impliedGrowth } from '../quantMath';
+import { recordedFile } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { historyOf, type Asked } from './companyBase';
 
@@ -212,7 +213,8 @@ export function ddmCard({ id, sym, arg, ctx }: Asked): CardPayload {
   const yieldRows = yields.map((y) => ({ cells: [y.name, `${y.dy.toFixed(2)}%`, niceDate(y.date)] }));
   const base = { sources: ['NSE closing prices', 'NSE index dividend yields'], symbols: [sym], pills: [`/ddm ${sym} ₹${Math.max(1, Math.round(p.last * 0.015))} 6%`, `/wacc ${sym}`, `/dcf ${sym}`], _dataDate: p.date };
   if (!(typed.dividend && typed.dividend > 0)) {
-    const headline = `The dividends of ${sym} are not on the website, so type them`;
+    const older = recordedFile(id, sym, ctx);
+    const headline = older ? `The dividends of ${sym} are here only as an older recording, so type the latest` : `The dividends of ${sym} are not on the website, so type them`;
     return {
       card: {
         kicker: `Return from dividends · ${sym}`,
@@ -221,7 +223,7 @@ export function ddmCard({ id, sym, arg, ctx }: Asked): CardPayload {
         sub: `For example /ddm ${sym} ₹10 6%: ₹10 a share each year, growing 6%`,
         tone: 'warn',
         blocks: [
-          missingBlock('Not on the website', `With its yearly dividend per share, this card works out the return that the last close of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
+          missingBlock(older ? 'Only an older recording' : 'Not on the website', `${older ? 'The dated charts below are from that recording. ' : ''}With its yearly dividend per share, this card works out the return that the last close of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
           ...(yieldRows.length ? [{ type: 'table' as const, title: 'For comparison: dividends as a share of price', headers: ['Index', 'Yield', 'On'], rows: yieldRows }] : []),
         ],
       },
@@ -267,7 +269,8 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
   const head = ['', isYield ? 'Yield' : 'P/E', `${sym} at that level`, 'On'];
   const base = { sources: ['NSE closing prices', 'NSE index P/E'], symbols: [sym], _dataDate: p.date };
   if (!(eps && eps > 0)) {
-    const headline = `The earnings of ${sym} are not on the website, so its ${what} is not either`;
+    const older = recordedFile(id, sym, ctx);
+    const headline = older ? `The earnings of ${sym} are here only as an older recording, so its ${what} today is not known` : `The earnings of ${sym} are not on the website, so its ${what} is not either`;
     return {
       card: {
         kicker: `${isYield ? 'Earnings yield' : 'P/E'} · ${sym}`,
@@ -276,9 +279,9 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
         sub: of.length ? `For comparison: ${rest}` : `Type its earnings per share, for example /${id} ${sym} 50`,
         tone: 'warn',
         blocks: [
-          missingBlock('Not on the website', `Type its earnings per share over the past 12 months and this card works it out at the last close of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
+          missingBlock(older ? 'Only an older recording' : 'Not on the website', `${older ? 'The dated charts below are from that recording. ' : ''}Type its earnings per share over the past 12 months and this card works it out at the last close of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
           ...(rows.length ? [{ type: 'table' as const, title: 'What is known now', headers: [head[0], head[1], head[3]], rows: rows.map((r) => ({ cells: [r.cells[0], r.cells[1], r.cells[3]] })) }] : []),
-          note('NSE publishes P/E for its indices each day. Only the latest is held here, not its history.'),
+          note('NSE publishes P/E for its indices each day. Today’s data holds only the latest.'),
         ],
       },
       summary: `${headline}. ${rest ? `For comparison: ${rest}. ` : ''}Type its earnings per share: /${id} ${sym} 50.`,

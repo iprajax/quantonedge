@@ -1,8 +1,8 @@
 /** How many stocks take part in a move, day by day: advance-decline line, new highs, averages, thrusts, traded value and spread. */
 import { indexHistory } from '../../core/indexHistory';
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, cutPeriod, niceDate, NIFTY, plural, readPeriod, withFigures, type Snap } from '../kit';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
+import { coreSnaps, count, crore, cutPeriod, niceDate, NIFTY, plural, readPeriod, snapsIn, withFigures, type Snap } from '../kit';
 import { emaSeries, quantile, spanReturn, spanStart, type Span } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { AVERAGES, marketHistory, risingShare, rolling, type MarketHistory } from './marketHistory';
@@ -221,7 +221,7 @@ export async function above200Card(arg: string, ctx: RunContext): Promise<CardPa
   const from = Math.max(firstOf(h.above[200], w.start), firstOf(h.above[50], w.start));
   const slow = h.above[200][last] ?? 0;
   const fast = h.above[50][last] ?? 0;
-  const held = withFigures(coreSnaps(ctx), 'sma200').filter((s) => !s.stale && (!w.members || w.members.has(s.sym)));
+  const held = withFigures(snapsIn(w.members, ctx), 'sma200').filter((s) => !s.stale);
   const far = held.map((s) => ({ s, v: (s.last / s.sma200 - 1) * 100 })).sort((a, b) => b.v - a.v);
   const bins = Array.from({ length: 16 }, (_, i) => ({ x0: -40 + i * 5, x1: -35 + i * 5, count: 0 }));
   for (const { v } of far) bins[Math.max(0, Math.min(15, Math.floor((v + 40) / 5)))].count++;
@@ -538,7 +538,7 @@ export async function dispersionCard(arg: string, ctx: RunContext): Promise<Card
           type: 'viz',
           viz: 'oscillator',
           height: 170,
-          data: { t: h.dates.slice(from), line: clean(slow, from, 2), name: 'Daily spread', color: 'violet', min: Math.floor(Math.min(...clean(slow, from, 2).map((v) => v ?? 9))), max: Math.ceil(Math.max(...clean(slow, from, 2).map((v) => v ?? 0))), digits: 1, suffix: '%', yLabel: 'Spread in a day', xLabel: 'Session', thresholds: [{ value: r2(middle(past)!), label: 'Middle of the year' }] },
+          data: { t: h.dates.slice(from), line: clean(slow, from, 2), name: 'Daily spread', color: 'violet', min: Math.floor(Math.min(...clean(slow, from, 2).map((v) => v ?? 9))), max: Math.ceil(Math.max(...clean(slow, from, 2).map((v) => v ?? 0))), digits: 1, suffix: '%', yLabel: 'Spread in a day', xLabel: 'Session', thresholds: [{ value: r4(middle(past)!), label: 'Middle of the year' }] },
           caption: `How far stocks typically were from the average on one day (standard deviation), averaged over 21 sessions. Now ${num(slow[last])} points.`,
         },
         {
@@ -564,7 +564,7 @@ export async function participationCard(arg: string, ctx: RunContext): Promise<C
   const { h, noun } = w;
   const day = closeDay(ctx);
   const nifty = indexHistory(ctx.panel, NIFTY);
-  const snaps = coreSnaps(ctx).filter((s) => !s.stale && (!w.members || w.members.has(s.sym)));
+  const snaps = snapsIn(w.members, ctx).filter((s) => !s.stale);
   const keys = { '1W': 'r1w', '1M': 'r1m', '3M': 'r3m', '6M': 'r6m', '1Y': 'r1y' } as const;
   const spans = SPANS.flatMap(([label, span]) => {
     const index = spanReturn(nifty.dates, nifty.close, span);

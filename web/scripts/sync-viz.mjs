@@ -17,7 +17,8 @@ fs.mkdirSync(dstViz, { recursive: true });
 // Places where the website's palette or its narrow screens need another line than the app. White numbers vanish on this palette's pale
 // and lime cells, so each number takes the colour that reads on its own cell. The build stops when the app's line is no longer there.
 const WEB_EDITS = {
-  'r_scatter.js': ['c.r === c.c ? C.dim : "#fff"', 'c.r === c.c ? C.dim : inkOn(colour(c.v))'],
+  // A scale that starts at zero counts something, so its top carries no plus sign.
+  'r_scatter.js': ['c.r === c.c ? C.dim : "#fff"', 'c.r === c.c ? C.dim : inkOn(colour(c.v))', '.text((hi > 0 ? "+" : "") + f(hi))', '.text((lo < 0 && hi > 0 ? "+" : "") + f(hi))'],
   'r_corrgrid.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
   // The second pair leaves room for the words at both ends of its colour scale.
   'r_matrix.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))', 'W() - 150', 'W() - 170'],
@@ -28,6 +29,8 @@ const WEB_EDITS = {
   'r_calheat.js': ['strength(c) > .55 ? "#fff"', 'strength(c) > .55 ? inkOn(hue, .25 + .75 * strength(c))'],
   'r_monthgrid.js': ['dark(x) ? "#fff"', 'dark(x) ? inkOn(C.blue, shade(x.v.n))'],
   'r_bubbles.js': ['.style("fill", "#fff")', '.style("fill", n => inkOn(fill(n), .88))'],
+  // Whole numbers of stories are not "1.0".
+  'r_sankey.js': ['v.toFixed(v < 10 ? 1 : 0)', '(Number.isInteger(v) ? String(v) : v.toFixed(v < 10 ? 1 : 0))'],
   'r_flowriver.js': ['.style("fill", "#fff")', '.style("fill", p => inkOn(col(p), .82))'],
   'r_ladder.js': ['"9px").attr("fill", C.text)', '"9px").attr("fill", inkOn(sd === "left" ? cL : cR))'],
   // On a phone every second mark of a crowded scale is left out, so its labels do not run together.
@@ -58,6 +61,22 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
 
     // The calendar counts events a day: with one or two on the busiest day the axis read 0, 1, 1, 2, 2.
     html = html.replace('d3.axisLeft(y).ticks(3).tickFormat(d3.format("d"))', 'd3.axisLeft(y).tickValues(y.ticks(3).filter(Number.isInteger)).tickFormat(d3.format("d"))');
+
+    // The build stops when one of these lines is no longer in the app's file.
+    for (const [from, to] of [
+      // A share or a count is not a change: "56%", not "+56.0%".
+      ['.text(it => (it.value > 0 ? "+" : "") + it.value.toFixed(1) + "%");', '.text(it => (it.value > 0 && d.signed !== false ? "+" : "") + it.value.toFixed(d.digits == null ? 1 : d.digits) + "%");'],
+      // TODAY near the left end was printed over the name of the axis, which then moves to the right end.
+      ['.attr("x", 2).attr("y", 9).text("Timeline · month and year");', '.attr("x", x(today) < W() / 2 ? W() - 2 : 2).attr("y", 9).attr("text-anchor", x(today) < W() / 2 ? "end" : "start").text("Timeline · month and year");'],
+      // Kinds that did not fit on one line were left out of the key. They go on a second one.
+      ['const top = 30, x = d3.scaleBand().domain(days)', 'const named = kinds.map(k => `${k} ${d3.sum(rows, r => r[k])}`); let wide = 2, lines = 1; named.forEach(t => { const w = t.length * 5.6 + 18; if (wide + w > W()) { lines++; wide = 2; } wide += w; });\n    const top = 30 + 15 * (lines - 1), x = d3.scaleBand().domain(days)'],
+      ['let lx = 2; kinds.map(k => [k, d3.sum(rows, r => r[k])]).sort((a, b) => b[1] - a[1]).forEach(([k, n]) => {', 'let lx = 2, ly = 19; kinds.map(k => [k, d3.sum(rows, r => r[k])]).forEach(([k, n]) => {'],
+      ['if (lx + w > W()) return;\n      s.append("circle").attr("cx", lx + 4).attr("cy", 19)', 'if (lx + w > W()) { lx = 2; ly += 15; }\n      s.append("circle").attr("cx", lx + 4).attr("cy", ly)'],
+      ['.attr("fill", kc(k)); s.append("text").attr("class", "lbl").attr("x", lx + 11).attr("y", 23).text(label); lx += w; });', '.attr("fill", kc(k)); s.append("text").attr("class", "lbl").attr("x", lx + 11).attr("y", ly + 4).text(label); lx += w; });'],
+    ]) {
+      if (!html.includes(from)) throw new Error(`viz.html no longer has: ${from.slice(0, 80)}`);
+      html = html.replace(from, () => to);
+    }
 
     // HyperLend Smoked-Sage / Ice-Mint (#DDF2EE) / Chartreuse-Lime (#E6FA94) Chart Overhaul
     // Applied cleanly to web/public/viz/viz.html only (Android assets stay 100% untouched).

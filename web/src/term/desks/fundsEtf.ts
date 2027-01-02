@@ -1,7 +1,7 @@
 /** Exchange-traded funds, sovereign gold bonds, gold and silver, at exchange closing prices. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
 import { count, crore, cutPeriod, daysBetween, indexSnap, loadHistory, niceDate, note, plural, seriesOf, snapOf, type Snap } from '../kit';
 import { spanStart } from '../quantMath';
 import { recordedCharts } from '../recorded';
@@ -174,7 +174,7 @@ function etfMap(arg: string, ctx: RunContext): CardPayload {
       tone: '',
       blocks: [
         ...(rows.length > 2 ? [chart('treemap', 270, { items: rows.slice(0, 12).map((r) => ({ label: r.label.replace(/^Nifty (?=[A-Z])/, ''), value: r2(r.cr), change: r2(r.chg) })) }, `Tile size: value traded, drawn on a compressed scale so small ones can be seen. Colour: the day's price change of the most traded ETF on it.${rows.length > 12 ? ` These are the 12 most traded; the other ${count(rows.length - 12)} came to ${crore(rows.slice(12).reduce((a, r) => a + r.cr, 0))} together.` : ''}`)] : []),
-        ...(years.length > 1 ? [chart('rankbars', 64 + 20 * years.length, { unit: '%', digits: 1, yLabel: 'Follows', xLabel: 'Change over one year (%)', items: years.map((r) => ({ label: r.label, value: r2(r.year!), note: `Most traded ETF on it: ${r.lead}` })) }, 'One-year change of the index itself, or of GOLDBEES and SILVERBEES for the metals. Dividends are not counted.')] : []),
+        ...(years.length > 1 ? [chart('rankbars', 64 + 20 * years.length, { unit: '%', digits: 1, yLabel: 'Follows', xLabel: 'Change over one year (%)', items: years.map((r) => ({ label: r.label, value: r4(r.year!), note: `Most traded ETF on it: ${r.lead}` })) }, 'One-year change of the index itself, or of GOLDBEES and SILVERBEES for the metals. Dividends are not counted.')] : []),
         { type: 'table', title: rows.length > 15 ? `What they follow: 15 most traded of ${rows.length}` : 'What they follow', headers: ['Follows', 'ETFs', '₹ Cr', 'Day', '1 year'], rows: rows.slice(0, 15).map((r) => ({ cells: [r.label, count(r.n), num(r.cr), pct(r.chg, 2), pct(r.year)], tones: ['', '', '', toneOf(r.chg), toneOf(r.year)], action: `/etfs ${r.label === 'Overnight cash' ? 'cash' : r.label}` })) },
         note('A dash under "1 year" means a year of that index is not held here, mostly BSE and overseas ones.'),
       ],
@@ -233,7 +233,7 @@ function etfPremium(arg: string, ctx: RunContext): CardPayload {
       sub: `Based on the ${plural(rows.length, 'ETF')} whose NAV of that day is held, out of ${many} that traded. The largest ETFs are not among them.`,
       tone: '',
       blocks: [
-        ...(rows.length > 1 ? [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 2, yLabel: 'ETF', xLabel: 'Close against NAV (%)', ref: { value: r2(mid), label: `Middle ${pct(mid, 2)}` }, items: shown.map((r) => ({ label: r.e.row.sym, value: r2(r.gap), color: r.gap >= 0 ? 'saffron' : 'blue', note: `Close ${inr(r.e.row.close)}, NAV ${inr(r.s.nav)}, ${crore(r.e.row.valCr)} traded` })) }, `Right of zero closed above its NAV, left of it below.${sorted.length > shown.length ? ` The ${shown.length} ends of ${sorted.length}.` : ''}`)] : []),
+        ...(rows.length > 1 ? [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 2, yLabel: 'ETF', xLabel: 'Close against NAV (%)', ref: { value: r4(mid), label: `Middle ${pct(mid, 2)}` }, items: shown.map((r) => ({ label: r.e.row.sym, value: r4(r.gap), color: r.gap >= 0 ? 'saffron' : 'blue', note: `Close ${inr(r.e.row.close)}, NAV ${inr(r.s.nav)}, ${crore(r.e.row.valCr)} traded` })) }, `Right of zero closed above its NAV, left of it below.${sorted.length > shown.length ? ` The ${shown.length} ends of ${sorted.length}.` : ''}`)] : []),
         { type: 'table', title: rows.length > 15 ? `15 most traded of ${rows.length}` : 'Price and NAV', headers: ['ETF', 'Close', 'NAV', 'Gap', '₹ Cr'], rows: rows.slice(0, 15).map((r) => ({ cells: [r.e.row.sym, inr(r.e.row.close), inr(r.s.nav), pct(r.gap, 2), num(r.e.row.valCr)], action: openEtf(r.e.row.sym) })) },
         note(`${GAP_NOTE} The gap is often widest where little is traded. For a large ETF, /etftrack looks up its NAV history.`),
       ],

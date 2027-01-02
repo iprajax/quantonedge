@@ -220,6 +220,17 @@ export function coreSnaps(ctx: DataCtx, withFunds = false): Snap[] {
   return withFunds ? hit.snaps : hit.snaps.filter((s) => !s.isFund);
 }
 
+/** Every leading stock, or each stock of a list whose prices are here: the leading ones and the members loaded for this card. */
+export function snapsIn(members: Iterable<string> | null, ctx: DataCtx): Snap[] {
+  const leading = coreSnaps(ctx);
+  if (!members) return leading;
+  const known = new Map(leading.map((s) => [s.sym, s]));
+  return [...members].flatMap((sym) => {
+    const s = known.get(sym) || snapOf(sym, ctx);
+    return s && !s.isFund ? [s] : [];
+  });
+}
+
 /** Snaps that have every figure named, for screens and rankings that compare those figures. */
 export type Known<K extends keyof Snap> = Snap & { [P in K]: NonNullable<Snap[P]> };
 export function withFigures<K extends keyof Snap>(snaps: Snap[], ...keys: K[]): Known<K>[] {

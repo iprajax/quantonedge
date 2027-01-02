@@ -3,7 +3,7 @@ import { loadOptions } from '../../core/optionsData';
 import { similarStocks, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, TableRow, UniverseStock } from '../../types';
 import { level, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, indexFor, industries, membersOf, niceDate, tradedCompanies, type DataCtx } from '../kit';
+import { coreSnaps, count, crore, indexFor, industries, loadHistory, membersOf, niceDate, tradedCompanies, type DataCtx } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { plainName } from './askDesk';
 import { median } from '../quantMath';
@@ -29,6 +29,9 @@ export interface Scope {
 
 const FILLER = /\b(?:sector|industry|stocks?|shares?|companies|index|members?|today|in|of|the|only)\b/gi;
 
+/** A few members of some indices are not among the leading stocks, so their prices are in files of their own. */
+const loadList = (syms: string[], ctx: RunContext) => Promise.all(syms.filter((s) => !ctx.panel.stocks[s]).map((s) => loadHistory(s, ctx)));
+
 /** The sector, index, stock or stocks typed after a market command. Anything not understood is kept to be named on the card. */
 export async function readScope(arg: string, ctx: RunContext): Promise<Scope> {
   const typed = arg.replace(/[@,]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -41,6 +44,7 @@ export async function readScope(arg: string, ctx: RunContext): Promise<Scope> {
   }
   const index = indexFor(core.replace(/([a-z])(\d)/gi, '$1 $2'), ctx);
   const list = index && membersOf(index, ctx);
+  if (index && list) await loadList(list, ctx);
   if (index && list) return { ...all, kind: 'group', name: index, members: new Set(list) };
   const low = core.toLowerCase();
   const industry =
@@ -50,6 +54,7 @@ export async function readScope(arg: string, ctx: RunContext): Promise<Scope> {
   const found = stocksIn(typed, ctx);
   const unknown = found.unknown.join(' ').replace(FILLER, ' ').trim();
   if (found.symbols.length === 1) return { ...all, kind: 'stock', name: found.symbols[0], unknown };
+  if (found.symbols.length) await loadList(found.symbols, ctx);
   if (found.symbols.length) return { ...all, kind: 'group', name: 'stocks typed', members: new Set(found.symbols), unknown };
   return { ...all, unknown: unknown || core };
 }
@@ -70,7 +75,7 @@ export async function wholeMarketNote(arg: string, forOne: string, forGroup: str
   if (scope.kind === 'all') return unknownNote(scope, 'the whole market is shown', ctx);
   const one = scope.kind === 'stock';
   const typed = `${!one && scope.name.startsWith('Nifty') ? 'the ' : ''}${scope.name}`;
-  return [{ type: 'note', text: `This card is about the whole market, not ${typed}. For ${typed}, type /${one ? forOne : scope.kind === 'nolist' ? 'index' : forGroup}${scope.name === 'stocks typed' ? '' : ` ${scope.name}`}.` }];
+  return [{ type: 'note', text: `This card is about the whole market, not ${typed}. For ${typed}, type /${one ? forOne : scope.kind === 'nolist' ? 'sector' : forGroup}${scope.name === 'stocks typed' ? '' : ` ${scope.name}`}.` }];
 }
 
 /** For an index such as the Nifty 500 whose member list is not among the data files. */
@@ -88,7 +93,7 @@ export function noListCard(id: string, name: string, ctx: RunContext): CardPaylo
     },
     summary: `There is no member list for the ${name} here. /${id} works for ${have.slice(0, 6).join(', ')} and the other sector indices.`,
     sources: ['NSE index lists'],
-    pills: [`/index ${name}`, `/${id}`, '/sectorboard'],
+    pills: [`/sector ${name}`, `/${id}`, '/sectorboard'],
   };
 }
 

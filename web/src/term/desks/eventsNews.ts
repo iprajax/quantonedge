@@ -9,7 +9,7 @@ import { crore, escaped, indexFor, niceDate, plural, seriesOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { weekday } from './askDesk';
 import {
-  companyFilings, dayRange, istDay, listed, marketEvents, meaning, readAsk, stockName, stories, unknownNote, within, withoutCopies, type Ask,
+  companyFilings, dayRange, istDay, listed, marketEvents, meaning, onMarkets, readAsk, stockName, stories, unknownNote, within, withoutCopies, type Ask,
   type Cards, type NewsKind, type Question, type Story,
 } from './eventsData';
 import { eventRow, whose } from './eventsDates';
@@ -104,8 +104,21 @@ function mixed(list: Story[], rows: number): Story[] {
 }
 
 /** Words the papers use for the same thing. */
-const ALSO_SAID: [RegExp, string][] = [[/^f[ip]i$/i, 'fiis?|fpis?|foreign (?:portfolio |institutional )?investors?'], [/^dii$/i, 'diis?|domestic (?:institutional )?investors?'], [/^(?:crude|oil|crude oil)$/i, 'crude|brent|oil prices?']];
+const ALSO_SAID: [RegExp, string][] = [[/^f[ip]i$/i, 'fiis?|fpis?|foreign (?:portfolio |institutional )?investors?'], [/^dii$/i, 'diis?|domestic (?:institutional )?investors?'], [/^(?:crude|oil|crude oil)$/i, 'crude|brent|oil(?!\\s+india)']];
 const wording = (w: string) => ALSO_SAID.find(([re]) => re.test(w))?.[1] || `${escaped(w)}s?`;
+
+/** Goods that are also the code or the short name of a company. Typed in small letters, they mean the goods. */
+const GOODS = /^(?:crude(?: oil)?|oil|gold|silver|copper|gas|coal|steel|sugar|power|cement)$/;
+
+/** Whether a headline is about an index or a sector: by its full name, or by its own word. Never by a bare number, and "it" only as IT. */
+function namesGroup(group: string): (title: string) => boolean {
+  const short = group.replace(/^nifty /i, '');
+  if (short === 'IT') return (title) => /\bIT\b/.test(title) && title !== title.toUpperCase();
+  if (/^nifty 50$/i.test(group)) return (title) => /\bnifty\b(?!\s*(?:(?!50\b)\d|bank|it\b|auto|next|mid|small|micro|metal|pharma|fmcg|media|realty|energy|psu|private))/i.test(title);
+  const words = [group, ...(/\d/.test(short) ? [] : [short])].map((w) => escaped(w).replace(/\s+/g, '\\s*')).join('|');
+  const re = new RegExp(`\\b(?:${words})s?(?![a-z0-9])`, 'i');
+  return (title) => re.test(title);
+}
 
 function newsFeedCard(q: Question): CardPayload {
   const { ctx, today } = q;
@@ -114,20 +127,24 @@ function newsFeedCard(q: Question): CardPayload {
   const plain = readAsk(q.arg, ctx, q.nowMs, NEWS, true);
   // "gold" finds a gold fund and "it" an IT fund. News is about gold, and about the IT sector.
   const typed = q.arg.replace(new RegExp(`\\b(?:${NEWS.source})\\b`, 'gi'), '').trim();
-  const fund = plain.stocks.length === 1 && Boolean(ctx.universe?.bySymbol.get(plain.stocks[0])?.fund) && plain.stocks[0] !== typed.toUpperCase();
-  const asSector = fund ? indexFor(`nifty ${typed}`, ctx) : null;
+  const hit = plain.stocks.length === 1 ? plain.stocks[0] : '';
+  const goods = Boolean(hit) && GOODS.test(typed);
+  const asFund = Boolean(hit) && Boolean(ctx.universe?.bySymbol.get(hit)?.fund);
+  const asSector = asFund ? indexFor(`nifty ${typed}`, ctx) : null;
+  const fund = goods || Boolean(asSector) || (asFund && hit !== typed.toUpperCase());
   const asked: Ask = fund ? { ...plain, stocks: [], group: asSector, members: asSector ? new Set(ctx.panel.sectorMembers?.[asSector] || []) : null, unknown: asSector ? '' : typed } : plain.stocks.length || plain.group || plain.span ? plain : readAsk(q.arg, ctx, q.nowMs, KNOWS, true);
   const kinds = kindsAsked(asked);
   const about = asked.stocks.length > 0 || Boolean(asked.group);
-  const words = [asked.unknown, asked.group?.replace(/^nifty /i, '') || ''].filter((w) => w.length > 1);
-  const says = words.length ? new RegExp(`(^|[^a-z0-9])(?:${words.map(wording).join('|')})(?![a-z0-9])`, 'i') : null;
+  const says = asked.unknown.length > 1 ? new RegExp(`(^|[^a-z0-9])(?:${wording(asked.unknown)})(?![a-z0-9])`, 'i') : null;
+  const ofGroup = asked.group ? namesGroup(asked.group) : null;
   const ofWhom = (x: string) => asked.stocks.includes(x) || Boolean(asked.members?.has(x));
   const list = all.filter((s) => {
     if (!within(istDay(s.at), asked.span) || (kinds.length && !kinds.includes(s.kind!))) return false;
-    if (about) return s.syms.some(ofWhom) || s.also.some(ofWhom) || Boolean(says && asked.group && says.test(s.title));
+    // One member named inside a story does not make it a story about the index.
+    if (about) return s.syms.some(ofWhom) || (!ofGroup && s.also.some(ofWhom)) || Boolean(ofGroup?.(s.title));
     return !says || says.test(s.title) || says.test(s.summary);
   });
-  const name = asked.stocks.length ? listed(asked.stocks.map((s) => stockName(s, ctx))) : asked.group || (kinds.length ? listed(kinds).toLowerCase() : asked.unknown ? `"${asked.unknown}"` : '');
+  const name = asked.stocks.length ? listed(asked.stocks.map((s) => stockName(s, ctx))) : asked.group ? `${asked.group.startsWith('Nifty') ? 'the ' : ''}${asked.group}${asked.members ? ' and its companies' : ''}` : (kinds.length ? listed(kinds).toLowerCase() : asked.unknown ? `"${asked.unknown}"` : '');
   const when = asked.span ? ` from ${asked.span.said}` : '';
   const filings = about ? withoutCopies(companyFilings(ctx)).filter((f) => ofWhom(f.sym)) : [];
   const coming = about ? marketEvents(ctx).filter((e) => e.sym && ofWhom(e.sym) && e.date >= today) : [];
@@ -157,7 +174,8 @@ function newsFeedCard(q: Question): CardPayload {
         ...(filings.length ? [{ type: 'rows' as const, title: `Filed with NSE, ${niceDate(filings[0].date)}`, rows: filings.slice(0, 6).map((f) => ({ title: f.name, sub: [f.subject, meaning(f)].filter(Boolean).join(' · '), action: f.link })) }] : []),
         ...(coming.length ? [{ type: 'rows' as const, title: 'Coming up', rows: coming.slice(0, 4).map((e) => eventRow(e, today, ctx)) }] : []),
         ...(asked.unknown && !list.length ? unknownNote(asked.unknown, 'news', ctx, TRIES, `"${asked.unknown}" is in no story of the feed.`) : []),
-        ...(!list.length && all.length ? [{ type: 'rows' as const, title: `Newest stories on the market${name ? `, not about ${name}` : ''}`, rows: mixed(all, 5).slice(0, 5).map(storyRow) }] : []),
+        ...(!list.length && all.length ? [{ type: 'rows' as const, title: `Newest stories on the market${name ? `, not about ${name}` : ''}`, rows: mixed(all.filter((s) => onMarkets(s.title, s.link, ctx)), 5).slice(0, 5).map(storyRow) }] : []),
+        ...(goods && ctx.universe?.bySymbol.has(hit) && !asFund ? [{ type: 'rows' as const, title: 'Looking for the company?', rows: [{ title: stockName(hit, ctx), sub: 'News and filings about it', action: `/news ${hit}` }] }] : []),
       ],
     },
     summary: list.length ? `${headline}. Newest: ${list[0].title} (${list[0].source}, ${timeOf(list[0].at)}).` : `${headline}.${filings.length ? ` It filed "${filings[0].subject}" with NSE on ${niceDate(filings[0].date)}.` : ''}`,
@@ -234,7 +252,7 @@ function buzzCard(q: Question): CardPayload {
   });
   return newsCard(q, r, {
     kicker: 'Most named in the news',
-    headline: r.ask.stocks.length && named.length === 1 ? `${stockName(named[0].sym, ctx)} is named in ${named[0].list.length} of the latest ${r.all.length} headlines` : most.length > 3 ? `${most.length} companies are named in ${plural(most[0].list.length, 'headline')} each` : `${listed(most.map((n) => stockName(n.sym, ctx)))} ${most.length > 1 ? 'are' : 'is'} named most: ${plural(most[0].list.length, 'headline')}${most.length > 1 ? ' each' : ''}`,
+    headline: r.ask.stocks.length && named.length === 1 ? `${stockName(named[0].sym, ctx)} is named in ${named[0].list.length} of the latest ${r.all.length} headlines` : most.length > 3 ? `${most.length} companies are named in ${plural(most[0].list.length, 'headline')} each` : `${listed(most.map((n) => stockName(n.sym, ctx)))} ${most.length > 1 ? 'are' : 'is'} named most${r.label}: ${plural(most[0].list.length, 'headline')}${most.length > 1 ? ' each' : ''}`,
     sub: `${plural(named.length, 'company', 'companies')} in ${plural(r.list.length, 'story', 'stories')}, ${spanOf(r.list)}`,
     blocks: [
       ...(top.length > 1 ? [{ type: 'viz' as const, viz: 'lollipop', height: 50 + top.length * 24, data: { unit: 'headlines', xLabel: 'Headlines', legend: [['mostly rising words', 'green'], ['mostly falling words', 'red'], ['neither', 'blue']], items: top.map((n) => ({ label: n.sym, value: n.list.length, color: n.net > 0 ? 'green' : n.net < 0 ? 'red' : 'blue', note: n.list[0].title })) }, caption: 'Headlines that name each company. Tap a dot for the newest one.' }] : []),
@@ -338,10 +356,10 @@ function newsWhoCard(q: Question): CardPayload {
   const own = outlets.map((o) => ({ o, top: [...kinds].sort((a, b) => count(o, b) - count(o, a))[0] })).filter((x) => count(x.o, x.top) > 0);
   return newsCard(q, r, {
     kicker: 'Which outlet carries what',
-    headline: `${ranked[0].name} has the largest part of company news: ${companyNews(ranked[0].list).length} of its ${ranked[0].list.length} stories`,
+    headline: `${ranked[0].name} has the largest part of company news${r.label}: ${companyNews(ranked[0].list).length} of its ${ranked[0].list.length} stories`,
     sub: `All outlets together: ${acts.length} of ${r.list.length}${ranked.length > 1 ? `. ${ranked[ranked.length - 1].name} has the smallest part, ${share(ranked[ranked.length - 1])}%` : ''}`,
     blocks: [
-      ...(outlets.length > 1 ? [{ type: 'viz' as const, viz: 'percentbars', height: 50 + outlets.length * 30, data: { label: 'Company news as part of all its stories (%)', items: ranked.map((o) => ({ label: o.name, value: share(o) })) }, caption: 'The rest is about markets, the economy, funds and tips.' }] : []),
+      ...(outlets.length > 1 ? [{ type: 'viz' as const, viz: 'percentbars', height: 50 + outlets.length * 30, data: { label: 'Company news as part of all its stories (%)', signed: false, digits: 0, items: ranked.map((o) => ({ label: o.name, value: share(o) })) }, caption: 'The rest is about markets, the economy, funds and tips.' }] : []),
       ...(outlets.length > 1 && kinds.length > 1 ? [{ type: 'viz' as const, viz: 'heatgrid', height: 110 + kinds.length * 30, data: { cols: outlets.map((o) => o.name.replace('Economic Times', 'ET').replace('BusinessLine', 'B.Line').replace('CNBC-TV18', 'CNBC').replace('NDTV Profit', 'NDTV')), rows: kinds.map((k) => ONE_WORD[k] || k), cells: kinds.map((k) => outlets.map((o) => count(o, k))), min: 0, digits: 0, unit: 'stories', xLabel: 'Outlet', yLabel: 'Kind' }, caption: 'How many stories of each kind each outlet carries.' }] : []),
       { type: 'table', title: 'What each outlet carries most', headers: ['Outlet', 'Mostly', 'Stories'], rows: own.map(({ o, top }) => ({ cells: [o.name, top, `${count(o, top)} of ${companyNews(o.list).length}`] })) },
       { type: 'note', text: FEED_NOTE },
@@ -363,7 +381,7 @@ function newsRiverCard(q: Question): CardPayload {
   const parts = PARTS.map(([name]) => name).filter((p) => acts.some((s) => partOf(s.at, off) === p));
   return newsCard(q, r, {
     kicker: 'Outlet, kind and tone',
-    headline: `${acts.length} company stories${r.label}: ${t.up} speak of a rise, ${t.down} of a fall`,
+    headline: `${plural(acts.length, 'company story', 'company stories')}${r.label}: ${t.up} ${t.up === 1 ? 'speaks' : 'speak'} of a rise, ${t.down} of a fall`,
     sub: `The widest stream is ${kinds[0].kind.toLowerCase()}, ${kinds[0].list.length}. ${spanOf(r.list)}`,
     blocks: [
       { type: 'viz', viz: 'sankey', height: Math.max(300, 60 + Math.max(kinds.length, outlets.length) * 34), data: { unit: 'stories', nodes: [...outlets.map((o) => ({ id: `o:${o.name}`, label: o.name, col: 0, color: 'blue' })), ...kinds.map((k) => ({ id: k.kind, label: k.kind.replace(' and ', ', '), col: 1, color: k.color })), ...tones.map((x) => ({ id: `t:${x}`, label: x, col: 2, color: x === 'Rising' ? 'green' : x === 'Falling' ? 'red' : 'blue' }))], links: [...outlets.flatMap((o) => kinds.map((k) => ({ from: `o:${o.name}`, to: k.kind, value: o.list.filter((s) => s.kind === k.kind).length }))), ...kinds.flatMap((k) => tones.map((x) => ({ from: k.kind, to: `t:${x}`, value: k.list.filter((s) => toneWord(s) === x).length })))].filter((l) => l.value > 0) }, caption: 'From outlet, to what the company did, to whether the headline speaks of a rise or a fall. Wider means more stories.' },

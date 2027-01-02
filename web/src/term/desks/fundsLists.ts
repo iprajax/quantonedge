@@ -1,7 +1,7 @@
 /** Many mutual funds at once: the NAV list, kinds of fund, fund houses, and one kind ranked by return or by risk. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, pct, r2, toneOf } from '../format';
+import { inr, level, pct, r2, r4, toneOf } from '../format';
 import { count, niceDate, note, plural } from '../kit';
 import { annualizedVol, dailyReturns, maxDrawdown } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -334,7 +334,7 @@ async function rankCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         sub: `The middle fund made ${pct(mid)} and the last, ${rows[rows.length - 1].s.name}, ${pct(rows[rows.length - 1].yearly)}.`,
         tone: '',
         blocks: [
-          chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: years === 1 ? 'Change over one year (%)' : `Change a year over ${years} years (%)`, ref: { value: r2(mid), label: `Middle ${pct(mid)}` }, items: shown.map((r) => ({ rank: r.rank, label: name(r.s), value: r2(r.yearly), hl: r.rank === 1, note: `${r.s.name}: ${inr(r.was)} on ${niceDate(r.day)}, ${inr(r.s.nav)} on ${niceDate(r.s.date)}` })) }, marked.length > 14 ? `The first 9 and last 5 of ${rows.length}. Tap a bar for the NAVs.` : 'Tap a bar for the NAVs.'),
+          chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: years === 1 ? 'Change over one year (%)' : `Change a year over ${years} years (%)`, ref: { value: r4(mid), label: `Middle ${pct(mid)}` }, items: shown.map((r) => ({ rank: r.rank, label: name(r.s), value: r4(r.yearly), hl: r.rank === 1, note: `${r.s.name}: ${inr(r.was)} on ${niceDate(r.day)}, ${inr(r.s.nav)} on ${niceDate(r.s.date)}` })) }, marked.length > 14 ? `The first 9 and last 5 of ${rows.length}. Tap a bar for the NAVs.` : 'Tap a bar for the NAVs.'),
           { type: 'table', title: rows.length > 15 ? `First 15 of ${rows.length}` : 'All of them', headers: ['Fund', 'NAV then', 'NAV now', years === 1 ? '1 year' : 'A year'], rows: marked.slice(0, 15).map((r) => ({ cells: [`${r.rank}. ${name(r.s)}`, inr(r.was), inr(r.s.nav), pct(r.yearly)], tones: ['', '', '', toneOf(r.yearly)], action: `/fund ${r.s.name}` })) },
           ...closestOf(chosen, words),
           ...leftOut(list, list.length - all.length - failed, failed, years, split.length),
@@ -383,7 +383,7 @@ async function riskCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         blocks: [
           chart('scatter', 270, { xLabel: 'Swings of the NAV, % a year', yLabel: 'Return over one year (%)', xShort: 'Swings', yShort: 'Return', xUnit: '%', yUnit: '%', xZero: false, refs: [{ axis: 'x', value: r2(midVol), label: 'Middle' }, { axis: 'y', value: r2(midRet), label: 'Middle' }], points: rows.map((r) => ({ label: name(r.s), x: r2(r.vol), y: r2(r.ret), color: both.includes(r) ? 'green' : 'blue', note: `Deepest fall ${pct(r.fall)}` })) }, 'Each dot is a fund. Higher is more return, further left is smaller swings. Green: more return than the middle fund, with smaller swings.'),
           // An overnight fund never falls, so there is nothing to rank.
-          ...(byFall[byFall.length - 1].fall > -0.05 ? [] : [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: 'Deepest fall from a high (%)', items: shown.map((r) => ({ rank: byFall.indexOf(r) + 1, label: name(r.s), value: r2(r.fall), hl: r === byFall[0], note: `Return ${pct(r.ret)}, swings ${swing(r.vol)}` })) }, `The deepest fall of each fund's NAV during the year, smallest first${byFall.length > 12 ? `: the first 7 and last 5 of ${byFall.length}` : ''}.`)]),
+          ...(byFall[byFall.length - 1].fall > -0.05 ? [] : [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: 'Deepest fall from a high (%)', items: shown.map((r) => ({ rank: byFall.indexOf(r) + 1, label: name(r.s), value: r4(r.fall), hl: r === byFall[0], note: `Return ${pct(r.ret)}, swings ${swing(r.vol)}` })) }, `The deepest fall of each fund's NAV during the year, smallest first${byFall.length > 12 ? `: the first 7 and last 5 of ${byFall.length}` : ''}.`)]),
           { type: 'table', title: both.length ? 'More return than the middle fund, smaller swings' : 'Smallest swings', headers: ['Fund', 'Return', 'Swings', 'Deepest fall'], rows: (both.length ? both : [...rows].sort((a, b) => a.vol - b.vol)).slice(0, 10).map((r) => ({ cells: [name(r.s), pct(r.ret), swing(r.vol), pct(r.fall)], tones: ['', toneOf(r.ret), '', toneOf(r.fall)], action: `/mfdd ${r.s.name}` })) },
           ...closestOf(chosen, words),
           ...leftOut(list, list.length - rows.length - failed, failed, 1),

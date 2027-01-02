@@ -264,13 +264,19 @@ export function fdQuip(beatFd: boolean, tone: QuipTone): string | null {
     : 'FD wale uncle: "Maine kaha tha na?" 👴☝️';
 }
 
-/** Takes emails, PAN and phone numbers, rupee amounts and long numbers out of the words a web search sends. */
+const NUMBER_WORD = '(?:an?|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|lacs?|crores?|million|and)';
+const SUM_IN_WORDS = new RegExp(`\\b${NUMBER_WORD}(?:[\\s-]+${NUMBER_WORD})*[\\s-]+(?:(?:thousand|lakhs?|lacs?|crores?|million|billion)\\b(?:\\s+(?:rupees|rs|inr)\\b)?|rupees\\b)`, 'gi');
+
+/** Takes emails, PAN, Aadhaar, card and phone numbers, rupee amounts and long numbers out of the words a web search sends. */
 export function sanitizeWebQuery(q: string): string {
   return q
+    // Aadhaar and card numbers, written in groups of four.
+    .replace(/\b\d{4}(?:[\s-]\d{4}){2,3}\b/g, ' ')
+    .replace(SUM_IN_WORDS, ' ')
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
     .replace(/\b[a-z]{5}\d{4}[a-z]\b/gi, ' ')
     .replace(/(\+91[\s-]*|\b0|\b)[6-9]\d{4}[\s-]?\d{5}\b/g, ' ')
-    .replace(/(₹|\brs\.?|\binr)\s*\d[\d,]*(\.\d+)?(\s*(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn|k|l|m)\b)?(\/-)?/gi, ' ')
+    .replace(/(₹|\brs\.?|\binr|\brupees)\s*\d[\d,]*(\.\d+)?(\s*(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn|k|l|m)\b)?(\/-)?/gi, ' ')
     .replace(/\b\d[\d,]*(\.\d+)?\s*((lakhs?|lacs?|crores?|cr|thousand|million|billion|k|l)\s*)?(rupees|rs|inr)\b/gi, ' ')
     .replace(/\b\d[\d,]*(\.\d+)?\s*(lakhs?|lacs?|crores?|cr|thousand|k|l)\b/gi, ' ')
     .replace(/\b\d{1,2}(,\d{2})*,\d{3}\b/g, ' ')

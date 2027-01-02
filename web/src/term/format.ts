@@ -2,6 +2,9 @@ export function r2(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
+/** For a chart that rounds its own labels: a figure rounded to two decimals here and to one there reads 31.9 beside a 31.8 in the text. */
+export const r4 = (v: number): number => Math.round(v * 1e4) / 1e4;
+
 type Maybe = number | null | undefined;
 const missing = (v: Maybe): v is null | undefined => v == null || !Number.isFinite(v);
 

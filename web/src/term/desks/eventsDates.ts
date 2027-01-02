@@ -4,14 +4,14 @@
  */
 import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
 import { loadHistory, niceDate, plural, quoteOf, sentence, seriesOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { calmName, addDays, longDate, plainName } from './askDesk';
+import { calmName, addDays, longDate, plainName, weekday, WEEKDAYS } from './askDesk';
 import {
   companyFilings, dayLabel, dayRange, during, feedDay, holdBy, istDay, listed, marketEvents, meaning, notHeld, pastActions, readAsk,
   stockName, stories, termsOf, unknownNote, within, withoutCopies, type Ask, type Cards, type EventKind, type MarketEvent, type PastAction,
-  type Question, type Story,
+  type Filing, type Question, type Story,
 } from './eventsData';
 
 const KIND_WORDS: [EventKind, string][] = [
@@ -139,7 +139,7 @@ export const newsRows = (list: Story[], max = 6): CardRow[] =>
   list.slice(0, max).map((s) => ({ title: s.title, sub: `${s.source} · ${formatNewsTime(new Date(s.at).toISOString())}`, action: s.link }));
 
 /** What a company said about the quarter in the news: results stories and the sales updates that come before them. */
-const quarterNews = (ctx: RunContext, syms?: string[]) => stories(ctx).filter((s) => (s.kind === 'Results' || s.kind === 'Sales and output') && (!syms || s.syms.some((x) => syms.includes(x))));
+const quarterNews = (ctx: RunContext, syms?: string[]) => stories(ctx).filter((s) => (s.kind === 'Results' || s.kind === 'Sales and output') && !/\b(?:to (?:declare|announce|report|consider|approve)|results? (?:date|on)\b|when will)/i.test(s.title) && (!syms || s.syms.some((x) => syms.includes(x))));
 
 const NO_FIGURES: CardBlock = { type: 'note', text: 'Revenue, profit and margins are not in the website\'s data. They are in the results file each company sends to NSE and BSE on the day.' };
 
@@ -581,7 +581,7 @@ async function shareCountCard(q: Question): Promise<CardPayload> {
   const ahead = marketEvents(ctx).filter((e) => e.basis === 'ex' && e.date >= today && e.kinds.includes(kind) && mine(e.sym));
   const period = ask.span ? during(ask.span) : ask.stocks.length ? `since ${niceDate(since)}` : 'in the last 12 months';
   const made = (a: (typeof past)[number]) => {
-    const extra = bonus ? a.terms.bonus && (a.terms.bonus[0] / a.terms.bonus[1]) * 100 : a.terms.split ? a.terms.split[0] / a.terms.split[1] : 1 / a.ratio;
+    const extra = bonus ? a.terms.bonus && (a.terms.bonus[0] / a.terms.bonus[1]) * 100 : a.terms.split ? (a.terms.split[0] / a.terms.split[1]) * (a.terms.bonus ? (a.terms.bonus[0] + a.terms.bonus[1]) / a.terms.bonus[1] : 1) : 1 / a.ratio;
     return extra ? r2(extra) : null;
   };
   const who = whose(ask, ctx);
@@ -619,7 +619,7 @@ async function shareCountCard(q: Question): Promise<CardPayload> {
               type: 'viz' as const,
               viz: 'divbars',
               height: 60 + moved.length * 24,
-              data: { unit: '%', digits: 1, xLabel: 'Price change since the day before the ex-date', yLabel: 'Stock', items: moved.map((a) => ({ label: a.symbol, value: r2(a.move!), tone: toneOf(a.move) || 'blue', note: `${stockName(a.symbol, ctx)}: ${pct(a.move)} since ${niceDate(a.exDate)}` })) },
+              data: { unit: '%', digits: 1, xLabel: 'Price change since the day before the ex-date', yLabel: 'Stock', items: moved.map((a) => ({ label: a.symbol, value: r4(a.move!), tone: toneOf(a.move) || 'blue', note: `${stockName(a.symbol, ctx)}: ${pct(a.move)} since ${niceDate(a.exDate)}` })) },
               caption: `Price change to ${niceDate(ctx.panel.asOf)} with the new share count taken into account${ask.stocks.length ? '' : ', for the leading stocks on the list'}.`,
             }]
           : []),
@@ -660,7 +660,7 @@ function buybacksCard(q: Question): CardPayload {
       blocks: [
         ...rowsOf('Coming up', ahead, q),
         ...rowsOf('Record date passed', past, q, 8),
-        ...(open.length ? [{ type: 'rows' as const, title: 'Exchange notices about buybacks', rows: open.map((f) => ({ title: company(f.title), sub: /open market/i.test(f.title) ? 'Buying its own shares through the exchange, at market prices' : f.title, value: formatNewsTime(f.pubDate), action: f.link })) }] : []),
+        ...(open.length ? [{ type: 'rows' as const, title: `Exchange notices about buybacks${ask.group ? ` of any company, not only ${ask.group}` : ''}`, rows: open.map((f) => ({ title: company(f.title), sub: /open market/i.test(f.title) ? 'Buying its own shares through the exchange, at market prices' : f.title, value: formatNewsTime(f.pubDate), action: f.link })) }] : []),
         ...(news.length ? [{ type: 'rows' as const, title: 'In the news', rows: newsRows(news) }] : []),
         ...unknownNote(ask.unknown, q.id, ctx, KIND_TRIES),
         { type: 'note', text: 'In a tender-offer buyback, whoever owns shares at the record date may offer them to the company at its price. Buybacks of past months, and their prices, are not in the website\'s data.' },
@@ -692,7 +692,7 @@ function rightsCard(q: Question): CardPayload {
       blocks: [
         ...rowsOf('Coming up', ahead, q),
         ...rowsOf('Already passed', past, q, 6),
-        ...(inDeals.length ? [{ type: 'rows' as const, title: `Rights that changed hands on ${niceDate(ctx.feeds.deliveryDate)}, seen in bulk deals`, rows: inDeals.map(([s, c]) => ({ title: plainName(c || s), sub: 'Holders can use this right to buy new shares, or sell it', value: s, action: `/deals ${s.replace(/-RE\d?$/, '')}` })) }] : []),
+        ...(inDeals.length ? [{ type: 'rows' as const, title: `Rights that changed hands on ${niceDate(ctx.feeds.deliveryDate)}, seen in bulk deals${ask.group ? ` of any company, not only ${ask.group}` : ''}`, rows: inDeals.map(([s, c]) => ({ title: plainName(c || s), sub: 'Holders can use this right to buy new shares, or sell it', value: s, action: `/deals ${s.replace(/-RE\d?$/, '')}` })) }] : []),
         ...(filed.length ? [{ type: 'rows' as const, title: 'Filed with NSE', rows: filed.map((f) => ({ title: f.name, sub: f.detail || f.subject, action: f.link })) }] : []),
         ...(news.length ? [{ type: 'rows' as const, title: 'In the news', rows: newsRows(news) }] : []),
         ...unknownNote(ask.unknown, q.id, ctx, KIND_TRIES),
@@ -750,9 +750,54 @@ async function payoutsCard(q: Question): Promise<CardPayload> {
   };
 }
 
+const hourName = (h: number) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+const SAMPLE = 'The feed holds the newest filings only, not every filing of the day.';
+
+/** When the feed gives a time for each filing: how many came in each hour. */
+function filingHoursCard(all: Filing[], q: Question): CardPayload {
+  const { ctx } = q;
+  const ask = readAsk(q.arg, ctx, q.nowMs, KNOWS);
+  const asked = ask.stocks.length > 0 || Boolean(ask.group);
+  const own = asked ? all.filter((f) => ask.stocks.includes(f.sym) || ask.members?.has(f.sym)) : all;
+  const filed = own.length ? own : all;
+  const day = dayRange(filed.map((f) => f.date));
+  const hour = (f: Filing) => new Date(newsTimeMs(f.time) + 5.5 * 3_600_000).getUTCHours();
+  const hours = filed.map(hour);
+  const from = Math.min(...hours);
+  const bars = Array.from({ length: Math.max(...hours) - from + 1 }, (_, i) => ({ h: from + i, n: hours.filter((h) => h === from + i).length }));
+  const most = [...bars].sort((a, b) => b.n - a.n)[0];
+  const late = hours.filter((h, i) => h > 15 || (h === 15 && new Date(newsTimeMs(filed[i].time) + 5.5 * 3_600_000).getUTCMinutes() >= 30)).length;
+  const wd = weekday(day.to);
+  const shut = wd === 0 || wd === 6 ? sentence(WEEKDAYS[wd]) : (ctx.feeds.holidays || []).some((h) => h.date === day.to) ? 'market holiday' : '';
+  const afterClose = shut ? `${niceDate(day.to)} was a ${shut}, with no trading` : late ? `${late} came after the market closes at 3:30 pm` : 'None came after the market closes at 3:30 pm';
+  const headline = filed.length === 1 ? `One company filing came in, at ${formatNewsTime(filed[0].time)}` : `Most filings came between ${hourName(most.h)} and ${hourName(most.h + 1)}: ${most.n} of ${filed.length}`;
+  return {
+    card: {
+      kicker: `When companies file · ${day.said}`,
+      accent: 'blue',
+      headline,
+      sub: `${SAMPLE} ${afterClose}`,
+      blocks: [
+        ...(asked && !own.length ? [{ type: 'note' as const, text: `No filing${whose(ask, ctx)} is in the feed, so these are all of them.` }] : []),
+        ...unknownNote(ask.unknown, q.id, ctx, 'a company name or a sector'),
+        ...(bars.length > 1 ? [{ type: 'viz' as const, viz: 'netbars', height: 190, data: { unit: '', color: 'blue', yLabel: 'Filings', xLabel: 'Hour, Indian time', items: bars.map((b) => ({ label: hourName(b.h), value: b.n, note: `${hourName(b.h)} to ${hourName(b.h + 1)}` })) }, caption: `The ${filed.length} company filings in the feed, by the hour they reached NSE.` }] : []),
+        { type: 'rows', title: filed.length > 10 ? `Newest 10 of ${filed.length}` : 'Newest first', rows: filed.slice(0, 10).map((f) => ({ title: f.name, sub: f.subject, value: formatNewsTime(f.time).replace(/^.*?,\s*/, '').replace(/ IST$/, ''), action: f.link })) },
+        { type: 'note', text: 'Results come in the same way, and many of them after the close. The feed does not always say which filing is a result.' },
+      ],
+    },
+    summary: `${headline} (${day.said}). ${SAMPLE}`,
+    sources: ['NSE filings'],
+    pills: ['/newspulse', '/results next week', '/earnseason', '/acts'],
+    _dataDate: day.to,
+    ...(bars.length > 1 ? {} : { nothingToday: true }),
+  };
+}
+
 function filingRushCard(q: Question): CardPayload {
   const { ctx } = q;
   const filed = companyFilings(ctx);
+  const timed = filed.filter((f) => f.time);
+  if (timed.length) return filingHoursCard([...timed].sort((a, b) => b.time.localeCompare(a.time)), q);
   const day = dayRange(filed.map((f) => f.date));
   const ask = readAsk(q.arg, ctx, q.nowMs, KNOWS);
   const coming = find(q, ask, (e) => e.kinds.includes('Results')).hits;

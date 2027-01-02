@@ -6,7 +6,7 @@
 import type { OptionExpiry } from '../../core/optionsData';
 import { indexHistory } from '../../core/indexHistory';
 import type { CardPayload } from '../../types';
-import { level, num, r2 } from '../format';
+import { level, num, r2, r4 } from '../format';
 import { CASH_RATE, daysBetween, loadHistory, niceDate, note, subjectOf } from '../kit';
 import { annualizedVol, dailyReturns } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -153,7 +153,7 @@ async function term(q: Chain, ctx: RunContext) {
         : `${q.name} options assume ${level(first.atm)} yearly volatility to ${shortDate(first.e.expiry)}`,
     sub: `${compare ? `${compare}. ` : ''}${all.length > 1 ? '' : 'Prices of later expiries are not held, so there is no line across expiries.'}`.trim(),
     blocks: [
-      chart('termcurve', 250, { unit: '%', digits: 1, name: 'At the price', yLabel: 'Implied volatility (% a year)', xLabel: 'Expiry', refs: [...(vix != null ? [{ value: vix, label: `India VIX ${num(vix)}`, color: 'saffron' }] : []), ...(realised != null ? [{ value: r2(realised), label: `Last 20 sessions ${level(realised)}`, color: 'violet' }] : [])], points: all.map((s) => ({ days: s.days, label: shortDate(s.e.expiry), value: r2(s.atm), note: `${plain(s.strike)} strike` })) }, 'Implied volatility at the strike nearest the price, for each expiry whose prices are held. Dashed lines are what to compare it with.'),
+      chart('termcurve', 250, { unit: '%', digits: 1, name: 'At the price', yLabel: 'Implied volatility (% a year)', xLabel: 'Expiry', refs: [...(vix != null ? [{ value: vix, label: `India VIX ${num(vix)}`, color: 'saffron' }] : []), ...(realised != null ? [{ value: r4(realised), label: `Last 20 sessions ${level(realised)}`, color: 'violet' }] : [])], points: all.map((s) => ({ days: s.days, label: shortDate(s.e.expiry), value: r4(s.atm), note: `${plain(s.strike)} strike` })) }, 'Implied volatility at the strike nearest the price, for each expiry whose prices are held. Dashed lines are what to compare it with.'),
       ...(between.length ? [chart('netbars', 90 + 28 * between.length, { unit: '%', horizontal: true, color: 'blue', yLabel: 'Between expiries', xLabel: 'Volatility assumed in between (% a year)', items: between }, 'What the prices of two expiries together assume for the days between them. A high figure means traders expect news in that stretch.')] : []),
       ...(all.length > 1 ? [chart('surface', 300, { cols: all.map((s) => shortDate(s.e.expiry)), colNotes: all.map((s) => `${s.days}d`), unit: '%', digits: 1, yLabel: 'Strike', xLabel: 'Expiry', mark: { value: q.spot, label: `Close ${plain(q.spot)}` }, rows: rows.map((k) => ({ label: plain(k), key: k, values: all.map((s) => { const v = ivAt(s, k); return v == null ? null : r2(v); }) })) }, 'Implied volatility (%) by strike and expiry: puts below the price, calls above. A stronger colour is higher.')] : []),
       { type: 'table' as const, title: 'At the price, by expiry', headers: ['Expiry', 'Days', 'Strike', 'Volatility'], rows: all.map((s) => ({ cells: [oneLine(shortDate(s.e.expiry)), String(s.days), plain(s.strike), level(s.atm)], tones: ['blue'] })) },

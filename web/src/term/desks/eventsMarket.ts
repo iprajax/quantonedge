@@ -4,7 +4,7 @@ import { num, pct, r2, toneOf } from '../format';
 import { coreSnaps, loadHistory, marketBreadth, niceDate, plural, readPeriod, sentence, seriesOf, snapOf, type PeriodKey, type Snap } from '../kit';
 import { SESSIONS_BACK } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { companyFilings, listed, marketEvents, readAsk, stockName, stories, unknownNote, type Cards, type Question } from './eventsData';
+import { companyFilings, listed, marketEvents, notByIndex, readAsk, stockName, stories, unknownNote, type Cards, type Question } from './eventsData';
 import { eventRow } from './eventsDates';
 
 const SECTORS = ['Nifty Auto', 'Nifty Bank', 'Nifty Consumer Durables', 'Nifty Energy', 'Nifty FMCG', 'Nifty Financial Services', 'Nifty Healthcare Index', 'Nifty IT', 'Nifty Media', 'Nifty Metal', 'Nifty Oil & Gas', 'Nifty Pharma', 'Nifty PSU Bank', 'Nifty Private Bank', 'Nifty Realty'];
@@ -259,6 +259,7 @@ function divLeadersCard(q: Question): CardPayload {
         { type: 'table', title: `Ranked by return over ${span.said}`, headers: ['#', 'Stock', over, other.head], rows: (asked[0]?.at > 19 ? [...list.slice(0, 19), list[asked[0].at]] : list.slice(0, 20)).map((s) => ({ cells: [String(list.indexOf(s) + 1), s.sym, pct(value(s), 1), s[other.key] === null ? 'not held' : pct(s[other.key], 1)], tones: ['', '', toneOf(value(s)), ''], action: `/ta ${s.sym}`, highlight: asked.some((a) => a.sym === s.sym) })) },
         ...(period.typed && !SPANS[period.key] ? [{ type: 'note' as const, text: 'The list can be ranked over 1W, 1M, 3M, 6M or 1Y. Six months is used here.' }] : []),
         ...unknownNote(ask.unknown, 'divleaders', ctx, 'a period such as 3M or 1Y, or a stock of the index'),
+        ...(ask.group === DIVIDEND_50 ? [] : notByIndex(ask, `this list is always the ${DIVIDEND_50}`)),
         { type: 'note', text: `NSE picks these 50 for their dividends. ${over in SESSIONS_BACK ? `${sentence(span.said)} is counted as ${SESSIONS_BACK[over as keyof typeof SESSIONS_BACK]} trading days. ` : ''}Returns are from share prices and leave dividends out, and each share's own yield is not in the website's data.` },
       ],
     },

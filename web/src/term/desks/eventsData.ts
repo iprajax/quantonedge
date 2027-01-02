@@ -12,7 +12,7 @@ import { MONTHS, niceDate, plural, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { addDays, calmName, longDate, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
 import { MONTH } from '../planner';
-import { filingText } from './companyWire';
+import { filerOf, NO_SUBJECT, OPEN_IT, textParts } from './companyWire';
 
 export const istDay = (ms: number): string => {
   const p = toIstParts(ms);
@@ -138,6 +138,9 @@ export function unknownNote(typed: string, id: string, ctx: RunContext, tries: s
   const like = similarStocks(typed, ctx).map((u) => `${calmName(plainName(u.name))} (/${id} ${u.sym})`);
   return [{ type: 'note', text: `${lead} ${like.length ? `Names that start the same way: ${like.join(', ')}.` : `Words that work: ${tries}.`}` }];
 }
+
+/** An index or sector typed after a list that is not kept by index. */
+export const notByIndex = (ask: Ask, why = 'these notices are not sorted by index or sector'): CardBlock[] => (ask.group ? [{ type: 'note', text: `${ask.group} was not used: ${why}.` }] : []);
 
 // ─── Dated events ───────────────────────────────────────────────────────────
 
@@ -302,7 +305,7 @@ export async function pastActions(ctx: RunContext): Promise<PastAction[] | null>
 
 // ─── Company filings ────────────────────────────────────────────────────────
 
-export type Act = 'Orders' | 'Deals' | 'Raising money' | 'Returning money' | 'Credit rating' | 'People' | 'Regulator or court' | 'Board and shareholders' | 'Business update' | 'Guarantees and loans' | 'Annual report' | 'Splits and bonuses' | 'Routine';
+export type Act = 'Orders' | 'Deals' | 'Raising money' | 'Returning money' | 'Credit rating' | 'People' | 'Regulator or court' | 'Board and shareholders' | 'Business update' | 'Guarantees and loans' | 'Annual report' | 'Splits and bonuses' | 'Subject not given' | 'Routine';
 
 export interface Filing {
   sym: string;
@@ -313,6 +316,8 @@ export interface Filing {
   detail: string;
   act: Act;
   date: string;
+  /** When it reached NSE, as the feed gives it. Empty when the feed gives only a day. */
+  time: string;
   link: string;
 }
 
@@ -333,22 +338,26 @@ const ACTS: [Act, RegExp][] = [
 
 /** What companies told NSE, in the feed's order. Meetings, ex-dates, results and insider rows are other kinds and are not here. */
 export function companyFilings(ctx: RunContext): Filing[] {
-  return ctx.feeds.filings.flatMap((f) => {
-    const named = /^(.*?)\s*\(([A-Z0-9&-]+)\)$/.exec(f.title);
-    if (f.kind !== 'NSE Filing' || !named) return [];
-    const [, company, sym] = named;
-    const text = filingText(f);
+  return ctx.feeds.filings.flatMap((f): Filing[] => {
+    const by = f.kind === 'NSE Filing' ? filerOf(f, ctx) : null;
+    if (!by) return [];
+    const { sym, company } = by;
+    const row = { sym, name: calmName(plainName(company)), date: istDay(newsTimeMs(f.pubDate)), time: /T\d\d:/.test(f.pubDate) ? f.pubDate : '', link: f.link };
+    const { subject: given, body: text } = textParts(f, ctx);
+    if (!given && !text) return [{ ...row, subject: NO_SUBJECT, detail: OPEN_IT, act: 'Subject not given' }];
     const at = text.toUpperCase();
     const ends = [` ${sym} :`, ` ${company.toUpperCase()}`].map((mark) => at.indexOf(mark)).filter((i) => i > 0);
-    const subject = (ends.length ? text.slice(0, Math.min(...ends)) : text)
+    const subject = (given || (ends.length ? text.slice(0, Math.min(...ends)) : text))
+      .trim()
       .replace(/-XBRL\b/, '')
+      .replace(/\s+(?:has been observed\s+)?(?:in|of|by|for)$/i, '')
       .replace(/\s*\((?:sub-para|para)[^)]*\)\s*$/i, '')
       .trim();
     const more = /has informed the Exchange (?:regarding|about|that)\s+(?:an?\s+)?(.*)$/i.exec(text)?.[1]?.replace(/["“”]/g, '').trim() || '';
     const letters = (a: string) => a.toLowerCase().replace(/\([^)]*\)|[^a-z]/g, '');
     const repeats = letters(subject).includes(letters(more)) || letters(more) === letters(subject).replace('initiated', '');
     const detail = !more || repeats || /pursuant to SEBI|under Regulation 30|^Change in Directors|^Closure of Trading|^Action\(s\) taken/i.test(more) ? '' : more.replace(/^press release dated .*?, titled\s*/i, '');
-    return [{ sym, name: calmName(plainName(company)), subject, detail, act: ACTS.find(([, re]) => re.test(subject))?.[0] || 'Business update', date: istDay(newsTimeMs(f.pubDate)), link: f.link }];
+    return [{ ...row, subject, detail, act: ACTS.find(([, re]) => re.test(subject))?.[0] || 'Business update' }];
   });
 }
 
@@ -359,7 +368,7 @@ export const meaning = (f: Filing): string => f.detail || (/^trading window/i.te
 export function withoutCopies(filings: Filing[]): Filing[] {
   const kept = new Map<string, Filing>();
   for (const f of filings) {
-    const key = `${f.sym}|${f.act}|${f.act === 'People' ? f.subject.slice(0, 6) : f.subject.toLowerCase().replace(/[^a-z]/g, '').slice(0, 7)}|${f.date}`;
+    const key = f.subject === NO_SUBJECT ? f.link : `${f.sym}|${f.act}|${f.act === 'People' ? f.subject.slice(0, 6) : f.subject.toLowerCase().replace(/[^a-z]/g, '').slice(0, 7)}|${f.date}`;
     const had = kept.get(key);
     if (!had || f.detail.length > had.detail.length) kept.set(key, f);
   }
@@ -423,7 +432,7 @@ function companiesIn(title: string, ctx: RunContext): string[] {
   const sure = stocks.filter((s) => {
     const after = title.slice(s.end);
     if (stocks.length > 1 && BROKER_VIEW.test(after)) return false;
-    return ctx.panel.stocks[s.sym] || /\s/.test(s.typed.trim()) || s.typed === s.sym || /^\s+(?:shares?|stock|ltd|limited|ipo|q[1-4])\b/i.test(after);
+    return ctx.panel.stocks[s.sym] || /\s/.test(s.typed.trim()) || s.typed === s.sym || /^\s+(?:shares?(?!\s+(?:an?|the|his|her|their|new|first)\b)|stock|ltd|limited|ipo|q[1-4])\b/i.test(after);
   });
   const exchange = /\bBSE\b(?!\s+(?:sensex|smallcap|midcap|\d))/.test(title) ? ['BSE'] : [];
   return [...new Set([...sure.map((s) => s.sym), ...exchange])];
@@ -450,6 +459,12 @@ export function stories(ctx: RunContext): Story[] {
   read.set(ctx.feeds.news, { names, stories: list });
   return list;
 }
+
+/** The parts of a news site about films, sport, other countries and the like. */
+const ELSEWHERE = /^https?:\/\/[^/]+\/(?:entertainment|sports?|cricket|lifestyle|trending|offbeat|viral|world|india|politics|education|technology|health|travel|videos)\//i;
+const MARKET_WORD = /\b(?:nifty|sensex|stock markets?|d-street|dalal street|oil|crude|brent|gold|rupee|rbi|sebi|fiis?|fpis?|tariffs?)\b/i;
+/** Whether a story belongs under the state of the market. One from another part of the site does when its headline names a listed company, an index, oil, gold, the rupee or the RBI. */
+export const onMarkets = (title: string, link: string, ctx: RunContext): boolean => !ELSEWHERE.test(link) || MARKET_WORD.test(title) || companiesIn(title, ctx).length > 0;
 
 // ─── Words every card here uses ─────────────────────────────────────────────
 

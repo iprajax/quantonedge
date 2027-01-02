@@ -509,7 +509,7 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
       kicker: `Price limits · ${day}`,
       accent: 'saffron',
       headline,
-      sub: `${NO_LIST}, so this is read from closing prices: ${up.length} up and ${down.length} down by almost exactly 5%, 10% or 20% on ${day}, of ${count(list.length)} ${noun}`,
+      sub: `${up.length} went up and ${down.length} down by almost exactly 5%, 10% or 20% on ${day}, of ${count(list.length)} ${noun}. ${NO_LIST}, so this is read from closing prices.`,
       blocks: [
         ...unknownNote(scope, 'the whole of NSE is shown', ctx),
         ...(both.length
@@ -542,7 +542,7 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
                 viz: 'strip',
                 height: 170,
                 data: { xLabel: 'Below the 52-week high', unit: '%', digits: 0, sizeLabel: 'Bigger dot: more traded', legend: [['Up', 'green'], ['Down', 'red']], rows: [{ label: 'Likely at a limit', points: dots.map((d, i) => ({ ...d, tag: i < 5 })) }] },
-                caption: 'How far each of them is below its highest close of the past year. Right: near the high.',
+                caption: `How far ${dots.length < both.length ? `${dots.length} of the ${both.length} are below their highest close of the past year; ${both.length > 80 && dots.length === 80 ? 'the most traded are shown' : 'the others have less than a year of prices'}` : 'each of them is below its highest close of the past year'}. Right: near the high.`,
               },
             ]
           : []),
@@ -696,7 +696,7 @@ export async function seriesmixCard(ctx: RunContext): Promise<CardPayload> {
       blocks: [
         ...(funds.length
           ? [
-              { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: crore(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: '₹ Cr', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
+              { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: crore(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: 'Traded', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
               stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, crore(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
             ]
           : []),

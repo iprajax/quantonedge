@@ -1,6 +1,6 @@
 /** The companies inside indices and sectors: who they are, what each did, and where the trading is. Member lists are NSE's own. */
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
-import { num, pct, r2, toneOf } from '../format';
+import { num, pct, r2, r4, toneOf } from '../format';
 import { crore, industryOf, marketBreadth, niceDate, NIFTY, seriesOf } from '../kit';
 import { mean, smaSeries } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -410,7 +410,7 @@ async function breadth(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           type: 'viz',
           viz: 'breadthbar',
           height: 54 + rows.length * 21,
-          data: { yLabel: 'Sector', xLabel: 'Members', valueLabel: 'Index', unit: '%', digits: 2, legend: ['Rose', 'Unchanged', 'Fell'], rows: rows.map((r) => ({ label: tick(r.name), up: r.moves.rose, down: r.moves.fell, flat: r.moves.flat, value: r2(indexChange(r.name, '1D', ctx)!) })) },
+          data: { yLabel: 'Sector', xLabel: 'Members', valueLabel: 'Index', unit: '%', digits: 2, legend: ['Rose', 'Unchanged', 'Fell'], rows: rows.map((r) => ({ label: tick(r.name), up: r.moves.rose, down: r.moves.fell, flat: r.moves.flat, value: r4(indexChange(r.name, '1D', ctx)!) })) },
           caption: `Members of each NSE sector index that rose and fell on ${day(ctx)}, with the index's own change.`,
         },
         {
@@ -530,10 +530,10 @@ async function movers(ask: Ask, ctx: RunContext): Promise<CardPayload> {
         },
         up.length > 0 && { type: 'movers', title: `Rose most${rows.length > 1 ? ' in any sector' : ''}`, tone: 'up', rows: up.slice(0, 5).map(row) },
         down.length > 0 && { type: 'movers', title: `Fell most${rows.length > 1 ? ' in any sector' : ''}`, tone: 'down', rows: down.slice(0, 5).map(row) },
-        { type: 'note', text: 'Only members of the NSE sector indices are compared here. /gainers and /losers cover more stocks.' },
+        { type: 'note', text: 'Only members of the NSE sector indices are compared here. /movers gainers and /movers losers cover more stocks.' },
       ],
       summary: `${top.m.sym} rose most of ${unique.length} sector stocks ${overWords(w, ctx)} (${pct2(top.change)}) and ${last.m.sym} fell most (${pct2(last.change)}).${rows.length > 1 ? ` Best sector: ${rows[0].label} (${pct2(rows[0].index ?? rows[0].average)}), led by ${names(rows[0].moved.slice(0, 2))}.` : ''}`,
-      pills: ['/sectormovers 1w', '/sectormovers 1m', '/gainers', '/losers', '/sectorwidth'],
+      pills: ['/sectormovers 1w', '/sectormovers 1m', '/movers gainers', '/movers losers', '/sectorwidth'],
       sources: [...MEMBERS_FROM, `NSE closes (${ctx.panel.asOf})`],
     },
     ctx,

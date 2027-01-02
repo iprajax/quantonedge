@@ -1,6 +1,6 @@
 /** Overseas markets and how different kinds of investment compare. What is held is worked out; the rest is the last recording, named as such. */
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
 import { correlationOf, cutPeriod, indexSnap, loadHistory, niceDate, note, signed, snapOf, subjectOf, type Snap, type Subject } from '../kit';
 import { smaSeries, spanStart } from '../quantMath';
 import { recordedCharts } from '../recorded';
@@ -425,7 +425,7 @@ async function riskOn(arg: string, ctx: RunContext): Promise<CardPayload> {
       headline: `${mood} over the month to ${niceDate(n.date)}: ${on} of ${signs.length} signs point to taking risk`,
       sub: `${signs.map((s) => `${s.label} ${pct(s.v)}`).join(', ')}. The S&P 500, the US VIX and bitcoin are not updated here.`,
       blocks: [
-        chart('divbars', 70 + 30 * signs.length, { unit: '%', digits: 1, xLabel: 'Change over one month (%)', yLabel: 'Sign', legend: ['Rose', 'Fell'], items: [...signs].sort((a, b) => b.v - a.v).map((s) => ({ label: s.label, value: r2(s.v), note: s.what })) }, 'Rising shares point to taking risk. Rising gold or a rising India VIX point to caution.'),
+        chart('divbars', 70 + 30 * signs.length, { unit: '%', digits: 1, xLabel: 'Change over one month (%)', yLabel: 'Sign', legend: ['Rose', 'Fell'], items: [...signs].sort((a, b) => b.v - a.v).map((s) => ({ label: s.label, value: r4(s.v), note: s.what })) }, 'Rising shares point to taking risk. Rising gold or a rising India VIX point to caution.'),
         { type: 'table', title: 'How each sign is read', headers: ['Sign', '1 month', 'Points to'], rows: signs.map((s) => ({ cells: [s.label, pct(s.v), s.risk ? 'taking risk' : 'caution'], tones: ['', '', s.risk ? 'up' : 'warn'] })) },
         note('This describes the past month. It is a count of four signs with equal weight, not a forecast.'),
       ],

@@ -2,12 +2,12 @@
 import { indexHistory } from '../../core/indexHistory';
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, correlationOf, count, crore, indexSnap, industries, loadHistory, membersOf, niceDate, quoteOf, seriesOf, shortHistory, snapOf, withFigures, type Series, type Snap } from '../kit';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
+import { coreSnaps, correlationOf, count, crore, indexSnap, industries, loadHistory, membersOf, niceDate, quoteOf, seriesOf, shortHistory, snapOf, snapsIn, withFigures, type Series, type Snap } from '../kit';
 import { mean, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { closeDay, firstOf, groupNoun, middle, noListCard, plainName, readScope, stockTable, unknownNote, type Scope } from './marketShared';
-import { shortName } from './sectorKit';
+import { loadMembers, shortName } from './sectorKit';
 
 const are = (n: number) => `${n} ${n === 1 ? 'is' : 'are'}`;
 const dayMonth = (iso: string) => niceDate(iso).replace(/ \d{4}$/, '');
@@ -16,9 +16,8 @@ const dayMonth = (iso: string) => niceDate(iso).replace(/ \d{4}$/, '');
 
 /** Counts any list of stocks: how many rose and fell on the latest day, and the share above their averages. */
 function tallier(ctx: RunContext) {
-  const snaps = new Map(coreSnaps(ctx).flatMap((s) => (s.r1d == null ? [] : [[s.sym, s]])));
   return (name: string, syms: Iterable<string>) => {
-    const list = [...syms].flatMap((s) => snaps.get(s) ?? []);
+    const list = snapsIn(syms, ctx).filter((s) => s.r1d != null);
     const over = (k: 'sma50' | 'sma200') => {
       const has = list.filter((s) => s[k] != null);
       return has.length ? (has.filter((s) => s.last > s[k]!).length / has.length) * 100 : 0;
@@ -33,8 +32,9 @@ export async function breadthmapCard(arg: string, ctx: RunContext): Promise<Card
   const day = closeDay(ctx);
   const tally = tallier(ctx);
   if (scope.kind === 'group') return breadthInside(scope, 'averages', ctx);
-  const sectors = Object.entries(ctx.panel.sectorMembers)
-    .filter(([name, syms]) => name.startsWith('Nifty') && (scope.kind !== 'stock' || syms.includes(scope.name)))
+  const lists = Object.entries(ctx.panel.sectorMembers).filter(([name, syms]) => name.startsWith('Nifty') && (scope.kind !== 'stock' || syms.includes(scope.name)));
+  await loadMembers([...new Set(lists.flatMap(([, syms]) => syms))], ctx);
+  const sectors = lists
     .map(([name, syms]) => tally(name, syms))
     .filter((s) => s.n >= 5)
     .sort((a, b) => b.over50 - a.over50);
@@ -204,8 +204,7 @@ export async function volrankCard(arg: string, ctx: RunContext): Promise<CardPay
   if (scope.kind === 'nolist') return noListCard('volrank', scope.name, ctx);
   const day = closeDay(ctx);
   if (scope.kind === 'stock') return stormOfOne(scope.name, ctx);
-  const list = coreSnaps(ctx)
-    .filter((s) => !scope.members || scope.members.has(s.sym))
+  const list = snapsIn(scope.members, ctx)
     .flatMap((s) => stormOf(s.sym, ctx) ?? [])
     .filter((s) => scope.members || s.turnover >= 5)
     .sort((a, b) => b.rank - a.rank || b.now / b.usual - a.now / a.usual);
@@ -376,7 +375,7 @@ function rangeCard(s: Snap, series: { dates: string[]; close: number[] }, name: 
     },
     summary: `${isIndex ? name : `${name} (${s.sym})`} closed at ${price(s.last)} on ${niceDate(s.date)}: ${pct((s.last / s.hi - 1) * 100)} from its highest close ${whole ? 'of the past year' : `since ${niceDate(s.since)}`}, ${price(s.hi)} (${dayOf(s.hi)}) and ${pct((s.last / s.lo - 1) * 100)} from its lowest, ${price(s.lo)} (${dayOf(s.lo)}).`,
     sources: [isIndex ? 'NSE Indices' : 'NSE History'],
-    pills: isIndex ? [`/index ${s.sym}`, '/highs', '/wk52'] : [`/ta ${s.sym}`, `/drawdown ${s.sym}`, '/highs', '/wk52'],
+    pills: isIndex ? [`/sector ${s.sym}`, '/highs', '/wk52'] : [`/ta ${s.sym}`, `/drawdown ${s.sym}`, '/highs', '/wk52'],
     ...(isIndex ? {} : { symbols: [s.sym] }),
   };
 }
@@ -384,7 +383,7 @@ function rangeCard(s: Snap, series: { dates: string[]; close: number[] }, name: 
 /** No stock named: when the leading stocks set the 52-week highs and lows they hold now. */
 function wk52Market(members: Set<string> | null, noun: string, notes: CardBlock[], ctx: RunContext): CardPayload {
   const day = closeDay(ctx);
-  const held = withFigures(coreSnaps(ctx), 'hi52', 'lo52', 'distHi52', 'distLo52').filter((s) => !s.stale && (!members || members.has(s.sym)));
+  const held = withFigures(snapsIn(members, ctx), 'hi52', 'lo52', 'distHi52', 'distLo52').filter((s) => !s.stale);
   const months = new Map<string, { hi: number; lo: number }>();
   const latest = ctx.panel.dates[ctx.panel.dates.length - 1];
   for (const s of held) {
@@ -443,8 +442,8 @@ export async function volumeCard(arg: string, ctx: RunContext): Promise<CardPayl
   const day = closeDay(ctx);
   if (scope.kind === 'stock') return volumeOfOne(scope.name, ctx);
   const noun = scope.members ? groupNoun(scope.name) : 'leading stocks';
-  const all = coreSnaps(ctx)
-    .filter((s) => !s.stale && (!scope.members || scope.members.has(s.sym)))
+  const all = snapsIn(scope.members, ctx)
+    .filter((s) => !s.stale)
     .flatMap((s) => {
       const ratio = weekRatio(seriesOf(ctx.panel, s.sym)!);
       return ratio == null ? [] : [{ s, ratio }];
@@ -466,7 +465,7 @@ export async function volumeCard(arg: string, ctx: RunContext): Promise<CardPayl
           type: 'viz',
           viz: 'divbars',
           height: 40 + top.length * 19,
-          data: { unit: 'x', digits: 1, xLabel: 'Times the average of five sessions', yLabel: 'Stock', legend: ['Price rose', 'Price fell', 'No change'], items: top.map(({ s, ratio }) => ({ label: s.sym, value: r2(ratio), tone: toneOf(s.r1d) || 'flat', note: `${pct(s.r1d, 2)} on the day` })) },
+          data: { unit: 'x', digits: 1, xLabel: 'Times the average of five sessions', yLabel: 'Stock', legend: ['Price rose', 'Price fell', 'No change'], items: top.map(({ s, ratio }) => ({ label: s.sym, value: r4(ratio), tone: toneOf(s.r1d) || 'flat', note: `${pct(s.r1d, 2)} on the day` })) },
           caption: `Green: the price rose on the day. Red: it fell. ${hits.length > top.length ? `The first ${top.length} of ${hits.length}.` : ''}`.trim(),
         },
         stockTable(`${firstOf(top.length, Math.max(hits.length, top.length))}, heaviest first`, ['Stock', 'Volume', 'Traded', 'On the day'], top.map(({ s, ratio }) => ({ cells: [s.sym, `${num(ratio, 1)}×`, crore(s.turnoverCr ?? 0), pct(s.r1d, 2)], tones: ['', '', '', toneOf(s.r1d)] })), ctx, '/why'),

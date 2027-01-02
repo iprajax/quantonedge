@@ -450,7 +450,7 @@ const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse
   fire_balance: { name: 'Savings needed to stop working, by year', whenToUse: 'See how the amount needed rises each year you wait, at 25, 30 and 40 times a year\'s spending' },
   fire_table: { name: "25, 30 and 40 times a year's spending", whenToUse: 'Compare the three amounts today and in the years ahead' },
   grow: { name: 'Growth of one amount', whenToUse: 'See what an amount grows to over the years, and what that will buy after prices rise' },
-  goal: { name: 'Goal progress and time', whenToUse: 'See how far a starting sum is from a target and the years it needs', decision: 'Whether the goal can be reached at a realistic return' },
+  goal: { name: 'Goal progress and time', whenToUse: 'See how far a starting sum is from a target and the years it needs', decision: 'Whether the goal can be reached at a realistic return', command: '/goal 50 lakh 10 lakh' },
   ...MARKET_CHARTS,
 
   constituents_table: { name: 'Members, best first', whenToUse: 'Read every member of an index with its industry, close, change and money traded', decision: 'Which stock to open next' },

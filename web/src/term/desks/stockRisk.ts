@@ -1,5 +1,5 @@
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
 import { CASH_RATE, coreSnaps, cutPeriod, daysBetween, held, niceDate, plural, subjectOf } from '../kit';
 import { cagr, dailyReturns, drawdownSeries, mean, median, quantile, stdev } from '../quantMath';
 import { bellTail, binned, falls, moment, rollingVol, sampleStdev, shareBelow, weightedVol, yearMoves } from './stockMath';
@@ -79,7 +79,7 @@ function volconeCard(a: Ask): CardPayload {
     blocks: [
       {
         type: 'viz', viz: 'cone', height: 245,
-        data: { unit: '%', digits: 1, xLabel: 'Sessions looked back', yLabel: 'Volatility (% a year)', nowLabel: 'Now', points: rows.map((r) => ({ label: `${r.n}d`, min: r2(r.lo), p25: r2(r.q1), p50: r2(r.mid), p75: r2(r.q3), max: r2(r.hi), now: r2(r.now), rank: Number(r.rank.toFixed(1)) })) },
+        data: { unit: '%', digits: 1, xLabel: 'Sessions looked back', yLabel: 'Volatility (% a year)', nowLabel: 'Now', points: rows.map((r) => ({ label: `${r.n}d`, min: r2(r.lo), p25: r2(r.q1), p50: r2(r.mid), p75: r2(r.q3), max: r2(r.hi), now: r4(r.now), rank: Number(r.rank.toFixed(1)) })) },
         caption: `For each look-back: the outer band runs from the calmest to the wildest it has been ${a.span}, the inner band is the middle half of days, and the dots are ${a.on}.`,
       },
       {
@@ -191,7 +191,7 @@ function volclustersCard(a: Ask): CardPayload {
     blocks: [
       {
         type: 'viz', viz: 'oscillator', height: 225,
-        data: { t: r.slice(from).map((_, i) => on(from + i)), line: sizes.slice(from), name: 'Average size, 20 days', color: 'saffron', digits: 1, suffix: '%', hist: r.slice(from).map(r2), histName: 'Move in the day', thresholds: [{ value: r2(mean(r) + 2 * sd), label: 'Big day' }, { value: r2(mean(r) - 2 * sd), label: 'Big day' }], yLabel: 'Move in the day (%)', xLabel: 'Date' },
+        data: { t: r.slice(from).map((_, i) => on(from + i)), line: sizes.slice(from), name: 'Average size, 20 days', color: 'saffron', digits: 1, suffix: '%', hist: r.slice(from).map(r2), histName: 'Move in the day', thresholds: [{ value: r4(mean(r) + 2 * sd), label: 'Big day' }, { value: r4(mean(r) - 2 * sd), label: 'Big day' }], yLabel: 'Move in the day (%)', xLabel: 'Date' },
         caption: `Each bar is one day's move over the last ${r.length - from} sessions, the line their average size. Dashed: where a big day begins.`,
       },
       big.length > 7 && {
@@ -251,7 +251,7 @@ function tailriskCard(a: Ask): CardPayload {
       },
       {
         type: 'viz', viz: 'divbars', height: 262,
-        data: { unit: '%', digits: 1, xLabel: 'Move in one day', yLabel: 'Date', legend: ['Rise', 'Fall'], items: top.map((i) => ({ label: shortDay(on(i)), value: r2(r[i]), note: `bell curve: ${oncePer(bellTail(Math.abs(z(r[i]))))}` })) },
+        data: { unit: '%', digits: 1, xLabel: 'Move in one day', yLabel: 'Date', legend: ['Rise', 'Fall'], items: top.map((i) => ({ label: shortDay(on(i)), value: r4(r[i]), note: `bell curve: ${oncePer(bellTail(Math.abs(z(r[i]))))}` })) },
         caption: `Its 5 biggest falls and 5 biggest rises ${a.span}. Tap one to see how rarely a bell curve expects it.`,
       },
       {
@@ -400,7 +400,7 @@ function drawdownCard(a: Ask): CardPayload {
       },
       years.length > 1 && {
         type: 'viz', viz: 'netbars', height: 165,
-        data: { unit: '%', yLabel: 'Deepest point below its high (%)', xLabel: 'Calendar year', items: years.map((y) => ({ label: y.y, value: r2(y.v) })) },
+        data: { unit: '%', yLabel: 'Deepest point below its high (%)', xLabel: 'Calendar year', items: years.map((y) => ({ label: y.y, value: r4(y.v) })) },
         caption: 'The furthest it was below its highest close so far, in each year.',
       },
       {
@@ -825,7 +825,7 @@ function rangestatsCard(a: Ask): CardPayload {
     blocks: [
       years.length > 1 && {
         type: 'viz', viz: 'violin', height: 250,
-        data: { unit: '%', digits: 2, xLabel: 'Year', yLabel: 'Move in the day (%)', cap: r2(quantile(r, 0.985)), ref: { value: r2(mean(r.slice(-20))), label: 'Last 20 sessions' }, groups: years.map((x) => ({ label: x.y, values: x.v.map(r2) })) },
+        data: { unit: '%', digits: 2, xLabel: 'Year', yLabel: 'Move in the day (%)', cap: r2(quantile(r, 0.985)), ref: { value: r4(mean(r.slice(-20))), label: 'Last 20 sessions' }, groups: years.map((x) => ({ label: x.y, values: x.v.map(r2) })) },
         caption: 'One shape a year: the wider it is at a level, the more days moved by that much, up or down. The dot and the figure below are the median.',
       },
       {
@@ -837,7 +837,7 @@ function rangestatsCard(a: Ask): CardPayload {
       },
       {
         type: 'viz', viz: 'netbars', height: 170,
-        data: { unit: '%', color: 'blue', yLabel: 'Usual move (%)', xLabel: 'Weekday', items: week.map((x) => ({ label: x.d, value: r2(median(x.v)), note: `${x.v.length} sessions` })) },
+        data: { unit: '%', color: 'blue', yLabel: 'Usual move (%)', xLabel: 'Weekday', items: week.map((x) => ({ label: x.d, value: r4(median(x.v)), note: `${x.v.length} sessions` })) },
         caption: 'The median move on each weekday, up or down.',
       },
     ],

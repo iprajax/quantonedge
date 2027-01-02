@@ -2,7 +2,7 @@
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { IPO_COMMANDS, buildIpoCard } from '../ipoDesk';
-import { level, num, pct, r2, toneOf } from '../format';
+import { level, num, pct, r2, r4, toneOf } from '../format';
 import { indexSnap, niceDate, NIFTY, seriesOf, subjectOf } from '../kit';
 import { mean } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -227,7 +227,7 @@ function sectorRanking(ask: Ask, ctx: RunContext): CardPayload {
           type: 'viz',
           viz: 'divbars',
           height: 56 + rows.length * 19,
-          data: { unit: '%', digits: 2, xLabel: `Change ${overWords(w, ctx)}`, yLabel: 'Sector', legend: ['Rose', 'Fell'], items: rows.map((r) => ({ label: r.label, value: r2(r.change) })) },
+          data: { unit: '%', digits: 2, xLabel: `Change ${overWords(w, ctx)}`, yLabel: 'Sector', legend: ['Rose', 'Fell'], items: rows.map((r) => ({ label: r.label, value: r4(r.change) })) },
           caption: `NSE's ${rows.length} sector indices, best first. The ${NIFTY} moved ${pct2(nifty)}.`,
         },
         {

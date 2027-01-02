@@ -555,9 +555,10 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
   const unknown = results.some((r) => r.v == null);
   const all = ok === results.length;
   const outside = screen.index != null && !membersOf(screen.index, ctx)?.includes(sym);
-  const listed = leading.filter((l) => !outside && (!screen.index || membersOf(screen.index, ctx)!.includes(l.sym)) && passes(l, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
+  const listed = leading.filter((l) => !outside && (!screen.index || membersOf(screen.index, ctx)!.includes(l.sym)) && known(l, screen.tests) && passes(l, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
   const place = listed.findIndex((l) => l.sym === sym) + 1;
-  const headline = outside ? `${sym} is not in the ${screen.index}, so it cannot be on this list` : all ? (place ? `${sym} is ${screen.lead ? '' : 'on this list: '}number ${count(place)} of ${count(listed.length)}, ${screen.order}` : `${sym} passes, but this screen lists only the leading stocks`) : unknown ? `${sym} has too little price history for this screen` : `${sym} is not on this list${results.length > 1 ? `: ${ok} of ${results.length} tests passed` : ''}`;
+  const would = listed.filter((l) => screen.rank(l) > screen.rank(x)).length + 1;
+  const headline = outside ? `${sym} is not in the ${screen.index}, so it cannot be on this list` : all ? (place ? `${sym} is ${screen.lead ? '' : 'on this list: '}number ${count(place)} of ${count(listed.length)}, ${screen.order}` : `${sym}${screen.lead ? `: ${screen.signal[0].toLowerCase()} ${screen.signal[1](x)}` : ' passes'}. Among the ${count(listed.length)} leading stocks on this list it would be number ${count(would)}, ${screen.order}`) : unknown ? `${sym} has too little price history for this screen` : `${sym} is not on this list${results.length > 1 ? `: ${ok} of ${results.length} tests passed` : ''}`;
   return {
     card: {
       kicker: `${sym} · ${screen.title}`,
@@ -584,9 +585,19 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
 }
 
 const SHOWN = 12;
+const MOST_DOTS = 40;
+
+/** "all" or a number asks for more rows than the first 12: "/oversold all", "/oversold 30 bank", "/oversold top 30". The numbers in "Nifty 50" and "midcap 150" are names. */
+function rowsAsked(arg: string): { rows: number; rest: string } {
+  const all = /(?:^|\s)all$/i.exec(arg);
+  if (all) return { rows: Infinity, rest: arg.slice(0, all.index).trim() };
+  const n = /^(?:top\s+|first\s+)?(\d{1,3})\b(?:\s+stocks\b)?/i.exec(arg);
+  return n && Number(n[1]) > 0 ? { rows: Number(n[1]), rest: arg.slice(n[0].length).trim() } : { rows: SHOWN, rest: arg };
+}
 
 /** The card of one screen, for all leading stocks, one sector or index, or one stock. */
-export async function screenCard(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
+export async function screenCard(id: string, typed: string, ctx: RunContext): Promise<CardPayload> {
+  const { rows, rest: arg } = rowsAsked(typed.trim());
   const leading = rowsOf(coreSnaps(ctx), ctx);
   const screen = screensFor(leading)[id];
   const scope = await readScope(arg, ctx);
@@ -596,14 +607,16 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
     return stockAgainst(screen, scope.name, ctx, id, scope, leading);
   }
   const group = screen.index ? new Set(membersOf(screen.index, ctx) || []) : scope.members;
-  // Stocks named one by one are checked even when they are not among the leading ones.
-  const more = scope.name === 'stocks typed' && !screen.index ? [...scope.members!].filter((m) => !leading.some((x) => x.sym === m)) : [];
+  // Members and named stocks are checked even when they are not among the leading ones.
+  const more = [...(group || [])].filter((m) => !leading.some((x) => x.sym === m));
   await Promise.all(more.map((m) => loadHistory(m, ctx)));
   const pool = [...leading, ...rowsOf(more.flatMap((m) => snapOf(m, ctx) ?? []), ctx)].filter((x) => (!group || group.has(x.sym)) && (!screen.index || !scope.members || scope.members.has(x.sym)));
   const noun = screen.index && scope.members ? `${groupNoun(scope.name)} that are in the ${screen.index}` : screen.index || scope.members ? groupNoun(screen.index || scope.name) : 'leading stocks';
   const checked = pool.filter((x) => known(x, screen.tests));
   const hits = checked.filter((x) => passes(x, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
-  const shown = hits.slice(0, SHOWN);
+  const shown = hits.slice(0, rows);
+  const dots = shown.slice(0, MOST_DOTS);
+  const inTable = dots.length < shown.length ? `The first ${dots.length} stocks in the table` : 'The stocks in the table';
   const mine = watched(ctx);
   const day = closeDay(ctx);
   const young = pool.length - checked.length;
@@ -621,6 +634,7 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
             shown.map((x) => ({ cells: [x.sym, inr(x.last), screen.signal[1](x), pct(x.r1y)], tones: [mine.has(x.sym) ? 'warn' : '', '', '', toneOf(x.r1y)] })),
             ctx,
           ),
+          ...(shown.length < hits.length ? [{ type: 'rows' as const, rows: [{ title: `Show all ${count(hits.length)}`, action: `/${id} ${[arg, 'all'].filter(Boolean).join(' ')}` }] }] : []),
         ]
       : []),
     ...spreadChart(
@@ -631,14 +645,14 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
     ),
     ...(screen.index
       ? cornersChart(
-          shown.map((x) => ({ label: x.sym, x: x.volAnn, y: x.r6m, size: x.turnoverCr })),
+          dots.map((x) => ({ label: x.sym, x: x.volAnn, y: x.r6m, size: x.turnoverCr })),
           { x: 'Price swings a year', y: 'Change over 6 months', xMid: middle(checked.flatMap((x) => x.volAnn ?? [])) ?? undefined, corners: ['Calm and up', 'Wild and up', 'Calm and down', 'Wild and down'] },
-          `The stocks in the table. Left of the line, the price swings less than that of the middle ${screen.index} stock; a bigger dot had more traded on the day.`,
+          `${inTable}. Left of the line, the price swings less than that of the middle ${screen.index} stock; a bigger dot had more traded on the day.`,
         )
       : cornersChart(
-          shown.map((x) => ({ label: x.sym, x: x.r1y, y: x.r3m, size: x.turnoverCr })),
+          dots.map((x) => ({ label: x.sym, x: x.r1y, y: x.r3m, size: x.turnoverCr })),
           { x: 'Change over 1 year', y: 'Over 3 months', corners: ['Recovering', 'Up on both', 'Down on both', 'Slipping lately'] },
-          'The stocks in the table by their change over one year and over three months. A bigger dot had more traded on the day.',
+          `${inTable} by their change over one year and over three months. A bigger dot had more traded on the day.`,
         )),
     ...(scope.members || screen.index || screen.lead ? [] : sectorSpread(hits.map((x) => x.sym), ctx, screen.tone === 'down' ? 'down' : 'up')),
     { type: 'note', text: `${screen.read}${young ? ` ${young === 1 ? '1 stock was' : `${young} stocks were`} left out: too little price history.` : ''} A filter, not advice.` },
@@ -648,7 +662,7 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
       kicker: `${screen.title} · ${day}`,
       accent: ACCENT[screen.tone],
       headline,
-      sub: `Close of ${day}. ${screen.lead ? `Every stock with at least 60 sessions of prices is ranked.` : `On this list when ${ruleOf(screen)}`}`,
+      sub: `Close of ${day}. ${screen.lead ? `Every one of them with at least 60 sessions of prices is ranked.` : `On this list when ${ruleOf(screen)}`}`,
       tone: screen.tone,
       blocks,
     },
