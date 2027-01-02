@@ -5,8 +5,8 @@ import { plain } from './newsFeeds';
 import { niceDate } from './stockHistory';
 import { LocalStore } from './storage';
 
-/** When the prices of a trading day reach this site. NSE's own time is steady; the nightly build on GitHub usually starts hours late. */
-export const PRICES_ARRIVE = 'NSE publishes the day\'s prices around 7 pm. This site usually has them by the next morning.';
+/** When the prices of a trading day reach this site: the times of the data refresh (scripts/kp/data-timer.yaml). */
+export const PRICES_ARRIVE = 'NSE publishes the day\'s prices around 7 pm. The data of this site is refreshed at 7:15 pm, 9:15 pm and 12:15 am, and again at 10:15 am from Monday to Friday.';
 
 /**
  * Looks for newer market data. Times are Indian time (UTC+05:30).
@@ -396,7 +396,7 @@ export function getMarketSessionPhase(nowMs: number = Date.now()): { phase: Mark
   if (mins < CLOSE_HOUR_IST * 60) {
     return { phase: 'POST_CLOSE_PENDING', label: 'Market closed · NSE publishes today\'s prices around 7 pm IST' };
   }
-  return { phase: 'EOD_EXPECTED', label: 'Market closed · today\'s prices usually reach this site by the next morning' };
+  return { phase: 'EOD_EXPECTED', label: 'Market closed · this site fetches today\'s prices at 7:15 pm, 9:15 pm and 12:15 am' };
 }
 
 /**

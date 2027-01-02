@@ -332,10 +332,10 @@ describe('the Setup window', () => {
     expect(html).not.toMatch(/3,450|289 KB|Refresh\.kt|100% offline/i);
   });
 
-  it('makes no promise about the evening, and offers as many checks as there are', () => {
+  it('names the times of the data refresh, and offers as many checks as there are', () => {
     const html = show({ initialTab: 'schedule' });
     expect(html).toContain(`Run ${REFRESH_TASKS.length} checks now`);
-    expect(html).toContain('by the next morning');
+    expect(html).toContain('refreshed at 7:15 pm, 9:15 pm and 12:15 am');
   });
 
   it('follows the app\'s own web switch', () => {

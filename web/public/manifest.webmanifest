@@ -1,7 +1,7 @@
 {
   "name": "QuantOnEdge: Private Finance AI",
   "short_name": "QuantOnEdge",
-  "description": "Indian stock research that runs in your browser: 6,400+ NSE and BSE stocks, IPO demand and results, FII and DII flows, 652 anomaly detectors on closing prices, and an optional AI chat that runs on your device.",
+  "description": "QuantOnEdge is an Indian stock research desk that runs in the browser: 6,400+ NSE and BSE stocks and exchange-traded funds, IPO demand and results, FII and DII flows, 652 anomaly detectors on closing prices, and an optional AI chat that runs on the device.",
   "start_url": "/quantonedge/",
   "scope": "/quantonedge/",
   "display": "standalone",
