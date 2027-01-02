@@ -670,7 +670,7 @@ export async function screenCard(id: string, typed: string, ctx: RunContext): Pr
       tone: screen.tone,
       blocks,
     },
-    summary: `${headline} at the close of ${day}.${shown.length ? ` ${screen.order[0].toUpperCase()}${screen.order.slice(1)}: ${shown.slice(0, 5).map((x) => `${x.sym} (${(screen.ranked || screen.signal[1])(x)})`).join(', ')}.` : ''}${screen.lead ? '' : ` Rule: ${ruleOf(screen)}`}`,
+    summary: `${headline} on ${day}.${shown.length ? ` ${screen.order[0].toUpperCase()}${screen.order.slice(1)}: ${shown.slice(0, 5).map((x) => `${x.sym} (${(screen.ranked || screen.signal[1])(x)})`).join(', ')}.` : ''}${screen.lead ? '' : ` Rule: ${ruleOf(screen)}`}`,
     sources: [screen.days ? 'NSE daily price file' : 'NSE History'],
     pills: ['/breadth', ...(['golden', 'deathcross'].includes(id) ? [id === 'golden' ? '/deathcross' : '/golden'] : ['/newhighs', '/nearlows'].filter((p) => p !== `/${id}`)), ...(shown[0] ? [`/ta ${shown[0].sym}`] : []), '/screen'],
     ...(hits.length ? {} : { nothingToday: true }),
