@@ -1,11 +1,12 @@
 import type { CardPayload } from '../../types';
 import type { RunContext } from '../terminalEngine';
 import { above200Card, adlineCard, dispersionCard, hiloCard, mcclellanCard, participationCard, thrustCard, updownvolCard } from './marketInternals';
-import { activeCard, heatmapCard, highsCard, limitsCard, moversCard, preopenCard, pricebandsCard, seriesmixCard, tradesizeCard, turnovertopCard } from './marketMovers';
+import { activeCard, heatmapCard, highsCard, limitsCard, moversCard, preopenCard, pricebandsCard, seriesmixCard, turnovertopCard } from './marketMovers';
 import { deliveryListCard, delivmapCard, delivscatterCard, tapeCard } from './marketDelivery';
 import { breadthCard, briefCard, moodCard, pulseCard, regimeCard } from './marketMood';
 import { breadthmapCard, correlationCard, volrankCard, volumeCard, wk52Card } from './marketStocks';
 import { isMarketScreen, screenCard } from './marketScreens';
+import { tradesizeCard } from './marketTrades';
 import { wholeMarketNote } from './marketShared';
 
 type Answer = (arg: string, ctx: RunContext) => CardPayload | Promise<CardPayload>;

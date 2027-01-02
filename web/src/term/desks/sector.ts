@@ -3,7 +3,7 @@ import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { IPO_COMMANDS, buildIpoCard } from '../ipoDesk';
 import { level, num, pct, r2, r4, toneOf } from '../format';
-import { indexSnap, MAP_TILES, niceDate, NIFTY, seriesOf, subjectOf } from '../kit';
+import { indexSnap, MAP_TILES, niceDate, NIFTY, seriesOf, subjectOf, withIndexCloses } from '../kit';
 import { mean } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { indexCard } from './sectorIndices';
@@ -16,10 +16,11 @@ import { memberCard } from './sectorMembers';
 import { rotationCard } from './sectorRotation';
 
 /** Answers the commands about indices, sectors and IPOs. Null hands the command on to the older code. */
-export async function sectorDesk(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {
-  if (IPO_COMMANDS.has(id)) return { ...(await buildIpoCard(id, arg, ctx)), _dataDate: ctx.feeds.ipo?.pricesAsOf };
+export async function sectorDesk(id: string, arg: string, given: RunContext): Promise<CardPayload | null> {
+  if (IPO_COMMANDS.has(id)) return { ...(await buildIpoCard(id, arg, given)), _dataDate: given.feeds.ipo?.pricesAsOf };
   if (!SECTOR_COMMANDS.has(id)) return null;
-  const ask = readAsk(arg, ctx);
+  const ask = readAsk(arg, given);
+  const ctx = await withIndexCloses(ask.places.map((p) => p.name), given);
   if (id === 'sector') return oneSector(ask, ctx);
   const card = id === 'sectors' ? sectorRanking(ask, ctx) : id === 'sectorboard' ? sectorBoard(ask, ctx) : (await indexCard(id, ask, ctx)) || (await memberCard(id, ask, ctx)) || (await rotationCard(id, ask, ctx));
   return card && RANKINGS.has(id) ? withNamed(card, ask, id) : card;
@@ -104,7 +105,7 @@ function indexSectorCard(name: string, members: Member[], own: boolean, w: Windo
   const isVix = name === 'India VIX';
   const when = overWords(w, ctx);
   const dayLine = `${name} closed at ${close(idx)} on ${niceDate(idx.date)}, ${pct2(idx.chg)} on the day`;
-  const overPeriod = w === '1D' ? '' : change == null ? ` Its past closes are not held here, so its move ${when} is not known.` : ` It moved ${pct2(change)} ${when}${name === NIFTY ? '' : `, against ${pct2(indexChange(NIFTY, w, ctx))} for the ${NIFTY}`}.`;
+  const overPeriod = w === '1D' ? '' : change == null ? ` Its past closes ${s ? `here begin on ${niceDate(s.dates[0])}` : 'are not held here'}, so its move ${when} is not known.` : ` It moved ${pct2(change)} ${when}${name === NIFTY ? '' : `, against ${pct2(indexChange(NIFTY, w, ctx))} for the ${NIFTY}`}.`;
   const memberLine = moves.total ? ` ${moves.rose} of ${own ? 'its' : 'the'} ${moves.total} ${own ? 'members' : `companies in NSE's ${shortName(name)} industry group`} rose and ${moves.fell} fell.` : '';
   const periods: Window[] = ['1D', '1W', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '3Y'];
   const chartFrom = ['3M', '6M', '2Y', '3Y', 'MAX'].includes(w) ? w : '1Y';

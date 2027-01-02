@@ -453,7 +453,7 @@
 
     <section id="browser" class="reveal">
       <h2>The browser app</h2>
-      <p class="sub">At <a href="https://prajax.com/quantonedge/">prajax.com/quantonedge</a> QuantOnEdge is a page of static files: 404 commands and a gallery of 717 charts and tables, all worked out in the browser tab. There is no backend and no account.</p>
+      <p class="sub">At <a href="https://prajax.com/quantonedge/">prajax.com/quantonedge</a> QuantOnEdge is a page of static files: 404 commands and a gallery of 740 charts and tables, all worked out in the browser tab. There is no backend and no account.</p>
       <div class="grid">
         <div class="card spot"><h3>Stocks and the market</h3><p>The latest close of more than 6,000 NSE and BSE listings, and daily open, high, low and close since December 2023 for the NSE stocks and 169 NSE indices. <code>/chart SBIN</code>, <code>/pulse</code> and <code>/breadth</code> are typical commands.</p></div>
         <div class="card spot"><h3>652 anomaly detectors</h3><p>Each is a rule that looks for unusual price, volume or delivery in closing data. <code>/anomalies</code> runs a standard set of 10 over the larger NSE stocks; <code>/anomalies BSE</code> runs all of them on one stock.</p></div>
@@ -461,7 +461,7 @@
         <div class="card spot"><h3>11 optional AI models</h3><p>Every command works without one. A chosen model is downloaded once from Hugging Face and runs in the tab; nine of the 11 need a browser with WebGPU.</p></div>
         <div class="card spot"><h3>Dated data</h3><p>A scheduled job rebuilds the files at 7:15 pm, 9:15 pm, 12:15 am and 10:15 am IST around each trading day. The first screen states the day of the prices and the time of the last rebuild.</p></div>
         <div class="card spot"><h3>Results and dividends</h3><p>Quarterly results of about 2,400 companies as filed with NSE, and dividends since December 2023. <code>/flow SBIN</code> shows where a quarter's income went; <code>/divhistory ITC</code> lists what was paid.</p></div>
-        <div class="card spot"><h3>What it does not have</h3><p>Shareholding, insider trades by company, and prices from during the day. A command that needs one of these says so.</p></div>
+        <div class="card spot"><h3>What it does not have</h3><p>Shareholding, insider trades by company, and prices of single minutes or hours. A command that needs one of these says so.</p></div>
       </div>
       <p class="tiny" style="text-align:left">Chats, notes and the watchlist stay in the browser. Web search sends cleaned search words to public services until <code>/web off</code> stops it. Unlike the Android app, the page loads Google Analytics and Google ads; the app gives them no question and no stock. Details: <a href="https://github.com/iprajax/quantonedge/blob/main/PRIVACY.md">privacy policy</a>.</p>
     </section>

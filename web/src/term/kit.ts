@@ -4,6 +4,7 @@
  */
 import type { BarRow, CardBlock, CardPayload, LiveFeedsData, MarketPanelData, UniverseStock } from '../types';
 import { fetchCachedJson } from '../core/dataCache';
+import { indexDaysOf } from '../core/dataFiles';
 import { betaVsIndex, indexHistory } from '../core/indexHistory';
 import { niceDate, seriesOf, type Series } from '../core/stockHistory';
 import { indexIn } from '../core/stockLookup';
@@ -34,6 +35,20 @@ export const held = (v: readonly (number | null)[]) => v.filter((x): x is number
 export function loadHistory(sym: string, ctx: DataCtx): Promise<boolean> {
   const u = ctx.universe?.bySymbol.get(sym);
   return u?.ex === 'BSE' ? Promise.resolve(false) : ensureSymbolHistory(sym, ctx.panel);
+}
+
+/** The price file has past closes of the main indices only. The others named get theirs from NSE's index files, for this answer alone. */
+export async function withIndexCloses<C extends DataCtx>(names: string[], ctx: C): Promise<C> {
+  const { panel } = ctx;
+  const bare = [...new Set(names)].filter((n) => panel.indices[n] && !panel.indices[n].series);
+  if (!bare.length) return ctx;
+  const indices = { ...panel.indices };
+  for (const name of bare) {
+    const days = await indexDaysOf(name, panel);
+    const closes = new Map(days?.dates.map((d, i) => [d, days.c[i]]));
+    if (days) indices[name] = { ...indices[name], series: panel.dates.map((d) => closes.get(d) ?? null) };
+  }
+  return { ...ctx, panel: { ...panel, indices } };
 }
 
 // ─── Funds ──────────────────────────────────────────────────────────────────

@@ -498,7 +498,7 @@ function dataCard(ctx: RunContext): CardPayload {
       kicker: 'Data and AI models in this browser',
       accent: behind ? 'saffron' : 'blue',
       headline,
-      sub: `Three years of closing prices for NSE stocks, and the latest price for those only on BSE. Opening, high and low prices are not held`,
+      sub: `Three years of daily opens, highs, lows and closes for NSE stocks, and the latest price for those only on BSE`,
       blocks: [
         layerTable(layers, 'What is here'),
         {

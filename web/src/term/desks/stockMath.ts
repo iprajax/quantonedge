@@ -108,12 +108,6 @@ export function runs(close: number[]): { up: boolean; start: number; end: number
   return out;
 }
 
-/** Highest and lowest of the n closes before each close, leaving that close out. Null until there are n of them. */
-export function channel(close: number[], n: number): { hi: (number | null)[]; lo: (number | null)[] } {
-  const at = (f: (...v: number[]) => number) => close.map((_, i) => (i < n ? null : f(...close.slice(i - n, i))));
-  return { hi: at(Math.max), lo: at(Math.min) };
-}
-
 /** Closes that are the highest or lowest of the w sessions on each side of them. */
 export function turningPoints(close: number[], w: number): { at: number; high: boolean }[] {
   const out: { at: number; high: boolean }[] = [];
@@ -160,22 +154,3 @@ export function binned(values: number[], lo: number, hi: number, n: number): { x
 
 /** % change n sessions after each of these days, for the days that are followed by that many. */
 export const later = (close: number[], at: number[], n: number): number[] => at.filter((i) => i + n < close.length).map((i) => (close[i + n] / close[i] - 1) * 100);
-
-/** Moves between closes from which the price turned back by at least min %. The last one may still be going on. */
-export function swings(close: number[], min: number): { from: number; to: number }[] {
-  const points: number[] = [];
-  let [hi, lo, way] = [0, 0, 0];
-  for (let i = 1; i < close.length; i++) {
-    if (close[i] > close[hi]) hi = i;
-    if (close[i] < close[lo]) lo = i;
-    if (way >= 0 && close[i] <= close[hi] * (1 - min / 100)) {
-      points.push(hi);
-      [way, lo] = [-1, i];
-    } else if (way <= 0 && close[i] >= close[lo] * (1 + min / 100)) {
-      points.push(lo);
-      [way, hi] = [1, i];
-    }
-  }
-  if (way) points.push(way > 0 ? hi : lo);
-  return points.slice(1).map((to, k) => ({ from: points[k], to }));
-}

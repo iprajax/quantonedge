@@ -75,4 +75,4 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.landing.outcome == 'success' }}
         run: >-
           node web/scripts/publish-gcs.mjs web/public/data --bucket prajax.com --path /quantonedge/data
-          --only "market_panel.json,live_feeds.json,gov_series.json,universe_latest.json,landing_core.json,corporate_actions.json,options.json,data_version.json,history,company,index_days,payouts.json,stock_facts.json,market_days.json,pe_months.json,limit_days.json,meetings.json,preopen.json,candles/$(TZ=Asia/Kolkata date +%Y)${{ steps.commit.outputs.years }}" --go
+          --only "market_panel.json,live_feeds.json,gov_series.json,universe_latest.json,landing_core.json,corporate_actions.json,options.json,data_version.json,history,company,index_days,payouts.json,stock_facts.json,market_days.json,pe_months.json,limit_days.json,meetings.json,preopen.json,day_ranges.json,candles/$(TZ=Asia/Kolkata date +%Y)${{ steps.commit.outputs.years }}" --go

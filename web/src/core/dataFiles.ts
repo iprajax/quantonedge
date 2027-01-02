@@ -157,3 +157,45 @@ export const limitDays = (build: string) => dataFile<{ dates: string[]; stocks: 
 export const boardMeetings = (build: string) => dataFile<{ asOf: string; ahead: [string, string, string][] }>('meetings.json', build);
 /** The 9:00 to 9:08 auction: [opening price found, previous close, shares matched, shares wanted, shares offered]. */
 export const preopen = (build: string) => dataFile<{ at: string; stocks: Record<string, [number, number, number, number, number]> }>('preopen.json', build);
+
+/** An index's days as candles, without volume, from the last day NSE gave no open, high and low for: it began to publish them later than the closes. */
+export async function indexCandles(name: string, panel: MarketPanelData): Promise<Candle[] | null> {
+  const d = await indexDaysOf(name, panel);
+  if (!d) return null;
+  const first = d.o.lastIndexOf(null) + 1;
+  return d.dates.slice(first).map((date, k) => {
+    const i = first + k;
+    return { date, open: d.o[i]!, high: d.h[i]!, low: d.l[i]!, close: d.c[i], volume: 0, trades: 0, delivery: null, band: null };
+  });
+}
+
+// ─── Ranges of the last sessions ────────────────────────────────────────────
+
+/** What a screen over many stocks needs of their last 61 sessions, in rupees of today's shares; null where too few are held. Columns as in `last_ranges` of daily_details.py. */
+export interface DayRange {
+  open: number;
+  high: number;
+  low: number;
+  /** Highest high of the 20 and 55 sessions before the last one. */
+  high20: number | null;
+  high55: number | null;
+  /** Narrowest high − low of the 6 sessions before the last one. */
+  narrowest6: number | null;
+  /** Highest high over lowest low in % of three 20-session spells; spell1 ends with the last session. */
+  spell3: number | null;
+  spell2: number | null;
+  spell1: number | null;
+  trades: number;
+  /** Shares in the average trade, on the last session and over the 20 before it. */
+  lot: number;
+  lot20: number | null;
+  /** % of its shares taken for delivery, on the last session and over the 20 before it. */
+  delivery: number | null;
+  delivery20: number | null;
+}
+/** `delivery` has one value a session: how many stocks traded ₹1 crore or more, the delivery share a tenth, a quarter, half … of them were under, and that of all the money traded. */
+export interface DayRangesFile { dates: string[]; fields: (keyof DayRange)[]; stocks: Record<string, (number | null)[]>; delivery: Record<'stocks' | 'p10' | 'p25' | 'p50' | 'p75' | 'p90' | 'money', (number | null)[]> }
+export const dayRanges = (build: string) => dataFile<DayRangesFile>('day_ranges.json', build);
+/** One stock's row; null when it did not trade in the newest session. */
+export const rangeOf = (sym: string, file: DayRangesFile): DayRange | null =>
+  file.stocks[sym] ? (Object.fromEntries(file.fields.map((f, i) => [f, file.stocks[sym][i]])) as unknown as DayRange) : null;

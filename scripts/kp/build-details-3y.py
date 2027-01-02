@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Rebuild the detail files (candles, index days, dividends, board meetings ahead, market days, month-end P/E) for every session in the price history.
+Rebuild the detail files (candles, index days, dividends, board meetings ahead, market days, month-end P/E, the last sessions' ranges) for every session in the price history.
 
     QOE_NSE_FILES=<folder with NSE's daily files> python3 scripts/kp/build-details-3y.py
 
@@ -53,12 +53,23 @@ def main():
             if ratios:
                 pe_last[iso[:7]] = (iso, nse.under_current_codes(ratios, iso, changes))
     written += details.save_year(int(year_of), year)
+    # What only the daily job collects is in none of the folder's files, so it is carried over.
+    stored = store.read_json(details.PE_MONTHS, {})
+    for at, iso in enumerate(stored.get("dates", [])):
+        pe_last.setdefault(iso[:7], (iso, {s: (v[at],) for s, v in stored["stocks"].items() if v[at]}))
     for month, (iso, ratios) in sorted(pe_last.items()):
         details.put_pe_month(pe, iso, {s: r for s, r in ratios.items() if s in held})
+    stored = store.read_json(details.MARKET_DAYS, {})
+    for name in [n for n in stored if n not in market]:
+        for iso, value in zip(stored["dates"], stored[name]):
+            if value is not None:
+                details.put_market_day(market, iso, **{name: value})
     for name, f in index_files.items():
         written += details.write_if_changed(details.INDEX_DAYS / f"{name}.json", f)
-    for path, data in ((details.PAYOUTS, payouts), (details.MARKET_DAYS, market), (details.PE_MONTHS, pe), (details.MEETINGS, meetings)):
+    for path, data in ((details.PAYOUTS, payouts), (details.MARKET_DAYS, market), (details.PE_MONTHS, pe), (details.DAY_RANGES, details.day_ranges(panel, shards))):
         written += details.write_if_changed(path, data)
+    if not details.MEETINGS.is_file():
+        written += details.write_if_changed(details.MEETINGS, meetings)
     print(f"{len(dates)} sessions, {len(held)} stocks, {len(index_files)} indices: {written} files written in {time.time() - began:.0f} s")
 
 

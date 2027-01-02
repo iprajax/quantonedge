@@ -11,6 +11,10 @@ export interface LookupCtx {
 const OPTION = /^(?:[+-]?[\d.,]+%?|\d+(?:[dwmy]|mo|yr)s?|ytd|max|days?|weeks?|months?|years?|daily|weekly|monthly|yearly)$/i;
 /** What a number before it counts: the "lakh" of "5 lakh" is not Lakhotia Polyesters. */
 const UNIT = /^(?:lakhs?|lacs?|crores?|cr|thousand|million|billion|percent|pct|rupees?|rs)$/i;
+/** A month beside a number is a date, not June Industries. */
+const MONTH = /^(?:january|february|march|april|june|july|august|september|october|november|december)$/i;
+/** After a stock, the kind of chart: not Jupiter Life Line Hospitals. */
+const CHART_KIND = /^(?:line|candles?|candlesticks?)$/i;
 export const JOINER = /^(?:vs\.?|versus|and|with|or|,|&)$/i;
 
 const isListed = (sym: string, ctx: LookupCtx) => Boolean(ctx.panel?.stocks?.[sym] || ctx.universe?.bySymbol.has(sym));
@@ -112,7 +116,7 @@ export function stocksIn(typed: string, ctx: LookupCtx): StocksInText {
   let i = 0;
   while (i < words.length) {
     const isNumber = OPTION.test(words[i]) && !ctx.universe?.byBseCode.has(words[i]);
-    if (isNumber || JOINER.test(words[i]) || (UNIT.test(words[i]) && /^[₹\d][\d.]*$/.test(words[i - 1] || ''))) {
+    if (isNumber || JOINER.test(words[i]) || (UNIT.test(words[i]) && /^[₹\d][\d.]*$/.test(words[i - 1] || '')) || (MONTH.test(words[i]) && (/^\d/.test(words[i - 1] || '') || /^\d/.test(words[i + 1] || ''))) || (i > 0 && CHART_KIND.test(words[i]))) {
       parts.push(words[i++]);
       continue;
     }

@@ -770,82 +770,6 @@ function volvsCard(typed: Ask): CardPayload {
 
 // ─── /atr and /rangestats, which need highs and lows ────────────────────────
 
-const NO_RANGES = "each day's high and low, which are not held here";
-
-function atrCard(a: Ask): CardPayload {
-  const { close } = a.s;
-  const n = Math.max(2, Math.min(a.size ?? 14, 100));
-  const move = close.map((c, i) => (i ? Math.abs(c - close[i - 1]) : 0));
-  const avg = close.map((_, i) => (i < n ? null : mean(move.slice(i - n + 1, i + 1))));
-  const share = avg.map((v, i) => (v == null ? null : (v / close[i]) * 100));
-  const now = avg[avg.length - 1]!;
-  const nowPct = share[share.length - 1]!;
-  const seen = held(share.slice(a.cut.start));
-  const usual = median(seen);
-  const w = windowOf(a, 250);
-  const year = daysOf({ ...a, cut: cutPeriod('1Y', a.s.dates, close) }).map(Math.abs);
-  const bigger = (k: number) => (year.filter((v) => v > k * nowPct).length / year.length) * 100;
-  return answer(a, {
-    about: 'Average daily move',
-    headline: `${a.price(now)} a day from close to close, not a true ATR`,
-    sub: `Average True Range needs ${NO_RANGES}. On closes alone it moved ${level(nowPct, 2)} a day over ${n} sessions to ${a.on}, usually ${level(usual, 2)}`,
-    tone: 'warn',
-    blocks: [
-      {
-        type: 'viz', viz: 'oscillator', height: 205,
-        data: { t: w.t, line: w.pick(share), name: `Average move, ${n} days`, suffix: '%', digits: 2, color: 'saffron', thresholds: [{ value: r2(usual), label: 'Usual' }], yLabel: 'Move in a day (% of price)', xLabel: 'Date' },
-        caption: `Average size of the move from one close to the next over ${n} sessions, up or down. A true ATR also counts the swing within the day, so it is larger than this.`,
-      },
-      {
-        type: 'table', title: `From the close of ${a.price(a.snap.last)}`, headers: ['Move', 'Down to', 'Up to', 'Days over'],
-        rows: [1, 2, 3].map((k) => ({ cells: [`${k}× = ${a.price(now * k)}`, a.price(a.snap.last - now * k), a.price(a.snap.last + now * k), level(bigger(k), 0)] })),
-      },
-    ],
-    summary: `A true ATR needs ${NO_RANGES}. From closes alone, ${a.name} moved ${a.price(now)} (${level(nowPct, 2)}) a day on average over the last ${n} sessions to ${a.on}, against a usual ${level(usual, 2)} ${a.span}.`,
-    next: ['rangestats', 'volatility', 'var', 'squeeze'],
-    method: `Average of |close − close before| over ${n} sessions.`,
-  });
-}
-
-function rangestatsCard(a: Ask): CardPayload {
-  const { dates } = a.s;
-  const r = daysOf(a).map(Math.abs);
-  const on = (i: number) => dates[a.cut.start + 1 + i];
-  const now = r[r.length - 1];
-  const usual = median(r);
-  const years = [...new Set(r.map((_, i) => on(i).slice(0, 4)))].map((y) => ({ y, v: r.filter((_, i) => on(i).startsWith(y)) })).filter((x) => x.v.length >= 40);
-  const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, k) => ({ d, v: r.filter((_, i) => new Date(on(i)).getUTCDay() === k + 1) }));
-  const ladder: [string, number][] = [['Half of all days', 0.5], ['3 days in 4', 0.75], ['9 days in 10', 0.9], ['19 days in 20', 0.95]];
-  const widest = r.indexOf(Math.max(...r));
-  return answer(a, {
-    about: 'How far it moves in a day',
-    headline: `${level(usual, 2)} on a usual day, from close to close`,
-    sub: `The day's high-to-low range needs ${NO_RANGES}. On ${a.on} it moved ${level(now, 2)}, more than on ${daysBelow(shareBelow(r, now))} ${a.span}`,
-    tone: 'warn',
-    blocks: [
-      years.length > 1 && {
-        type: 'viz', viz: 'violin', height: 250,
-        data: { unit: '%', digits: 2, xLabel: 'Year', yLabel: 'Move in the day (%)', cap: r2(quantile(r, 0.985)), ref: { value: r4(mean(r.slice(-20))), label: 'Last 20 sessions' }, groups: years.map((x) => ({ label: x.y, values: x.v.map(r2) })) },
-        caption: 'One shape a year: the wider it is at a level, the more days moved by that much, up or down. The dot and the figure below are the median.',
-      },
-      {
-        type: 'table', title: `How big a day gets, at ${a.price(a.snap.last)}`, headers: ['How often', 'Moved up to', 'In rupees'],
-        rows: [
-          ...ladder.map(([label, q]) => ({ cells: [label, level(quantile(r, q), 2), a.price((a.snap.last * quantile(r, q)) / 100)], highlight: q === 0.5 })),
-          { cells: [`Biggest, ${niceDate(on(widest))}`, level(r[widest], 2), a.price((a.snap.last * r[widest]) / 100)] },
-        ],
-      },
-      {
-        type: 'viz', viz: 'netbars', height: 170,
-        data: { unit: '%', color: 'blue', yLabel: 'Usual move (%)', xLabel: 'Weekday', items: week.map((x) => ({ label: x.d, value: r4(median(x.v)), note: `${x.v.length} sessions` })) },
-        caption: 'The median move on each weekday, up or down.',
-      },
-    ],
-    summary: `The high-to-low range needs ${NO_RANGES}. From close to close, ${a.name} moved ${level(usual, 2)} on a usual day ${a.span}, and under ${level(quantile(r, 0.9), 2)} on 9 days in 10. On ${a.on} it moved ${level(now, 2)}.`,
-    next: ['atr', 'volatility', 'tailrisk', 'dowstats'],
-  });
-}
-
 export const RISK_COMMANDS: Record<string, StockCommand> = {
   volatility: { what: 'how widely it swings', needs: 60, sized: true, least: '3M', card: volatilityCard },
   volcone: { what: 'its swings now against its own past', needs: 150, period: 'MAX', least: '6M', card: volconeCard },
@@ -861,6 +785,4 @@ export const RISK_COMMANDS: Record<string, StockCommand> = {
   hurst: { what: 'whether its moves carry on or turn back', needs: 250, period: 'MAX', least: '1Y', card: hurstCard },
   cmvolt: { what: "its volatility by NSE Clearing's method", needs: 120, fixed: 'the method sets its own, with the newest days counting most', card: cmvoltCard },
   volvs: { what: 'which of two swings more', needs: 60, least: '1M', card: volvsCard },
-  atr: { what: 'its average daily move', needs: 30, period: '6M', sized: true, least: '1M', card: atrCard },
-  rangestats: { what: 'how far it moves in a day', needs: 60, period: 'MAX', least: '1M', card: rangestatsCard },
 };

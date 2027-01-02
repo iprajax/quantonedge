@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isStockDesk } from '../term/desks/stock';
-import { falls, runs, swings } from '../term/desks/stockMath';
+import { falls, runs } from '../term/desks/stockMath';
 import { inr, level, num, pct } from '../term/format';
 import { niceDate } from '../term/kit';
 import { planQuery } from '../term/planner';
@@ -40,9 +40,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const COMMANDS = ('chart price quote history ta rsi macd drawdown returns seasonality levels volatility cmvolt kelly var sortino ulcer rs squeeze breakout supertrend fib pivots mtf avwap ' +
   'gapcheck stockbeta skew hurst zscore atr adx stoch cci obv mfi roc winrate cagrbench delivtrend liquidity volprofile heikin candlestats rangeexp swingmap trendage monthheat yearpath ' +
-  'dowstats streaks turnofmonth volcone rangestats gapstats volregime volclusters tailrisk volvs').split(' ');
-/** Worked out from the day's open, high or low, which the data does not hold. */
-const NOT_HELD = ['supertrend', 'pivots', 'gapcheck', 'gapstats', 'heikin', 'candlestats'];
+  'dowstats streaks turnofmonth volcone rangestats gapstats volregime volclusters tailrisk volvs tradesize').split(' ');
 const SYM = 'SBIN';
 const dates = panel.dates;
 const close = panel.stocks[SYM].close as number[];
@@ -114,16 +112,6 @@ describe('a card for each command about one stock', () => {
 });
 
 describe('only what the data holds', () => {
-  it('says first that opens, highs and lows are missing, and shows what closes do', async () => {
-    for (const id of NOT_HELD) {
-      const c = await run(`/${id} ${SYM}`);
-      expect(c.card!.headline, id).toMatch(/^The data here can't show /);
-      expect(c.card!.sub, id).toContain("only each day's closing price and the value traded are held here");
-      expect(blocks(c).length, id).toBeGreaterThan(0);
-    }
-    for (const id of ['atr', 'stoch', 'cci', 'mfi', 'adx', 'rangeexp', 'rangestats']) expect(text(await run(`/${id} ${SYM}`)), id).toMatch(/high and low, which are not held here/);
-  });
-
   it('says that an index has no trading of its own', async () => {
     for (const id of ['liquidity', 'delivtrend', 'obv', 'mfi', 'avwap', 'volprofile']) {
       const c = await run(`/${id} NIFTY tomato`);
@@ -140,8 +128,8 @@ describe('only what the data holds', () => {
     expect(c.pills).toContain(`/history ${few[0]}`);
   });
 
-  it('draws the closes as a line, with the value traded on the same dates', async () => {
-    const c = await run(`/chart ${SYM} 1m`);
+  it('draws the closes as a line when asked, with the value traded on the same dates', async () => {
+    const c = await run(`/chart ${SYM} line 1m`);
     expect(text(c)).not.toMatch(/"viz":"candles"/);
     const [line, traded] = charts(c);
     for (const p of line.data.points as { t: string; c: number }[]) expect(p.c, p.t).toBeCloseTo(close[dates.indexOf(p.t)], 2);
@@ -213,7 +201,7 @@ describe('the period typed is the period used', () => {
   });
 
   it('says when a period typed changes nothing', async () => {
-    for (const id of ['seasonality', 'monthheat', 'yearpath', 'mtf', 'cmvolt', 'delivtrend', ...NOT_HELD]) {
+    for (const id of ['seasonality', 'monthheat', 'yearpath', 'mtf', 'cmvolt', 'pivots']) {
       expect(text(await run(`/${id} ${SYM} 3m`)), id).toContain('A period changes nothing here:');
       expect(text(await run(`/${id} ${SYM}`)), id).not.toContain('A period changes nothing here:');
     }
@@ -342,10 +330,9 @@ describe('words that fit the figure', () => {
 });
 
 describe('small sums behind the cards', () => {
-  it('finds falls, swings and runs', () => {
+  it('finds falls and runs', () => {
     const c = [100, 110, 99, 88, 112, 111, 100];
     expect(falls(c).map((f) => [f.peak, f.low, f.back])).toEqual([[1, 3, 4], [4, 6, null]]);
-    expect(swings(c, 10).map((s) => [s.from, s.to])).toEqual([[1, 3], [3, 4], [4, 6]]);
     expect(runs(c).map((r) => [r.up, r.days])).toEqual([[true, 1], [false, 2], [true, 1], [false, 2]]);
   });
 });
@@ -368,6 +355,20 @@ describe('plain questions about a price', () => {
     ['how much did sbin fall from its high', '/drawdown SBIN'],
     ['nifty returns last 5 years', '/returns NIFTY 5y'],
     ['nifty 50', '/quote NIFTY'],
+    ['what was the high of sbin today', '/quote SBIN'],
+    ['supertrend of sbin', '/supertrend SBIN'],
+    ['sbin pivot points', '/pivots SBIN'],
+    ['nifty atr', '/atr NIFTY'],
+    ['bank nifty supertrend', '/supertrend BANKNIFTY'],
+    ['candlestick chart of sbin', '/chart SBIN'],
+    ['does sbin gap up often', '/gapstats SBIN'],
+    ['overnight returns of sbin', '/gapcheck SBIN'],
+    ['how much does sbin move in a day', '/rangestats SBIN'],
+    ['average trade size of sbin', '/tradesize SBIN'],
+    ['delivery trend of sbin', '/delivtrend SBIN'],
+    ['delivery percentage of sbin', '/delivery SBIN'],
+    ['which stocks opened gap up', '/gapup'],
+    ['stocks breaking out', '/turtle20'],
   ])('%s', (ask, command) => {
     expect(planQuery(ask, ontology, DEFAULT_PROFILE)?.steps[0].command).toBe(command);
   });

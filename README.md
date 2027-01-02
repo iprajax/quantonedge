@@ -34,7 +34,7 @@
 | | **In the browser** | **On Android** |
 |---|---|---|
 | Where | [prajax.com/quantonedge](https://prajax.com/quantonedge/), nothing to install | An APK. [Releases](https://github.com/iprajax/quantonedge/releases) has none under this package name, so the app is [built from source](#build-from-source) |
-| Commands | 404 commands; 717 charts and tables in its gallery | 429 commands; 1,012 visuals |
+| Commands | 404 commands; 740 charts and tables in its gallery | 429 commands; 1,012 visuals |
 | Market data | Files the site publishes, rebuilt several times on a trading day | The phone's own copy of NSE's daily files, plus public feeds when Web is on |
 | The AI | Optional. 11 models that run in the browser tab; the suggested one is Gemma 4 E2B on a desktop with WebGPU and 8 GB of memory | Optional. Gemma 4 E2B on the phone |
 | Without the AI | Every command works | Commands work before the model arrives |
@@ -63,7 +63,7 @@ Plain questions work too: "Which IPOs are open?" opens the IPO card, and a quest
 
 **Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with each day's open, high, low, volume, number of trades and delivery share, and the latest close of more than 6,000 NSE and BSE listings. Quarterly results of about 2,400 companies as they filed them with NSE, dividends since December 2023, and NSE's daily lists: P/E, price bands, surveillance stages, margins, short sales and the limits on futures and options. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
 
-**What it does not have.** Shareholding, insider trades by company, earnings-call transcripts and prices from during the day. Results cover the quarters to June and September 2026 for nearly all companies and earlier ones for some, so a comparison with a year ago is not possible for every company yet. A command that lacks something says so.
+**What it does not have.** Shareholding, insider trades by company, earnings-call transcripts and prices of single minutes or hours. Results cover the quarters to June and September 2026 for nearly all companies and earlier ones for some, so a comparison with a year ago is not possible for every company yet. A command that lacks something says so.
 
 **Refresh.** A timer starts the data job four times around each trading day: 7:15 pm, 9:15 pm, 12:15 am and 10:15 am IST ([how it works](web/DATA_SOURCES.md#when-the-files-are-rebuilt)).
 

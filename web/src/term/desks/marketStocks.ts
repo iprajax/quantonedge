@@ -1,4 +1,5 @@
 /** Stocks against their own past or against each other: sectors inside out, volatility for the stock itself, 52-week range, volume, correlation. */
+import { candlesOf, indexCandles } from '../../core/dataFiles';
 import { indexHistory } from '../../core/indexHistory';
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload } from '../../types';
@@ -8,6 +9,7 @@ import { mean, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { closeDay, firstOf, groupNoun, middle, noListCard, plainName, readScope, stockTable, unknownNote, type Scope } from './marketShared';
 import { loadMembers, shortName } from './sectorKit';
+import { barExtremes } from './stockShared';
 
 const are = (n: number) => `${n} ${n === 1 ? 'is' : 'are'}`;
 const dayMonth = (iso: string) => niceDate(iso).replace(/ \d{4}$/, '');
@@ -344,37 +346,43 @@ export async function wk52Card(arg: string, ctx: RunContext): Promise<CardPayloa
   return wk52Market(scope.kind === 'group' ? scope.members : null, scope.kind === 'group' ? groupNoun(scope.name) : 'leading stocks', unknownNote(scope, 'the whole market is shown', ctx), ctx);
 }
 
-function rangeCard(s: Snap, series: { dates: string[]; close: number[] }, name: string, price: (v: number) => string, ctx: RunContext, notes: CardBlock[]): CardPayload {
+async function rangeCard(s: Snap, series: { dates: string[]; close: number[] }, name: string, price: (v: number) => string, ctx: RunContext, notes: CardBlock[]): Promise<CardPayload> {
   const from = spanStart(series.dates, '1Y') ?? 0;
   const dayOf = (v: number) => niceDate(series.dates[series.close.lastIndexOf(v)]);
   const whole = s.hi52 != null;
-  const place = s.hi === s.lo ? 100 : ((s.last - s.lo) / (s.hi - s.lo)) * 100;
   const isIndex = Boolean(ctx.panel.indices[s.sym]) && !ctx.panel.stocks[s.sym];
-  const where = s.last === s.hi ? `at its ${whole ? '52-week ' : ''}high` : s.last === s.lo ? `at its ${whole ? '52-week ' : ''}low` : `${level((1 - s.last / s.hi) * 100)} below its high`;
-  const headline = `${s.sym} is ${where}${whole || where.startsWith('at') ? '' : ` since ${niceDate(s.since)}`}`;
   const t = series.dates.slice(from);
+  const bars = isIndex ? await indexCandles(s.sym, ctx.panel) : await candlesOf(s.sym, ctx.panel, 300);
+  const first = bars?.findIndex((b) => b.date >= t[0]) ?? -1;
+  // The highest and lowest price of any time of the day, when the days' highs and lows reach back a year.
+  const day = first >= 0 && bars![0].date <= t[0] ? barExtremes(bars!, first) : null;
+  const { hi, hiOn, lo, loOn } = day || { hi: s.hi, hiOn: dayOf(s.hi), lo: s.lo, loOn: dayOf(s.lo) };
+  const place = hi === lo ? 100 : ((s.last - lo) / (hi - lo)) * 100;
+  const span = whole ? 'of the past year' : `since ${niceDate(s.since)}`;
+  const record = s.last === s.hi ? 'highest' : s.last === s.lo ? 'lowest' : null;
+  const headline = record ? `${s.sym} is at its ${record} close ${span}` : `${s.sym} is ${level((1 - s.last / hi) * 100)} below its ${whole ? '52-week high' : `high ${span}`}`;
   return {
     card: {
       kicker: `${s.sym} · ${whole ? '52-week range' : `range since ${niceDate(s.since)}`}`,
       accent: place >= 70 ? 'green' : place <= 30 ? 'red' : 'blue',
       headline,
-      sub: `${name} closed at ${price(s.last)} on ${niceDate(s.date)}${s.r1d == null ? '' : ` (${pct(s.r1d, 2)})`}. High ${price(s.hi)} on ${dayOf(s.hi)}, low ${price(s.lo)} on ${dayOf(s.lo)}`,
+      sub: `${name} closed at ${price(s.last)} on ${niceDate(s.date)}${s.r1d == null ? '' : ` (${pct(s.r1d, 2)})`}. High ${price(hi)} on ${hiOn}, low ${price(lo)} on ${loOn}`,
       blocks: [
         ...notes,
         {
           type: 'viz',
           viz: 'gauge',
           height: 120,
-          data: { title: whole ? '52-week range' : 'Range held', axis: isIndex ? 'Index level' : 'Closing price, ₹', unit: isIndex ? '' : '₹', min: r2(s.lo), max: r2(s.hi), value: r2(s.last), minLabel: `Low, ${dayOf(s.lo)}`, maxLabel: `High, ${dayOf(s.hi)}`, valueLabel: 'Now', marks: [] },
+          data: { title: whole ? '52-week range' : 'Range held', axis: isIndex ? 'Index level' : 'Price, ₹', unit: isIndex ? '' : '₹', min: r2(lo), max: r2(hi), value: r2(s.last), minLabel: `Low, ${loOn}`, maxLabel: `High, ${hiOn}`, valueLabel: 'Now', marks: [] },
           caption: `The close of ${niceDate(s.date)} is ${level(place, 0)} of the way from the low to the high.`,
         },
-        { type: 'kpis', items: [{ label: 'Below the high', value: pct((s.last / s.hi - 1) * 100), sub: dayOf(s.hi) }, { label: 'Above the low', value: pct((s.last / s.lo - 1) * 100), sub: dayOf(s.lo) }, { label: 'Low to high', value: pct((s.hi / s.lo - 1) * 100) }] },
+        { type: 'kpis', items: [{ label: 'Below the high', value: pct((s.last / hi - 1) * 100), sub: hiOn }, { label: 'Above the low', value: pct((s.last / lo - 1) * 100), sub: loOn }, { label: 'Low to high', value: pct((hi / lo - 1) * 100) }, ...(day ? [{ label: 'Highest close', value: price(s.hi), sub: dayOf(s.hi) }, { label: 'Lowest close', value: price(s.lo), sub: dayOf(s.lo) }] : [])] },
         { type: 'viz', viz: 'multiline', height: 180, data: { t, base: r2(s.last), yLabel: isIndex ? 'Level' : '₹', xLabel: 'Session', series: [{ name: s.sym, color: 'blue', v: series.close.slice(from).map(r2) }] }, caption: `Closes since ${niceDate(t[0])}; the dashed line is the latest close.` },
-        { type: 'note', text: `${whole ? '' : `Less than a year of prices is held, so this is the range since ${niceDate(s.since)}. `}Highs and lows are of closing prices${isIndex ? '' : ', corrected for splits and bonuses'}. Exchanges quote the highest and lowest trade of a day, which the website does not hold, so their range is a little wider.` },
+        { type: 'note', text: `${whole ? '' : `Less than a year of prices is held, so this is the range since ${niceDate(s.since)}. `}${day ? `High and low are ${isIndex ? 'levels reached' : 'prices traded'} at any time of the day` : `Highs and lows are of closing prices, as ${isIndex ? 'NSE gives this index no daily high and low for the whole time' : 'the daily highs and lows did not load'}`}${isIndex ? '' : ', corrected for splits and bonuses'}.` },
       ],
     },
-    summary: `${isIndex ? name : `${name} (${s.sym})`} closed at ${price(s.last)} on ${niceDate(s.date)}: ${pct((s.last / s.hi - 1) * 100)} from its highest close ${whole ? 'of the past year' : `since ${niceDate(s.since)}`}, ${price(s.hi)} (${dayOf(s.hi)}) and ${pct((s.last / s.lo - 1) * 100)} from its lowest, ${price(s.lo)} (${dayOf(s.lo)}).`,
-    sources: [isIndex ? 'NSE Indices' : 'NSE History'],
+    summary: `${isIndex ? name : `${name} (${s.sym})`} closed at ${price(s.last)} on ${niceDate(s.date)}: ${pct((s.last / hi - 1) * 100)} from its highest ${!day ? 'close' : isIndex ? 'level' : 'price'} ${span}, ${price(hi)} (${hiOn}) and ${pct((s.last / lo - 1) * 100)} from its lowest, ${price(lo)} (${loOn}).`,
+    sources: [isIndex ? (day ? 'NSE daily index file' : 'NSE Indices') : day ? 'NSE daily price file' : 'NSE History'],
     pills: isIndex ? [`/sector ${s.sym}`, '/highs', '/wk52'] : [`/ta ${s.sym}`, `/drawdown ${s.sym}`, '/highs', '/wk52'],
     ...(isIndex ? {} : { symbols: [s.sym] }),
   };
@@ -417,7 +425,7 @@ function wk52Market(members: Set<string> | null, noun: string, notes: CardBlock[
         },
         stockTable(`Nearest their 52-week high: ${firstOf(Math.min(6, held.length), held.length)}`, ['Stock', 'Close', 'High', 'From high'], [...held].sort((a, b) => b.distHi52 - a.distHi52 || (b.turnoverCr ?? 0) - (a.turnoverCr ?? 0)).slice(0, 6).map((s) => ({ cells: [s.sym, inr(s.last), inr(s.hi52), s.distHi52 === 0 ? 'At it' : pct(s.distHi52, 2)], tones: ['', '', '', 'up'] })), ctx, '/wk52'),
         stockTable(`Nearest their 52-week low: ${firstOf(Math.min(6, held.length), held.length)}`, ['Stock', 'Close', 'Low', 'From low'], [...held].sort((a, b) => a.distLo52 - b.distLo52 || (b.turnoverCr ?? 0) - (a.turnoverCr ?? 0)).slice(0, 6).map((s) => ({ cells: [s.sym, inr(s.last), inr(s.lo52), s.distLo52 === 0 ? 'At it' : pct(s.distLo52, 2)], tones: ['', '', '', 'down'] })), ctx, '/wk52'),
-        { type: 'note', text: 'Type a stock after /wk52 to see its own range with the dates. Highs and lows are of closing prices, corrected for splits and bonuses.' },
+        { type: 'note', text: 'Highs and lows here are of closing prices, corrected for splits and bonuses. A stock typed after /wk52 gets its own range, which also counts the highest and lowest price of each day.' },
       ],
     },
     summary: `${headline} at the close of ${day}. ${highs.length} closed at a new 52-week high and ${lows.length} at a new low.`,

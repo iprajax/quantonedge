@@ -32,7 +32,7 @@ What the prices are and are not:
 - **A day is stored whole or not at all.** The job waits for the next run while NSE's price file is shorter than 90% of the last one, while the index file has not arrived, or while the records that would explain a jump in a price (a split, a bonus) are missing. Each run also reads the newest stored day again and corrects it if NSE has changed its file.
 - If a source does not answer, the data job keeps what is stored, names the source under `missing` in `live_feeds.json` and tries again at the next run. The full rebuild stops and writes nothing.
 
-What the site does not hold: shareholding, insider trades by company, earnings-call transcripts, prices from during the day, overseas index levels and bond yields of today.
+What the site does not hold: shareholding, insider trades by company, earnings-call transcripts, prices of single minutes or hours, overseas index levels and bond yields of today.
 
 ### Company results and NSE's daily lists
 
@@ -43,6 +43,7 @@ These files are loaded only when a card needs them. `daily_details.py` and `comp
 | `candles/<year>/<letter + 0-3>.json` | Every stock's daily open, high, low, close, trades, delivery share and price-band touches since December 2023 | The daily price file and bundle above |
 | `index_days/<index>.json` | 169 indices: open, high, low, close, P/E, P/B, dividend yield | The daily index file above |
 | `company/<letter + 0-3>.json` | Results by quarter: income, costs, profit, and the balance sheet where one was filed | `api/integrated-filing-results` and the filings (XBRL) it links to |
+| `day_ranges.json` | The ranges, trades and delivery of the last 61 sessions, which the stock screens read instead of every candle | The candles above |
 | `payouts.json`, `meetings.json` | Dividends since December 2023, and board meetings ahead | The daily bundle above |
 | `stock_facts.json` | P/E, price band, number of shares | `peDetail/PE_DDMMYY.csv`, `sec_list.csv`, `eq_band_changes_DDMMYYYY.csv`, the daily bundle |
 | | Shares bought with borrowed money, short sales, margins | `mrg_trading_DDMMYY.zip`, `shortselling_DDMMYYYY.csv`, `C_VAR1_DDMMYYYY_6.DAT` |

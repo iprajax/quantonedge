@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './dataFiles';
 import { allDeals } from './deals';
 import { MARKET_LABELS, MARKET_WORDING } from './marketWording';
 import { DEFAULT_PROFILE } from './personalization';
@@ -49,6 +50,11 @@ beforeEach(() => {
 const LAST = ctx.panel.dates.length - 1;
 const yearBefore = `${Number(ctx.panel.asOf.slice(0, 4)) - 1}${ctx.panel.asOf.slice(4)}`;
 const avg = (v: number[]) => v.reduce((a, x) => a + x, 0) / v.length;
+/** Each answer is worked out once. */
+const once = <T>(f: (key: string) => T) => {
+  const held = new Map<string, T>();
+  return (key: string) => held.get(key) ?? (held.set(key, f(key)), held.get(key)!);
+};
 const middle = (v: number[]) => {
   const s = [...v].sort((a, b) => a - b);
   return (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2;
@@ -78,7 +84,6 @@ const heavier = (r: Raw) => (r.v.length > 20 ? r.v[r.v.length - 1] / avg(r.v.sli
 const overYear = (r: Raw) => (r.year ? (last(r) / r.year[0] - 1) * 100 : NaN);
 const fromHigh = (r: Raw) => (r.year ? (last(r) / Math.max(...r.year) - 1) * 100 : NaN);
 const fromLow = (r: Raw) => (r.year ? (last(r) / Math.min(...r.year) - 1) * 100 : NaN);
-const range = (v: number[]) => Math.max(...v) / Math.min(...v);
 function deepest(r: Raw): number {
   let top = 0;
   let worst = 0;
@@ -119,7 +124,30 @@ function straight(r: Raw): number {
   const cov = avg(x.map((a, i) => (a - avg(x)) * (y[i] - avg(y))));
   return cov <= 0 ? 0 : cov ** 2 / (avg(x.map((a) => (a - avg(x)) ** 2)) * avg(y.map((b) => (b - avg(y)) ** 2)));
 }
-const quietest = (r: Raw) => r.c.length >= 70 && Array.from({ length: 63 }, (_, i) => r.c.slice(-8 - i, -1 - i)).every((w) => range(r.c.slice(-7)) <= range(w));
+/** Opens, highs and lows of the last 61 sessions, straight from the yearly files and in today's shares. */
+interface Day { o: number; h: number; l: number }
+const candleFile = once((f: string) => read<{ dates: string[]; stocks: Record<string, Record<'c' | 'o' | 'h' | 'l', number[]> & { at: number }> }>(`candles/${f}.json`));
+const ranges = once((sym: string): Day[] => {
+  const from = ctx.panel.dates.length - 61;
+  return [...new Set(ctx.panel.dates.slice(from).map((d) => d.slice(0, 4)))].flatMap((year) => {
+    const { dates, stocks } = candleFile(`${year}/${partOf(sym)}`);
+    const s = stocks[sym];
+    return (s?.c || []).flatMap((c, k) => {
+      const i = ctx.panel.dates.indexOf(dates[s.at + k]);
+      if (i < from || !c) return [];
+      const now = ctx.panel.stocks[sym].close[i]! / c;
+      return [{ o: (c + s.o[k]) * now, h: (c + s.h[k]) * now, l: (c + s.l[k]) * now }];
+    });
+  });
+});
+const latest = (r: Raw) => ranges(r.sym)[ranges(r.sym).length - 1];
+/** Whether the close is above every price of the n sessions before. */
+const over = (r: Raw, n: number) => ranges(r.sym).length > n && last(r) > Math.max(...ranges(r.sym).slice(-1 - n, -1).map((d) => d.h)) + 1e-6;
+const spell = (r: Raw, from: number, to?: number) => {
+  const part = ranges(r.sym).slice(from, to);
+  return Math.max(...part.map((d) => d.h)) / Math.min(...part.map((d) => d.l));
+};
+const wide = (d: Day) => d.h - d.l;
 const typicalYear = middle(raw.flatMap((r) => (r.year ? [overYear(r)] : [])));
 const inIndex = (name: string) => (r: Raw) => membersOf(name, ctx)!.includes(r.sym) && back(r, 126) > 0;
 
@@ -131,9 +159,9 @@ const RULES: Record<string, (r: Raw) => boolean> = {
   oversold: (r) => rsi(r, 14) < 34,
   overbought: (r) => rsi(r, 14) > 72,
   pocketpivot: (r) => back(r, 1) > 0 && heavier(r) > 1.8 && last(r) > sma(r, 50),
-  vcp: (r) => last(r) > sma(r, 50) && fromHigh(r) >= -15 && range(r.c.slice(-60, -40)) > range(r.c.slice(-40, -20)) && range(r.c.slice(-40, -20)) > range(r.c.slice(-20)) && avg(r.v.slice(-20)) < avg(r.v.slice(-60)),
-  turtle20: (r) => r.c.length > 20 && last(r) > Math.max(...r.c.slice(-21, -1)),
-  turtle55: (r) => r.c.length > 55 && last(r) > Math.max(...r.c.slice(-56, -1)),
+  vcp: (r) => last(r) > sma(r, 50) && fromHigh(r) >= -15 && ranges(r.sym).length >= 60 && spell(r, -60, -40) > spell(r, -40, -20) && spell(r, -40, -20) > spell(r, -20) && avg(r.v.slice(-20)) < avg(r.v.slice(-60)),
+  turtle20: (r) => over(r, 20),
+  turtle55: (r) => over(r, 55),
   newhighs: (r) => fromHigh(r) >= -3,
   nearlows: (r) => fromLow(r) <= 6,
   turnaround: (r) => fromHigh(r) < -25 && last(r) > sma(r, 50),
@@ -153,8 +181,8 @@ const RULES: Record<string, (r: Raw) => boolean> = {
   midcapmom: inIndex('Nifty Midcap 150'),
   smallcapmom: inIndex('Nifty Smallcap 250'),
   rsleaders: (r) => overYear(r) - typicalYear >= 25,
-  narrowrange: (r) => quietest(r) && last(r) > sma(r, 50) && last(r) > sma(r, 200),
-  gapup: (r) => back(r, 1) > 3 && heavier(r) > 1 && last(r) > sma(r, 50),
+  narrowrange: (r) => ranges(r.sym).length > 6 && ranges(r.sym).slice(-7, -1).every((d) => wide(latest(r)) < wide(d) - 1e-6) && last(r) > sma(r, 50) && last(r) > sma(r, 200),
+  gapup: (r) => r.c.length > 1 && latest(r).o / r.c[r.c.length - 2] >= 1.01,
   steadytrend: (r) => straight(r) >= 0.8,
 };
 
@@ -449,7 +477,6 @@ describe('every market command', () => {
 
   it('says plainly what the website does not hold', async () => {
     expect(headline(await run('/preopen'))).toMatch(/no opening-auction prices/);
-    expect(headline(await run('/tradesize'))).toMatch(/not in the data here/);
     expect(headline(await run('/pricebands'))).toMatch(/not in the daily data here/);
     expect((await run('/seriesmix')).card!.sub).toMatch(/does not say which board/);
     expect(headline(await run('/movers nifty 500'))).toMatch(/no list of the stocks in the Nifty 500/);

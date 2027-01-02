@@ -1129,7 +1129,7 @@ function buildAlgoLibrary(): AlgoSpec[] {
         window: w,
         needs: w + 1,
         formula: `Close ${up ? 'above the highest' : 'below the lowest'} close of the ${w} sessions before (Donchian)`,
-        description: `By closing prices only: how far it went during the day is not held here.`,
+        description: `By closing prices. /breakout compares the close with the days' highs and lows.`,
         tags: ['donchian', up ? 'breakout' : 'breakdown', up ? 'new-high' : 'new-low', ...(w === 252 ? ['52-week'] : []), 'momentum', dir],
         evaluate: (sv) => {
           const before = sv.close.slice(-w - 1, -1);

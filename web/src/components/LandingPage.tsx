@@ -644,8 +644,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="kp-limits">
-            QuantOnEdge works with figures published after each trading day: daily prices, dividends and the quarterly results companies file with NSE. It has no prices from during the
-            day, no shareholding and no insider trades by company. A card that needs one of these says so.
+            QuantOnEdge works with figures published after each trading day: daily prices, dividends and the quarterly results companies file with NSE. It has no prices of single
+            minutes or hours, no shareholding and no insider trades by company. A card that needs one of these says so.
           </p>
 
           <div className="kp-mobile-only" style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>

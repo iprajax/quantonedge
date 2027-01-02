@@ -153,18 +153,20 @@ class DailyRun(unittest.TestCase):
         self.addCleanup(nse.price_text.cache_clear)
         self.addCleanup(nse.daily_zip.cache_clear)
         self.addCleanup(nse.share_capital.cache_clear)
-        paths = {name: root / f"{name.lower()}.json" for name in ("PAYOUTS", "FACTS_PATH", "MARKET_DAYS", "PE_MONTHS", "MEETINGS", "LIMIT_DAYS", "PREOPEN")}
+        paths = {name: root / f"{name.lower()}.json" for name in ("PAYOUTS", "FACTS_PATH", "MARKET_DAYS", "PE_MONTHS", "MEETINGS", "LIMIT_DAYS", "PREOPEN", "DAY_RANGES")}
         for target, name, value in (*((d, k, v) for k, v in paths.items()), (d, "CANDLES", root / "candles"), (d, "INDEX_DAYS", root / "index_days"), (nse, "get", self.get), (d.time, "sleep", self.waits.append)):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
         self.paths, self.root = paths, root
         self.panel = {"asOf": "2027-01-01", "dates": ["2027-01-01"], "indices": {"Nifty 50": {}}}
-        self.shards = [{"stocks": {"AAA": {}, "BBB": {}}}]
+        self.shards = [{"stocks": {"AAA": {"o": 0, "c": [], "v": []}, "BBB": {"o": 0, "c": [1.0], "v": [0]}}}]
         self.session("2027-01-01", 100)
 
     def session(self, iso: str, close: float):
         day = datetime.date.fromisoformat(iso)
+        self.shards[0]["stocks"]["AAA"]["c"].append(close)
+        self.shards[0]["stocks"]["AAA"]["v"].append(1000)
         text = price_file(("AAA", "EQ", close, close, close, close, 3, 50), ("NOTHELD", "EQ", 1, 1, 1, 1, 1, 50)).replace("01-Jan-2027", f"{day:%d-%b-%Y}")
         self.files[f"sec_bhavdata_full_{day:%d%m%Y}.csv"] = text.encode()
         self.files[f"PR{day:%d%m%y}.zip"] = zipped(**{
@@ -205,6 +207,7 @@ class DailyRun(unittest.TestCase):
         self.assertEqual((facts["dates"], facts["stocks"]["AAA"][facts["fields"].index("pe")]), ({"shares": "2027-01-04", "pe": "2027-01-01"}, 10.5))
         self.assertEqual(json.loads((self.root / "index_days" / "nifty_50.json").read_text())["c"], [10.0, 11.0])
         self.assertEqual(self.read("MARKET_DAYS")["upper"], [1, 1])
+        self.assertEqual(list(self.read("DAY_RANGES")["stocks"]), ["AAA"])
 
     def test_one_request_at_a_time_and_none_after_a_refusal(self):
         self.run_job("2027-01-02")
