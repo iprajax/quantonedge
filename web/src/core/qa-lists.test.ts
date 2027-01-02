@@ -132,7 +132,7 @@ describe('borrowed money and the F&O limit', () => {
     expect(table(card, /Most borrowed/).rows.map((r) => r.cells[0])).toEqual(most.slice(0, 8).map((f) => f.sym));
     const share = held.filter((f) => f.shares).sort((a, b) => b.marginShares! / b.shares! - a.marginShares! / a.shares!)[0];
     const first = table(card, /part of the company/).rows[0].cells;
-    expect([first[0], value(first[3])]).toEqual([share.sym, Number(((share.marginShares! / share.shares!) * 100).toFixed(2))]);
+    expect([first[0], value(first[2])]).toEqual([share.sym, Number(((share.marginShares! / share.shares!) * 100).toFixed(2))]);
     const sbin = await run('/borrowed SBIN');
     expect(head(sbin)).toContain(`₹${Math.round(factsOf('SBIN', facts).marginLakh! / 100)} Cr`);
     expect(words(sbin)).toContain(`Number ${most.findIndex((f) => f.sym === 'SBIN') + 1} of ${inr(most.length)}`);
@@ -188,10 +188,19 @@ describe('the lists of the nightly run', () => {
     const mix = Object.fromEntries(table(await run('/survmix'), /List by list/).rows.map((r) => [r.cells[0], value(r.cells[1])]));
     expect([mix['Long-term ASM'], mix['Short-term ASM'], mix.GSM, mix.ESM]).toEqual([long, size('asm') - long, size('gsm'), size('esm')]);
     expect(words(await run('/gsmlist'))).toContain(`${size('gsm')}`);
+    for (const [cmd, on] of [['/asmmap', lists.asm.on], ['/survmix', [lists.asm.on, lists.gsm.on, lists.esm.on].sort()[0]], ['/varmargin', lists.var.on], ['/shorts', lists.short.on]]) expect((await run(cmd))._dataDate, cmd).toBe(on);
     expect(words(await run('/riskflags CUPID'))).toMatch(/ASM.*stage 1/i);
     const [swing, all] = lists.var.rows.CUPID;
     const margin = words(await run('/varmargin CUPID'));
     for (const v of [swing, all]) expect(margin).toContain(`${v.toFixed(1)}%`);
+    // The sample leaves these out, though both trade on NSE: that is not known, and not clear.
+    for (const sym of ['GOLDBEES', 'STYLEBAAZA']) {
+      expect(lists.var.rows, sym).not.toHaveProperty(sym);
+      expect(words(await run(`/varmargin ${sym}`)), sym).toContain('not known here');
+      const flags = await run(`/riskflags ${sym}`);
+      expect(flags.card!.sub, sym).toBe('Checked: ASM, GSM, ESM, F&O ban, F&O limit, Band.');
+      expect(words(flags), sym).toMatch(/"title":"Margin","sub":"NSE's file does not name it[^}]*"badge":"Not known"/);
+    }
     const sold = await run('/shorts');
     const most = Object.entries(lists.short.rows).map(([sym, [n]]) => ({ sym, n: n as number, worth: (n as number) * (universe.bySymbol.get(sym)?.close ?? 0) })).sort((a, b) => b.worth - a.worth)[0];
     expect(table(sold, /By stock/).rows[0].cells.slice(0, 2)).toEqual([most.sym, inr(most.n)]);
@@ -205,6 +214,7 @@ describe('the lists of the nightly run', () => {
     expect(head(card)).toContain(`${gaps.filter((g) => g.gap > 0.004).length} stocks opened higher, ${gaps.filter((g) => g.gap < -0.004).length} lower`);
     expect(table(card, /gaps up/).rows[0].cells[0]).toBe(up.sym);
     expect(value(table(card, /gaps up/).rows[0].cells[3])).toBeCloseTo(up.gap, 2);
+    expect(card._dataDate).toBe(lists.preopen.at.slice(0, 10));
     expect(head(await run('/preopen ABB'))).toMatch(/ABB opened 1\.27% lower/);
   });
 });

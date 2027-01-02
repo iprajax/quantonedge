@@ -38,7 +38,7 @@ export async function borrowedCard(arg: string, ctx: RunContext): Promise<CardPa
   const [lent, days] = await Promise.all([lentList(ctx), marketDays(buildTag(ctx))]);
   if (!lent || !days) return noFile("NSE's list of shares bought with borrowed money");
   const day = niceDate(lent.on);
-  if (scope.kind === 'stock') return ofOne(scope.name, lent.list, day, ctx);
+  if (scope.kind === 'stock') return ofOne(scope.name, lent.list, lent.on, ctx);
   const list = scope.members ? lent.list.filter((x) => scope.members!.has(x.sym)) : lent.list;
   const sum = list.reduce((a, x) => a + x.money, 0);
   const at = days.dates.indexOf(lent.on);
@@ -50,8 +50,8 @@ export async function borrowedCard(arg: string, ctx: RunContext): Promise<CardPa
   const flow = added != null && closed != null ? `On ${day} buyers borrowed ${crore(added)} more and paid back ${crore(closed)}` : `On ${day}, in ${plural(list.length, 'stock')}`;
   const sub = `${flow}${list.length > 10 ? `. Ten stocks hold ${num((top / sum) * 100, 0)}% of it` : ''}`;
   const most = list.filter((x) => x.part != null).sort((a, b) => b.part! - a.part!);
-  const row = (x: Lent) => ({ cells: [x.sym, crore(x.money), count(x.shares), ofCompany(x.part)] });
-  const heads = ['Stock', 'Lent', 'Shares', 'Of the company'];
+  const row = (x: Lent) => ({ cells: [x.sym, crore(x.money), ofCompany(x.part)] });
+  const heads = ['Stock', 'Lent', 'Of the company'];
   return {
     card: {
       kicker: `Borrowed money · ${scope.members ? `${scope.name} · ` : ''}${day}`,
@@ -72,10 +72,12 @@ export async function borrowedCard(arg: string, ctx: RunContext): Promise<CardPa
     summary: `${headline} (${day}). ${flow}.${list.length ? ` Most of it in ${listed(list.slice(0, 4).map((x) => `${x.sym} (${crore(x.money)})`))}.` : ''}`,
     sources: ['NSE margin trading'],
     pills: ['/margincheck', '/foban', '/circuits', '/riskflags'],
+    _dataDate: lent.on,
   };
 }
 
-function ofOne(sym: string, list: Lent[], day: string, ctx: RunContext): CardPayload {
+function ofOne(sym: string, list: Lent[], on: string, ctx: RunContext): CardPayload {
+  const day = niceDate(on);
   const q = quoteOf(sym, ctx);
   const x = list.find((l) => l.sym === sym);
   const rank = list.findIndex((l) => l.sym === sym) + 1;
@@ -87,8 +89,8 @@ function ofOne(sym: string, list: Lent[], day: string, ctx: RunContext): CardPay
   const near = x ? list.slice(Math.max(0, rank - 3), rank + 2) : [];
   const blocks: CardBlock[] = x
     ? [
-        { type: 'kpis', items: [{ label: 'Money lent', value: crore(x.money), sub: day }, { label: 'Shares', value: count(x.shares) }, { label: 'Of the company', value: ofCompany(x.part) }, ...(traded && q?.traded ? [{ label: 'To sell it all', value: `${num(x.shares / traded, 1)} days`, sub: `at the trading of ${niceDate(q.date)}` }] : [])] },
-        stockTable('Around it on the list', ['Stock', 'Lent', 'Shares', 'Of the company'], near.map((n) => ({ cells: [n.sym, crore(n.money), count(n.shares), ofCompany(n.part)], highlight: n.sym === sym })), ctx, '/borrowed'),
+        { type: 'kpis', items: [{ label: 'Money lent', value: crore(x.money), sub: day }, { label: 'Shares', value: count(x.shares) }, ...(x.part == null ? [] : [{ label: 'Of the company', value: ofCompany(x.part) }]), ...(traded && q?.traded ? [{ label: 'To sell it all', value: `${num(x.shares / traded, 1)} days`, sub: `at the trading of ${niceDate(q.date)}` }] : [])] },
+        stockTable('Around it on the list', ['Stock', 'Lent', 'Of the company'], near.map((n) => ({ cells: [n.sym, crore(n.money), ofCompany(n.part)], highlight: n.sym === sym })), ctx, '/borrowed'),
       ]
     : q ? [{ type: 'kpis', items: [{ label: `Close, ${niceDate(q.date)}`, value: inr(q.close), change: q.traded ? r2(q.chg) : null }] }] : [];
   return {
@@ -96,6 +98,7 @@ function ofOne(sym: string, list: Lent[], day: string, ctx: RunContext): CardPay
     summary: `${headline}. ${sub}.${x && q ? ` It closed at ${inr(q.close)} on ${niceDate(q.date)} (${pct(q.chg, 2)}).` : ''}`,
     sources: ['NSE margin trading'],
     pills: [`/margincheck 2 ${sym}`, `/riskflags ${sym}`, '/borrowed'],
+    _dataDate: on,
     symbols: [sym],
   };
 }

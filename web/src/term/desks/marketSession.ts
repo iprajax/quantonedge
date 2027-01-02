@@ -58,6 +58,7 @@ export async function preopenCard(arg: string, ctx: RunContext): Promise<CardPay
     summary: `In the opening auction of ${day}, ${headline.replace(/^N/, 'n')}, of ${count(list.length)} ${noun}; the middle stock ${pct(usual, 2)}.${up[0] ? ` Biggest gap up: ${up[0].sym} ${pct(up[0].gap, 2)}.` : ''}${down[0] ? ` Biggest gap down: ${down[0].sym} ${pct(down[0].gap, 2)}.` : ''}`,
     sources: ['NSE pre-open market'],
     pills: ['/movers', '/status', '/news'],
+    _dataDate: file.at.slice(0, 10),
     ...(up.length && down.length ? {} : { nothingToday: true }),
   };
 }
@@ -85,6 +86,7 @@ function openOfOne(sym: string, o: Opened | undefined, day: string, iso: string,
     summary: `${headline}. ${sub}.`,
     sources: ['NSE pre-open market'],
     pills: [`/why ${sym}`, `/quote ${sym}`, '/preopen'],
+    _dataDate: iso,
     symbols: [sym],
   };
 }

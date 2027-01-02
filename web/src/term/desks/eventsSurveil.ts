@@ -128,6 +128,7 @@ async function watchCard(q: Question): Promise<CardPayload> {
     summary: mine ? `${headline}, by the list of ${day}, which holds ${plural(on.length, 'stock')}.` : `${headline}. ${sub}.${strict.length ? ` Highest stages: ${listed(strict.map((r) => r.sym), 5)}.` : ''}`,
     sources: [SOURCE[key], ...(file.dates.var ? [SOURCE.var] : [])],
     pills: mine ? [`/riskflags ${mine.sym}`, ...pills.filter((p) => !p.includes('SBIN'))] : pills,
+    _dataDate: file.dates[key],
     symbols: ask.stocks.length ? ask.stocks : strict.slice(0, 8).map((r) => r.sym),
     ...(on.length ? {} : { nothingToday: true }),
   };
@@ -166,7 +167,7 @@ async function mixCard(q: Question): Promise<CardPayload> {
       blocks: [
         ...leftOut(ask, q),
         ...(ask.stocks.length ? [ofStocks(ask, file, held, ctx)] : []),
-        ...(filled.length ? [{ type: 'viz' as const, viz: 'sunburst', height: 260, data: { centre: count(on.length), unit: '', inner: 'list', outer: 'stage', measure: 'stocks', root: { name: 'Watch lists', children: filled.map((l) => ({ name: l.label, color: l.color, children: l.stages.map((s) => ({ name: `Stage ${s.n}`, value: s.c })) })) } }, caption: 'Inner ring: the list. Outer ring: the stage on it. A stock on two lists is counted in both.' }] : []),
+        ...(filled.length ? [{ type: 'viz' as const, viz: 'sunburst', height: 320, data: { centre: 'List places', unit: '', inner: 'list', outer: 'stage', measure: 'stocks', root: { name: 'Watch lists', children: filled.map((l) => ({ name: l.label, color: l.color, children: l.stages.map((s) => ({ name: `Stage ${s.n}`, value: s.c })) })) } }, caption: 'Inner ring: the list. Outer ring: the stage on it. A stock on two lists is counted in both.' }] : []),
         ...marginBars(filled.map((l) => ({ label: l.label, rows: l.rows })), file, ctx),
         { type: 'table', title: 'List by list', headers: ['List', 'Stocks', 'Highest stage'], rows: [...lists.map((l) => ({ cells: [l.label, count(l.rows.length), l.stages.length ? `Stage ${l.stages[l.stages.length - 1].n}` : '—'], action: l.key === 'asm' ? '/asmmap' : l.key === 'gsm' ? '/gsmlist' : '/riskflags' })), ...(ctx.feeds.foBan?.date ? [{ cells: ['F&O ban', count(ban.length), '—'], action: '/foban' }] : [])] },
         { type: 'note', text: `${KEYS.map((k) => WATCH[k].what.split('. ')[0]).join('. ')}. Each stage up means tighter rules.${late.length ? ` ${late.join(' and ')} ${late.length === 1 ? 'has' : 'have'} not come in yet.` : ''}` },
@@ -174,6 +175,7 @@ async function mixCard(q: Question): Promise<CardPayload> {
     },
     summary: `${headline}: ${sub}.`,
     sources: held.map((k) => SOURCE[k]),
+    _dataDate: held.map((k) => file.dates[k]!).sort()[0],
     pills,
     symbols: ask.stocks,
   };
@@ -194,6 +196,10 @@ interface Flag {
   day?: string;
 }
 
+/** Margins and bands are given for every stock, so one the file leaves out is not known: that is no clean bill. */
+const UNNAMED = "NSE's file does not name it";
+const checked = (f: Flag) => f.said !== null && f.said !== UNNAMED;
+
 /** Everything NSE has put on one stock, list by list. */
 function flagsOf(sym: string, file: FactsFile, ctx: RunContext): Flag[] {
   const f = factsOf(sym, file);
@@ -204,8 +210,8 @@ function flagsOf(sym: string, file: FactsFile, ctx: RunContext): Flag[] {
     ...KEYS.map((k): Flag => { const stage = file.dates[k] ? stageOf(k, f) : null; return { col: WATCH[k].short, said: file.dates[k] ? (stage ? stage.replace(/^./, (c) => c.toUpperCase()) : 'Not on it') : null, mark: stage ? (k === 'asm' ? `${String(f.asm)[0] === 'L' ? 'L' : 'S'}${stageNumber(k, f)}` : String(f[k])) : '', on: Boolean(stage), tone: stage && stageNumber(k, f) >= 2 ? 'red' : 'saffron', day: file.dates[k] }; }),
     { col: 'F&O ban', said: !ctx.feeds.foBan?.date ? null : banned ? 'Banned: open positions may only be closed' : used != null ? 'Not banned' : 'Has no futures and options', mark: 'Ban', on: banned, tone: 'red', day: ctx.feeds.foBan?.date ? banDay(ctx) : undefined },
     { col: 'F&O limit', said: used == null ? 'Has no futures and options' : `${level(used)} of the limit is used`, mark: used == null ? '' : `${used.toFixed(0)}%`, on: used != null && used >= 80, tone: 'saffron', day: file.dates.limit },
-    { col: 'Band', said: band == null ? 'Not on the list' : band ? `May move ${band}% in a day` : 'No fixed band', mark: band ? `${band}%` : '', on: Boolean(band && band <= 5), tone: band === 2 ? 'red' : 'saffron', day: file.dates.band },
-    { col: 'Margin', said: file.dates.var ? (f.allMargin == null ? 'Not in the file' : `${level(f.allMargin)} of a trade is paid up front`) : null, mark: f.allMargin == null ? '' : `${f.allMargin.toFixed(0)}%`, on: f.allMargin != null && f.allMargin >= 50, tone: f.allMargin === 100 ? 'red' : 'saffron', day: file.dates.var },
+    { col: 'Band', said: band == null ? UNNAMED : band ? `May move ${band}% in a day` : 'No fixed band', mark: band ? `${band}%` : '', on: Boolean(band && band <= 5), tone: band === 2 ? 'red' : 'saffron', day: file.dates.band },
+    { col: 'Margin', said: file.dates.var ? (f.allMargin == null ? UNNAMED : `${level(f.allMargin)} of a trade is paid up front`) : null, mark: f.allMargin == null ? '' : `${f.allMargin.toFixed(0)}%`, on: f.allMargin != null && f.allMargin >= 50, tone: f.allMargin === 100 ? 'red' : 'saffron', day: file.dates.var },
   ];
 }
 const ABOUT: Record<string, string> = { ASM: 'Unusual price or volume moves', GSM: 'Price out of line with the accounts', ESM: 'Small company with big price moves', 'F&O ban': 'A stock is banned once open futures and options pass 95% of the limit', 'F&O limit': 'A flag from 80% up; the ban comes at 95%', Band: 'A flag at 5% or less', Margin: 'A flag at half of the trade or more' };
@@ -232,10 +238,10 @@ async function riskFlagsCard(q: Question): Promise<CardPayload> {
         kicker: `${sym} · NSE's flags`,
         accent: on.some((f) => f.tone === 'red') ? 'red' : on.length ? 'saffron' : 'green',
         headline,
-        sub: `Checked: ${flags.filter((f) => f.said !== null).map((f) => f.col).join(', ')}.${waiting}`,
+        sub: `Checked: ${flags.filter(checked).map((f) => f.col).join(', ')}.${waiting}`,
         blocks: [
           ...leftOut(ask, q),
-          ...(bse ? [] : [{ type: 'rows' as const, title: 'List by list', rows: flags.map((f) => ({ title: f.col, sub: `${f.said === null ? 'This list has not come in yet' : f.said}. ${ABOUT[f.col]}${f.day ? ` · ${dayOf(f)}` : ''}`, badge: f.said === null ? 'Not in yet' : f.on ? 'Flag' : 'Clear', badgeTone: f.said === null ? 'blue' : f.on ? (f.tone === 'red' ? 'down' : 'warn') : 'up' })) }]),
+          ...(bse ? [] : [{ type: 'rows' as const, title: 'List by list', rows: flags.map((f) => ({ title: f.col, sub: `${f.said === null ? 'This list has not come in yet' : f.said}. ${ABOUT[f.col]}${f.day ? ` · ${dayOf(f)}` : ''}`, badge: f.said === null ? 'Not in yet' : !checked(f) ? 'Not known' : f.on ? 'Flag' : 'Clear', badgeTone: !checked(f) ? 'blue' : f.on ? (f.tone === 'red' ? 'down' : 'warn') : 'up' })) }]),
           { type: 'note', text: "A flag is NSE's caution about how a share trades, not a finding against the company." },
         ],
       },
@@ -296,7 +302,7 @@ async function varMarginCard(q: Question): Promise<CardPayload> {
     const u = quoteOf(sym, ctx);
     const headline = f.allMargin == null ? `NSE Clearing's file of ${day} does not name ${stockName(sym, ctx)}` : `To trade ${stockName(sym, ctx)}, ${level(f.allMargin)} of the value is paid up front`;
     const below = f.allMargin == null ? 0 : (sorted.filter((v) => v < f.allMargin!).length / sorted.length) * 100;
-    const sub = f.allMargin == null ? 'The file covers stocks traded on NSE' : `${inr(f.allMargin * 1000)} for a trade of ₹1,00,000, by the file of ${day}. The middle stock: ${level(usual)}`;
+    const sub = f.allMargin == null ? (u?.exchange === 'BSE' ? 'It trades only on BSE, and the file is of NSE' : 'How much of a trade in it must be paid up front is not known here') : `${inr(f.allMargin * 1000)} for a trade of ₹1,00,000, by the file of ${day}. The middle stock: ${level(usual)}`;
     return {
       card: {
         kicker: `${sym} · Margin to trade · ${day}`,
@@ -313,6 +319,7 @@ async function varMarginCard(q: Question): Promise<CardPayload> {
       summary: `${headline}. ${sub}.`,
       sources: [SOURCE.var],
       pills: [`/margincheck 2 ${sym}`, `/riskflags ${sym}`, `/volatility ${sym}`, '/varmargin'],
+      _dataDate: file.dates.var,
       symbols: [sym],
     };
   }
@@ -339,6 +346,7 @@ async function varMarginCard(q: Question): Promise<CardPayload> {
     },
     summary: `${headline}. ${sub}.`,
     sources: [SOURCE.var],
+    _dataDate: file.dates.var,
     pills,
     symbols: busy.slice(0, 6).map((r) => r.sym),
   };
@@ -381,6 +389,7 @@ async function shortsCard(q: Question): Promise<CardPayload> {
     summary: `${headline}. ${sub}.`,
     sources: [SOURCE.short],
     pills: mine ? pills.map((p) => p.replace('SBIN', mine)) : pills,
+    _dataDate: file.dates.short,
     symbols: mine ? [mine] : rows.slice(0, 6).map((r) => r.sym),
     ...(rows.length ? {} : { nothingToday: true }),
   };
