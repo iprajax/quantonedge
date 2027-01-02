@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { formatElapsed, formatEta } from './ChatProgressLine';
 import type { CatalogData, LiveFeedsData, MarketPanelData, MemoryBullet } from '../types';
-import { MODEL_PRESETS, MODEL_PRESET_LIST, type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
+import { DEFAULT_MODEL_PRESET, MODEL_PRESETS, MODEL_PRESET_LIST, defaultPresetFor, type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
 import { ALGO_COUNT } from '../core/algoCount';
 import { loadKnowledgeBank } from '../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES } from '../core/playbook';
@@ -132,6 +132,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   const modelDlStartRef = React.useRef<number>(Date.now());
   const liveMeta = readLiveMeta();
   const freshness = describeDataFreshness(panel?.asOf);
+  const recommended = MODEL_PRESETS[gpuProbe ? defaultPresetFor(gpuProbe) : DEFAULT_MODEL_PRESET];
 
   useEffect(() => {
     if (llmStatus.state === 'downloading' || llmStatus.state === 'compiling' || dataSyncProgress || cachingShards) {
@@ -423,7 +424,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   <span className="kp-badge up">Data Only · Separate from AI</span>
                 </div>
                 <div className="kp-verdict-summary">
-                  Sync and verify your 3-year NSE &amp; BSE panel ({panel ? `${panel.days} sessions · ` : ''}{stockCountText(universe?.total)} tickers), 500 strategy screens &amp; live feeds cleanly — without downloading a 680 MB AI model. Manage optional local AI models separately in the <strong>On-Browser AI Models</strong> tab.
+                  Sync and verify your 3-year NSE &amp; BSE panel ({panel ? `${panel.days} sessions · ` : ''}{stockCountText(universe?.total)} tickers), 500 strategy screens &amp; live feeds. No AI model is downloaded here. The one recommended for this device, {recommended.shortName}, is {recommended.sizeMB.toLocaleString('en-IN')} MB and optional: see the <strong>On-Browser AI Models</strong> tab.
                 </div>
               </div>
 
