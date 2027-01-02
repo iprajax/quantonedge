@@ -2,7 +2,7 @@
 import { indexHistory } from '../../core/indexHistory';
 import { indexIn, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, LiveFeedsData } from '../../types';
-import { inr, level, num, pct, r2, shortInr, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, shortInr, toneOf } from '../format';
 import { count, loadHistory, niceDate, note, plural, quoteOf, snapOf, subjectOf } from '../kit';
 import { recordedCharts } from '../recorded';
 import { annualizedVol, dailyReturns, mean, spanStart } from '../quantMath';
@@ -239,7 +239,7 @@ async function spurts(arg: string, ctx: RunContext): Promise<CardPayload> {
       tone: 'blue',
       blocks: [
         ...unread(arg.trim() && !asked ? [arg.trim()] : []),
-        chart('netbars', 300, { unit: '%', signed: true, horizontal: true, color: 'saffron', yLabel: 'Name', xLabel: 'Change in open options (%)', items: ends.map((x) => ({ label: x.code, value: r2(x.change), note: `${count(x.open)} open, ${signedCount(x.added)} in the day` })) }, 'The seven largest rises and three largest falls. One colour on purpose: more open contracts is neither good nor bad.'),
+        chart('netbars', 300, { unit: '%', signed: true, horizontal: true, color: 'saffron', yLabel: 'Name', xLabel: 'Change in open options (%)', items: ends.map((x) => ({ label: x.code, value: r4(x.change), note: `${count(x.open)} open, ${signedCount(x.added)} in the day` })) }, 'The seven largest rises and three largest falls. One colour on purpose: more open contracts is neither good nor bad.'),
         chart('scatter', 250, { xLabel: 'Change in open options (%)', yLabel: 'Shares behind them (₹ crore)', xUnit: '%', yUnit: '', refs: [{ axis: 'x', value: 0, label: 'No change' }], points: big.filter((x) => ctx.panel.stocks[x.code]).sort((a, b) => b.worth - a.worth).slice(0, 14).map((x) => ({ label: x.code, x: r2(x.change), y: Math.round(x.worth), size: Math.round(x.worth), color: x === asked ? 'blue' : 'saffron' })) }, 'The 14 leading stocks with the most open options. To the right, contracts were added in the day. Higher up, more shares stand behind them.'),
         table('Largest rises', big.slice(0, 10)),
         table('Largest falls', big.slice(-5).reverse()),
@@ -363,7 +363,7 @@ async function expiryWeeks(arg: string, ctx: RunContext): Promise<CardPayload> {
       blocks: [
         ...unread(found?.unknown ?? []),
         chart('slope', 190, { leftLabel: 'Other weeks', rightLabel: 'Expiry weeks', unit: '%', items: [{ label: 'Change', color: 'green', a: r2(change(rest)), b: r2(change(inWeek)), textA: pct(change(rest), 2), textB: pct(change(inWeek), 2) }, { label: 'Size', color: 'blue', a: r2(size(rest)), b: r2(size(inWeek)), textA: level(size(rest), 2), textB: level(size(inWeek), 2) }] }, 'Averages per week. Size ignores whether the week went up or down.'),
-        chart('netbars', 304, { unit: '%', signed: true, horizontal: true, yLabel: 'Expiry month', xLabel: "Week's change (%)", items: inWeek.slice(-12).map((w) => ({ label: month(w.expiry!), value: r2(w.change), note: `Week to ${niceDate(w.last)}` })) }, `Change of ${s.name} in each of the last 12 monthly expiry weeks, from the close of the week before.`),
+        chart('netbars', 304, { unit: '%', signed: true, horizontal: true, yLabel: 'Expiry month', xLabel: "Week's change (%)", items: inWeek.slice(-12).map((w) => ({ label: month(w.expiry!), value: r4(w.change), note: `Week to ${niceDate(w.last)}` })) }, `Change of ${s.name} in each of the last 12 monthly expiry weeks, from the close of the week before.`),
         {
           type: 'table',
           title: 'Expiry weeks against the rest',

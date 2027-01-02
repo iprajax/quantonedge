@@ -528,7 +528,7 @@ function goldYears(arg: string, ctx: RunContext): CardPayload {
       sub: `It closed at ${inr(now.v)} on ${niceDate(now.d)}, ${overYear(snap)}. Today's dollar gold price and past USD/INR rates are not held, so how much of it came from the rupee is shown only in the recorded charts below, with their own dates.`,
       tone: toneOf(last.pct),
       blocks: [
-        chart('yearbars', 200, { unit: '%', yLabel: 'Change in the year (%)', xLabel: 'Calendar year', items: full.map((x) => ({ label: String(x.y), value: r2(x.pct) })) }, 'Change of GOLDBEES from the last close of one year to the last close of the next, after the fund\'s costs.'),
+        chart('yearbars', 200, { unit: '%', yLabel: 'Change in the year (%)', xLabel: 'Calendar year', items: full.map((x) => ({ label: String(x.y), value: r4(x.pct) })) }, 'Change of GOLDBEES from the last close of one year to the last close of the next, after the fund\'s costs.'),
         { type: 'table', title: 'GOLDBEES by calendar year', headers: ['Year', 'Start', 'End', 'Change'], rows: [...years].reverse().map((x) => ({ cells: [x.running ? `${x.y} so far` : String(x.y), inr(x.a), inr(x.b), pct(x.pct)], tones: ['', '', '', toneOf(x.pct)] })) },
         note(`Prices here start on ${niceDate(s.dates[0])}, so ${first + 1} is the first full year.`),
         ...typed.notes,

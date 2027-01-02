@@ -6,6 +6,7 @@ import { StockOntology } from '../core/stockOntology';
 import { parseUniverseData } from '../core/universeLoader';
 import { toWebCatalog } from '../core/webCatalog';
 import type { CardBlock, CardPayload, CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
+import { MAP_TILES } from './kit';
 import { runTerminalCommand, type RunContext } from './terminalEngine';
 
 const read = <T>(f: string): T => JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/data', f), 'utf8')) as T;
@@ -92,5 +93,35 @@ describe('A split on the same day as a bonus', () => {
     const { card } = await run('/splits', { feeds: { ...ctx.feeds, generatedAt: 'split-and-bonus', builtAt: 'split-and-bonus' } as LiveFeedsData });
     const bars = (card!.blocks.find((b) => b.type === 'viz' && b.viz === 'netbars') as unknown as { data: { items: { label: string; value: number }[] } }).data.items;
     expect(Object.fromEntries(bars.map((b) => [b.label, b.value]))).toEqual({ SBIN: 20, ITC: 2 });
+  });
+});
+
+describe('A tile map', () => {
+  type Tiles = { viz: string; caption?: string; data: { items: { label: string }[] } };
+  const mapOf = async (cmd: string) => (blocks(await run(cmd), 'viz') as Tiles[]).find((b) => b.viz === 'treemap');
+
+  it('draws no more stocks than a phone has room to name, and says how many', async () => {
+    for (const cmd of ['/heatmap', '/heatmap Nifty 50', '/delivmap', '/sector Nifty 50', '/peers SBIN']) {
+      const map = await mapOf(cmd);
+      expect(map!.data.items.length, cmd).toBeLessThanOrEqual(MAP_TILES);
+      if (map!.data.items.length === MAP_TILES) expect(map!.caption, cmd).toContain(`The ${MAP_TILES} `);
+    }
+  });
+
+  it('gives each kind of ETF a short name that is its own', async () => {
+    const names = (await mapOf('/etfmap'))!.data.items.map((i) => i.label);
+    expect(new Set(names).size).toBe(names.length);
+    for (const n of names) expect(n).not.toMatch(/^Nifty [A-Z]|cap \d/);
+  });
+});
+
+describe('The same change on one card', () => {
+  it('reads the same in the chart as in the words', async () => {
+    const sym = Object.keys(panel.stocks).find((s) => universe.bySymbol.has(s))!;
+    const card = await run(`/returns ${sym}`);
+    const values = (blocks(card, 'viz') as { viz: string; data: { items: { value: number }[] } }[]).find((b) => b.viz === 'netbars')!.data.items.map((i) => i.value);
+    const shown = JSON.stringify([card.card!.headline, card.card!.sub, blocks(card, 'table'), blocks(card, 'kpis')]);
+    expect(values.length).toBeGreaterThan(0);
+    for (const v of values) expect(shown).toContain(`${Math.abs(v).toFixed(1)}%`);
   });
 });
