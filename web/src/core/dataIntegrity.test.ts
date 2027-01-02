@@ -108,7 +108,7 @@ describe('cards answer with their own data', () => {
   }, 60_000);
 
   it('says so first when the web version lacks the data', async () => {
-    for (const id of ['shareholding', 'salesgrowth', 'peband', 'divhistory', 'atr', 'ivsmile']) {
+    for (const id of ['shareholding', 'salesgrowth', 'peband', 'divhistory', 'ivsmile']) {
       expect(missingDataFor(id), id).toBeTruthy();
       const first = (await run(`/${id} RELIANCE`)).card?.blocks[0];
       expect(first?.type === 'verdict' && first.badge, id).toBe('Data not available');
@@ -166,8 +166,8 @@ describe('opening the right company', () => {
 
   it('opens that company, or says none matches', async () => {
     expect((await open('/ta sagar defence')).card?.headline).toContain('SDE');
-    expect((await open('/stockbeta Tata Steel')).card?.headline).toContain('TATASTEEL');
-    expect((await open('/monthheat NIFTY')).card?.headline).toContain('Nifty 50');
+    expect((await open('/stockbeta Tata Steel')).card?.kicker).toContain('TATASTEEL');
+    expect((await open('/monthheat NIFTY')).card?.kicker).toContain('Nifty 50');
     for (const cmd of ['/stockbeta', '/quote', '/dcf', '/events', '/shareholding', '/move 10', '/deepcompare SBIN']) expect((await open(`${cmd} notacompany`)).error, cmd).toContain('notacompany');
   });
 

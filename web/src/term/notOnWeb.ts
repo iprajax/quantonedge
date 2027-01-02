@@ -8,7 +8,6 @@ const NEEDS: [string, RegExp][] = [
   ['earnings-call filings', /^(concall)$/],
   ['P/E history by company', /^(peband|eyield)$/],
   ['dividend records', /^(ddm|divhistory|divgrowth)$/],
-  ['daily opens, highs and lows', /^(atr|adx|stoch|cci|mfi|supertrend|heikin|candlestats|rangeexp|rangestats|gapstats|gapcheck|avwap|volprofile|history)$/],
   ['implied volatility by strike', /^(ivsmile|ivsmirk|ivterm|gex)$/],
   ['past F&O positions', /^(oispurts|lotvalue|banstreak|partvol)$/],
 ];

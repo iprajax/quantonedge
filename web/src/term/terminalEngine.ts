@@ -29,6 +29,7 @@ import { istDay } from './desks/eventsData';
 import { comingUp } from './desks/eventsDates';
 import { isLiveMarket } from './desks/market';
 import { SECTOR_COMMANDS } from './desks/sectorKit';
+import { isStockDesk } from './desks/stock';
 import { buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS } from './ipoDesk';
 import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
@@ -69,6 +70,7 @@ import {
 } from '../core/algoRouter';
 import { cleanCommandLabel, inr, level, num, pct, r2, shortInr, toneOf } from './format';
 import {
+  buildTag,
   coreSnaps,
   correlationOf,
   cutPeriod,
@@ -92,12 +94,9 @@ import {
 } from './kit';
 import {
   cagr,
-  dailyReturns,
   dcfValue,
-  drawdownSeries,
   impliedGrowth,
   mean,
-  rsiSeries,
   simulateMonteCarlo,
   smaSeries,
   stdev,
@@ -349,14 +348,9 @@ function buildScreenerCard(
   };
 }
 
-/** Names the data build on screen, so files from a second build on the same day replace those of the first. */
-function buildTag(ctx: RunContext): string {
-  return ctx.feeds.builtAt || ctx.feeds.generatedAt || ctx.panel.asOf;
-}
-
 /** Cards built whole from current data; an old recorded chart beside them would only contradict them. */
 export function isLiveOnly(id: string): boolean {
-  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || EVENT_COMMANDS.has(id) || isLiveMarket(id);
+  return isStockDesk(id) || ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || EVENT_COMMANDS.has(id) || isLiveMarket(id);
 }
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
@@ -758,10 +752,10 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
 }
 
 /**
- * Commands that still show the card of another one (/macd the /ta card) or leave out the index or
+ * Commands that still show the card of another one (/scorecard the old /ta card) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'oishift']);
+const BORROWERS = new Set(['scorecard', 'oishift']);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
   return BORROWERS.has(id) ? { ...card, general: true } : card;
@@ -1615,8 +1609,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 7. /ta, /chart, /price, /quote, /rsi, /macd, /drawdown, /var, /fib, /pivots, /mtf ====================
-  if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'scorecard'].includes(id)) {
+  // ==================== 7. /scorecard ====================
+  if (id === 'scorecard') {
     const sym = indexIn(arg, ctx.panel) || stocksIn(arg, ctx).subjects[0] || 'BSE';
     const subject = subjectOf(sym, ctx);
     if (!subject || subject.snap.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
@@ -1631,194 +1625,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const stockPills = (...ids: string[]) => ids.filter((p) => !isIndex || !companyOnly(p)).map((p) => `/${p} ${sym}`);
     const own = { symbols: isIndex ? [] : [sym], _dataDate: snap.date, ...(isIndex ? { _index: sym } : {}) };
 
-    if (id === 'var') {
-      const rets = dailyReturns(cl.slice(-500)).sort((a, b) => a - b);
-      const i95 = Math.max(1, Math.floor(rets.length * 0.05));
-      const i99 = Math.max(1, Math.floor(rets.length * 0.01));
-      const var95 = rets[i95] * 100;
-      const var99 = rets[i99] * 100;
-      const cvar95 = mean(rets.slice(0, i95)) * 100;
-      const pcts = rets.map((r) => r * 100);
-      const lo = Math.max(-10, pcts[0]);
-      const hi = Math.min(10, pcts[pcts.length - 1]);
-      const nBins = 16;
-      const bw = Math.max(0.25, (hi - lo) / nBins);
-      const bins = Array.from({ length: nBins }, (_, idx) => {
-        const x0 = lo + idx * bw;
-        const x1 = x0 + bw;
-        const count = pcts.filter((v) => v >= x0 && (idx === nBins - 1 ? v <= x1 : v < x1)).length;
-        return { x0: r2(x0), x1: r2(x1), count, tail: x1 <= var95 };
-      });
-      return {
-        card: {
-          kicker: `${sym} · Value at Risk (VaR & CVaR)`,
-          accent: 'red',
-          headline: `1-Day 95% VaR ${pct(var95)}`,
-          sub: `Worst 1 day in 100: ${pct(var99)} · Average of the worst 5%: ${pct(cvar95)} · ${rets.length} days to ${niceDate(snap.date)}`,
-          tone: 'down',
-          blocks: [
-            { type: 'verdict', title: `Tail-Risk Budget (${sym})`, badge: `VaR ${pct(var95)}`, tone: var95 < -3 ? 'down' : 'warn', summary: `In 1 of 20 sessions, ${sym} lost at least ${pct(var95)}; tail days averaged ${pct(cvar95)}.` },
-            { type: 'viz', viz: 'histogram', height: 200, data: { xLabel: 'Daily return (%)', yLabel: 'Sessions', xUnit: '%', bins, markers: [{ x: r2(var95), label: 'VaR 95%', color: 'red' }, { x: r2(cvar95), label: 'CVaR', color: 'saffron' }] }, caption: 'Daily return distribution. Red bars highlight the worst 5% tail.' },
-            {
-              type: 'table',
-              title: 'Historical Loss Thresholds',
-              headers: ['Metric', 'Move', 'On ₹1L Position'],
-              rows: [
-                { cells: ['95% 1-Day VaR', pct(var95), inr(Math.abs(var95) * 1000)], tones: ['', 'warn', ''] },
-                { cells: ['99% 1-Day VaR', pct(var99), inr(Math.abs(var99) * 1000)], tones: ['', 'down', ''] },
-                { cells: ['Expected Shortfall (CVaR)', pct(cvar95), inr(Math.abs(cvar95) * 1000)], tones: ['', 'down', ''], highlight: true },
-                { cells: ['10-Day 95% VaR (√10)', pct(var95 * Math.sqrt(10)), inr(Math.abs(var95 * Math.sqrt(10)) * 1000)], tones: ['', 'down', ''] },
-              ],
-            },
-          ],
-        },
-        summary: `${sym} 1-day 95% VaR is ${pct(var95)}, 99% VaR ${pct(var99)}, CVaR ${pct(cvar95)}.`,
-        sources: ['NSE History'],
-        pills: stockPills('drawdown', 'ta', 'fscore'),
-        ...own,
-      };
-    }
-
-    if (id === 'fib') {
-      const { hi, lo } = snap;
-      const span = snap.hi52 == null ? `since ${niceDate(snap.since)}` : '52-week';
-      const diff = Math.max(0.01, hi - lo);
-      const f236 = hi - 0.236 * diff;
-      const f382 = hi - 0.382 * diff;
-      const f500 = hi - 0.5 * diff;
-      const f618 = hi - 0.618 * diff;
-      const ext127 = hi + 0.272 * diff;
-      const pos = ((last - lo) / diff) * 100;
-      return {
-        card: {
-          kicker: `${sym} · Fibonacci levels, ${span}`,
-          accent: 'blue',
-          headline: `${price(last)}, ${pos.toFixed(0)}% of the way from low to high`,
-          sub: `Closes ${span === '52-week' ? 'over the past year' : span}: lowest ${price(lo)}, highest ${price(hi)}`,
-          blocks: [
-            {
-              type: 'viz',
-              viz: 'football',
-              height: 170,
-              data: {
-                unit: isIndex ? '' : '₹',
-                current: r2(last),
-                currentLabel: `LTP ${price(last)}`,
-                rows: [
-                  { label: 'Upper Momentum', low: r2(f382), mid: r2(f236), high: r2(hi), color: 'green' },
-                  { label: 'Golden Zone', low: r2(f618), mid: r2(f500), high: r2(f382), color: 'saffron' },
-                  { label: 'Full range', low: r2(lo), mid: r2(f500), high: r2(ext127), color: 'blue' },
-                ],
-              },
-              caption: 'Fibonacci retracement zones vs current price.',
-            },
-            {
-              type: 'table',
-              title: 'Fibonacci Level Ladder',
-              headers: ['Level', 'Price', 'vs LTP', 'Zone'],
-              rows: [
-                { cells: ['127.2% Ext', `${price(ext127)}`, pct((ext127 / last - 1) * 100), 'Target'], tones: ['', '', 'up', 'up'] },
-                { cells: ['Highest close (0%)', `${price(hi)}`, pct((hi / last - 1) * 100), 'Resist'] },
-                { cells: ['38.2% Retrace', `${price(f382)}`, pct((f382 / last - 1) * 100), 'Support'], tones: ['', '', '', 'blue'] },
-                { cells: ['50.0% Mid', `${price(f500)}`, pct((f500 / last - 1) * 100), 'Balance'], highlight: true },
-                { cells: ['61.8% Golden', `${price(f618)}`, pct((f618 / last - 1) * 100), 'Value'], tones: ['', '', '', 'warn'] },
-                { cells: ['Lowest close', `${price(lo)}`, pct((lo / last - 1) * 100), 'Floor'], tones: ['', '', 'down', 'down'] },
-              ],
-            },
-          ],
-        },
-        summary: `${sym} at ${price(last)} is ${pos.toFixed(1)}% of the way from its lowest close (${price(lo)}) to its highest (${price(hi)}), ${span}. Golden 61.8% level ${price(f618)}.`,
-        sources: ['NSE History'],
-        pills: stockPills('pivots', 'ta', 'mtf'),
-        ...own,
-      };
-    }
-
-    if (id === 'mtf') {
-      const gate = (label: string, a: number | null, over: number | null): [string, boolean | null, string] => [
-        label,
-        a == null || over == null ? null : a >= over,
-        a == null || over == null ? 'Not enough history' : `${price(a)} vs ${price(over)}`,
-      ];
-      const gates = [
-        gate('Short (20-DMA)', last, snap.sma20),
-        gate('Swing (50-DMA)', last, snap.sma50),
-        gate('Primary (200-DMA)', last, snap.sma200),
-        gate('50-DMA over 200-DMA', snap.sma50 == null || snap.sma200 == null ? null : snap.sma50, snap.sma200),
-      ];
-      const judged = gates.filter((g) => g[1] != null);
-      const sc = judged.filter((g) => g[1]).length;
-      const tTone = sc === judged.length ? 'up' : sc === 0 ? 'down' : 'warn';
-      return {
-        card: {
-          kicker: `${sym} · Trend over short and long periods`,
-          accent: tTone === 'up' ? 'green' : tTone === 'down' ? 'red' : 'saffron',
-          headline: `${sc} of ${judged.length} trend checks point up`,
-          sub: `${s.name} · Close ${price(last)} (${older?.mark ?? pct(dayChg)})${age ? ` · ${age}` : ''}`,
-          tone: tTone,
-          blocks: [
-            { type: 'verdict', title: 'Price against its averages', badge: `${sc} / ${judged.length}`, tone: tTone, summary: `${sym} is above ${sc} of the ${judged.length} levels that can be worked out.${judged.length < 4 ? ` Its ${age}, too little for the 200-day average.` : ''}` },
-            { type: 'viz', viz: 'bullet', height: 140, data: { max: 100, items: judged.map(([t, ok, d]) => ({ label: t, value: ok ? 86 : 24, target: 60, status: ok ? 'up' : 'down', text: ok ? 'Up' : 'Down', note: d })) } },
-            { type: 'table', title: 'Each check', headers: ['Check', 'Comparison', 'Trend'], rows: gates.map(([t, ok, d]) => ({ cells: [t, d, ok == null ? '—' : ok ? 'Up' : 'Down'], tones: ['', '', ok == null ? '' : ok ? 'up' : 'down'] })) },
-          ],
-        },
-        summary: `${sym}: ${sc} of ${judged.length} trend checks point up (20-day average ${price(snap.sma20)}, 50-day ${price(snap.sma50)}, 200-day ${price(snap.sma200)}).`,
-        sources: ['NSE History'],
-        pills: stockPills('ta', 'fib', 'fscore'),
-        ...own,
-      };
-    }
-
-    if (id === 'drawdown') {
-      const dd = drawdownSeries(cl);
-      const worst = Math.min(...dd);
-      const step = Math.max(1, Math.floor(dates.length / 160));
-      const pts = dates.map((d, i) => [d, r2(dd[i])]).filter((_, i) => i % step === 0 || i === dates.length - 1);
-      const peak = Math.max(...cl);
-      const since = niceDate(dates[0]);
-      return {
-        card: {
-          kicker: `${sym} · Underwater Drawdown`,
-          accent: 'red',
-          headline: `Deepest fall ${pct(worst)}`,
-          sub: `Now ${pct(dd[dd.length - 1])} from its highest close since ${since} · Close ${price(last)}`,
-          tone: 'down',
-          blocks: [
-            { type: 'viz', viz: 'underwater', height: 210, data: { points: pts }, caption: `How far each close was below the highest one before it, since ${since}.` },
-            { type: 'stats', items: [{ label: 'Deepest fall', value: pct(worst) }, { label: 'Fall now', value: pct(dd[dd.length - 1]) }, { label: 'Highest close', value: price(peak) }, { label: 'Rise needed to get back', value: pct((peak / last - 1) * 100) }] },
-          ],
-        },
-        summary: `${sym} fell ${pct(worst)} at worst since ${since}, and is ${pct(dd[dd.length - 1])} from its highest close now.`,
-        sources: ['NSE History'],
-        pills: stockPills('var', 'ta', 'fscore'),
-        ...own,
-      };
-    }
-
-    if (id === 'rsi') {
-      const curRsi = snap.rsi14;
-      if (curRsi == null) return priceOnlyCard(sym, ctx);
-      const pts = rsiSeries(cl, 14).flatMap((v, i) => (v == null ? [] : [[dates[i], r2(v)]])).slice(-140);
-      const state = curRsi >= 70 ? 'Overbought (>70)' : curRsi <= 30 ? 'Oversold (<30)' : 'Neutral momentum band';
-      return {
-        card: {
-          kicker: `${sym} · 14-Day RSI`,
-          accent: curRsi >= 70 ? 'saffron' : curRsi <= 30 ? 'green' : 'blue',
-          headline: `RSI ${curRsi.toFixed(1)}`,
-          sub: `${state} · Close ${price(last)} (${older?.mark ?? pct(dayChg)})`,
-          blocks: [
-            { type: 'viz', viz: 'oscillator', height: 195, data: { yLabel: 'RSI (14)', min: 0, max: 100, hi: 70, lo: 30, points: pts }, caption: `14-day RSI to ${niceDate(snap.date)}, with the 30 (oversold) and 70 (overbought) lines.` },
-            { type: 'stats', items: [{ label: 'RSI (14)', value: curRsi.toFixed(1) }, { label: 'Regime', value: state }, { label: 'Close', value: `${price(last)}` }, { label: older ? 'Date of this close' : '1D Move', value: older ? niceDate(snap.date) : pct(dayChg) }] },
-          ],
-        },
-        summary: `${sym} 14-day RSI is ${curRsi.toFixed(1)} (${state}) at ${price(last)}.`,
-        sources: ['NSE History'],
-        pills: stockPills('ta', 'mtf', 'fib'),
-        ...own,
-      };
-    }
-
-    // Default rich /ta /chart /quote /why /scorecard view (Price + SMA20/50/200 overlay + KPIs + Decision Verdict)
+    // Price + SMA20/50/200 overlay + KPIs + Decision Verdict
     const words = splitIndex(arg, ctx.panel)?.rest ?? arg.split(/\s+/).filter((w) => w.toUpperCase() !== sym).join(' ');
     const period = readPeriod(words);
     const cut = cutPeriod(period.key, dates, cl);
@@ -1868,54 +1675,23 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
               { label: isIndex ? 'RSI (14)' : 'NSE delivery', detail: isIndex ? num(snap.rsi14, 1) : level(snap.deliveryPct), tone: 'blue' },
             ],
           },
-          ...(id === 'chart'
-            ? [
-                {
-                  type: 'viz' as const,
-                  viz: 'candles',
-                  height: 245,
-                  data: {
-                    labelPrefix: sym,
-                    points: idxList.slice(-46).map((idx, pos, arr) => {
-                      const prevI = pos === 0 ? Math.max(0, idx - 1) : arr[pos - 1];
-                      const o = r2(sl[prevI]);
-                      const c = r2(sl[idx]);
-                      const body = Math.abs(c - o);
-                      const rng = Math.max(c * 0.0065, body * 0.55);
-                      return {
-                        t: dl[idx],
-                        o,
-                        h: r2(Math.max(o, c) + rng * 0.65),
-                        l: r2(Math.max(0.01, Math.min(o, c) - rng * 0.65)),
-                        c,
-                        v: s.vol[idx] || 0,
-                      };
-                    }),
-                  },
-                  caption: `${sym} rounded capsule candlesticks (${dl[Math.max(0, idxList[Math.max(0, idxList.length - 46)] || 0)]} → ${dl[dl.length - 1]}).`,
-                },
-              ]
-            : []),
           {
             type: 'viz',
-            viz: id === 'chart' ? 'history' : 'overlay',
+            viz: 'overlay',
             height: 225,
-            data:
-              id === 'chart'
-                ? { yLabel: isIndex ? 'Index level' : 'Price (₹)', points: idxList.map((i) => ({ t: dl[i], c: r2(sl[i]) })) }
-                : {
-                    name: sym,
-                    unit: isIndex ? '' : '₹',
-                    yLabel: isIndex ? 'Index level' : 'Price (₹)',
-                    t: idxList.map((i) => dl[i]),
-                    price: idxList.map((i) => r2(sl[i])),
-                    lines: [
-                      { name: 'SMA 20', color: 'blue', v: idxList.map((i) => (s20[i] != null ? r2(s20[i]!) : null)) },
-                      { name: 'SMA 50', color: 'saffron', v: idxList.map((i) => (s50[i] != null ? r2(s50[i]!) : null)) },
-                      { name: 'SMA 200', color: 'violet', v: idxList.map((i) => (s200[i] != null ? r2(s200[i]!) : null)) },
-                    ],
-                  },
-            caption: id === 'chart' ? `${sym} adjusted close (${dl[0]} → ${dl[dl.length - 1]}).` : `${sym} close with 20, 50 & 200-day moving averages.`,
+            data: {
+              name: sym,
+              unit: isIndex ? '' : '₹',
+              yLabel: isIndex ? 'Index level' : 'Price (₹)',
+              t: idxList.map((i) => dl[i]),
+              price: idxList.map((i) => r2(sl[i])),
+              lines: [
+                { name: 'SMA 20', color: 'blue', v: idxList.map((i) => (s20[i] != null ? r2(s20[i]!) : null)) },
+                { name: 'SMA 50', color: 'saffron', v: idxList.map((i) => (s50[i] != null ? r2(s50[i]!) : null)) },
+                { name: 'SMA 200', color: 'violet', v: idxList.map((i) => (s200[i] != null ? r2(s200[i]!) : null)) },
+              ],
+            },
+            caption: `${sym} close with 20, 50 & 200-day moving averages.`,
           },
           {
             type: 'table',
