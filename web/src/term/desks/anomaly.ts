@@ -168,7 +168,7 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
           yShort: 'Volume',
           xZero: true,
           refs: [{ axis: 'y', value: 1 }],
-          legend: [['More signals of a rise', 'green'], ['More of a fall', 'red'], ['Even', 'blue']],
+          legend: [['Mostly rises', 'green'], ['Mostly falls', 'red'], ['Equal', 'blue']],
           points: placed.map((s) => ({
             label: s.sym,
             x: r2(s.dayChgPct),
