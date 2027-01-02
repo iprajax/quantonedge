@@ -1,13 +1,15 @@
 import type { CardPayload } from '../../types';
 import type { RunContext } from '../terminalEngine';
 import { anomalyDesk } from './anomaly';
+import { askDesk } from './askDesk';
 import { eventsDesk } from './events';
 import { fundsDesk } from './funds';
 import { marketDesk } from './market';
 import { stockDesk } from './stock';
 import { toolsDesk } from './tools';
 
-const DESKS = [marketDesk, eventsDesk, stockDesk, fundsDesk, toolsDesk, anomalyDesk];
+/** askDesk answers plain questions (is the market open, why did it move), so it is asked first. */
+const DESKS = [askDesk, marketDesk, eventsDesk, stockDesk, fundsDesk, toolsDesk, anomalyDesk];
 
 /** The first desk that answers a command, asked before any older code. */
 export async function deskCard(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {

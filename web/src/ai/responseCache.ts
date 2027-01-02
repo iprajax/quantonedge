@@ -1,15 +1,16 @@
 /**
  * Browser-Local Semantic/Exact Response Cache for On-Edge AI.
  * Replays repeat educational, conceptual, or data-grounded replies in <5 ms
- * (0 GPU/CPU work) while automatically invalidating whenever market `dataDate`,
- * `preset`, or `persona` changes. Strictly browser-local (`localStorage` LRU).
+ * (0 GPU/CPU work). An answer is found again only for the same question on the same market `dataDate`, with the
+ * same model, profile, notes and facts. Strictly browser-local (`localStorage` LRU).
  */
 
 export interface CachedAiReply {
   key: string;
   text: string;
-  grounded: boolean;
-  ungroundedNumbers: string[];
+  /** False when there were no facts to check the rupee figures against. */
+  checked: boolean;
+  removedLines: number;
   preset: string;
   dataDate: string;
   createdAt: number;
@@ -29,14 +30,23 @@ function normalizeKeyPart(text: string): string {
     .slice(0, 180);
 }
 
+/** A short fingerprint of everything else the answer was made from. The time of day is left out, or no answer would be found again. */
+function fingerprint(context: string): string {
+  let h = 5381;
+  for (const ch of context.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b/gi, '')) h = (Math.imul(h, 33) ^ ch.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+
 export function buildAiCacheKey(opts: {
   prompt: string;
   preset: string;
   persona: string;
   dataDate: string;
   mode: 'chat' | 'fast_json';
+  /** The system prompt, the turn's notes and the facts sent with the question. */
+  context?: string;
 }): string {
-  return `${opts.mode}|${opts.preset}|${opts.persona}|${opts.dataDate}|${normalizeKeyPart(opts.prompt)}`;
+  return `${opts.mode}|${opts.preset}|${opts.persona}|${opts.dataDate}|${fingerprint(opts.context || '')}|${normalizeKeyPart(opts.prompt)}`;
 }
 
 function readAll(): CachedAiReply[] {

@@ -11,6 +11,9 @@
  *      controlled pruning — 100% browser-local (zero server uploads).
  */
 import type { ChatTurn } from '../types';
+import { ALGO_COUNT } from './algoCount';
+import { stocksInSentence } from './sentenceStocks';
+import type { StockOntology } from './stockOntology';
 
 export type AceSection =
   | 'TOOL_ROUTING'
@@ -63,7 +66,12 @@ export interface AcePlaybookState {
 
 export interface ParsedToolRewire {
   kind: 'chain_now' | 'persist_rule';
+  /** What to run now, each with its stock. Left out: a command that needs a stock when none is known. */
   commands: string[];
+  /** Every command named, without arguments. */
+  tools: string[];
+  /** The commands left out for want of a stock. */
+  needStock: string[];
   trigger?: string;
   ruleSummary: string;
 }
@@ -302,16 +310,12 @@ export function reflectOnTurn(
   state: AcePlaybookState,
   turn: ChatTurn,
   sentiment: 'up' | 'down',
-  fallbackSymbol?: string,
+  ctx: { ontology: StockOntology; asOf: string; activeSymbol?: string | null },
 ): AceReflectionResult {
   const cmd = (turn.command || turn.card?.provenance?.command || '').trim();
   const cmdId = cmd.startsWith('/') ? cmd.slice(1).split(/\s+/)[0].toLowerCase() : '';
-  const sym =
-    turn.card?.symbols?.[0] ||
-    turn.provenance?.entities?.[0] ||
-    fallbackSymbol ||
-    'BSE';
-  const cleanSym = /^[A-Z0-9&-]{2,14}$/.test(sym.toUpperCase()) ? sym.toUpperCase() : 'BSE';
+  // The stock the answer was about. A command run for the whole market has none, whatever was talked about before it.
+  const sym = turn.card?.symbols?.[0] || stocksInSentence(cmd.replace(/^\/\S+/, ''), ctx.ontology).stocks[0]?.sym || (cmd ? '' : ctx.activeSymbol || '');
   const isArchived = Boolean(turn.provenance && /archived/i.test(`${turn.provenance.originLabel} ${turn.provenance.pulledFrom}`));
   const isProseOnly = !turn.card?.card?.blocks?.length;
 
@@ -353,34 +357,43 @@ export function reflectOnTurn(
 
   let diagnosis = 'User flagged this answer as incomplete — curating a corrective tool-rewiring rule.';
   const rewireSuggestions: { label: string; command: string; why: string }[] = [];
+  const wholeMarket = [
+    { label: '↻ Market pulse', command: '/pulse', why: `Breadth and sector map for ${ctx.asOf}` },
+    { label: '↻ Sectors', command: '/sectorboard', why: 'Every sector index over several periods' },
+    { label: '↻ Anomaly scan', command: '/anomalies', why: 'Unusual moves across the leading stocks' },
+  ];
 
   if (isArchived) {
-    diagnosis = `Reply relied on an archived snapshot (${turn.provenance?.dataDate}). Rewiring toward live 2026-12-16 tools & live sync.`;
+    diagnosis = `Reply relied on an archived snapshot (${turn.provenance?.dataDate}). Rewiring toward tools that use the ${ctx.asOf} data.`;
     deltas.push({
       op: 'ADD',
       section: 'AVOID_PITFALL',
-      content: `Avoid relying solely on archived pack ${cmd || 'snapshot'} without offering live 2026-12-16 NSE panel tools (/anomalies, /pulse, /sync).`,
+      content: `Avoid relying solely on archived pack ${cmd || 'snapshot'} without offering tools that use the latest NSE data (/anomalies, /pulse, /sync).`,
       source: 'reflector',
       reason: 'Disliked stale archive snapshot',
     });
     rewireSuggestions.push(
       { label: '↻ Sync Live Data (/sync)', command: '/sync', why: 'Check fresh post-market & MFAPI feeds' },
-      { label: '↻ Live 652-Algo Scan', command: '/anomalies', why: 'Computed live on 2026-12-16 NSE data' },
-      { label: '↻ Live Market Pulse', command: '/pulse', why: 'Live 2026-12-16 breadth & treemap' },
+      { label: '↻ Anomaly scan', command: '/anomalies', why: `Worked out from the ${ctx.asOf} NSE data` },
+      { label: '↻ Market pulse', command: '/pulse', why: `Breadth and sector map for ${ctx.asOf}` },
     );
   } else if (isProseOnly) {
     diagnosis = 'Text-only AI reply lacked structured decision charts & valuation tables. Rewiring toward visual quant cards.';
     deltas.push({
       op: 'ADD',
       section: 'AVOID_PITFALL',
-      content: 'When answering finance questions, pair text reasoning with interactive D3 visual cards (/ta, /dcf, /anomalies, /ipo) instead of prose alone.',
+      content: 'When answering finance questions, pair text reasoning with chart and table cards (/ta, /dcf, /anomalies, /ipo) instead of prose alone.',
       source: 'reflector',
       reason: 'Disliked prose-only output',
     });
     rewireSuggestions.push(
-      { label: `↻ Rewire: Technicals · ${cleanSym}`, command: `/ta ${cleanSym}`, why: 'Interactive price + SMA/Bollinger chart' },
-      { label: `↻ Rewire: Valuation · ${cleanSym}`, command: `/dcf ${cleanSym}`, why: 'Reverse-DCF valuation football field' },
-      { label: `↻ Rewire: 652 Algos · ${cleanSym}`, command: `/anomalies ${cleanSym}`, why: 'Full 652-detector anomaly audit' },
+      ...(sym
+        ? [
+            { label: `↻ Rewire: Technicals · ${sym}`, command: `/ta ${sym}`, why: 'Price chart with its averages' },
+            { label: `↻ Rewire: Valuation · ${sym}`, command: `/dcf ${sym}`, why: 'The growth its price already assumes' },
+            { label: `↻ Rewire: ${ALGO_COUNT} Algos · ${sym}`, command: `/anomalies ${sym}`, why: 'Every anomaly detector on this stock' },
+          ]
+        : wholeMarket),
     );
   } else if (cmdId === 'ipo' || cmdId === 'gmp') {
     diagnosis = 'Rewiring IPO analysis toward demand by investor group and how recent listings have done.';
@@ -410,9 +423,13 @@ export function reflectOnTurn(
       reason: 'Expand tool routing after dislike',
     });
     rewireSuggestions.push(
-      { label: `↻ Rewire: DCF Valuation · ${cleanSym}`, command: `/dcf ${cleanSym}`, why: 'Add intrinsic valuation angle' },
-      { label: `↻ Rewire: 652-Algo Audit · ${cleanSym}`, command: `/anomalies ${cleanSym}`, why: 'Run all 652 anomaly detectors' },
-      { label: `↻ Rewire: Tail Risk VaR · ${cleanSym}`, command: `/var ${cleanSym}`, why: 'Inspect 95%/99% downside risk' },
+      ...(sym
+        ? [
+            { label: `↻ Rewire: DCF Valuation · ${sym}`, command: `/dcf ${sym}`, why: 'Add intrinsic valuation angle' },
+            { label: `↻ Rewire: ${ALGO_COUNT}-Algo Audit · ${sym}`, command: `/anomalies ${sym}`, why: `Run all ${ALGO_COUNT} anomaly detectors` },
+            { label: `↻ Rewire: Tail Risk VaR · ${sym}`, command: `/var ${sym}`, why: 'Inspect 95%/99% downside risk' },
+          ]
+        : wholeMarket),
     );
   }
 
@@ -420,88 +437,84 @@ export function reflectOnTurn(
     sentiment: 'down',
     diagnosis,
     deltas,
-    rewireSuggestions,
+    rewireSuggestions: rewireSuggestions.filter((x) => x.command.split(' ')[0] !== `/${cmdId}`),
   };
 }
 
+const STOCK_TOOLS = new Set([
+  'ta', 'chart', 'quote', 'rsi', 'macd', 'pivots', 'mtf', 'dcf', 'fscore', 'var', 'fib', 'drawdown', 'delivery', 'anomalies', 'why', 'news', 'returns', 'peers', 'optionchain', 'pcr',
+  'deals', 'events', 'results', 'shareholding', 'insider', 'wk52',
+]);
+/** Words that follow a command in a sentence without being its argument. */
+const NOT_AN_ARGUMENT = /^(?:and|with|then|or|on|for|when|whenever|if|before|after|to|too|also|while|plus|please|now|again|it|this|that|as|in|by|at|next|first|instead|together)$/i;
+
+/** What was typed for a command that needs no stock: "5000 12% 15y" in "/sip 5000 12% 15y and /pulse". */
+function argumentIn(span: string): string {
+  const words: string[] = [];
+  for (const w of span.trim().split(/\s+/)) {
+    if (!w || (NOT_AN_ARGUMENT.test(w) && w !== 'IT')) break;
+    words.push(w.replace(/[,;.!?]+$/, ''));
+    if (/[,;.!?]$/.test(w)) break;
+  }
+  return words.join(' ');
+}
+
 /**
- * CHAT TOOL REWIRING PARSER:
- * Detects natural instructions to dynamically chain, swap, or persist tool pipelines inside chat!
- * Examples:
+ * Reads instructions that name tools, and gives each tool its stock:
  *   - "rewire with /dcf BSE and /var BSE"
  *   - "chain /ipo with /anomalies"
- *   - "also run /fscore and /delivery"
+ *   - "also run /fscore and /delivery for sbi"
  *   - "always add /dcf when I check a stock"
  */
-export function parseToolRewireIntent(text: string, activeSymbol?: string): ParsedToolRewire | null {
+export function parseToolRewireIntent(text: string, ontology: StockOntology, activeSymbol?: string): ParsedToolRewire | null {
   const t = text.trim();
   if (!t || t.startsWith('/')) return null;
+  if (!/\b(?:rewire|chain|combine|pipe|swap|switch\s+to|also\s+(?:run|add|check)|always\s+(?:run|add|check|include|use))\b/i.test(t)) return null;
 
-  const explicitCmds = Array.from(t.matchAll(/(\/[a-z][a-z0-9]*(?:\s+[A-Z0-9&-]{2,14})?)/gi)).map((m) => m[1].trim());
-  const isRewireVerb = /\b(?:rewire|chain|combine|pipe|swap|switch\s+to|also\s+(?:run|add|check)|always\s+(?:run|add|check|include|use))\b/i.test(t);
-  if (!isRewireVerb) return null;
+  const typed = Array.from(t.matchAll(/(?:^|\s)\/([a-z][a-z0-9]*)\b/gi), (m) => ({ id: m[1].toLowerCase(), end: m.index + m[0].length, from: m.index })).slice(0, 4);
+  const spans = typed.map((c, i) => t.slice(c.end, typed[i + 1]?.from ?? t.length));
+  const own = spans.map((span) => stocksInSentence(span, ontology).stocks[0]?.sym);
+  const named = stocksInSentence(typed.length ? t.slice(0, typed[0].from) : t, ontology).stocks[0]?.sym;
+  // "/fscore and /var for sbi" means both for SBI; "/dcf hdfcbank and /var" both for HDFC Bank.
+  const stockFor = (i: number) => own.slice(i).find(Boolean) || own.slice(0, i).reverse().find(Boolean) || named || activeSymbol || '';
 
-  const sym = activeSymbol && /^[A-Z0-9&-]{2,14}$/.test(activeSymbol) ? activeSymbol : '';
-  const stockArgCmds = new Set(['ta', 'dcf', 'fscore', 'var', 'fib', 'drawdown', 'delivery', 'anomalies', 'quote']);
-  const normalizeCmd = (raw: string): string => {
-    const parts = raw.trim().split(/\s+/);
-    const id = parts[0].toLowerCase();
-    if (parts.length === 1 && sym && stockArgCmds.has(id.slice(1))) {
-      return `${id} ${sym}`;
-    }
-    return raw.trim();
+  const tools: string[] = [];
+  const commands: string[] = [];
+  const needStock: string[] = [];
+  const add = (id: string, sym: string, arg = '') => {
+    tools.push(`/${id}`);
+    if (!STOCK_TOOLS.has(id)) commands.push(arg ? `/${id} ${arg}` : `/${id}`);
+    else if (sym) commands.push(`/${id} ${sym}`);
+    else if (id === 'anomalies' || id === 'news' || id === 'deals') commands.push(`/${id}`);
+    else needStock.push(`/${id}`);
   };
+  typed.forEach((c, i) => add(c.id, stockFor(i), argumentIn(spans[i])));
 
   if (/\balways\s+(?:run|add|check|include|use)\b/i.test(t)) {
-    const tools = explicitCmds.length
-      ? explicitCmds.map((c) => c.split(/\s+/)[0].toLowerCase())
-      : /\bdcf|valuation\b/i.test(t)
-        ? ['/dcf']
-        : /\bvar|risk\b/i.test(t)
-          ? ['/var']
-          : /\bdelivery\b/i.test(t)
-            ? ['/delivery']
-            : /\banomal/i.test(t)
-              ? ['/anomalies']
-              : /\bipo\b/i.test(t)
-                ? ['/ipo']
-                : [];
-    if (!tools.length) return null;
+    if (!typed.length) {
+      const id = /\b(?:dcf|valuation)\b/i.test(t) ? 'dcf' : /\b(?:var|risk)\b/i.test(t) ? 'var' : /\bdelivery\b/i.test(t) ? 'delivery' : /\banomal/i.test(t) ? 'anomalies' : /\bipo\b/i.test(t) ? 'ipo' : '';
+      if (!id) return null;
+      add(id, stockFor(0));
+    }
     const trigger = /\bipo\b/i.test(t) ? 'ipo' : /\bsector\b/i.test(t) ? 'sector' : 'stock';
-    return {
-      kind: 'persist_rule',
-      commands: tools.map(normalizeCmd),
-      trigger,
-      ruleSummary: `Always chain ${tools.join(' + ')} when analyzing ${trigger} queries.`,
-    };
+    return { kind: 'persist_rule', commands, tools, needStock, trigger, ruleSummary: `Always chain ${tools.join(' + ')} when analyzing ${trigger} queries.` };
   }
 
-  if (explicitCmds.length >= 1) {
-    const chained = explicitCmds.slice(0, 4).map(normalizeCmd);
-    return {
-      kind: 'chain_now',
-      commands: chained,
-      ruleSummary: `Rewired tool chain: ${chained.join(' → ')}`,
-    };
+  // Tools meant but not typed as commands ("also add valuation and risk").
+  if (!typed.length) {
+    const meant: [RegExp, string][] = [
+      [/\b(?:dcf|valuation|intrinsic)\b/i, 'dcf'],
+      [/\b(?:fscore|quality|piotroski)\b/i, 'fscore'],
+      [/\b(?:var|(?:tail\s*)?risk|downside)\b/i, 'var'],
+      [/\b(?:anomal\w*|algo)\b/i, 'anomalies'],
+      [/\bdelivery\b/i, 'delivery'],
+      [/\b(?:ipo|gmp)\b/i, 'ipo'],
+      [/\b(?:partoi|fii|dii)\b/i, 'partoi'],
+    ];
+    for (const [re, id] of meant) if (re.test(t) && tools.length < 4) add(id, stockFor(0));
+    if (!tools.length) return null;
   }
-
-  // Natural concept rewiring without explicit slashes (e.g. "also add valuation and risk")
-  const inferred: string[] = [];
-  if (/\b(?:dcf|valuation|intrinsic)\b/i.test(t)) inferred.push(normalizeCmd('/dcf'));
-  if (/\b(?:fscore|quality|piotroski)\b/i.test(t)) inferred.push(normalizeCmd('/fscore'));
-  if (/\b(?:var|(?:tail\s*)?risk|downside)\b/i.test(t)) inferred.push(normalizeCmd('/var'));
-  if (/\b(?:anomal|algo)\b/i.test(t)) inferred.push(normalizeCmd('/anomalies'));
-  if (/\b(?:delivery)\b/i.test(t)) inferred.push(normalizeCmd('/delivery'));
-  if (/\b(?:ipo|gmp)\b/i.test(t)) inferred.push('/ipo');
-  if (/\b(?:partoi|fii|dii)\b/i.test(t)) inferred.push('/partoi');
-  if (inferred.length >= 1) {
-    return {
-      kind: 'chain_now',
-      commands: inferred.slice(0, 4),
-      ruleSummary: `Rewired tool chain: ${inferred.slice(0, 4).join(' → ')}`,
-    };
-  }
-  return null;
+  return { kind: 'chain_now', commands, tools, needStock, ruleSummary: `Rewired tool chain: ${(commands.length ? commands : tools).join(' → ')}` };
 }
 
 /** Looks up any user-persisted ACE TOOL_ROUTING bullets that want to append extra tool(s) to a query. */

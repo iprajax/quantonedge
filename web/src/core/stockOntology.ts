@@ -22,7 +22,7 @@ const STOP_SYMBOLS = new Set([
 const AMBIGUOUS_SINGLE = new Set([
   'it', 'auto', 'bank', 'banks', 'metal', 'metals', 'media', 'energy', 'oil', 'gas', 'realty', 'infra',
   'pharma', 'power', 'steel', 'gold', 'silver', 'credit', 'cred', 'boat', 'grow', 'watch', 'alert',
-  'idea', 'page', 'star', 'sun', 'titan', 'delta', 'metro', 'prime', 'first', 'hero', 'force', 'blue',
+  'idea', 'page', 'star', 'sun', 'delta', 'metro', 'prime', 'first', 'hero', 'force', 'blue',
   'green', 'red', 'white', 'black', 'india', 'indian', 'global', 'national', 'united', 'state', 'central',
   'general', 'modern', 'smart', 'royal', 'supreme', 'advance', 'premier', 'standard', 'vision', 'world',
   'future', 'capital', 'finance', 'markets', 'market', 'stock', 'stocks', 'share', 'shares', 'price',
@@ -51,6 +51,13 @@ function stripCorp(s: string): string {
     .trim();
 }
 
+/** Names left with one word that other companies carry too: "mahindra" must not mean Tech Mahindra, nor "cements" India Cements. */
+function sharedWords(names: string[]): Set<string> {
+  const count = new Map<string, number>();
+  for (const n of names) for (const w of new Set(normKey(n).split(' '))) count.set(w, (count.get(w) || 0) + 1);
+  return new Set([...count].filter(([, n]) => n > 1).map(([w]) => w));
+}
+
 const askedName = (raw?: string | null) => (raw || '').trim().replace(/^[@★]+/, '').trim().replace(/[?!.,]+$/, '').trim();
 
 const baseName = (norm: string) =>
@@ -76,13 +83,14 @@ export class StockOntology {
       const renamed = now ? { id: now, symbol: now, name: names[now], shortName: names[now].replace(/\b(Limited|Ltd\.?)\b/gi, '').trim(), aliases: [...e.aliases, normKey(e.name), normKey(e.id)] } : {};
       this.register({ ...e, peers: (e.peers || []).map(current), ...renamed, holding: e.holding || (e.symbol ? holdSet.has(e.symbol.toUpperCase()) : false) });
     }
+    const shared = sharedWords(Object.values(names));
     for (const [rawSym, rawName] of Object.entries(names)) {
       const sym = rawSym.trim().toUpperCase();
       if (!sym || STOP_SYMBOLS.has(sym)) continue;
       const existing = this.entities.get(sym);
       const cleanName = rawName.trim() || sym;
       const stripped = stripCorp(cleanName);
-      const extra = stripped.length >= 4 ? [stripped] : [];
+      const extra = stripped.length >= 4 && !shared.has(stripped) ? [stripped] : [];
       if (existing) {
         this.register({
           ...existing,
@@ -148,9 +156,14 @@ export class StockOntology {
    * resolve() and @SYMBOL lookup without bloating multi-word prose scanning.
    */
   registerUniverse(universe: UniverseIndex): void {
+    const shared = sharedWords(universe.list.map((u) => u.name));
+    const unlisted = new Map([...this.entities.values()].filter((e) => e.type === 'IPO').flatMap((e) => [e.id, e.id.replace(/IPO$/, ''), normKey(e.name), ...e.aliases].map((k) => [k, e] as const)));
     for (const u of universe.list) {
       const sym = u.sym.toUpperCase();
-      if (!sym || STOP_SYMBOLS.has(sym)) continue;
+      if (!sym) continue;
+      // A company the catalog knew as an IPO and the exchanges now list.
+      const was = unlisted.get(sym) || unlisted.get(normKey(u.name).replace(/ (?:limited|ltd)$/, ''));
+      if (was) this.list(was, sym, u.sector);
       if (!this.entities.has(sym)) {
         const cleanName = u.name || sym;
         const shortName = cleanName.replace(/\b(Limited|Ltd\.?|Private|Pvt\.?)\b/gi, '').trim() || sym;
@@ -171,7 +184,7 @@ export class StockOntology {
         const nk = normKey(cleanName);
         if (nk.length >= 4 && !this.byNorm.has(nk)) this.byNorm.set(nk, sym);
         const stripped = stripCorp(cleanName);
-        if (stripped.length >= 4 && !this.byNorm.has(stripped)) this.byNorm.set(stripped, sym);
+        if (stripped.length >= 4 && !shared.has(stripped) && !this.byNorm.has(stripped)) this.byNorm.set(stripped, sym);
         const ck = compactKey(cleanName);
         if (ck.length >= 4 && !this.byCompact.has(ck)) this.byCompact.set(ck, sym);
       }
@@ -180,6 +193,19 @@ export class StockOntology {
       }
     }
     this.pointOldNames();
+  }
+
+  private list(was: OntologySeed, sym: string, sector: string): void {
+    const aliases = [...was.aliases, normKey(was.name), normKey(was.id), ...(this.entities.get(sym)?.aliases || [])];
+    const now: OntologySeed = { ...was, id: sym, symbol: sym, type: 'STOCK', status: 'LISTED', sector: was.sector || sector || null, aliases: Array.from(new Set(aliases)) };
+    this.entities.delete(was.id);
+    this.entities.set(sym, now);
+    for (const code of [was.id, sym]) this.bySymbol.set(code, sym);
+    for (const a of now.aliases) {
+      this.byNorm.set(a, sym);
+      this.byCompact.set(compactKey(a), sym);
+    }
+    this.dirty = true;
   }
 
   markHoldings(symbols: string[]): void {

@@ -87,7 +87,9 @@ export const MOVE_STEMS = new Set(
 
 const EXPLICIT_RE =
   /\b(?:search\s+(?:the\s+)?(?:web|internet|online)|web\s+search|google(?:\s+(?:it|for))?|look\s*up|find\s+online|on\s+the\s+(?:web|internet)|from\s+the\s+(?:web|internet)|duckduckgo|ddg)\b/i;
-const PERSONAL_RE = /\b(?:my|mine|our|i\s+am|i'm|i\s+have|i\s+own|i\s+hold|i\s+invest(?:ed)?|i\s+bought|i\s+sold|i\s+earn|my\s+salary)\b|₹|\brs\.?\s*\d/i;
+/** Words that make a question about the asker's own money, in English and in Hinglish. */
+const PERSONAL_RE =
+  /\b(?:my|mine|our|i\s+(?:am|have|had|own|hold|held|put|lost|made|paid|earn(?:ed)?|sold|bought|invest(?:ed)?)|i['’]?(?:m|ve)|mer[aei]|maine|mujhe|hamar[aei]|humne)\b|₹|\brs\.?\s*\d/i;
 const RECENCY_RE =
   /\b(?:latest|news|headlines?|today|yesterday|tonight|this\s+(?:week|month|morning|quarter)|recent(?:ly)?|right\s+now|breaking|just\s+(?:announced|happened)|updates?|happening|happened|currently|so\s+far)\b/i;
 const CAUSAL_RE =
@@ -98,6 +100,9 @@ const FACT_RE =
   /\b(?:who\s+(?:is|are|was|owns?|founded|runs|heads)|ceo|cfo|managing\s+director|chairman|chairperson|founders?|promoters?\s+of|headquarter(?:s|ed)?|head\s+office|when\s+(?:was|did|is|will)|where\s+is|how\s+(?:old|big)|history\s+of|subsidiar(?:y|ies)\s+of|parent\s+company|owned\s+by)\b/i;
 const CURRENT_VALUE_RE =
   /\b(?:current|latest|today'?s?|present)\s+(?:repo\s+rate|reverse\s+repo|inflation|cpi|wpi|gdp(?:\s+growth)?|gold\s+(?:price|rate)|silver\s+(?:price|rate)|crude(?:\s+oil)?(?:\s+price)?|interest\s+rates?|fd\s+rates?|ppf\s+rate|crr|slr|bank\s+rate)\b/i;
+/** The interest rate of a loan, a deposit or the RBI, which changes and is not in the data: "ppf interest rate", "sbi fd rate". */
+export const INTEREST_RATE_RE =
+  /\b(?:repo|ppf|epf|nsc|ssy|kvp|scss|fd|rd|fixed\s+deposit|savings?(?:\s+account)?|(?:home|car|personal|gold|education)\s+loan|post\s+office|small\s+savings)\s+(?:interest\s+)?rates?\b/i;
 /** A policy or current-affairs event: a trade deal, the budget, a government scheme, a tariff, a rate decision. */
 const AFFAIR_RE =
   /\b(?:trade\s+(?:deals?|agreements?|pacts?|wars?|talks)|free\s+trade|ftas?|tariffs?|(?:union|interim|general)\s+budget|budget\s+20\d\d|budget\s+(?:speech|session|proposals?|allocations?|announcements?|day)|the\s+budget|pli|production[- ]linked|yojana|(?:government|govt|pm|central|centre'?s?|state)\s+(?:\w+\s+){0,2}schemes?|cabinet\s+(?:approv\w+|decisions?|nod|clear\w+)|gst\s+(?:council|rates?|cuts?|hikes?|reforms?)|(?:customs?|import|export|excise|anti[- ]dumping)\s+dut(?:y|ies)|export\s+(?:ban|curbs?)|import\s+(?:ban|curbs?)|sanctions?|ceasefire|cbam|h-?1b|rate\s+(?:hikes?|cuts?)|monetary\s+policy|fiscal\s+(?:deficit|policy)|disinvestment|privati[sz]ation|election\s+results?|monsoon|opec|fed\s+(?:decision|meeting|policy|hike|cut))\b/i;
@@ -149,7 +154,7 @@ export function decideWebSearch(
   const causal = CAUSAL_RE.test(t);
   const event = EVENT_RE.test(t);
   const fact = FACT_RE.test(t);
-  const currentValue = CURRENT_VALUE_RE.test(t);
+  const currentValue = CURRENT_VALUE_RE.test(t) || INTEREST_RATE_RE.test(t);
   const define = DEFINE_RE.test(t);
 
   let news = (recency ? 3 : 0) + (causal ? 3.5 : 0) + (event ? 2 : 0) + (affair ? 3 : 0) + (/\b20(?:2[5-9]|3\d)\b/.test(t) ? 1 : 0);

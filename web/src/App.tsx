@@ -82,6 +82,7 @@ import {
   PERSONAS,
   buildPersonalizedSystemPrompt,
   buildStableSystemPrefix,
+  dropReplacedNotes,
   extractPersonalFacts,
   greetingForProfile,
   personalizedStarters,
@@ -96,7 +97,8 @@ import { stockCountText } from './core/stockCount';
 import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatFlowState } from './state/chatFlow';
 import { PageStack, shortTitle, type PageEntry } from './state/pageStack';
 import { ConversationContext } from './state/conversationContext';
-import { buildPlanWrapUpCard, isAnomalyIntentQuery, planQuery, type PlanDone } from './term/planner';
+import { buildPlanWrapUpCard, isAnomalyIntentQuery, matchingTools, planQuery, withPlanNote, type PlanDone } from './term/planner';
+import { entitiesInQuestion } from './core/sentenceStocks';
 import {
   clearPackCache,
   loadAlgoRouter,
@@ -139,6 +141,7 @@ import {
   probeWebGpu,
   setSavedDefaultPreset,
   type LlmStatus,
+  type LocalReply,
   type ModelPresetId,
   type WebGpuProbe,
 } from './ai/litertEngine';
@@ -1130,8 +1133,8 @@ export const App: React.FC = () => {
       // Personalization auto-memory extraction
       const { profilePatch, note } = extractPersonalFacts(text);
       if (Object.keys(profilePatch).length > 0 && note) {
-        setProfile((p) => ({ ...p, ...profilePatch, onboarded: true }));
-        setMemories((prev) => [{ id: uid('mem'), text: note, source: 'chat' as const, createdAt: Date.now() }, ...prev].slice(0, 24));
+        setProfile((p) => ({ ...p, ...profilePatch }));
+        setMemories((prev) => [{ id: uid('mem'), text: note, source: 'chat' as const, createdAt: Date.now() }, ...dropReplacedNotes(prev, note)].slice(0, 24));
         showToast(`Personalized locally: ${note}`);
       }
 
@@ -1141,7 +1144,7 @@ export const App: React.FC = () => {
       appendTurns(threadId, [userTurn], text, 'bottom');
 
       const started = performance.now();
-      const entitiesInQuery = ontology.findInText(text).map((s) => s.entity);
+      const entitiesInQuery = entitiesInQuestion(text, ontology);
       if (entitiesInQuery.length) convCtxRef.current.recordTurn(entitiesInQuery);
 
       /** A short plain reply from the desk itself (a setting changed, nothing found). */
@@ -1205,7 +1208,7 @@ export const App: React.FC = () => {
           appendDeskNote('Could not load the web search just now. Check the connection and try again; the local desk keeps working offline.', ['/news', '/pulse']);
           return true;
         }
-        const ents = question === text ? entitiesInQuery : ontology.findInText(question).map((m) => m.entity);
+        const ents = question === text ? entitiesInQuery : entitiesInQuestion(question, ontology);
         const stock = ents.find((e) => e.type === 'STOCK');
         const focus = convCtxRef.current.active;
         const queries = web.buildWebQueries(question, kind, {
@@ -1705,7 +1708,7 @@ export const App: React.FC = () => {
               );
               return;
             }
-            const d = decideWebSearch(arg, { stockEntities: ontology.findInText(arg).filter((m) => m.entity.type === 'STOCK').length });
+            const d = decideWebSearch(arg, { stockEntities: entitiesInQuestion(arg, ontology).filter((e) => e.type === 'STOCK').length });
             await runWebTurn(arg, d.use && d.kind ? d.kind : 'explicit', 'You asked for a web search.', false);
             return;
           }
@@ -2120,50 +2123,6 @@ export const App: React.FC = () => {
         // Offered on the local answer when the web would help but auto search is off.
         const webOfferPills = webDecision.use && !webAutoRef.current ? [`/web ${text}`, '/web on'] : [];
 
-        // 2.1. Instant Natural-Language Single-Stock Price / Quote Shortcut (e.g. "PARAS stock price", "what is Reliance price")
-        if (
-          !text.startsWith('/') &&
-          !isAnomalyIntentQuery(text) &&
-          text.split(/\s+/).length <= 8 &&
-          /\b(?:price|quote|ltp|cmp|rate)\b/i.test(text) &&
-          !/\b(?:vs\.?|versus|compare|if|what\s+if|target|forecast|predict)\b/i.test(text)
-        ) {
-          const stockEnts = entitiesInQuery.filter((e) => e.type === 'STOCK' && e.symbol);
-          if (stockEnts.length === 1) {
-            const sym = stockEnts[0].symbol!;
-            const cmd = `/quote ${sym}`;
-            const res = await runTerminalCommand(cmd, sharedRunCtx);
-            const pills = buildContextPills({ trending: trendingRef.current,
-              cardPills: res.card.pills,
-              entities: stockEnts,
-              ontology,
-              context: convCtxRef.current,
-              lastCommand: cmd,
-            });
-            const turn: ChatTurn = {
-              id: uid('a'),
-              role: 'assistant',
-              text: res.card.summary || '',
-              card: res.card,
-              command: cmd,
-              pills,
-              sources: res.card.sources,
-              provenance: res.card.provenance,
-              ms: Math.round(performance.now() - started),
-              via: 'app',
-              ts: Date.now(),
-            };
-            appendTurns(threadId, [turn]);
-            const rawHead = res.card.card?.headline || `${sym} Price`;
-            const stackTitle = /^₹/.test(rawHead) ? `${sym} · ${rawHead}` : rawHead;
-            pageStackRef.current.push(stackTitle, text, turn.id, pills, [stockEnts[0].shortName]);
-            setPageTick((n) => n + 1);
-            voiceController.speakReplyInLive(res.card.summary || res.card.card?.headline || '');
-            setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
-            return;
-          }
-        }
-
         // 2.5. Live On-Edge LLM Dynamic Algorithm Selection (from 652-Algo Quantitative Library)
         if (!text.startsWith('/') && isAnomalyIntentQuery(text) && litertEngine.ready && panel) {
           const turnId = uid('a');
@@ -2330,10 +2289,15 @@ export const App: React.FC = () => {
         const activeSymHint =
           entitiesInQuery.find((e) => e.type === 'STOCK' && e.symbol)?.symbol ||
           convCtxRef.current.active?.symbol ||
-          'BSE';
-        const rewireIntent = parseToolRewireIntent(text, activeSymHint);
-        if (rewireIntent && rewireIntent.commands.length > 0) {
-          const baseCmds = rewireIntent.commands.map((c) => c.trim().split(/\s+/)[0]);
+          undefined;
+        const rewireIntent = parseToolRewireIntent(text, ontology, activeSymHint);
+        if (rewireIntent?.kind === 'chain_now' && !rewireIntent.commands.length) {
+          const wanted = rewireIntent.needStock.join(' and ');
+          appendDeskNote(`**Which stock?** ${wanted} ${rewireIntent.needStock.length > 1 ? 'need' : 'needs'} one. Name it, for example: also run ${wanted} for SBI.`, rewireIntent.needStock.map((c) => `${c} SBIN`));
+          return;
+        }
+        if (rewireIntent) {
+          const baseCmds = rewireIntent.tools;
           const ruleTrigger = rewireIntent.trigger || 'stock';
           track('ace_chat_rewire', {
             kind: rewireIntent.kind,
@@ -2428,13 +2392,13 @@ export const App: React.FC = () => {
                 rewireIntent.kind === 'persist_rule'
                   ? `Saved Persistent Rewire: ${baseCmds.join(' + ')}`
                   : `Rewired Tool Chain: ${rewireIntent.commands.join(' → ')}`,
-              sub: rewireIntent.ruleSummary,
+              sub: `${rewireIntent.ruleSummary}${rewireIntent.kind === 'chain_now' && rewireIntent.needStock.length ? ` · ${rewireIntent.needStock.join(' and ')} left out: name a stock` : ''}`,
               tone: 'violet',
               blocks: [
                 {
                   type: 'verdict',
                   title: rewireIntent.kind === 'persist_rule' ? 'Auto-Attaches to Matching Future Queries' : 'Chained & Learned by ACE Curator',
-                  badge: `${rewireTrace.filter((x) => x.ok).length}/${rewireTrace.length} tools`,
+                  badge: rewireTrace.length ? `${rewireTrace.filter((x) => x.ok).length}/${rewireTrace.length} tools` : 'Saved',
                   tone: 'up',
                   summary:
                     rewireIntent.kind === 'persist_rule'
@@ -2478,7 +2442,7 @@ export const App: React.FC = () => {
         }
 
         // 3. Multi-step Natural Language Planner
-        const plan = planQuery(text, ontology);
+        const plan = planQuery(text, ontology, profile);
         if (plan) {
           track('run_plan', { steps: plan.steps.length });
           const done: PlanDone[] = [];
@@ -2541,7 +2505,9 @@ export const App: React.FC = () => {
             ontology,
             context: convCtxRef.current,
           });
-          const wrap = buildPlanWrapUpCard(plan, done, pills);
+          // One step is the whole answer: show that card, not a summary of it.
+          const only = plan.steps.length === 1 ? done[0]?.card : undefined;
+          const wrap = only ? withPlanNote(plan, only) : buildPlanWrapUpCard(plan, done, pills);
           const anyLive = done.some((d) => d.card?.provenance?.origin === 'live_web');
           const planNow = Date.now();
           const planFresh = describeDataFreshness(panel?.asOf, planNow);
@@ -2598,16 +2564,16 @@ export const App: React.FC = () => {
             id: uid('a'),
             role: 'assistant',
             text: wrap.summary || '',
-            card: { ...wrap, provenance: planProv },
+            card: { ...wrap, provenance: only?.provenance || planProv },
+            ...(only ? { command: done[0].command } : { steps: stepsTrace }),
             pills,
             sources: wrap.sources,
-            provenance: planProv,
-            steps: stepsTrace,
+            provenance: only?.provenance || planProv,
             ms: Math.round(performance.now() - started),
-            via: 'plan',
+            via: only ? 'app' : 'plan',
             ts: Date.now(),
           };
-          appendTurns(threadId, [...outTurns, wrapTurn]);
+          appendTurns(threadId, only ? [wrapTurn] : [...outTurns, wrapTurn]);
           pageStackRef.current.push(plan.goal, text, wrapTurn.id, pills, planEntities.map((e) => e.shortName));
           setPageTick((n) => n + 1);
           voiceController.speakReplyInLive(wrap.summary || plan.goal);
@@ -2703,9 +2669,9 @@ export const App: React.FC = () => {
           // Static prefix pinning: keep systemPrompt byte-stable across turns so GPU KV-cache survives!
           // Move live per-minute IST clock + per-query ontology + working memory into `turnContext`.
           const clockHint = `Current IST date & time: ${formatIstTimestamp(llmNow)} IST. Expected latest NSE/BSE trading day: ${latestTradingDayIst(llmNow)}. Local market dataset last updated: ${llmDate} (${llmFresh.label}). Always mention the exact data date if quoting prices and explicitly note when data is not from today.`;
-          const aceContextBlock = buildAcePlaybookPrompt(acePlaybook, text);
-          const sysPrompt = buildStableSystemPrefix(profile, memories, aceContextBlock);
+          const sysPrompt = buildStableSystemPrefix(profile, memories);
           const turnContext = [
+            buildAcePlaybookPrompt(acePlaybook, text),
             hasDeskCtx ? clockHint : '',
             entitiesInQuery.length > 0 || isFollowUpPrompt(text) ? convCtxRef.current.workingMemoryNote() : '',
             hasDeskCtx ? ontology.contextPrompt(text) : '',
@@ -2724,7 +2690,7 @@ export const App: React.FC = () => {
             progress: null,
           });
 
-          let res: { text: string; grounded: boolean; ungroundedNumbers: string[]; cancelled: boolean; fromCache?: boolean };
+          let res: LocalReply;
           let pendingPartial: string | null = null;
           let tokenRafId: number | null = null;
           const flushToken = () => {
@@ -2768,26 +2734,25 @@ export const App: React.FC = () => {
             setActiveInference(null);
           }
 
-          const finalText = res.grounded
+          const removedLine = `${res.removedLines} line${res.removedLines === 1 ? '' : 's'} removed: ${res.removedLines === 1 ? 'its' : 'their'} rupee figures are not in the data`;
+          const finalText = !res.removedLines
             ? res.text
-            : `${res.text}\n\n*Number check: please cross-verify ${res.ungroundedNumbers.slice(0, 3).join(', ')} against the live desk cards.*`;
+            : res.text
+              ? `${res.text}\n\n*Number check: ${removedLine}.*`
+              : 'Nothing is left of the answer: every line the model wrote had a rupee figure that is not in the data on this device. The data cards have the real figures.';
           const elapsed = Math.round(performance.now() - started);
           track('local_ai_reply', {
             preset: runningPreset,
             device: runningDevice.toLowerCase(),
             prompt_tokens_est: promptTokensEst,
             ms: elapsed,
-            grounded: res.grounded,
+            grounded: res.checked && !res.removedLines,
             cancelled: res.cancelled,
             from_cache: Boolean(res.fromCache),
           });
           const finalProv: AnswerProvenance = {
             ...initProv,
-            groundingNote: res.fromCache
-              ? 'Instant browser response cache hit (<5 ms · 0 GPU work) + NumberGuard passed'
-              : res.grounded
-                ? 'NumberGuard passed (0 unverified ₹ figures)'
-                : `NumberGuard flagged: ${res.ungroundedNumbers.join(', ')}`,
+            groundingNote: `${!res.checked ? 'Figures not checked: no market data was given for this question' : res.removedLines ? `Number check: ${removedLine}` : 'Number check passed: every rupee figure is in the data or follows from your own'}${res.fromCache ? ' · the saved answer to the same question' : ''}`,
             ms: elapsed,
           };
 
@@ -2806,7 +2771,7 @@ export const App: React.FC = () => {
 
         const primaryEnt = entitiesInQuery[0];
         if (primaryEnt?.type === 'STOCK' && primaryEnt.symbol) {
-          const cmd = `/ta ${primaryEnt.symbol}`;
+          const cmd = `${/\b(?:news|headlines?|khabar)\b/i.test(text) ? '/news' : '/ta'} ${primaryEnt.symbol}`;
           const res = await runTerminalCommand(cmd, sharedRunCtx);
           const p2 = [...webOfferPills, ...buildContextPills({ trending: trendingRef.current, cardPills: res.card.pills, entities: entitiesInQuery, ontology, context: convCtxRef.current, lastCommand: cmd })];
           const turn: ChatTurn = {
@@ -2828,21 +2793,7 @@ export const App: React.FC = () => {
           return;
         }
 
-        const qLow = text.toLowerCase();
-        const STOP_WORDS = new Set(['for', 'the', 'and', 'with', 'about', 'from', 'that', 'this', 'what', 'how', 'why', 'can', 'you', 'please', 'tell', 'explain', 'beginners', 'beginner', 'investing', 'guide']);
-        const words = qLow.split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP_WORDS.has(w));
-        const topMatches = words.length
-          ? catalog.commands
-              .map((c) => {
-                const hay = `${c.id} ${c.help} ${c.groupTitle}`.toLowerCase();
-                let sc = 0;
-                for (const w of words) if (hay.includes(w)) sc += 5;
-                return { c, sc };
-              })
-              .filter((x) => x.sc > 0)
-              .sort((a, b) => b.sc - a.sc)
-              .slice(0, 5)
-          : [];
+        const topMatches = matchingTools(text, catalog.commands);
         const playbookHits = searchPlaybook(text).slice(0, 3);
 
         // Remember this exact freeform question so if the user taps "Download Qwen3.5" below, we auto-answer it once ready!
@@ -2914,11 +2865,44 @@ export const App: React.FC = () => {
             accent: 'blue',
             headline:
               playbookHits.length || topMatches.length
-                ? `Found ${playbookHits.length + topMatches.length} instant matches — or enable local AI`
-                : 'You are in Instant Desk Mode (No AI Model)',
-            sub: `Commands, ${ALGO_COUNT} anomaly scans, 500 screens & ${catalog.counts.visuals.toLocaleString('en-IN')} charts and tables work right now with 0 MB download. Enable ${defaultSpec.shortName} locally to get full conversational answers to "${shortTitle(text, 46)}".`,
+                ? `${playbookHits.length + topMatches.length} place${playbookHits.length + topMatches.length === 1 ? '' : 's'} to look this up`
+                : 'No card answers this question',
+            sub: `${playbookHits.length || topMatches.length ? 'Tap one to open it. ' : ''}A written answer to "${shortTitle(text, 46)}" needs a local AI model, offered at the end of this card.`,
             tone: 'blue',
             blocks: [
+              ...(playbookHits.length
+                ? [
+                    {
+                      type: 'rows' as const,
+                      title: 'Investing playbooks about this',
+                      rows: playbookHits.map((pb) => ({
+                        title: `Learn: ${pb.name}`,
+                        sub: pb.idea,
+                        badge: 'Playbook',
+                        badgeTone: 'violet',
+                        action: `/learn ${pb.id}`,
+                      })),
+                    },
+                  ]
+                : []),
+              {
+                type: 'rows',
+                title: topMatches.length ? 'Tools about this' : 'What works without a model',
+                rows: topMatches.length
+                  ? topMatches.map(({ c }) => ({
+                      title: `/${c.id}`,
+                      sub: c.help.replace(/\bINFY\b/g, 'BSE'),
+                      badge: c.groupTitle,
+                      badgeTone: 'blue',
+                      action: `/${c.id}`,
+                    }))
+                  : [
+                      { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Detect unusual moves, stealth delivery, valuation stretch & regime breaks across NSE', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
+                      { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
+                      { title: 'Learn 25 Proven Investing Playbooks', sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini & more', badge: 'Learn', badgeTone: 'violet', action: '/learn' },
+                      { title: 'NSE & BSE Market Pulse Today', sub: 'Nifty 50, Bank Nifty, breadth, mood gauge & live treemap', badge: 'Live Desk', badgeTone: 'up', action: '/pulse' },
+                    ],
+              },
               {
                 type: 'verdict',
                 title: 'What Worked Now vs What Local AI Unlocks',
@@ -2960,42 +2944,11 @@ export const App: React.FC = () => {
                   },
                 ],
               },
-              ...(playbookHits.length
-                ? [
-                    {
-                      type: 'rows' as const,
-                      title: 'Matching Investing Playbooks (Works Now · 0 MB)',
-                      rows: playbookHits.map((pb) => ({
-                        title: `Learn: ${pb.name}`,
-                        sub: pb.idea,
-                        badge: 'Playbook',
-                        badgeTone: 'violet',
-                        action: `/learn ${pb.id}`,
-                      })),
-                    },
-                  ]
-                : []),
-              {
-                type: 'rows',
-                title: topMatches.length ? 'Matching Live Tools (Works Now · 0 MB)' : 'Continue Without AI (Works Now · 0 MB)',
-                rows: topMatches.length
-                  ? topMatches.map(({ c }) => ({
-                      title: `/${c.id}`,
-                      sub: c.help.replace(/\bINFY\b/g, 'BSE'),
-                      badge: c.groupTitle,
-                      badgeTone: 'blue',
-                      action: `/${c.id}`,
-                    }))
-                  : [
-                      { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Detect unusual moves, stealth delivery, valuation stretch & regime breaks across NSE', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
-                      { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
-                      { title: 'Learn 25 Proven Investing Playbooks', sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini & more', badge: 'Learn', badgeTone: 'violet', action: '/learn' },
-                      { title: 'NSE & BSE Market Pulse Today', sub: 'Nifty 50, Bank Nifty, breadth, mood gauge & live treemap', badge: 'Live Desk', badgeTone: 'up', action: '/pulse' },
-                    ],
-              },
             ],
           },
-          summary: `Instant Desk Mode (no AI model loaded): ${playbookHits.length + topMatches.length} instant matches shown. Tap Download ${defaultSpec.shortName} to auto-answer "${shortTitle(text, 40)}" locally.`,
+          summary: playbookHits.length || topMatches.length
+            ? `Places to look up "${shortTitle(text, 40)}": ${[...playbookHits.map((p) => p.name), ...topMatches.map(({ c }) => `/${c.id}`)].join(', ')}.`
+            : `No card answers "${shortTitle(text, 40)}". A written answer needs a local AI model.`,
           sources: guideProv.sources,
           provenance: guideProv,
           pills: [
@@ -3375,7 +3328,7 @@ export const App: React.FC = () => {
         });
         return;
       }
-      const ref = reflectOnTurn(acePlaybook, turn, val, convCtxRef.current.active?.symbol ?? undefined);
+      const ref = reflectOnTurn(acePlaybook, turn, val, { ontology, asOf: panel?.asOf || '', activeSymbol: convCtxRef.current.active?.symbol });
       track('ace_feedback', {
         sentiment: val,
         origin: turn.provenance?.origin || 'dataset',
@@ -3388,7 +3341,7 @@ export const App: React.FC = () => {
       setTurnAceNotes((prev) => ({ ...prev, [turn.id]: ref }));
       showToast(val === 'up' ? 'ACE Reflector: +1 helpful saved to Playbook' : 'ACE Reflector: Rewired tool options ready below');
     },
-    [acePlaybook, activeThread, showToast, updateThread],
+    [acePlaybook, activeThread, ontology, panel?.asOf, showToast, updateThread],
   );
 
   const aceHelpfulTotal = useMemo(

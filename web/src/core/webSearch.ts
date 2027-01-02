@@ -121,6 +121,8 @@ const EXPLICIT_STRIP_RE =
 const LEAD_STRIP_RE =
   /^(?:(?:please|kindly|hey|hi|ok|okay)\s+)*(?:(?:can|could|would)\s+you\s+)?(?:(?:tell|show|give)\s+me\s+(?:about\s+)?)?(?:what(?:'s|\s+is|\s+are|\s+was|\s+does)|who(?:'s|\s+is|\s+are|\s+was)|when\s+(?:is|was|did|will)|where\s+is|how\s+(?:does|do|is|are)|define|meaning\s+of|explain|describe)?\s*(?:the\s+|a\s+|an\s+)?/i;
 const TAIL_STRIP_RE = /\s+(?:in\s+simple\s+(?:words|terms)|for\s+(?:beginners?|dummies|a\s+retail\s+investor|an?\s+indian\s+\w+(?:\s+investor)?)|in\s+detail|briefly|in\s+short|please|mean|means|work|works)\s*$/i;
+/** A sum with no currency word, as in "i put 5000 in": the cleaner keeps bare numbers, so these are taken out here. */
+const OWN_SUM_RE = /\b(i\s+(?:put|lost|made|paid|earn(?:ed)?|have|had|invest(?:ed)?)\s+(?:about|around|only)?)\s*\d[\d,.]*\b/gi;
 const PRONOUN_RE = /\b(?:it|its|it's|this\s+(?:stock|company|share)|the\s+(?:stock|company|share)|they|their)\b/i;
 
 /** Words that ask about consequences; they are the question, not the event. */
@@ -148,7 +150,10 @@ export function buildWebQueries(
   kind: WebIntentKind,
   opts: { entityName?: string; entityAliases?: string[]; activeEntityName?: string } = {},
 ): WebQueries {
-  const base = sanitizeWebQuery(text.replace(EXPLICIT_STRIP_RE, ' ').replace(/[?!]+/g, ' ')).replace(/^[\s,:;.-]+|[\s,:;.-]+$/g, '');
+  const base = sanitizeWebQuery(text.replace(EXPLICIT_STRIP_RE, ' ').replace(/[?!]+/g, ' ').replace(OWN_SUM_RE, '$1 '))
+    .replace(/\b(?!19\d\d|20\d\d)\d{4}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,:;.-]+|[\s,:;.-]+$/g, '');
   const followUp = !opts.entityName && opts.activeEntityName && PRONOUN_RE.test(base) ? opts.activeEntityName : undefined;
   const entity = opts.entityName || followUp ? cleanCompanyName(opts.entityName || followUp || '') : undefined;
 
@@ -1052,10 +1057,16 @@ export function sourcesUsed(outcome: WebSearchOutcome): string[] {
   return outcome.runs.filter((r) => r.ok).map((r) => SOURCE_NAMES[r.source]).filter((v, i, a) => a.indexOf(v) === i);
 }
 
-/** The line that says exactly what left the browser. */
+/** The line that says exactly what left the browser. What was not sent is claimed only after looking at what was. */
 export function webPrivacyNote(outcome: WebSearchOutcome): string {
   const sent = outcome.runs.map((r) => `${SENT_TO[r.source]} → ${r.sent}`).filter((v, i, a) => a.indexOf(v) === i);
-  return `Only these search words left your browser: ${sent.join(' · ')}. No profile, watchlist, chat history or amounts were sent.`;
+  const words = outcome.runs.map((r) => r.sent.replace(/, last \d+ days$/, ''));
+  // Three digits or more: a short number is part of a name ("One 97", "Q3"), not a sum of money.
+  const numbers = [...new Set(words.flatMap((w) => w.match(/(?<![A-Za-z\d.,])\d[\d,.]*\d/g) || []))].filter((n) => n.replace(/\D/g, '').length > 2 && !/^(?:19|20)\d\d$/.test(n));
+  const kept = numbers.length
+    ? `No profile, watchlist or chat history was sent. Numbers in the search words: ${numbers.join(', ')}.`
+    : 'No profile, watchlist, chat history or amounts were sent.';
+  return `Only these search words left your browser: ${sent.join(' · ')}. ${kept}`;
 }
 
 /** The sources card: every result numbered as the answer cites it; tapping a row opens the page in a new tab. */

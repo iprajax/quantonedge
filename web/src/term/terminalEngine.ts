@@ -51,6 +51,7 @@ import {
   sanitizeWebQuery,
   yearsToGoal,
 } from '../core/whatIfMath';
+import { isOwnFigure } from '../core/personalization';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from '../core/playbook';
 import { loadKnowledgeBank, searchKnowledgeScreens } from '../core/knowledgeBank';
 import { ALGO_BY_ID, ALGO_FAMILY_MAP, ALGO_LIBRARY } from '../core/algoLibrary';
@@ -140,6 +141,12 @@ const MIN_SESSIONS = 15;
 
 /** For a calculator given nothing, zero or less where only a positive amount makes sense. */
 const needsAmount = (example: string) => cardErr('This needs an amount above zero.', `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.`);
+
+/** Says which figures the visitor never gave. Empty when every one is their own. */
+function exampleNote(figures: (string | false)[], typing = ''): CardBlock[] {
+  const made = figures.filter(Boolean);
+  return made.length ? [{ type: 'note', text: `Examples, not your figures: ${made.join(', ')}. Save your own in Profile & Notes${typing && `, or ${typing}`}.` }] : [];
+}
 
 function resolveStock(raw: string, ctx: RunContext): string | null {
   return stocksIn(raw, ctx).symbols[0] || null;
@@ -777,7 +784,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
  * Commands that still show the card of another one (/macd the /ta card, /ipocal the card of recent listings) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['macd', 'why', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
+const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
   const ignoresArg = (id === 'heatmap' || id === 'sectorboard') && arg !== '';
@@ -1749,6 +1756,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             data: { unit: 'inr', xLabel: 'Years', yLabel: 'Wealth (₹)', target: { value: fdFinal, label: `7% FD ${shortInr(fdFinal)}` }, points: fanPoints },
             caption: 'Outer cone = P10–P90, inner cone = P25–P75, bold line = median P50. Drag across years.',
           },
+          ...exampleNote([
+            typed.years == null && !isOwnFigure(ctx.profile, 'horizonYears') && `${years} years`,
+            typed.sip == null && !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(sip)} SIP`,
+            typed.initial == null && `the ${shortInr(initial)} start`,
+          ], 'type your own, such as /montecarlo 15 10000 200000'),
           {
             type: 'table',
             title: `Ending Wealth Scenarios (${years}Y)`,
@@ -1771,7 +1783,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // ==================== 7. /ta, /chart, /price, /quote, /rsi, /macd, /drawdown, /var, /fib, /pivots, /mtf ====================
-  if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard'].includes(id)) {
+  if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'scorecard'].includes(id)) {
     const sym = indexIn(arg, ctx.panel) || stocksIn(arg, ctx).subjects[0] || 'BSE';
     const subject = subjectOf(sym, ctx);
     if (!subject || subject.snap.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
@@ -2592,7 +2604,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 13. Personalized Indian Wealth & Tax Calculators ====================
   if (id === 'fire') {
-    const monthly = readAmounts(arg)[0] ?? ctx.profile.monthlyExpense ?? 100000;
+    const typed = readAmounts(arg)[0];
+    const monthly = typed ?? ctx.profile.monthlyExpense ?? 100000;
     if (monthly <= 0) return needsAmount('/fire 1 lakh');
     const annual = monthly * 12;
     const lean = annual * 25;
@@ -2600,13 +2613,14 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const fat = annual * 40;
     return {
       card: {
-        kicker: `India FIRE Planner · Personalized (Age ${ctx.profile.age})`,
+        kicker: `India FIRE Planner · ${inr(monthly)} a month${typed || isOwnFigure(ctx.profile, 'monthlyExpense') ? '' : ' (example)'}`,
         accent: 'blue',
         headline: `Target ${shortInr(india)} (30×)`,
         sub: `Monthly spend ${inr(monthly)} · 3.3% India-safe withdrawal rate`,
         blocks: [
           { type: 'bars', title: 'FIRE Corpus Tiers (₹ Cr)', unit: 'Cr', rows: [{ label: 'Standard 25× (4%)', value: r2(lean / 1e7), sub: shortInr(lean) }, { label: 'India-Safe 30× (3.3%)', value: r2(india / 1e7), sub: shortInr(india) }, { label: 'Fat FIRE 40× (2.5%)', value: r2(fat / 1e7), sub: shortInr(fat) }] },
-          { type: 'stats', items: [{ label: 'India-Safe (30×)', value: shortInr(india) }, { label: '10Y Inflation Adj (6%)', value: shortInr(india * Math.pow(1.06, 10)) }, { label: 'Your Monthly SIP', value: inr(ctx.profile.monthlySip) }, { label: 'Annual Spend', value: shortInr(annual) }] },
+          { type: 'stats', items: [{ label: 'India-Safe (30×)', value: shortInr(india) }, { label: '10Y Inflation Adj (6%)', value: shortInr(india * Math.pow(1.06, 10)) }, { label: isOwnFigure(ctx.profile, 'monthlySip') ? 'Your Monthly SIP' : 'Example SIP', value: inr(ctx.profile.monthlySip) }, { label: 'Annual Spend', value: shortInr(annual) }] },
+          ...exampleNote([!typed && !isOwnFigure(ctx.profile, 'monthlyExpense') && `spending of ${inr(monthly)} a month`, !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(ctx.profile.monthlySip)} SIP`], 'type your own, such as /fire 60000'),
         ],
       },
       summary: `For ${inr(monthly)}/mo expenses, India-safe 30× FIRE corpus is ${shortInr(india)} (25× ${shortInr(lean)}, 40× ${shortInr(fat)}).`,
@@ -2648,13 +2662,14 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const amt = readAmounts(arg)[0] ?? 1000000;
     if (amt <= 0) return needsAmount('/cashpark 10 lakh');
     const slab = ctx.profile.taxSlab || 30;
+    const ownSlab = isOwnFigure(ctx.profile, 'taxSlab');
     const effSlab = (slab / 100) * 1.04;
     const arbLt = 7.2 * (1 - 0.125);
     const arbSt = 7.2 * (1 - 0.2);
     const liq = 7.0 * (1 - effSlab);
     return {
       card: {
-        kicker: `Cash Parking · Personalized ${slab}% Tax Slab`,
+        kicker: `Cash Parking · ${ownSlab ? `Your ${slab}% Tax Slab` : `${slab}% Tax Slab (example)`}`,
         accent: 'green',
         headline: `Arbitrage nets ${arbLt.toFixed(2)}% vs FD ${liq.toFixed(2)}%`,
         sub: `Saves ${inr(amt * (arbLt - liq) / 100)}/yr post-tax on ${shortInr(amt)}`,
@@ -2666,9 +2681,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             { cells: ['Arbitrage (<1Y)', '20% STCG', `${arbSt.toFixed(2)}%`, inr(amt * arbSt / 100)], tones: ['', '', 'blue', ''] },
             { cells: ['Liquid / Bank FD', `${(effSlab * 100).toFixed(1)}% Slab`, `${liq.toFixed(2)}%`, inr(amt * liq / 100)], tones: ['', '', 'warn', ''] },
           ] },
+          ...exampleNote([!ownSlab && `the ${slab}% slab`]),
         ],
       },
-      summary: `In your ${slab}% slab on ${shortInr(amt)}, Arbitrage (>1Y) nets ${arbLt.toFixed(2)}% vs ${liq.toFixed(2)}% in Bank FD/Liquid funds.`,
+      summary: `In ${ownSlab ? 'your' : 'the'} ${slab}% slab on ${shortInr(amt)}, Arbitrage (>1Y) nets ${arbLt.toFixed(2)}% vs ${liq.toFixed(2)}% in Bank FD/Liquid funds.`,
       sources: ['Indian Tax Rules'],
       pills: ['/regime80c', '/glidepath', '/fire'],
     };
@@ -2721,19 +2737,22 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'glidepath') {
-    const age = Math.max(20, Math.min(75, Math.round(readNumbers(arg)[0]?.value ?? ctx.profile.age ?? 34)));
+    const typed = readNumbers(arg)[0]?.value;
+    const age = Math.max(20, Math.min(75, Math.round(typed ?? ctx.profile.age ?? 34)));
+    const ownAge = typed != null || isOwnFigure(ctx.profile, 'age');
     const eq = Math.max(25, Math.min(80, 105 - age));
     const gold = 10;
     const debt = Math.max(10, 100 - eq - gold);
     return {
       card: {
-        kicker: `Strategic Asset Glidepath · Age ${age}`,
+        kicker: `Strategic Asset Glidepath · ${ownAge ? '' : 'Example: '}Age ${age}`,
         accent: 'blue',
         headline: `${eq}% Equity · ${debt}% Debt · ${gold}% Gold`,
-        sub: `Personalized for age ${age} (${ctx.profile.riskStyle} profile)`,
+        sub: `Shares = 105 minus age, kept between 25% and 80%, plus ${gold}% gold. The rest is debt.`,
         blocks: [
           { type: 'viz', viz: 'allocation', height: 185, data: { items: [{ label: 'Equities', value: eq }, { label: 'Debt/Arb', value: debt }, { label: 'Gold/SGB', value: gold }] }, caption: 'Target strategic allocation mix.' },
-          { type: 'stats', items: [{ label: 'Indian Equities', value: `${eq}%` }, { label: 'Debt & Arbitrage', value: `${debt}%` }, { label: 'Gold / SGB', value: `${gold}%` }, { label: 'Risk Profile', value: ctx.profile.riskStyle }] },
+          { type: 'stats', items: [{ label: 'Indian Equities', value: `${eq}%` }, { label: 'Debt & Arbitrage', value: `${debt}%` }, { label: 'Gold / SGB', value: `${gold}%` }] },
+          ...exampleNote([!ownAge && `age ${age}`], 'type your own, such as /glidepath 45'),
         ],
       },
       summary: `At age ${age}, target strategic glidepath allocates ${eq}% equity, ${debt}% debt/arbitrage, and ${gold}% gold.`,
