@@ -19,7 +19,7 @@ import {
 } from '../core/marketRefresher';
 import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
-import { withDayOf } from './desks/company';
+import { FROM_ACCOUNTS, withDayOf } from './desks/company';
 import { EVENT_COMMANDS } from './desks/events';
 import { istDay } from './desks/eventsData';
 import { comingUp } from './desks/eventsDates';
@@ -134,7 +134,7 @@ function attachSeeAlso(id: string, arg: string, card: CardPayload, catalog: Cata
 
 /** Cards built whole from current data, where an old recorded chart would only contradict them, or which place their own recordings. */
 function isLiveOnly(id: string): boolean {
-  return isStockDesk(id) || ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || PLACES_OWN_CHARTS.has(id) || EVENT_COMMANDS.has(id) || isLiveMarket(id);
+  return isStockDesk(id) || ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || PLACES_OWN_CHARTS.has(id) || EVENT_COMMANDS.has(id) || FROM_ACCOUNTS.has(id) || isLiveMarket(id);
 }
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */

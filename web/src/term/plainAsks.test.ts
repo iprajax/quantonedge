@@ -65,7 +65,10 @@ describe('Plain sentences open the card that answers them', () => {
 
   it.each(table(`
     stocks with rsi below 30 => /oversold
-    shares with pe under 20 => /sectorvalue
+    shares with pe under 20 => /find p/e below 20
+    bank stocks with high dividend yield => /find high dividend yield Banking
+    largest stocks by market cap => /find market value above 1 lakh crore
+    stocks with high roe => /answer accounts roe
     stock below 52 week low => /highs
     auto stocks near 52 week high => /newhighs Auto
     top losers of the week => /movers losers 1w
@@ -98,13 +101,14 @@ describe('Plain sentences open the card that answers them', () => {
     midcap nifty => /quote Nifty Midcap Select`))('one share or index: %s', (q, command) => expect(first(q)).toBe(command));
 
   it('says in the first line when a figure is not held here', () => {
-    for (const [q, what] of [['reliance pe ratio', 'P/E'], ['market cap of reliance', 'market value'], ['debt of vodafone idea', 'debt'], ['face value of sbi', 'face value']]) expect(note(q), q).toMatch(new RegExp(`^We do not have .*${what}`));
+    for (const [q, what] of [['book value of reliance', 'book value'], ['face value of sbi', 'face value']]) expect(note(q), q).toMatch(new RegExp(`^We do not have .*${what}`));
     expect(note('how much did fii sell in december')).toContain('latest session only');
     expect(first('sbi pe kya news hai')).toBe('none');
+    for (const [q, command] of [['reliance pe ratio', '/peband RELIANCE'], ['eps of tcs', '/epstrend TCS'], ['market cap of reliance', '/snapshot RELIANCE'], ['debt of vodafone idea', '/wacc IDEA'], ['tcs profit', '/flow TCS'], ['profit margin of tcs', '/margintrend TCS'], ['sales growth of itc', '/salesgrowth ITC'], ['when are tcs results', '/results TCS'], ['itc dividend date', '/events ITC'], ['dividend yield of itc', '/divyield ITC']]) expect.soft(first(q), q).toBe(command);
   });
 
   it('takes a follow-up to be about the stock of the answer above, and says so', () => {
-    expect(first('and its dividend', 'SBIN')).toBe('/events SBIN');
+    expect(first('and its dividend', 'SBIN')).toBe('/divhistory SBIN');
     expect(first('aur uska rsi', 'SBIN')).toBe('/rsi SBIN');
     expect(first('what are its risks', 'SBIN')).toBe('/var SBIN');
     expect(note('what are its risks', 'SBIN')).toMatch(/^For State Bank of India, from the answer above\./);

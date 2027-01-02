@@ -6,6 +6,8 @@ import { coreSnaps, niceDate, plural, sectorSpread, seriesOf, withFigures, type 
 import { SESSIONS_BACK, mean, spanReturn } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { alsoNote, groupNamed, LISTED, monthRow } from './anomalyParts';
+import { MONEY_SOURCES, ratiosOf, type Ratios } from './companyMoney';
+import { cr } from './companyResults';
 
 /** One thing asked of a stock, in the words the card shows. */
 interface Check {
@@ -18,6 +20,8 @@ interface Check {
   order?: { by: (s: Snap, closes: number[], dates: string[]) => number | null; words: string };
   /** It names a sector or an index */
   group?: true;
+  /** It is about the company's worth, profit or dividends, and not the price */
+  company?: true;
 }
 
 const MORE = '(?:above|over|more than|greater than|higher than|at least|minimum|min|>=?|upwards of)';
@@ -147,6 +151,20 @@ const volatilityCheck = (more: boolean, limit: number, why = ''): Check => ({
   order: { by: (s) => s.volAnn! * (more ? 1 : -1), words: `${more ? 'largest' : 'smallest'} swings first` },
 });
 
+const RATIOS = {
+  pe: { name: 'P/E', show: (v: number) => num(v, v % 1 ? 1 : 0), high: 50, low: 15, words: 'P/E' },
+  worth: { name: 'Market value', show: (v: number) => cr(v), high: 0, low: 0, words: 'market value' },
+  yield12: { name: 'Dividends of 12 months as a share of the price', show: (v: number) => level(v, v % 1 ? 1 : 0), high: 3, low: 1, words: 'dividend yield' },
+};
+type RatioOf = (s: Snap) => Ratios;
+const ratioCheck = (of: RatioOf, key: keyof Ratios, more: boolean, limit: number): Check => ({
+  label: `${RATIOS[key].name} ${more ? 'at least' : 'at most'} ${RATIOS[key].show(limit)}`,
+  passes: (s) => compare(of(s)[key], more, limit),
+  shows: (s) => `${RATIOS[key].words} ${RATIOS[key].show(r2(of(s)[key]!))}`,
+  order: { by: (s) => of(s)[key]! * (more ? 1 : -1), words: `${more ? 'highest' : 'lowest'} ${RATIOS[key].words} first` },
+  company: true,
+});
+
 /** Everything that does not meet all of these. */
 function opposite(all: Check[]): Check {
   return {
@@ -155,6 +173,7 @@ function opposite(all: Check[]): Check {
       const each = all.map((c) => c.passes(...at));
       return each.includes(false) ? true : each.includes(null) ? null : false;
     },
+    ...(all.some((c) => c.company) ? { company: true as const } : {}),
   };
 }
 
@@ -174,7 +193,7 @@ const BEFORE_PRICE = /^(?:prices?|priced|closed|closing|now|stocks?|shares?|comp
 const FILLER = /\b(?:stocks?|shares?|companies|company|that|which|who|have|has|had|having|with|are|is|were|been|be|a|an|the|of|in|on|at|to|for|from|by|their|its|it|and|but|also|all|any|find|show|me|list|give|get|screen|scan|nse|bse|indian|india|whose|price|prices|trading|traded|trade|closed?|today|currently|now|right|last|past|please|those|where|i|want|some|good|best|top|very)\b/g;
 
 /** Reads conditions out of plain words. Each one is taken out of the text as it is understood, so what is left was not. */
-function readConditions(typed: string, snaps: Snap[], ctx: DataCtx): Reading {
+function readConditions(typed: string, snaps: Snap[], ratios: RatioOf, ctx: DataCtx): Reading {
   const checks: Check[] = [];
   const cannot: string[] = [];
   // "IT" is the sector and "it" is only a word, unless stocks or companies follow.
@@ -190,6 +209,15 @@ function readConditions(typed: string, snaps: Snap[], ctx: DataCtx): Reading {
       return ' , ';
     });
   };
+
+  // P/E, market value and dividends, before their words and numbers are read as anything else.
+  const PE = '(?:p\\/?e|price[\\s-]to[\\s-]earnings)(?: (?:ratio|multiple))?s?';
+  take(`\\b${PE} (?:is |of )?${SIDE} ?${NUMBER}`, ([side, n]) => ratioCheck(ratios, 'pe', isMore(side), toNumber(n)));
+  take(`\\b${SIDE} ?${NUMBER}x? ${PE}\\b`, ([side, n]) => ratioCheck(ratios, 'pe', isMore(side), toNumber(n)));
+  take(`\\b(?:(low(?:er|est)?|cheap(?:est)?)|high(?:er|est)?)[\\s-]${PE}\\b`, ([low]) => ratioCheck(ratios, 'pe', !low, low ? RATIOS.pe.low : RATIOS.pe.high));
+  take(`\\b(?:market[\\s-]?(?:cap(?:itali[sz]ation)?|value)|mcap) (?:is |of )?${SIDE} ?(?:₹|rs\\.? ?)?${NUMBER} ?(lakh|lac)? ?(?:cr(?:ores?)?)?\\b`, ([side, n, lakh]) => ratioCheck(ratios, 'worth', isMore(side), toNumber(n) * (lakh ? 1e5 : 1)));
+  take(`\\b(?:dividend(?:[\\s-]yield)?|yield)s? (?:is |of )?${SIDE} ?${NUMBER} ?%?`, ([side, n]) => ratioCheck(ratios, 'yield12', isMore(side), toNumber(n)));
+  take('\\b(?:(low)|high(?:est)?|good|best|top)[\\s-](?:dividend(?:[\\s-](?:yield|paying|payer))?|yield)(?:ing|s)?\\b', ([low]) => ratioCheck(ratios, 'yield12', !low, low ? RATIOS.yield12.low : RATIOS.yield12.high));
 
   // Averages against each other, then the price against one. "Crossed" is something that happened, "above" is where it stands.
   if (/\bemas?\b|\bexponential\b/.test(text)) cannot.push('exponential averages: simple averages are used in their place');
@@ -298,7 +326,7 @@ function readConditions(typed: string, snaps: Snap[], ctx: DataCtx): Reading {
     accounts.push(`"${whole.trim()}"`);
     return ' , ';
   });
-  if (accounts.length) cannot.push(`${accounts.join(', ')}: this site holds no company accounts or filings`);
+  if (accounts.length) cannot.push(`${accounts.join(', ')}: this needs years of company accounts or owners’ filings, which are not on the website`);
   take(`\\b(?:price[ds]? |cost(?:s|ing)? )?(?:is )?between (?:₹|rs\\.? ?)?${NUMBER} (?:and|to) (?:₹|rs\\.? ?)?${NUMBER}(?![\\d.,]* ?%)`, ([a, b]) => [priceCheck(true, toNumber(a)), priceCheck(false, toNumber(b))]);
   take(`([a-z]+ )?${SIDE} ?(?:₹|rs\\.? ?|inr ?)?${NUMBER}(?![\\d.,]* ?(?:%|x\\b|times|cr|lakh|[\\s-]?(?:day|week|month|year)))(?: ?(?:rs|rupees|inr)\\b)?`, ([before, side, n]) => (!before || BEFORE_PRICE.test(before.trim()) ? priceCheck(isMore(side), toNumber(n)) : null));
 
@@ -339,10 +367,11 @@ const EXAMPLES = [
   ['bank stocks down 5% in a month', 'One sector, one period'],
   ['volume 3x up 3% today', 'Moved on unusual volume'],
   ['golden cross delivery above 60%', 'Averages turned up, and most shares traded were kept'],
+  ['p/e below 15 dividend yield above 3%', 'A low price for the profit, and a good part of it paid out'],
 ];
-const UNDERSTOOD = '20, 50, 100 or 200-day averages, golden or death cross, 52-week highs and lows, RSI, volume, moves over a day to 3 years, volatility, delivery, value traded, price, and a sector or index';
+const UNDERSTOOD = '20, 50, 100 or 200-day averages, golden or death cross, 52-week highs and lows, RSI, volume, moves over a day to 3 years, volatility, delivery, value traded, price, P/E, market value, dividend yield, and a sector or index';
 
-export function findCard(arg: string, ctx: RunContext): CardPayload {
+export async function findCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const typed = arg.trim();
   const snaps = coreSnaps(ctx);
   if (!typed) {
@@ -364,7 +393,9 @@ export function findCard(arg: string, ctx: RunContext): CardPayload {
   }
 
   const { symbols: [stock], unknown: others } = stocksIn(typed, ctx);
-  const readAs = readConditions(typed, snaps, ctx);
+  const ratio = await ratiosOf(ctx);
+  const known = new Map(snaps.map((s) => [s.sym, ratio(s)]));
+  const readAs = readConditions(typed, snaps, (s) => known.get(s.sym)!, ctx);
   const { cannot, unknown } = readAs;
   // "State Bank of India" is a stock, though "bank" alone is a sector.
   const checks = stock && !others.length && unknown.length ? [] : readAs.checks;
@@ -432,8 +463,8 @@ export function findCard(arg: string, ctx: RunContext): CardPayload {
         ...(short ? [{ type: 'note' as const, text: `${plural(short, 'stock')} could not be checked in full, as a figure is missing or the price history is too short.` }] : []),
       ],
     },
-    summary: `${headline}: ${checks.map((c) => c.label.toLowerCase().replace(/rsi/, 'RSI')).join('; ')}.${hits.length ? ` First: ${hits.slice(0, 5).map((h) => `${h.s.sym} (${figures(h)})`).join(', ')}.` : ''} ${[left, unable].filter(Boolean).join(' ')}`.trim(),
-    sources: [`NSE closes and volume (${ctx.panel.asOf})`],
+    summary: `${headline}: ${checks.map((c) => c.label.toLowerCase().replace(/rsi/, 'RSI').replace(/p\/e/, 'P/E').replace(/ cr\b/, ' Cr')).join('; ')}.${hits.length ? ` First: ${hits.slice(0, 5).map((h) => `${h.s.sym} (${figures(h)})`).join(', ')}.` : ''} ${[left, unable].filter(Boolean).join(' ')}`.trim(),
+    sources: [`NSE closes and volume (${ctx.panel.asOf})`, ...(checks.some((c) => c.company) ? MONEY_SOURCES.slice(1) : [])],
     pills: [...(hits[0] ? [`/ta ${hits[0].s.sym}`] : []), ...EXAMPLES.slice(1, 4).map(([words]) => `/find ${words}`), '/strategies'],
     nothingToday: !hits.length,
   };

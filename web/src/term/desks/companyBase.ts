@@ -1,6 +1,6 @@
 /** Small pieces shared by the company cards. */
 import type { CardPayload, CardRow } from '../../types';
-import { isFund, niceDate, sectorOf, seriesOf, snapOf, subjectOf, type Snap, type Subject } from '../kit';
+import { isFund, niceDate, quoteOf, sectorOf, seriesOf, snapOf, subjectOf, type Snap, type Subject } from '../kit';
 import { MIN_CLOSES } from '../../core/stockHistory';
 import { inr } from '../format';
 import { priceOnlyCard } from '../plainCards';
@@ -16,6 +16,14 @@ export interface Asked {
 
 /** Rounded as the tables print it, so a chart never shows a figure one digit away from the one beside it. */
 export const asShown = (v: number, digits = 1) => Number(v.toFixed(digits));
+
+/** The last close and its day. A stock with no history here has the one of the directory. */
+export function priceOf(sym: string, ctx: RunContext): { last: number; date: string } | null {
+  const s = snapOf(sym, ctx);
+  if (s && s.sessions >= MIN_CLOSES) return { last: s.last, date: s.date };
+  const q = quoteOf(sym, ctx);
+  return q ? { last: q.close, date: q.date } : null;
+}
 
 /** The figures of a stock with enough history to work with, or the card that says what cannot be worked out without it. */
 export function historyOf(sym: string, what: string, ctx: RunContext): { snap: Snap; subject: Subject } | { card: CardPayload } {

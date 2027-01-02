@@ -1,15 +1,16 @@
-/** What a price is worth against earnings, dividends and a required return. The website has no company accounts, so those figures are typed or marked as assumed. */
+/** What a price is worth against earnings, dividends and a required return. It starts from filed figures; typed ones win, and both are named, as is what is assumed. */
+import { indexDaysOf, peMonths } from '../../core/dataFiles';
 import { indexHistory } from '../../core/indexHistory';
 import { MIN_CLOSES } from '../../core/stockHistory';
-import type { CardPayload } from '../../types';
+import type { CardBlock, CardPayload, TableRow } from '../../types';
 import { inr, num, pct, r2 } from '../format';
-import { CASH_RATE, listed, niceDate, note, readInputs, sectorOf, seriesOf, snapOf, type Snap } from '../kit';
-import { missingBlock } from '../notOnWeb';
+import { buildTag, CASH_RATE, held, listed, niceDate, note, readInputs, sectorOf, sentence, seriesOf, snapOf } from '../kit';
 import { priceOnlyCard } from '../plainCards';
-import { dcfValue, impliedGrowth } from '../quantMath';
-import { recordedFile } from '../recorded';
+import { dcfValue, impliedGrowth, median } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { historyOf, type Asked } from './companyBase';
+import { historyOf, priceOf, type Asked } from './companyBase';
+import { indexYields, paidBy, paidGrowth, PAYOUT_SOURCE, regular, sum } from './companyPayouts';
+import { cr, earningsOf, FACTS_SOURCE, figure, isInsurer, nameOfQuarter, onDay, RESULTS_SOURCE, resultsOf, valueOf, versus, type Results, type Valued } from './companyResults';
 
 /** Return asked of shares over cash, % a year: the usual textbook figure for India. Shown as an assumption and replaced by a typed one. */
 const SHARE_PREMIUM = 5.5;
@@ -36,13 +37,16 @@ function multiples(sym: string, ctx: RunContext): Multiple[] {
 /** What ₹1 of yearly earnings is worth today: ten years of growth and what follows, cut by the return wanted. */
 const worthOf = (growth: number, rate: number) => dcfValue(1, growth / 100, rate / 100, FINAL_GROWTH / 100);
 
-/** With its earnings typed, what a share is worth and the growth its price counts on. Without them, the earnings its price needs. */
-export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
+/** From its earnings, what a share is worth and the growth its price counts on. Without any, the earnings its price needs. */
+export async function dcfCard({ sym, arg, ctx }: Asked): Promise<CardPayload> {
   const p = priceOf(sym, ctx);
-  if (!p) return priceOnlyCard(sym, ctx);
+  const v = await valueOf(sym, ctx);
+  if (!p || !v) return priceOnlyCard(sym, ctx);
+  const filed = await earningsOf(sym, ctx, v);
   const past = snapOf(sym, ctx);
   const typed = readInputs(plain(arg, sym), [['growth', 'percent'], ['rate', 'percent'], ['eps', 'amount']] as const);
-  const eps = typed.eps && typed.eps > 0 ? typed.eps : null;
+  const own = typed.eps && typed.eps > 0 ? typed.eps : null;
+  const eps = own ?? filed.found?.eps ?? null;
   const growth = Math.max(-30, Math.min(40, typed.growth ?? 12));
   const rate = Math.max(FINAL_GROWTH + 2, Math.min(30, typed.rate ?? 11.5));
   const limited = [
@@ -87,12 +91,12 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
       blocks: [
         {
           type: 'verdict',
-          title: eps ? 'From the earnings you typed' : 'Check that against what it really earns',
+          title: own ? 'From the earnings you typed' : filed.found ? (filed.found.from === 'results' ? 'From its last four quarters' : 'From NSE’s P/E') : 'Its earnings are not known here',
           badge: assumed.length ? 'Has assumptions' : 'Your figures',
           tone: assumed.length || !eps ? 'warn' : 'blue',
           summary: eps
-            ? `${inr(p.last)} is ${num(p.last / eps, 1)} times ${inr(eps)}.${made} Change any of them: ${how}${limited.length ? ` ${limited.join(' ')}` : ''}`
-            : `Company accounts are not on the website. Take its earnings per share for the past 12 months from its results and type them: ${how}${made}${limited.length ? ` ${limited.join(' ')}` : ''}`,
+            ? `${inr(p.last)} is ${num(p.last / eps, own ? 1 : 2)} times ${own ? inr(eps) : `what it earned in twelve months, ${filed.found!.text}`}.${!own && filed.care ? ` ${filed.care}` : ''}${made} Change any of them: ${how}${limited.length ? ` ${limited.join(' ')}` : ''}`
+            : `${filed.why}. Type the earnings per share you expect to see it from there: ${how}${made}${limited.length ? ` ${limited.join(' ')}` : ''}`,
         },
         {
           type: 'table',
@@ -114,7 +118,7 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
       ],
     },
     summary: `${headline}. ${sub}.${made}${limited.length ? ` ${limited.join(' ')}` : ''}`,
-    sources: ['NSE closing prices', ...(sector ? ['NSE index P/E'] : [])],
+    sources: ['NSE closing prices', ...(own || !filed.found ? [] : [filed.found.from === 'results' ? RESULTS_SOURCE : FACTS_SOURCE]), ...(!eps && sector ? ['NSE index P/E'] : [])],
     symbols: [sym],
     pills: [`/dcf ${sym} 8% 12%`, `/peband ${sym}`, ...(past && past.sessions >= MIN_CLOSES ? [`/wacc ${sym}`, `/ta ${sym}`] : [`/quote ${sym}`])],
     _dataDate: p.date,
@@ -143,10 +147,32 @@ function betaPath(sym: string, ctx: RunContext): { dates: string[]; beta: number
   return { dates: ends.map((e) => moves[e - 1].d), beta: ends.map(at), used };
 }
 
-export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
-  const held = historyOf(sym, 'The beta and cost of capital', ctx);
-  if ('card' in held) return held.card;
-  const s = held.snap;
+/** What a company borrows, from its newest balance sheet, and what that costs a year after tax. `why` says what is missing for a WACC. */
+interface Debt { share: number; cost: number; rows: TableRow[] }
+function debtOf(r: Results | null | undefined, v: Valued | null): { debt: Debt | null; why: string } {
+  if (!r) return { debt: null, why: 'its results are not held here' };
+  if (r.last.kind !== 1) return { debt: null, why: isInsurer(r.last) ? 'an insurer runs on premiums, not on loans' : 'borrowing is the raw material of a lender, so its debt is not weighed like that of other companies' };
+  const sheet = [...r.run].reverse().find((q) => q.borrowings != null);
+  if (!sheet) return { debt: null, why: 'no balance sheet of it is held with its borrowings' };
+  if (!v?.worth) return { debt: null, why: 'NSE gives no number of shares for it, so its market value is not known' };
+  const owed = figure(sheet, 'borrowings')!;
+  const share = (owed / (owed + v.worth)) * 100;
+  const day = niceDate(`${Math.floor(sheet.end / 100)}-${String(sheet.end % 100).padStart(2, '0')}-${sheet.end % 100 === 6 || sheet.end % 100 === 9 ? 30 : 31}`);
+  const first: TableRow = { cells: ['Share of debt', percent(share), `Borrowings of ${cr(owed)} on ${day}, beside a market value of ${cr(v.worth)}`] };
+  if (share < 0.05) return { debt: { share: 0, cost: 0, rows: [first] }, why: '' };
+  const q = r.last;
+  const [paid, tax, pbt] = [figure(q, 'finance') ?? 0, figure(q, 'tax') ?? 0, figure(q, 'pbt')!];
+  const before = ((paid * 12) / q.months / owed) * 100;
+  // Interest also covers leases and charges. Beside small borrowings it then says nothing about what a loan costs.
+  if (before < 2 || before > 20) return { debt: null, why: `its interest of ${cr(paid)} in ${nameOfQuarter(q)} does not fit its borrowings of ${cr(owed)} (interest also covers leases and charges)` };
+  const rate = pbt > 0 && tax > 0 && tax / pbt < 0.5 ? tax / pbt : 0;
+  return { debt: { share, cost: before * (1 - rate), rows: [first, { cells: ['Cost of debt', `${(before * (1 - rate)).toFixed(1)}%`, `Interest of ${nameOfQuarter(q)} for a full year ÷ borrowings: ${percent(before)}${rate ? `, less tax of ${percent(rate * 100)}` : ', with no tax to save'}`] }] }, why: '' };
+}
+
+export async function waccCard({ sym, arg, ctx }: Asked): Promise<CardPayload> {
+  const past = historyOf(sym, 'The beta and cost of capital', ctx);
+  if ('card' in past) return past.card;
+  const s = past.snap;
   const path = betaPath(sym, ctx);
   if (!path) return { error: `${sym} has ${s.sessions} sessions of prices, and a beta needs at least 60 alongside the Nifty 50.`, fix: `Try /snapshot ${sym}.` };
   const typed = readInputs(plain(arg, sym), [['free', 'percent'], ['premium', 'percent'], ['debt', 'percent'], ['debtCost', 'percent']] as const);
@@ -154,8 +180,10 @@ export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
   const premium = typed.premium ?? SHARE_PREMIUM;
   const beta = path.beta[path.beta.length - 1];
   const equity = free + beta * premium;
-  const debt = typed.debt != null && typed.debtCost != null && typed.debt >= 0 && typed.debt <= 100 ? typed.debt : null;
-  const blended = debt == null ? null : (equity * (100 - debt) + typed.debtCost! * debt) / 100;
+  const own = typed.debt != null && typed.debtCost != null && typed.debt >= 0 && typed.debt <= 100;
+  const filed = own ? { debt: { share: typed.debt!, cost: typed.debtCost!, rows: [{ cells: ['Debt', `${percent(typed.debt!)} at ${percent(typed.debtCost!)}`, 'You typed it'] }] }, why: '' } : debtOf(await resultsOf(sym, ctx), await valueOf(sym, ctx));
+  const debt: Debt | null = filed.debt;
+  const blended = debt && (equity * (100 - debt.share) + debt.cost * debt.share) / 100;
   const made = [typed.free == null && `${percent(free)} on cash`, typed.premium == null && `${percent(premium)} more for holding shares`].filter((x): x is string => Boolean(x));
   const headline = blended == null ? `Cost of equity for ${sym}: ${equity.toFixed(1)}% a year, with a beta of ${beta.toFixed(2)}` : `WACC for ${sym}: ${blended.toFixed(1)}% a year, with a beta of ${beta.toFixed(2)}`;
   const swing = beta >= 1.1 ? 'more than' : beta <= 0.9 ? 'less than' : 'about as much as';
@@ -179,138 +207,200 @@ export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
             { cells: ['Extra return asked of shares', percent(premium), typed.premium == null ? 'Assumed' : 'You typed it'] },
             { cells: ['Its beta', beta.toFixed(2), `Daily closes, ${path.used} sessions`] },
             { cells: ['Cost of equity', `${equity.toFixed(1)}%`, `${percent(free)} + ${beta.toFixed(2)} × ${percent(premium)}`], highlight: blended == null },
-            ...(blended == null ? [] : [{ cells: ['Debt', `${percent(debt!)} at ${percent(typed.debtCost!)}`, 'You typed it'] }, { cells: ['WACC', `${blended.toFixed(1)}%`, 'The two, weighted'], highlight: true }]),
+            ...(debt?.rows || []),
+            ...(blended == null ? [] : [{ cells: ['WACC', `${blended.toFixed(1)}%`, debt!.share ? 'The two, weighted' : 'It has next to no debt, so the cost of equity'], highlight: true }]),
           ],
         },
-        note(`${made.length ? `Assumed, not market figures: ${listed(made)}. ` : ''}${blended == null ? `A full WACC also needs the company’s debt, which is not on the website. Type all four: /wacc ${sym} ${percent(free)} ${percent(premium)} 30% 8% means 30% debt costing 8% after tax.` : 'The cost of debt should be after tax.'}`),
+        note(`WACC (weighted average cost of capital) is the yearly return that owners and lenders ask together. ${made.length ? `Assumed, not market figures: ${listed(made)}. ` : ''}${blended == null ? `This is the cost of equity only: ${filed.why}. Type all four to weigh debt in: /wacc ${sym} ${percent(free)} ${percent(premium)} 30% 8% means 30% debt costing 8% after tax.` : own ? 'The cost of debt should be after tax.' : 'The debt is from its filings. Typing four figures replaces it.'}`),
       ],
     },
-    summary: `${headline} (${percent(free)} on cash${typed.free == null ? ', assumed' : ''}, ${percent(premium)} extra for shares${typed.premium == null ? ', assumed' : ''}). ${sub}.`,
-    sources: ['NSE closing prices', 'NSE index closes'],
+    summary: `${headline} (${percent(free)} on cash${typed.free == null ? ', assumed' : ''}, ${percent(premium)} extra for shares${typed.premium == null ? ', assumed' : ''}${debt && !own ? `, debt ${percent(debt.share)} of the whole` : ''}). ${sub}.`,
+    sources: ['NSE closing prices', 'NSE index closes', ...(debt && !own ? [RESULTS_SOURCE, FACTS_SOURCE] : [])],
     symbols: [sym],
-    pills: [`/stockbeta ${sym}`, `/dcf ${sym} 12% ${Math.max(7, Math.round(equity))}%`, `/compare ${sym} NIFTY 1y`],
+    pills: [`/stockbeta ${sym}`, `/dcf ${sym} 12% ${Math.max(7, Math.round(blended ?? equity))}%`, `/compare ${sym} NIFTY 1y`],
     _dataDate: s.date,
   };
 }
 
-// ─── Dividends, P/E and earnings yield from a typed figure ──────────────────
+// ─── Return from dividends ──────────────────────────────────────────────────
 
-const usable = (sym: string, ctx: RunContext): Snap | null => { const s = snapOf(sym, ctx); return s && s.sessions >= MIN_CLOSES ? s : null; };
-/** A price is all these need, so a stock with no history can be answered too. */
-function priceOf(sym: string, ctx: RunContext): { last: number; date: string } | null {
-  const s = usable(sym, ctx);
-  if (s) return { last: s.last, date: s.date };
-  const u = ctx.universe?.bySymbol.get(sym);
-  return u && u.close > 0 ? { last: u.close, date: (u.ex === 'BSE' && ctx.universe!.bseDate) || ctx.universe!.asOf } : null;
-}
-
-export function ddmCard({ id, sym, arg, ctx }: Asked): CardPayload {
+export async function ddmCard({ sym, arg, ctx }: Asked): Promise<CardPayload> {
   const p = priceOf(sym, ctx);
   if (!p) return priceOnlyCard(sym, ctx);
   const typed = readInputs(plain(arg, sym), [['dividend', 'amount'], ['growth', 'percent']] as const);
-  const index = sectorOf(sym, ctx)?.index;
-  const yields = [index, 'Nifty 50'].flatMap((name) => { const e = name ? ctx.panel.indices[name] : undefined; return name && e?.dy ? [{ name, dy: e.dy, date: e.date || ctx.panel.asOf }] : []; });
+  const paid = await paidBy(sym, ctx);
+  const lately = paid ? sum(regular(paid.last12)) : 0;
+  const special = paid ? r2(paid.total12 - lately) : 0;
+  const own = typed.dividend != null && typed.dividend > 0;
+  const d = own ? typed.dividend! : lately;
+  const yields = indexYields(sym, ctx);
   const yieldRows = yields.map((y) => ({ cells: [y.name, `${y.dy.toFixed(2)}%`, niceDate(y.date)] }));
-  const base = { sources: ['NSE closing prices', 'NSE index dividend yields'], symbols: [sym], pills: [`/ddm ${sym} ₹${Math.max(1, Math.round(p.last * 0.015))} 6%`, `/wacc ${sym}`, `/dcf ${sym}`], _dataDate: p.date };
-  if (!(typed.dividend && typed.dividend > 0)) {
-    const older = recordedFile(id, sym, ctx);
-    const headline = older ? `The dividends of ${sym} are here only as an older recording, so type the latest` : `The dividends of ${sym} are not on the website, so type them`;
+  const base = { sources: [...(own ? [] : [PAYOUT_SOURCE]), 'NSE closing prices', 'NSE index dividend yields'], symbols: [sym], _dataDate: p.date };
+  if (!d) {
+    const latest = paid?.list[paid.list.length - 1];
+    const onBse = ctx.universe?.bySymbol.get(sym)?.ex === 'BSE';
+    const headline = onBse ? `The dividends of ${sym} are not on the website, so type them` : paid ? `${sym} paid no ${special ? 'regular ' : ''}dividend in the last 12 months, so there is no return from one` : `The dividends of ${sym} could not be loaded, so type them`;
     return {
       card: {
         kicker: `Return from dividends · ${sym}`,
         accent: 'saffron',
         headline,
-        sub: `For example /ddm ${sym} ₹10 6%: ₹10 a share each year, growing 6%`,
+        sub: latest ? `The latest was ${inr(latest[3])} a share (${latest[1]}), ex-date ${niceDate(latest[0])}` : `To try a figure: /ddm ${sym} ₹10 6% is ₹10 a share each year, growing 6%`,
         tone: 'warn',
         blocks: [
-          missingBlock(older ? 'Only an older recording' : 'Not on the website', `${older ? 'The dated charts below are from that recording. ' : ''}With its yearly dividend per share, this card works out the return that the last close of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
           ...(yieldRows.length ? [{ type: 'table' as const, title: 'For comparison: dividends as a share of price', headers: ['Index', 'Yield', 'On'], rows: yieldRows }] : []),
+          note(`This sum suits companies that pay steadily. With a yearly dividend typed, such as /ddm ${sym} ₹10 6%, it works out the return that the last close of ${inr(p.last)} gives if the dividend keeps growing.${onBse ? ' Dividends here come from NSE’s list, and it trades on the BSE only.' : ''}`),
         ],
       },
-      summary: `${headline}: /ddm ${sym} ₹10 6% means ₹10 a share each year, growing 6%.${yields[0] ? ` The ${yields[0].name} yields ${yields[0].dy.toFixed(2)}%.` : ''}`,
+      summary: `${headline}.${yields[0] ? ` The ${yields[0].name} yields ${yields[0].dy.toFixed(2)}%.` : ''}`,
+      pills: [`/divhistory ${sym}`, `/dcf ${sym}`, `/wacc ${sym}`, '/divleaders'],
       ...base,
     };
   }
-  const d = typed.dividend;
   const growth = Math.max(-20, Math.min(20, typed.growth ?? 5));
   const now = (d / p.last) * 100;
   const implied = (g: number) => ((d * (1 + g / 100)) / p.last) * 100 + g;
   const headline = `${sym} at ${inr(p.last)} gives ${implied(growth).toFixed(1)}% a year if a ₹${num(d)} dividend grows ${percent(growth)} for good`;
+  const pair = paid && paidGrowth(paid);
+  const grew = pair && pair.then.regular > 0 ? `Its regular dividend went from ${inr(pair.then.regular)} in ${pair.then.name} to ${inr(pair.now.regular)} in ${pair.now.name} (${versus(pair.now.regular, pair.then.regular)}): one change, which says little about growth for good.` : '';
   return {
     card: {
       kicker: `Return from dividends · ${sym}`,
       accent: 'blue',
       headline,
-      sub: `${now.toFixed(2)}% is the dividend today, the rest is its growth. Close of ${niceDate(p.date)}`,
+      sub: `${now.toFixed(2)}% is the dividend ${own ? 'you typed' : 'of the last 12 months'}, the rest is its growth. Close of ${niceDate(p.date)}`,
       tone: 'blue',
       blocks: [
         { type: 'table', title: 'With other growth rates', headers: ['Growth', 'Return', 'Price for a 12% return'], rows: [growth - 4, growth - 2, growth, growth + 2, growth + 4].map((g) => ({ cells: [`${percent(g)} a year`, `${implied(g).toFixed(1)}%`, g < 12 ? inr((d * (1 + g / 100)) / (0.12 - g / 100)) : '—'], highlight: g === growth })) },
         { type: 'table', title: 'Dividend as a share of price', headers: ['', 'Yield', 'On'], rows: [{ cells: [sym, `${now.toFixed(2)}%`, niceDate(p.date)], highlight: true }, ...yieldRows] },
-        note(`Your figure: ₹${num(d)} a share each year.${typed.growth == null ? ` Growth of ${percent(growth)} is assumed: type your own, for example /ddm ${sym} ₹${num(d, 0)} 8%.` : typed.growth !== growth ? ` Growth is limited to between −20% and 20%.` : ''} The sum (Gordon) is next year’s dividend ÷ price + growth. It suits steady payers only.`),
+        note(`${own ? `Your figure: ₹${num(d)} a share each year.${paid?.total12 ? ` It paid ${inr(lately)} in the last 12 months.` : ''}` : `₹${num(d)} a share is what it paid in the last 12 months, by ex-date${special ? `, without the special ${inr(special)}` : ''}.`}${typed.growth == null ? ` Growth of ${percent(growth)} is assumed: type your own, for example /ddm ${sym} ₹${num(d, 0)} 8%.` : typed.growth !== growth ? ' Growth is limited to between −20% and 20%.' : ''}${grew ? ` ${grew}` : ''} The sum (Gordon) is next year’s dividend ÷ price + growth. It suits steady payers only.`),
       ],
     },
-    summary: `${headline}. The dividend alone is ${now.toFixed(2)}% of the price.`,
+    summary: `${headline}. The dividend alone is ${now.toFixed(2)}% of the price.${typed.growth == null ? ` Growth of ${percent(growth)} is assumed.` : ''}`,
+    pills: [`/divhistory ${sym}`, `/divgrowth ${sym}`, `/wacc ${sym}`, `/dcf ${sym}`],
     ...base,
   };
 }
 
-/** P/E, or its inverse the earnings yield, against the sector index and the Nifty 50. */
-export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
-  const p = priceOf(sym, ctx);
-  if (!p) return priceOnlyCard(sym, ctx);
-  const eps = readInputs(plain(arg, sym), [['eps', 'amount']] as const).eps;
+// ─── P/E and earnings yield ─────────────────────────────────────────────────
+
+interface Past { labels: string[]; own: (number | null)[]; index: string; other: (number | null)[]; seen: { pe: number; date: string }[]; gap: string }
+/** P/E at the end of each month since the first one held, with an index beside it. Months without a figure stay empty, and `gap` names them. */
+async function pastOf(sym: string, ctx: RunContext): Promise<Past | null> {
+  const index = multiples(sym, ctx)[0]?.name ?? 'Nifty 50';
+  const [file, days] = await Promise.all([peMonths(buildTag(ctx)), indexDaysOf(index, ctx.panel)]);
+  const mine = file?.stocks[sym];
+  if (!file || !mine) return null;
+  const seen = file.dates.flatMap((date, i) => (mine[i] ? [{ pe: mine[i]!, date }] : []));
+  if (!seen.length) return null;
+  const months: string[] = [];
+  for (let m = file.dates[0].slice(0, 7); m <= file.dates[file.dates.length - 1].slice(0, 7); m = m.endsWith('12') ? `${Number(m.slice(0, 4)) + 1}-01` : `${m.slice(0, 5)}${String(Number(m.slice(5)) + 1).padStart(2, '0')}`) months.push(m);
+  const word = (m: string) => niceDate(`${m}-01`).slice(2);
+  const own = months.map((m) => seen.find((x) => x.date.startsWith(m))?.pe ?? null);
+  const empty = months.filter((m) => !file.dates.some((d) => d.startsWith(m)));
+  const none = own.filter((pe, i) => pe == null && !empty.includes(months[i])).length;
+  return {
+    labels: months.map(word), own, index, seen,
+    other: months.map((m) => { const at = days ? days.dates.reduce((last, d, i) => (d.startsWith(m) && days.pe[i] ? i : last), -1) : -1; return at < 0 ? null : days!.pe[at]; }),
+    gap: [
+      empty.length ? `NSE’s P/E of single stocks is not held for ${word(empty[0])} to ${word(empty[empty.length - 1])}, so those months are empty.` : '',
+      none ? `In ${none} other month${none > 1 ? 's' : ''} its list had no P/E for ${sym}.` : '',
+    ].filter(Boolean).join(' '),
+  };
+}
+
+/** P/E, or its inverse the earnings yield, against its own past, its sector index and the Nifty 50. */
+export async function multipleCard({ id, sym, arg, ctx }: Asked): Promise<CardPayload> {
+  const v = await valueOf(sym, ctx);
+  if (!v) return priceOnlyCard(sym, ctx);
+  const typed = readInputs(plain(arg, sym), [['eps', 'amount']] as const).eps;
+  const { found, why, care, byNse, year } = await earningsOf(sym, ctx, v);
   const isYield = id === 'eyield';
   const of = multiples(sym, ctx);
-  const asYield = (pe: number) => `${(100 / pe).toFixed(2)}%`;
-  const show = (pe: number) => (isYield ? asYield(pe) : num(pe, 1));
+  const turn = (pe: number) => (isYield ? 100 / pe : pe);
+  const show = (pe: number, digits = 1) => (isYield ? `${(100 / pe).toFixed(2)}%` : num(pe, digits));
   const what = isYield ? 'earnings yield' : 'P/E';
+  const given = typed && typed > 0 ? typed : null;
+  const byResults = year?.owners && year.owners > 0 && v.worth ? v.worth / year.owners : null;
+  const own = given ? v.close / given : v.pe ?? byResults;
+  const past = await pastOf(sym, ctx);
+  const base = { symbols: [sym], _dataDate: v.date };
   const rest = listed(of.map((m) => `${m.name} ${show(m.pe)}`));
-  const rows = of.map((m) => ({ cells: [m.name, show(m.pe), eps && eps > 0 ? inr(eps * m.pe) : '—', niceDate(m.date)] }));
-  const head = ['', isYield ? 'Yield' : 'P/E', `${sym} at that level`, 'On'];
-  const base = { sources: ['NSE closing prices', 'NSE index P/E'], symbols: [sym], _dataDate: p.date };
-  if (!(eps && eps > 0)) {
-    const older = recordedFile(id, sym, ctx);
-    const headline = older ? `The earnings of ${sym} are here only as an older recording, so its ${what} today is not known` : `The earnings of ${sym} are not on the website, so its ${what} is not either`;
+  const worth = { label: 'Market value', value: cr(v.worth) };
+  if (!own) {
+    const latest = past?.seen[past.seen.length - 1];
+    const headline = why.startsWith('NSE') ? `${sym} has no P/E on NSE’s list${isYield ? ', so it has no earnings yield here' : ''}` : `${sym} has no ${what} here: ${why.replace(/^It/, 'it')}`;
     return {
       card: {
-        kicker: `${isYield ? 'Earnings yield' : 'P/E'} · ${sym}`,
+        kicker: `${sentence(what)} · ${sym}`,
         accent: 'saffron',
         headline,
-        sub: of.length ? `For comparison: ${rest}` : `Type its earnings per share, for example /${id} ${sym} 50`,
+        sub: latest ? `The last one held is ${show(latest.pe, 2)} on ${niceDate(latest.date)}` : of.length ? `For comparison: ${rest}` : `Close ${inr(v.close)} on ${niceDate(v.date)}`,
         tone: 'warn',
         blocks: [
-          missingBlock(older ? 'Only an older recording' : 'Not on the website', `${older ? 'The dated charts below are from that recording. ' : ''}Type its earnings per share over the past 12 months and this card works it out at the last close of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
-          ...(rows.length ? [{ type: 'table' as const, title: 'What is known now', headers: [head[0], head[1], head[3]], rows: rows.map((r) => ({ cells: [r.cells[0], r.cells[1], r.cells[3]] })) }] : []),
-          note('NSE publishes P/E for its indices each day. Today’s data holds only the latest.'),
+          { type: 'stats', items: [{ label: `Close, ${niceDate(v.date)}`, value: inr(v.close) }, ...(v.worth ? [worth] : []), ...of.map((m) => ({ label: `${m.name}, ${niceDate(m.date)}`, value: show(m.pe) }))] },
+          note(`${sentence(what)} sets the price against a year of profit, so it means nothing for a company that made a loss. NSE’s list leaves those out, and some others too. To try a figure, type the earnings per share you expect: /${id} ${sym} 50 means ₹50 a share.`),
         ],
       },
-      summary: `${headline}. ${rest ? `For comparison: ${rest}. ` : ''}Type its earnings per share: /${id} ${sym} 50.`,
-      pills: [`/${id} ${sym} ₹50`, `/dcf ${sym}`, '/indexpe', `/peers ${sym}`],
+      summary: `${headline}. ${rest ? `For comparison: ${rest}.` : ''}`,
+      sources: [FACTS_SOURCE, 'NSE closing prices', 'NSE index P/E'],
+      pills: [...((await resultsOf(sym, ctx)) ? [`/flow ${sym}`, `/qoq ${sym}`] : [`/profile ${sym}`]), `/dcf ${sym}`, '/indexpe'],
       ...base,
     };
   }
-  const own = p.last / eps;
-  const table = [{ cells: [sym, show(own), inr(p.last), niceDate(p.date)], highlight: true }, ...rows];
-  // The day goes in the title when it is the same on every row, as it nearly always is.
-  const oneDay = table.every((r) => r.cells[3] === table[0].cells[3]);
+  const eps = given ?? byNse ?? found?.eps ?? null;
   const gaps = of.map((m) => `${Math.abs((isYield ? m.pe / own - 1 : own / m.pe - 1) * 100).toFixed(0)}% ${(isYield ? m.pe > own : own > m.pe) ? 'above' : 'below'} the ${m.name}`);
-  const headline = `${sym} has ${isYield ? 'an earnings yield' : 'a P/E'} of ${show(own)}${gaps.length ? `, ${gaps[0]}` : ''}`;
+  const headline = `${sym} has ${isYield ? 'an earnings yield' : 'a P/E'} of ${show(own, given ? 1 : 2)}${gaps.length ? `, ${gaps[0]}` : ''}`;
+  const held12 = past && past.seen.length >= 6 ? past.seen : null;
+  const middle = held12 && median(held12.map((x) => x.pe));
+  const [low, high] = held12 ? [held12.reduce((a, b) => (b.pe < a.pe ? b : a)), held12.reduce((a, b) => (b.pe > a.pe ? b : a))] : [null, null];
+  const atLevel = (pe: number) => (eps ? inr(eps * pe) : '—');
+  const rows: TableRow[] = [
+    given ? { cells: [`${sym}, with your figure`, show(own), inr(v.close)], highlight: true } : v.pe ? { cells: [`${sym}, by NSE`, show(v.pe, 2), atLevel(v.pe)], highlight: true } : { cells: [`${sym}, by its results`, show(own, 2), inr(v.close)], highlight: true },
+    ...(given && v.pe ? [{ cells: [`${sym}, by NSE`, show(v.pe, 2), ''] }] : []),
+    ...(byResults && (given || v.pe) ? [{ cells: [`${sym}, by its last four quarters`, show(byResults, 2), ''] }] : []),
+    ...(middle ? [{ cells: [`Middle of its ${held12!.length} months held`, show(middle), atLevel(middle)] }] : []),
+    ...of.map((m) => ({ cells: [m.name, show(m.pe), atLevel(m.pe)] })),
+  ];
+  // One month with next to no profit gives a P/E of thousands, which would flatten every other bar.
+  const limit = held12 && !isYield ? Math.max(60, 5 * middle!) : Infinity;
+  const drawn = past && past.seen.some((x) => x.pe <= limit) ? past : null;
+  const cutOff = past ? past.seen.filter((x) => x.pe > limit) : [];
+  const range = (pes: (number | null)[]) => { const k = held(pes); return k.length ? [Math.min(...k), Math.max(...k)] : null; };
+  const past1y = snapOf(sym, ctx);
+  const indexRange = past && range(past.other);
+  const football = !isYield && eps && held12
+    ? [
+        { label: 'Its own P/E', low: r2(eps * low!.pe), mid: r2(eps * middle!), high: r2(eps * Math.min(high!.pe, limit)), color: 'blue', note: `${num(low!.pe, 1)} to ${num(Math.min(high!.pe, limit), 1)} times` },
+        ...(indexRange ? [{ label: past!.index.replace(/^Nifty (?!50$)/, ''), low: r2(eps * indexRange[0]), high: r2(eps * indexRange[1]), color: 'green', note: `${num(indexRange[0], 1)} to ${num(indexRange[1], 1)} times` }] : []),
+        ...(past1y && past1y.sessions >= MIN_CLOSES ? [{ label: past1y.hi52 == null ? `Since ${niceDate(past1y.since)}` : 'Past year', low: r2(past1y.lo), high: r2(past1y.hi), color: 'violet', note: 'Lowest and highest close' }] : []),
+      ]
+    : null;
+  const blocks: CardBlock[] = [
+    { type: 'table', title: isYield ? 'A year’s earnings as a share of the price' : 'Price for each rupee of a year’s earnings', headers: ['', isYield ? 'Yield' : 'P/E', `${sym} at that level`], rows },
+    ...(drawn
+      ? [{
+          type: 'viz' as const, viz: 'combo', height: 235,
+          data: { unit: isYield ? '%' : '', yLabel: isYield ? 'Earnings yield (%)' : 'P/E', xLabel: 'Month', bars: [sym], barColors: ['blue'], lineUnit: isYield ? '%' : '', lineSigned: false, sameAxis: true, lines: [drawn.index], lineColors: ['saffron'], items: drawn.labels.map((label, i) => ({ label, bars: [drawn.own[i] && drawn.own[i]! <= limit ? r2(turn(drawn.own[i]!)) : null], lines: [drawn.other[i] ? r2(turn(drawn.other[i]!)) : null] })) },
+          caption: `NSE’s P/E of ${sym}${isYield ? ', turned into a yield,' : ''} on the last session read of each month (bars), and the ${drawn.index} (line). ${drawn.gap}${cutOff.length ? ` Not drawn, because it is far above the rest: ${listed(cutOff.slice(0, 3).map((x) => `${num(x.pe, 0)} on ${niceDate(x.date)}`))}${cutOff.length > 3 ? ' and more' : ''}.` : ''}`,
+        }]
+      : []),
+    ...(football ? [{ type: 'viz' as const, viz: 'football', height: 75 + football.length * 32, data: { unit: '', current: r2(v.close), currentLabel: `Price ${inr(v.close)}`, rows: football }, caption: `What a share would cost at the P/E levels of the past, with today’s earnings of ${inr(eps)} a share.` }] : []),
+    { type: 'stats', items: [...(v.worth ? [worth] : []), ...(eps ? [{ label: 'Earnings a share, 12 months', value: inr(eps) }] : []), ...(low && high ? (isYield ? [high, low] : [low, high]).map((x, i) => ({ label: `${i ? 'Highest' : 'Lowest'} held, ${niceDate(x.date)}`, value: show(x.pe) })) : []), ...(isYield ? [{ label: 'Return on cash, as used on this site', value: percent(CASH_RATE) }] : [])] },
+    note(`${given ? `₹${num(given)} a share is the figure you typed. ` : v.pe ? `The P/E is NSE’s own, ${onDay(v.peOn)}${v.peAdjusted && v.peAdjusted !== v.pe ? `; NSE’s adjusted P/E is ${num(v.peAdjusted)}` : ''}. ` : ''}${byResults ? `By its last four quarters: a market value of ${cr(v.worth)} ÷ ${cr(year!.owners)} earned for shareholders from ${year!.from}. ` : given ? '' : 'The same sum from its own filings needs four quarters in a row, which are not held. '}${!given && care ? `${care} ` : ''}The third column is the price ${sym} would have at each level. It is a comparison, not a target: a sector’s P/E is pulled by its largest stocks, and a stock can deserve more or less.`),
+  ];
   return {
     card: {
-      kicker: `${isYield ? 'Earnings yield' : 'P/E'} · ${sym}`,
+      kicker: `${sentence(what)} · ${sym}`,
       accent: 'blue',
       headline,
-      sub: `${inr(p.last)} on ${niceDate(p.date)}, with the ₹${num(eps)} a share you typed`,
+      sub: given ? `${inr(v.close)} on ${niceDate(v.date)}, with the ₹${num(given)} a share you typed` : `${v.pe ? `NSE’s figure ${onDay(v.peOn)}` : 'From its last four quarters'}, at a close of ${inr(v.close)}${middle ? `. The middle of its ${held12!.length} months held is ${show(middle)}` : ''}`,
       tone: 'blue',
-      blocks: [
-        { type: 'table', title: `${isYield ? 'Earnings as a share of price' : 'Price for each rupee of earnings'}${oneDay ? `, ${table[0].cells[3]}` : ''}`, headers: oneDay ? head.slice(0, 3) : head, rows: table.map((r) => (oneDay ? { ...r, cells: r.cells.slice(0, 3) } : r)) },
-        ...(of.length ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + (of.length + 1) * 26, data: { unit: isYield ? '' : 'x', digits: isYield ? 2 : 1, xLabel: isYield ? 'Earnings yield (%)' : 'P/E', yLabel: 'Stock or index', legend: [sym, '', 'Index'], items: [{ label: sym, value: r2(isYield ? 100 / own : own), tone: 'up' }, ...of.map((m) => ({ label: m.name, value: r2(isYield ? 100 / m.pe : m.pe), tone: 'flat' }))] }, caption: isYield ? 'What each earns in a year for ₹100 of price.' : 'How many rupees are paid for one rupee of yearly earnings.' }] : []),
-        note(`The third column is the price ${sym} would have at each ${what}. It is a comparison, not a target: a sector’s P/E is pulled by its largest stocks, and a stock can deserve more or less. Only the latest index P/E is held here, not its history.`),
-      ],
+      blocks,
     },
-    summary: `${headline}: ${inr(p.last)} on ${niceDate(p.date)} ÷ ₹${num(eps)} of earnings a share, as typed. ${rest}.`,
-    pills: [`/${isYield ? 'peband' : 'eyield'} ${sym} ₹${num(eps, 0)}`, `/dcf ${sym} 10% 12% ₹${num(eps, 0)}`, '/indexpe'],
+    summary: given ? `${headline}: ${inr(v.close)} on ${niceDate(v.date)} ÷ ₹${num(given)} of earnings a share, as typed.${rest ? ` ${rest}.` : ''}` : `${headline}, ${v.pe ? `by NSE ${onDay(v.peOn)}` : `from ${year!.from}`}.${middle ? ` The middle of the ${held12!.length} months held since ${niceDate(held12![0].date)} is ${show(middle)}.` : ''}${rest ? ` ${rest}.` : ''}`,
+    sources: [FACTS_SOURCE, 'NSE closing prices', 'NSE index P/E', ...(byResults ? [RESULTS_SOURCE] : [])],
+    pills: [`/${isYield ? 'peband' : 'eyield'} ${sym}${given ? ` ₹${num(given, 0)}` : ''}`, `/dcf ${sym}${given ? ` 10% 12% ₹${num(given, 0)}` : ''}`, `/epstrend ${sym}`, `/peers ${sym}`, '/indexpe'],
     ...base,
   };
 }
-

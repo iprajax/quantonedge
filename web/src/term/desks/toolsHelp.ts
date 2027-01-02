@@ -175,7 +175,7 @@ function learnCard(arg: string, ctx: RunContext): CardPayload {
   const total = PLAYBOOK_ENTRIES.length;
   const everything = (): CardBlock[] => [
     { type: 'rows', title: 'Worked out from prices alone', rows: PLAYBOOK_ENTRIES.filter((e) => !e.needs).map(learnRow) },
-    { type: 'rows', title: 'Need company accounts or filings', rows: PLAYBOOK_ENTRIES.filter((e) => e.needs).map(learnRow) },
+    { type: 'rows', title: 'Need years of company accounts or filings', rows: PLAYBOOK_ENTRIES.filter((e) => e.needs).map(learnRow) },
   ];
   if (!typed) {
     return {

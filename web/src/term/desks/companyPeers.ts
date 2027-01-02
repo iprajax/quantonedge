@@ -11,8 +11,8 @@ import { maxDrawdown, mean, median, stdev } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { asShown, historyOf } from './companyBase';
 import { BANDS, examplePeer, noSector, onBand, peersOf, shown } from './companyFacts';
-
-const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+import { hasMoney, moneyNote, moneyOf, moneyRanking, moneyTable, moneyTerms, moneyWords, MONEY_SOURCES, ordinal } from './companyMoney';
+import { cr } from './companyResults';
 
 // ─── Peers ──────────────────────────────────────────────────────────────────
 
@@ -43,6 +43,8 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
   const sub = [own?.r1d != null ? `${rose} rose, ${fell} fell` : '', index1 ? `${sector.index} ${moved(index1.chg, 2)}` : '', `best ${top.sym} ${pct(top.r1d, 2)}, worst ${low.sym} ${pct(low.r1d, 2)}`].filter(Boolean).join('. ').replace(/\. best/, '; best');
   const rows = shown(all, sym || '', 30);
   const byYear = shown(all.filter((s) => s.r1y != null).sort((a, b) => b.r1y! - a.r1y!), sym || '', 16);
+  const money = await Promise.all(all.map((s) => moneyOf(s.sym, ctx)));
+  const worth = moneyRanking(money, sym || '', 30, shown);
   const sized = shown(all.filter((s) => s.r1d != null && s.turnoverCr), sym || '', MAP_TILES);
   return {
     card: {
@@ -59,12 +61,13 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
           headers: ['Stock', 'Close', 'Day', '1 month', '1 year', 'Traded'],
           rows: rows.map((s) => ({ cells: [s.sym, `${inr(s.last)}${s.stale ? ` ${olderPrice(s, ctx).mark}` : ''}`, pct(s.r1d, 2), pct(s.r1m), pct(s.r1y), s.turnoverCr == null ? '—' : crore(s.turnoverCr)], tones: ['', '', toneOf(s.r1d), toneOf(s.r1m), toneOf(s.r1y), ''], highlight: s.sym === sym, action: `/quote ${s.sym}` })),
         },
+        ...(worth ? [worth.block] : []),
         ...(byYear.length > 1 ? [{ type: 'viz' as const, viz: 'percentbars', height: 34 + byYear.length * 22, data: { label: 'Return over one year', items: byYear.map((s) => ({ label: s.sym === sym ? `★ ${s.sym}` : s.sym, value: asShown(s.r1y!) })) }, caption: 'The same stocks by what they did in a year.' }] : []),
-        note(`${sector.list.startsWith('Nifty ') ? `The stocks are NSE’s list for the ${sector.list} index` : `The stocks are those NSE puts in the ${sector.list} industry, among the leading companies`}. A dash in the year column means less than a year of prices.`),
+        note(`${sector.list.startsWith('Nifty ') ? `The stocks are NSE’s list for the ${sector.list} index` : `The stocks are those NSE puts in the ${sector.list} industry, among the leading companies`}. A dash in the year column means less than a year of prices.${worth ? ` The ${worth.counted} with a known number of shares are together worth ${cr(worth.worth)}. ${moneyTerms(money)} Dividends are those of 12 months as a share of the price.` : ''}`),
       ],
     },
-    summary: `${headline}. ${sub}.`,
-    sources: ['NSE closing prices', 'NSE industry and index lists'],
+    summary: `${headline}. ${sub}.${own && moneyWords(money[all.indexOf(own)]) ? ` ${own.sym}: ${moneyWords(money[all.indexOf(own)])}.` : ''}`,
+    sources: ['NSE closing prices', 'NSE industry and index lists', ...(worth ? MONEY_SOURCES : [])],
     ...(sym ? { symbols: [sym] } : {}),
     pills: sym ? [`/peersmap ${sym}`, `/corpdna ${sym}`, ...[examplePeer(sym, ctx)].flatMap((peer) => (peer ? [`/deepcompare ${sym} ${peer}`] : [])), `/why ${sym}`] : [`/peersmap ${all.find((s) => s.sym !== 'INFY')!.sym}`, '/sectorboard', '/niftyrot', ...(sector.index ? [`/chart ${sector.index}`] : [])],
     _dataDate: day,
@@ -209,6 +212,8 @@ export async function compareCard(arg: string, ctx: RunContext): Promise<CardPay
     .map((s, k) => ({ s, from: closes[k][0], to: closes[k][closes[k].length - 1], change: (closes[k][closes[k].length - 1] / closes[k][0] - 1) * 100, vol: dates.length > 60 ? volatilityOf(dates, closes[k]) : null, fall: maxDrawdown(closes[k]) }))
     .sort((a, b) => b.change - a.change);
   const [best, ...rest] = rows;
+  const money = await Promise.all(sides.map((s) => moneyOf(s.code, ctx)));
+  const some = money.some(hasMoney);
   const over = cut.label === period.key ? `over ${period.asked} to ${niceDate(last)}` : `from ${niceDate(dates[0])} to ${niceDate(last)}`;
   const headline = `${best.s.code} did ${sides.length === 2 ? 'better' : 'best'}: ${pct(best.change)} ${over}`;
   const sub = `Against ${listed(rest.map((r) => `${pct(r.change)} for ${r.s.code}`))}`;
@@ -222,23 +227,25 @@ export async function compareCard(arg: string, ctx: RunContext): Promise<CardPay
       blocks: [
         rebasedChart(sides, dates, closes),
         { type: 'table', title: `${niceDate(dates[0])} to ${niceDate(last)}, ${plural(dates.length, 'shared session')}`, headers: ['', 'Return', 'Volatility', 'Deepest fall', 'From', 'To'], rows: rows.map((r) => ({ cells: [r.s.code, pct(r.change), level(r.vol), pct(r.fall), r.s.price(r.from), r.s.price(r.to)], tones: ['', toneOf(r.change), '', '', '', ''], action: r.s.isIndex ? `/chart ${r.s.code}` : `/quote ${r.s.code}` })) },
+        ...moneyTable(money, ctx),
         note([
           (cut.note || (period.key === 'MAX' && period.asked)) && `You asked for ${period.asked}. ${shared.dates[0] > ctx.panel.dates[0] ? `The prices of all ${sides.length} go back together only to ${niceDate(shared.dates[0])}` : `Prices here start on ${niceDate(shared.dates[0])}`}, so that is what is used.`,
           period.unknown.length ? `"${period.unknown.join(' ')}" is not a period here: use 1w, 1m, 3m, 6m, ytd, 1y, 2y, 3y or max.` : '',
           ...notes,
           'Volatility is how widely the price swings in a year. The deepest fall is from a high to a later low in this period.',
+          moneyNote(money),
         ].filter(Boolean).join(' ')),
       ],
     },
     summary: `${headline}. ${sub}.`,
-    sources: ['NSE closing prices', ...(sides.some((s) => s.isIndex) ? ['NSE index closes'] : [])],
+    sources: ['NSE closing prices', ...(sides.some((s) => s.isIndex) ? ['NSE index closes'] : []), ...(some ? MONEY_SOURCES : [])],
     symbols: sides.filter((s) => !s.isIndex).map((s) => s.code),
     pills: [...(sides.length === 2 ? [`/deepcompare ${sides[0].code} ${sides[1].code}`, `/pairs ${sides[0].code} ${sides[1].code}`] : []), ...['6m', '3y'].filter((p) => p.toUpperCase() !== period.key).map((p) => `/compare ${sides.map((s) => s.code).join(' ')} ${p}`)],
     _dataDate: last,
   };
 }
 
-/** Two stocks on growth, steadiness, falls, trend and delivery. */
+/** Two stocks on growth, steadiness, falls, trend and delivery, with their size and results beside. */
 export async function deepcompareCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const typed = stocksIn(arg, ctx);
   const got = await sidesOf('deepcompare', typed, 2, 'A comparison', ctx);
@@ -252,6 +259,7 @@ export async function deepcompareCard(arg: string, ctx: RunContext): Promise<Car
   const cut = cutPeriod(period.key, shared.dates, shared.closes[0]);
   const dates = shared.dates.slice(cut.start);
   const closes = shared.closes.map((c) => c.slice(cut.start));
+  const money = await Promise.all([A, B].map((s) => moneyOf(s.code, ctx)));
   const ratio = (v: number | null) => (v == null ? '—' : num(v));
 
   const measures: { label: string; of: (s: Snap) => number | null; show: (v: number | null) => string; lower?: boolean }[] = [
@@ -297,6 +305,7 @@ export async function deepcompareCard(arg: string, ctx: RunContext): Promise<Car
           headers: ['Measure', A.code, B.code],
           rows: [{ cells: ['Last close', priced(A), priced(B)] }, ...rows.map((r) => ({ cells: [r.label, `${r.show(r.x)}${r.better === A.code ? '\u00a0✓' : ''}`, `${r.show(r.y)}${r.better === B.code ? '\u00a0✓' : ''}`] }))],
         },
+        ...moneyTable(money, ctx),
         ...(axes.length >= 3 ? [{ type: 'viz' as const, viz: 'duel', height: 265, data: { a: A.code, b: B.code, colorA: 'blue', colorB: 'saffron', axes }, caption: 'Further out is better. Each spoke runs from 0 to 100 on a band that is the same for every stock.' }] : []),
         rebasedChart([A, B], dates, closes),
         {
@@ -306,11 +315,11 @@ export async function deepcompareCard(arg: string, ctx: RunContext): Promise<Car
           tone: 'blue',
           summary: corr == null ? 'This needs at least 60 sessions that both traded.' : `Over the past year their daily moves ${corr >= 0.7 ? 'were mostly the same, so holding both spreads little risk' : corr >= 0.4 ? 'were partly the same' : corr >= 0.15 ? 'had little in common' : 'had almost nothing in common'}. 1 means always together, 0 means no link.`,
         },
-        note([...(cut.note ? [cut.note] : period.key === 'MAX' && period.asked ? [`You asked for ${period.asked}. Prices here start on ${niceDate(dates[0])}.`] : []), period.unknown.length ? `"${period.unknown.join(' ')}" is not a period here: use 1m, 3m, 6m, ytd, 1y, 2y, 3y or max.` : '', ...young, ...notes, 'Sharpe is the one-year return above 6.5% cash for each point of volatility. P/E, profit and dividends of single companies are not on the website.'].filter(Boolean).join(' ')),
+        note([...(cut.note ? [cut.note] : period.key === 'MAX' && period.asked ? [`You asked for ${period.asked}. Prices here start on ${niceDate(dates[0])}.`] : []), period.unknown.length ? `"${period.unknown.join(' ')}" is not a period here: use 1m, 3m, 6m, ytd, 1y, 2y, 3y or max.` : '', ...young, ...notes, 'Sharpe is the one-year return above 6.5% cash for each point of volatility.', moneyNote(money)].filter(Boolean).join(' ')),
       ],
     },
-    summary: `${headline}. ${A.code} ${A.price(a.last)}: 1 year ${pct(a.r1y)}, volatility ${level(a.volAnn)}, deepest fall ${pct(a.maxDd)}. ${B.code} ${B.price(b.last)}: ${pct(b.r1y)}, ${level(b.volAnn)}, ${pct(b.maxDd)}. ${sub}.`,
-    sources: ['NSE closing prices', ...(A.isIndex && B.isIndex ? [] : ['NSE delivery'])],
+    summary: `${headline}. ${A.code} ${A.price(a.last)}: 1 year ${pct(a.r1y)}, volatility ${level(a.volAnn)}, deepest fall ${pct(a.maxDd)}. ${B.code} ${B.price(b.last)}: ${pct(b.r1y)}, ${level(b.volAnn)}, ${pct(b.maxDd)}. ${sub}.${money.filter(hasMoney).map((m) => ` ${m.sym}: ${moneyWords(m)}.`).join('')}`,
+    sources: ['NSE closing prices', ...(A.isIndex && B.isIndex ? [] : ['NSE delivery']), ...(money.some(hasMoney) ? MONEY_SOURCES : [])],
     symbols: [A, B].filter((s) => !s.isIndex).map((s) => s.code),
     pills: [`/pairs ${A.code} ${B.code}`, `/compare ${A.code} ${B.code} 1y`, ...[A, B].map((s) => (s.isIndex ? `/ta ${s.code}` : `/scorecard ${s.code}`))],
     _dataDate: dates[dates.length - 1],

@@ -182,7 +182,7 @@ export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({ panel, feeds
               </div>
               <div style={{ fontSize: 12, color: 'var(--kp-text-3)' }}>
                 {bank
-                  ? `${bank.count} screens that people have saved on Screener.in${bank.count > screens.length ? `; the ${bank.count - screens.length} that repeat another's rule are left out` : ''}. Most need company accounts, so they run there and not here.`
+                  ? `${bank.count} screens that people have saved on Screener.in${bank.count > screens.length ? `; the ${bank.count - screens.length} that repeat another's rule are left out` : ''}. Most need years of company accounts, so they run there and not here.`
                   : 'Loading the screens…'}
               </div>
               {found.unknown.length > 0 && <div className="kp-note">No screen here mentions {found.unknown.map((w) => `“${w}”`).join(', ')}.</div>}

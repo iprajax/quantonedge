@@ -140,16 +140,19 @@ export function moneyAsk(t: string): Plan | null {
 
 // ─── One fact about one stock ───────────────────────────────────────────────
 
+/** Facts of a company with a card of their own: pattern, title, command and what to know. */
+const HELD: [RegExp, string, string, string?][] = [
+  [/\bp\/e\b|\bpe (?:ratio|multiple|value|of)\b|\b(?:current|ka|what is|its|the|stock) pe\b|\bpe\s*\??$|\bprice[- ]to[- ]earnings\b/i, 'P/E', 'peband'],
+  [/\beps\b|\bearnings per share\b/i, 'Earnings per share', 'epstrend'],
+  [/\bmarket[- ]?cap(?:itali[sz]ation)?\b|\bmcap\b|\bmarket value\b/i, 'Market value and size', 'snapshot'],
+  [/\bdebts?\b|\bborrowings?\b|\bkarz\w*/i, 'What it owes and what that costs', 'wacc', 'Borrowings come with the half-yearly results, to March and September.'],
+];
 /** Facts that are in no file of this site, with the words the answer uses for them. */
 const NOT_HELD: [RegExp, string][] = [
-  [/\bp\/e\b|\bpe (?:ratio|multiple|value|of)\b|\b(?:current|ka|what is|its|the|stock) pe\b|\bpe\s*\??$|\bprice[- ]to[- ]earnings\b/i, 'P/E'],
   [/\bp\s?\/?\s?b\b|\bbook value\b|\bprice[- ]to[- ]book\b/i, 'book value'],
-  [/\beps\b|\bearnings per share\b/i, 'earnings per share'],
-  [/\bmarket[- ]?cap(?:itali[sz]ation)?\b|\bmcap\b|\bmarket value\b/i, 'market value'],
-  [/\bdebts?\b|\bborrowings?\b|\bkarz\w*/i, 'debt'],
   [/\broe\b|\broce\b|\breturn on (?:equity|capital)\b/i, 'return on equity or capital'],
   [/\bface value\b/i, 'face value'],
-  [/\b(?:cash flow|balance sheet|assets|liabilities)\b/i, 'accounts'],
+  [/\b(?:cash flow|balance sheet|assets|liabilities)\b/i, 'balance sheet or cash flow'],
   [/\bfutures?\s+(?:price|rate)\b|\bfutures?\s*$/i, 'futures price'],
 ];
 
@@ -169,6 +172,8 @@ export function stockAsk(t: string, beside: string, sym: string, name: string): 
   if (/\b(?:fiis?|diis?|fpis?|mutual funds?|foreign|promoters?)\b.*\b(?:hold(?:s|ing|ings)?|stake|own\w*)\b|\bholdings?\b.*\b(?:in|of)\s*$/i.test(beside)) return one(`${name} · Who owns it`, 'Who owns it', `/shareholding ${sym}`);
   if (/\bwhat (?:does|do|is)\b.*\bdo(?:es|ing)?\b|\b(?:business model|kya (?:karti|karta|kaam)|what kind of company)\b/i.test(t)) return one(`What ${name} is`, 'Its industry, indices and latest headlines', `/profile ${sym}`);
   if (/\ball[- ]?time\b.*\b(?:high|low|peak)\b|\b(?:highest|lowest|record) (?:ever|price)\b|\blife(?:time|[- ]time)? (?:high|low)\b/i.test(t)) return one(`${name} · Highest and lowest closes`, 'Falls from its high', `/drawdown ${sym} max`, 'Prices here begin in Dec 2023, so an older high or low is not known here.');
+  const held = HELD.find(([re]) => re.test(beside));
+  if (held) return one(`${name} · ${held[1]}`, held[1], `/${held[2]} ${sym}`, held[3]);
   const fact = NOT_HELD.find(([re]) => re.test(beside))?.[1];
   if (fact) return one(`${name}: ${fact} is not held here`, 'Last price', `/quote ${sym}`, `We do not have ${/s$/i.test(name) ? `${name}'` : `${name}'s`} ${fact}. Here is its price.`);
   return null;
@@ -207,12 +212,10 @@ const LISTS: [RegExp, string, string][] = [
   [/\b(?:market|bazaa?r) (?:mood|sentiment)\b|\b(?:mood|sentiment)\b.*\bmarket\b|\bfear (?:and|&) greed\b/i, 'mood', 'Market mood'],
 ];
 
-const NO_ACCOUNTS = 'Company accounts are not on this website, so shares cannot be picked by';
-
 /** The lists of the market people ask for in everyday words. Not for a question about one stock. */
 export function marketAsk(t: string, ontology: StockOntology): Plan | null {
   const stocks = STOCKS_RE.test(t);
-  const scope = () => scopeIn(t, ontology);
+  const scope = () => scopeIn(t.replace(/\bdividend yields?\b|\bmarket[- ]?(?:cap|value)\b/gi, ' '), ontology);
   if (/^what is (?:the )?(?:max(?:imum)? pain|put[- ]call ratio|pcr)\b/i.test(t)) return /pain/i.test(t) ? one('Max pain', 'Max pain, with the Nifty as the example', '/maxpain NIFTY') : one('Put-call ratio', 'Put-call ratio, with the Nifty as the example', '/pcr NIFTY');
   const explain = EXPLAIN_RE.test(t) && !/\b(?:today|now|stocks?|shares?|list|current|latest|the market)\b/i.test(t);
   if (explain) return null;
@@ -226,9 +229,13 @@ export function marketAsk(t: string, ontology: StockOntology): Plan | null {
     if (/\bnear\b|\bclose to\b|\baround\b/i.test(t)) return low ? one('Near 52-week lows', 'Stocks near their 52-week low', `/nearlows${scope()}`) : one('Near 52-week highs', 'Stocks near their 52-week high', `/newhighs${scope()}`);
     return one('52-week highs and lows', 'Stocks at a new 52-week high or low', `/highs${scope()}`);
   }
-  if (stocks && /\bp\s?\/\s?e\b|\bpe\b|\bprice[- ]to[- ]earnings\b/i.test(t)) return one('Stocks by P/E', 'What each sector costs', '/sectorvalue', `${NO_ACCOUNTS} P/E. This is what each sector costs.`);
-  const account = stocks ? /\b(roe|roce|debt|market[- ]?cap|eps|dividend yield|sales growth|profit growth|book value)\b/i.exec(t)?.[1].toLowerCase() : undefined;
-  if (account && !/\b(?:small|mid|large)[- ]?cap\b/i.test(t)) return account === 'dividend yield' ? one('Dividend yield', 'Dividend yield of the indices', '/divyield', `${NO_ACCOUNTS} dividend yield. This is the yield of whole indices.`) : one(`Stocks by ${account}`, 'What can be sorted here instead', `/answer accounts ${account}`);
+  const limit = /\b(above|over|more than|below|under|less than)\s*(?:₹|rs\.?)?\s*(\d[\d,.]*)/i.exec(t);
+  const size = limit ? `${/^[amo]/i.test(limit[1]) ? 'above' : 'below'} ${limit[2]}` : '';
+  if (stocks && /\bp\s?\/\s?e\b|\bpe\b|\bprice[- ]to[- ]earnings\b/i.test(t)) return one('Stocks by P/E', 'Stocks picked by P/E', `/find ${size ? `p/e ${size}` : `${/\bhigh\w*\b/i.test(t) ? 'high' : 'low'} p/e`}${scope()}`);
+  if (stocks && /\bdividend yields?\b/i.test(t)) return one('Stocks by dividend yield', 'Stocks picked by what they pay for their price', `/find ${size ? `dividend yield ${size}%` : 'high dividend yield'}${scope()}`);
+  if (stocks && /\bmarket[- ]?(?:cap|value)\b/i.test(t)) return one('Stocks by market value', 'The largest companies by market value', `/find market value above 1 lakh crore${scope()}`);
+  const account = stocks ? /\b(roe|roce|debt|eps|sales growth|profit growth|book value)\b/i.exec(t)?.[1].toLowerCase() : undefined;
+  if (account) return one(`Stocks by ${account}`, 'What can be sorted here instead', `/answer accounts ${account}`);
   const movers = moversPlan(t, ontology);
   if (movers) return movers;
   const hit = LISTS.find(([re]) => re.test(t));

@@ -19,7 +19,7 @@ from typing import NamedTuple
 
 import nse_files as nse
 import stock_directory
-from stored_prices import DATA_DIR, dump, read_json, write_json
+from stored_prices import DATA_DIR, LETTERS, dump, read_json, write_json
 
 COMPANY_DIR = DATA_DIR / "company"
 STATE_PATH = COMPANY_DIR / "index.json"
@@ -352,11 +352,11 @@ def load() -> Companies:
 
 def save(companies: Companies, state: dict, oldest: int) -> int:
     """Write the files that changed; returns how many. Quarters before `oldest` are dropped."""
-    shards: dict[str, dict[str, list]] = {}
+    shards: dict[str, dict[str, list]] = {f"{k}{n}": {} for k in LETTERS for n in range(PARTS)}  # an empty file says that none is held
     for sym in sorted(companies):
         rows = [packed(companies[sym][end]) for end in sorted(companies[sym]) if end >= oldest]
         if rows:
-            shards.setdefault(shard_of(sym), {})[sym] = rows
+            shards[shard_of(sym)][sym] = rows
     COMPANY_DIR.mkdir(parents=True, exist_ok=True)
     files = {COMPANY_DIR / f"{k}.json": {"shard": k, "fields": FIELDS, "companies": v} for k, v in shards.items()}
     changed = [p for p, data in files.items() if not p.is_file() or p.read_text(encoding="utf-8") != dump(data)]

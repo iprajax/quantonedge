@@ -32,7 +32,7 @@ export function screenCard(arg: string, ctx: RunContext): CardPayload {
   return { error: `No strategy goes by "${typed}".`, fix: `These run here: ${RULE_IDS}. For conditions of your own, use /find, for example /find above 200 day rsi below 40.` };
 }
 
-/** A strategy that is about a company's accounts or owners, which the site does not hold. */
+/** A strategy that is about years of a company's accounts or its owners, which the site does not hold. */
 function needsAccountsCard(e: PlaybookEntry): CardPayload {
   const headline = `${e.name} cannot be run here: it needs ${e.needs}`;
   return {
@@ -40,7 +40,7 @@ function needsAccountsCard(e: PlaybookEntry): CardPayload {
       kicker: `Strategy · ${e.name}`,
       accent: 'saffron',
       headline,
-      sub: 'This site holds prices, volume and delivery, and no company accounts',
+      sub: 'Results here go back a few quarters only, and who owns a company is not held',
       tone: 'warn',
       blocks: [
         { type: 'verdict', title: 'What it looks for', badge: 'Not run here', tone: 'warn', summary: `${e.idea} Usual rule: ${e.rules}.` },
@@ -49,7 +49,8 @@ function needsAccountsCard(e: PlaybookEntry): CardPayload {
           title: 'What you can do instead',
           rows: [
             { title: `Read how ${e.name} works`, sub: 'Why it has worked, and when it struggles', action: `/learn ${e.id}` },
-            { title: 'Find ready-made screens for it', sub: 'They run on Screener.in, which has the accounts', action: `/screens ${e.tags[0]}` },
+            { title: 'Find ready-made screens for it', sub: 'They run on Screener.in, which has years of accounts', action: `/screens ${e.tags[0]}` },
+            { title: 'Pick stocks by P/E, market value or dividends', sub: 'In plain words, with price conditions beside them', action: '/find p/e below 15 dividend yield above 3%' },
             { title: `See the ${PRICE_RULES.length} strategies that run here`, sub: 'They use prices and volume only', action: '/strategies' },
           ],
         },
@@ -261,7 +262,7 @@ export async function strategiesCard(arg: string, ctx: RunContext): Promise<Card
     { type: 'note', text: YEAR_LIMITS },
     {
       type: 'rows',
-      title: `${others.length} more need company accounts or filings, which this site does not have`,
+      title: `${others.length} more need years of company accounts or owners’ filings, which this site does not have`,
       rows: others.map((e) => ({ title: e.name, sub: e.rules, action: `/learn ${e.id}` })),
     },
   );
@@ -273,7 +274,7 @@ export async function strategiesCard(arg: string, ctx: RunContext): Promise<Card
       sub: first ? `${yearSpan(first)}. Best: ${tested[0].name} ${pct(tested[0].total)}. All leading stocks ${pct(market)}${first.nifty ? `, Nifty 50 ${pct(gain(first.nifty))}` : ''}` : `Stocks that fit each one on ${day} are below`,
       blocks,
     },
-    summary: `${headline}.${first ? ` ${yearSpan(first)}: ${tested.slice(0, 3).map((r) => `${r.name} ${pct(r.total)}`).join(', ')}; all leading stocks ${pct(market)}. Costs are left out.` : ''} ${others.length} more need company accounts.`,
+    summary: `${headline}.${first ? ` ${yearSpan(first)}: ${tested.slice(0, 3).map((r) => `${r.name} ${pct(r.total)}`).join(', ')}; all leading stocks ${pct(market)}. Costs are left out.` : ''} ${others.length} more need years of company accounts.`,
     sources: [`NSE closes and volume (${ctx.panel.asOf})`, 'Strategy playbook'],
     pills: [`/screen ${tested[0]?.rule.id || PRICE_RULES[0].id}`, '/screen lowvol', '/screen breakout', '/screens quality', '/find above 200 day near 52 week high'],
   };
@@ -289,7 +290,7 @@ export async function screensCard(arg: string, ctx: RunContext): Promise<CardPay
   if (!screens.length) return { error: 'The list of community screens did not load.', fix: 'Check the connection and try again.' };
   const query = arg.trim();
   const source = ['Public screens on Screener.in'];
-  const limits = 'Most of these rules use company accounts, which this site does not hold, so they are for reading here. Tap one to open it on Screener.in.';
+  const limits = 'Most of these rules use years of company accounts, which this site does not hold, so they are for reading here. Tap one to open it on Screener.in.';
   if (!query) {
     const themes = [...new Set(screens.flatMap((s) => s.themes))].map((t) => ({ theme: t, n: screens.filter((s) => s.themes.includes(t)).length })).sort((a, b) => b.n - a.n);
     const headline = `${screens.length} different public stock screens, most often about ${themes[0].theme.toLowerCase()}`;

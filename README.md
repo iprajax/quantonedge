@@ -34,7 +34,7 @@
 | | **In the browser** | **On Android** |
 |---|---|---|
 | Where | [prajax.com/quantonedge](https://prajax.com/quantonedge/), nothing to install | An APK. [Releases](https://github.com/iprajax/quantonedge/releases) has none under this package name, so the app is [built from source](#build-from-source) |
-| Commands | 404 commands; 740 charts and tables in its gallery | 429 commands; 1,012 visuals |
+| Commands | 404 commands; 758 charts and tables in its gallery | 429 commands; 1,012 visuals |
 | Market data | Files the site publishes, rebuilt several times on a trading day | The phone's own copy of NSE's daily files, plus public feeds when Web is on |
 | The AI | Optional. 11 models that run in the browser tab; the suggested one is Gemma 4 E2B on a desktop with WebGPU and 8 GB of memory | Optional. Gemma 4 E2B on the phone |
 | Without the AI | Every command works | Commands work before the model arrives |

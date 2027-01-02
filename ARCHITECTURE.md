@@ -134,7 +134,7 @@ The browser app (`web/`, React, TypeScript, Vite) is a page of static files. The
 | `sector*.ts` and `term/ipoDesk.ts` | Indices, sectors, their members, rotation, IPOs |
 | `events*.ts` | News, filings, the regulator, deals, FII and DII totals, ex-dates and results dates |
 | `stock*.ts` and `barMath.ts` | Price, returns, risk, trend, candles and delivery of one stock or index; the sums on daily opens, highs and lows |
-| `company*.ts` | Who a company is, its peers, comparisons, valuation sums, its filings |
+| `company*.ts` | Who a company is, its results by quarter, market value, dividends and valuation, its peers and comparisons, its filings |
 | `funds*.ts` | Options and futures, mutual funds, exchange-traded funds, gold, the rupee, yearly economic figures |
 | `tools*.ts` | Calculators, tax, the watchlist, help, the playbook |
 | `anomaly*.ts` | The detectors, strategies and the chat's rules |

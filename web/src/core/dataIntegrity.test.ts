@@ -108,7 +108,7 @@ describe('cards answer with their own data', () => {
   }, 60_000);
 
   it('says so first when the web version lacks the data', async () => {
-    for (const id of ['shareholding', 'salesgrowth', 'peband', 'divhistory']) {
+    for (const id of ['shareholding', 'promotershift', 'concall']) {
       expect(missingDataFor(id), id).toBeTruthy();
       const first = (await run(`/${id} RELIANCE`)).card?.blocks[0];
       expect(first?.type === 'verdict' && first.badge, id).toBe('Data not available');

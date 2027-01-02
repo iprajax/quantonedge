@@ -627,7 +627,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   {kbReady && <span className="kp-badge up">Ready</span>}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--kp-text-2)' }}>
-                  Stock screens that people have saved on Screener.in, to search and open there, and {PLAYBOOK_ENTRIES.length} strategies explained. {PLAYBOOK_ENTRIES.filter((e) => !e.needs).length} of the strategies run here on prices; the others need company accounts.
+                  Stock screens that people have saved on Screener.in, to search and open there, and {PLAYBOOK_ENTRIES.length} strategies explained. {PLAYBOOK_ENTRIES.filter((e) => !e.needs).length} of the strategies run here on prices; the others need years of company accounts.
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                   Needed by: <span className="mono">/screens  /learn  /strategies  /minervini  /vcp  /darvas</span>

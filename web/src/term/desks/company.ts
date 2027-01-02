@@ -6,9 +6,12 @@ import type { CardBlock, CardPayload } from '../../types';
 import type { RunContext } from '../terminalEngine';
 import { dealRow, dealsOf } from './askDesk';
 import { fundCard, type Asked } from './companyBase';
-import { corpdnaCard, fscoreCard, membershipsCard, mindmapCard, profileCard, scorecardCard, snapshotCard, storylineCard, vintageCard } from './companyFacts';
+import { corpdnaCard, fscoreCard, membershipsCard, mindmapCard, profileCard, scorecardCard, snapshotCard } from './companyFacts';
 import { accountsCard, filingsCard } from './companyFilings';
 import { compareCard, deepcompareCard, pairsCard, peersCard, peersmapCard } from './companyPeers';
+import { growthCard, historyCard } from './companyPayouts';
+import { quartersCard, versusCard } from './companyQuarters';
+import { storylineCard, vintageCard } from './companyStory';
 import { dcfCard, ddmCard, multipleCard, waccCard } from './companyValue';
 
 type Answer = (q: Asked) => CardPayload | Promise<CardPayload>;
@@ -17,16 +20,24 @@ const ABOUT_ONE: Record<string, Answer> = {
   profile: profileCard, snapshot: snapshotCard, memberships: membershipsCard, mindmap: mindmapCard, scorecard: scorecardCard, fscore: fscoreCard,
   corpdna: corpdnaCard, storyline: storylineCard, vintage: vintageCard, peersmap: ({ sym, ctx }) => peersmapCard(sym, ctx),
   dcf: dcfCard, wacc: waccCard, ddm: ddmCard, peband: multipleCard, eyield: multipleCard,
+  flow: quartersCard, qoq: quartersCard, yoy: quartersCard, salesgrowth: quartersCard, margintrend: quartersCard, costmix: quartersCard, profitbridge: quartersCard, epstrend: quartersCard,
+  divhistory: historyCard, divgrowth: growthCard,
   announcements: filingsCard, filings: filingsCard, companyacts: filingsCard, actlanes: filingsCard, actcal: filingsCard, whatdoes: filingsCard,
 };
-const ACCOUNTS = /^(flow|qoq|yoy|salesgrowth|margintrend|epstrend|profitbridge|costmix|earnvs|shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs|divhistory|divgrowth|concall|insider|insiderlanes)$/;
+const RESULTS = /^(flow|qoq|yoy|salesgrowth|margintrend|epstrend|profitbridge|costmix|earnvs)$/;
+/** Cards worked out from today's files, beside which an old recording would only contradict. */
+export const FROM_ACCOUNTS: ReadonlySet<string> = new Set(['flow', 'qoq', 'yoy', 'salesgrowth', 'margintrend', 'epstrend', 'profitbridge', 'costmix', 'earnvs', 'divhistory', 'divgrowth', 'dcf', 'wacc', 'ddm', 'peband', 'eyield']);
+/** Questions about owners, insiders and earnings calls, which need filings the website does not have. */
+const ACCOUNTS = /^(shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs|concall|insider|insiderlanes)$/;
 /** What a fund has none of, by command, for the card that says so. */
 const NOT_FOR_FUNDS: [RegExp, string][] = [
   [/^(dcf|wacc|peband|eyield)$/, 'A valuation starts from a company’s profits, and a fund has none of its own'],
   [/^fscore$/, 'The nine checks are set for company shares, and a fund moves differently'],
   [/^ddm$/, 'A dividend forecast needs a company that shares its profits'],
   [/^(corpdna|peersmap)$/, 'Sector peers are companies, and a fund only holds other assets'],
-  [ACCOUNTS, 'Results, dividends and owners are figures of a company, and a fund only holds other assets'],
+  [RESULTS, 'Results are figures of a company, and a fund only holds other assets'],
+  [/^(divhistory|divgrowth)$/, 'The dividends here are those of companies'],
+  [ACCOUNTS, 'Owners and earnings calls belong to a company, and a fund only holds other assets'],
 ];
 const TAKES_NUMBERS = /^(dcf|wacc|ddm|peband|eyield)$/;
 const FILLER = /^(?:shares?|stocks?|price|ltd|limited|company|please|of|the|for|in|on|about|a|an|is|what|who|since|from|to|and|vs|versus|growth|wacc|discount|rate|return|eps|earnings|dividend|dps|div|fcf|risk-?free|premium|debt|at|per|year)$/i;
@@ -53,7 +64,7 @@ export async function companyDesk(id: string, arg: string, ctx: RunContext): Pro
     return card.card && unknown.length ? { ...card, card: { ...card.card, blocks: [...card.card.blocks, note(`No stock or index is called ${listed(unknown.map((w) => `"${w}"`))}, so it is left out.`)] } } : card;
   }
   const answer = ABOUT_ONE[id];
-  if (!answer && !ACCOUNTS.test(id)) return null;
+  if (!answer && !ACCOUNTS.test(id) && id !== 'earnvs') return null;
 
   const { symbols, subjects } = stocksIn(arg, ctx);
   const index = id === 'scorecard' ? subjects.find((s) => !symbols.includes(s)) || indexIn(arg, ctx.panel) : null;
@@ -69,7 +80,7 @@ export async function companyDesk(id: string, arg: string, ctx: RunContext): Pro
   if (!ctx.panel.indices[sym]) await loadHistory(sym, ctx);
   const both = /^(earnvs|holdvs)$/.test(id) ? symbols.slice(0, 2) : [sym];
   const asked: Asked = { id, sym, arg, ctx };
-  const card = answer ? await answer(asked) : await accountsCard(asked, both);
+  const card = answer ? await answer(asked) : id === 'earnvs' ? await versusCard(asked, both) : await accountsCard(asked, both);
   return withUnused(card, unusedWords(id, arg, ctx, both.length), id);
 }
 

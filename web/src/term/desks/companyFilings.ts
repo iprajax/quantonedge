@@ -1,4 +1,4 @@
-/** What one company filed and what is written about it, from the latest feeds, and plain words for the accounts the website does not have. */
+/** What one company filed and what is written about it, from the latest feeds, and plain words for the owners, insiders and earnings calls the website does not have. */
 import { formatNewsTime } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr } from '../format';
@@ -8,6 +8,7 @@ import { recordedCard, recordedCharts, recordedFile } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { dealRow, dealsOf, nameOf } from './askDesk';
 import { worksFor, type Asked } from './companyBase';
+import { resultsOf } from './companyResults';
 import { filingWords, lastDay, NO_SUBJECT, spanOf, wireAbout, type Filing, type Story } from './companyWire';
 import { termsOf } from './eventsData';
 
@@ -99,23 +100,18 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
   };
 }
 
-// ─── Accounts, owners, dividends, calls and insiders ────────────────────────
+// ─── Owners, earnings calls and insiders ────────────────────────────────────
 
 /** What each command shows when the figures exist, and which filings in the feed come closest. */
 const ACCOUNTS: Record<string, string> = {
-  flow: 'its income, costs and profit by quarter', qoq: 'each quarter against the one before', yoy: 'each quarter against the same one a year earlier', salesgrowth: 'how fast its sales grow',
-  margintrend: 'its profit margins by quarter', epstrend: 'its earnings per share by quarter', profitbridge: 'the steps from sales to profit', costmix: 'where each ₹100 of sales goes', earnvs: 'their results side by side',
   shareholding: 'who owns it', holdtrend: 'who owned it quarter by quarter', holdmix: 'its owners by kind', fiishift: 'how foreign and Indian funds moved', promotershift: 'how the founders’ stake changed',
   publicfloat: 'how many shares the public holds', holdvs: 'who owns each of them',
-  divhistory: 'the dividends it paid', divgrowth: 'how its dividend grew',
   concall: 'its earnings calls', insider: 'what its insiders bought and sold', insiderlanes: 'what its insiders bought and sold',
 };
 const GROUPS: { ids: RegExp; missing: string; near: (f: Filing) => boolean }[] = [
-  { ids: /^(divhistory|divgrowth)$/, missing: 'Dividend records', near: (f) => /dividend/i.test(f.title + f.summary) },
   { ids: /^(shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs)$/, missing: 'Shareholding figures', near: (f) => /shareholding|pledge|takeover|\bSAST\b/i.test(f.title + f.summary) },
   { ids: /^concall$/, missing: 'Earnings-call transcripts', near: (f) => /earnings call|con(?:ference)?\.? ?call|transcript|analysts?\b|investors? meet/i.test(f.title + f.summary) },
   { ids: /^insider/, missing: 'Insider-trade figures', near: (f) => f.kind === 'Insider Trade' },
-  { ids: /./, missing: 'Quarterly results', near: (f) => /\bresults?\b/i.test(f.title + f.summary) },
 ];
 
 /** What the recording of a command holds, when there is one for exactly this company, under its own date. */
@@ -151,10 +147,12 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
   const near = both.flatMap((code) => wireAbout(code, ctx).filings.filter(group.near).map((f) => filingRow(f, code, ctx)));
   const who = listed(both);
   const insider = id.startsWith('insider');
+  const results = await resultsOf(sym, ctx);
   const works = [
     ...exchangeRow(sym, ctx),
     ...(both.length > 1 ? [{ title: `${both[0]} against ${both[1]}`, sub: 'Returns, risk and delivery side by side', badge: 'Compare', badgeTone: 'blue', action: `/deepcompare ${both[0]} ${both[1]}` }] : []),
     ...(insider ? [{ title: `Large deals in ${sym}`, sub: 'Who bought or sold a big block, with price and value', badge: 'Deals', badgeTone: 'blue', action: `/deals ${sym}` }] : []),
+    ...(results ? [{ title: 'Its results by quarter', sub: 'What came in, what it cost and the profit, from its filings', badge: 'Results', badgeTone: 'blue', action: `/flow ${sym}` }] : []),
     ...worksFor(sym, ctx),
   ];
   // A recording of "INFY TCS" answers "TCS INFY" too.
@@ -175,7 +173,7 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
       ? `See ${listed(older.map((o) => `/${o.id} ${o.code}`))}. Newer ones are on the NSE website`
       : insider
         ? `The feed has ${plural(pool.length, 'disclosure')}, filed ${spanOf(pool)}, and none is about it`
-        : `The NSE website has them.${price && both.length === 1 ? ` Here: ${sym} closed at ${price}` : ' Here there are prices, not accounts'}`;
+        : `The ${quoteOf(sym, ctx)?.exchange === 'BSE' ? 'BSE' : 'NSE'} website has them.${price && both.length === 1 ? ` Here: ${sym} closed at ${price}` : ' Here there are prices and results, not owners'}`;
   return {
     card: {
       kicker: `${group.missing} · ${who}`,
@@ -193,6 +191,6 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
     _dataDate: ctx.panel.asOf,
     sources: ['NSE and BSE filings'],
     symbols: both,
-    pills: [...older.slice(0, 2).map((o) => `/${o.id} ${o.code}`), ...(both.length > 1 ? [`/deepcompare ${both.join(' ')}`] : []), ...worksFor(sym, ctx).slice(0, 4).map((r) => r.action!)],
+    pills: [...older.slice(0, 2).map((o) => `/${o.id} ${o.code}`), ...works.map((r) => r.action!).filter((to) => to.startsWith('/')).slice(0, 4)],
   };
 }

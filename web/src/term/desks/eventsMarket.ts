@@ -6,6 +6,7 @@ import { SESSIONS_BACK } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { companyFilings, listed, marketEvents, notByIndex, readAsk, stockName, stories, unknownNote, type Cards, type Question } from './eventsData';
 import { eventRow } from './eventsDates';
+import { PAYOUT_SOURCE, yieldsOf, type YieldOf } from './companyPayouts';
 
 const SECTORS = ['Nifty Auto', 'Nifty Bank', 'Nifty Consumer Durables', 'Nifty Energy', 'Nifty FMCG', 'Nifty Financial Services', 'Nifty Healthcare Index', 'Nifty IT', 'Nifty Media', 'Nifty Metal', 'Nifty Oil & Gas', 'Nifty Pharma', 'Nifty PSU Bank', 'Nifty Private Bank', 'Nifty Realty'];
 const short = (index: string) => index.replace(/^Nifty /, '').replace(/ Index$/, '');
@@ -227,7 +228,7 @@ const LIMITS = `NSE's F&O ban; a close ${FALL}% or more below the highest of the
 const DIVIDEND_50 = 'Nifty Dividend Opportunities 50';
 const SPANS: Partial<Record<PeriodKey, { key: 'r1w' | 'r1m' | 'r3m' | 'r6m' | 'r1y'; said: string }>> = { '1W': { key: 'r1w', said: 'one week' }, '1M': { key: 'r1m', said: 'one month' }, '3M': { key: 'r3m', said: 'three months' }, '6M': { key: 'r6m', said: 'six months' }, '1Y': { key: 'r1y', said: 'one year' } };
 
-function divLeadersCard(q: Question): CardPayload {
+async function divLeadersCard(q: Question): Promise<CardPayload> {
   const { ctx } = q;
   const members = ctx.panel.indexMembers?.[DIVIDEND_50] || [];
   const index = ctx.panel.indices[DIVIDEND_50];
@@ -243,6 +244,7 @@ function divLeadersCard(q: Question): CardPayload {
   const middle = vols[Math.floor(vols.length / 2)] || 0;
   const other = span.key === 'r1y' ? { key: 'r6m' as const, head: '6M' } : { key: 'r1y' as const, head: '1Y' };
   const asked = ask.stocks.map((s) => ({ sym: s, at: list.findIndex((x) => x.sym === s) }));
+  const yields = new Map((await yieldsOf(members, ctx)).map((y) => [y.sym, y.yield12]));
   const value = (s: Snap) => s[span.key]!;
   const lo = Math.floor(value(list[list.length - 1]) / 10) * 10;
   const bins = Array.from({ length: Math.ceil((value(list[0]) + 0.01 - lo) / 10) }, (_, i) => ({ x0: lo + i * 10, x1: lo + (i + 1) * 10 })).map((b) => ({ ...b, count: list.filter((s) => value(s) >= b.x0 && value(s) < b.x1).length, picks: top.filter((s) => value(s) >= b.x0 && value(s) < b.x1).length }));
@@ -256,15 +258,15 @@ function divLeadersCard(q: Question): CardPayload {
       blocks: [
         { type: 'viz', viz: 'screenmap', height: 200, data: { xLabel: `Return over ${span.said} (%)`, yLabel: 'Stocks', unit: '%', restLabel: 'Other members', pickLabel: 'Top 12', bins }, caption: `All ${list.length} members by their return over ${span.said}. The filled part is the top 12.` },
         { type: 'viz', viz: 'quadrant', height: 260, data: { xLabel: 'Volatility (% a year)', yLabel: `Return over ${span.said} (%)`, xUnit: '%', yUnit: '%', xMid: r2(middle), yMid: 0, quads: ['Calmer, up', 'Bumpier, up', 'Calmer, down', 'Bumpier, down'], points: top.filter((s) => s.volAnn !== null).map((s) => ({ label: s.sym, x: r2(s.volAnn!), y: r2(value(s)), color: 'green' })) }, caption: `The top 12. Left of the dashed line is calmer than the middle member, whose volatility is ${middle.toFixed(0)}% a year.` },
-        { type: 'table', title: `Ranked by return over ${span.said}`, headers: ['#', 'Stock', over, other.head], rows: (asked[0]?.at > 19 ? [...list.slice(0, 19), list[asked[0].at]] : list.slice(0, 20)).map((s) => ({ cells: [String(list.indexOf(s) + 1), s.sym, pct(value(s), 1), s[other.key] === null ? 'not held' : pct(s[other.key], 1)], tones: ['', '', toneOf(value(s)), ''], action: `/ta ${s.sym}`, highlight: asked.some((a) => a.sym === s.sym) })) },
+        { type: 'table', title: `Ranked by return over ${span.said}`, headers: ['#', 'Stock', over, other.head, 'Dividends'], rows: (asked[0]?.at > 19 ? [...list.slice(0, 19), list[asked[0].at]] : list.slice(0, 20)).map((s) => ({ cells: [String(list.indexOf(s) + 1), s.sym, pct(value(s), 1), s[other.key] === null ? 'not held' : pct(s[other.key], 1), yields.has(s.sym) ? `${yields.get(s.sym)!.toFixed(2)}%` : '—'], tones: ['', '', toneOf(value(s)), '', ''], action: `/ta ${s.sym}`, highlight: asked.some((a) => a.sym === s.sym) })) },
         ...(period.typed && !SPANS[period.key] ? [{ type: 'note' as const, text: 'The list can be ranked over 1W, 1M, 3M, 6M or 1Y. Six months is used here.' }] : []),
         ...unknownNote(ask.unknown, 'divleaders', ctx, 'a period such as 3M or 1Y, or a stock of the index'),
         ...(ask.group === DIVIDEND_50 ? [] : notByIndex(ask, `this list is always the ${DIVIDEND_50}`)),
-        { type: 'note', text: `NSE picks these 50 for their dividends. ${over in SESSIONS_BACK ? `${sentence(span.said)} is counted as ${SESSIONS_BACK[over as keyof typeof SESSIONS_BACK]} trading days. ` : ''}Returns are from share prices and leave dividends out, and each share's own yield is not in the website's data.` },
+        { type: 'note', text: `NSE picks these 50 for their dividends. ${over in SESSIONS_BACK ? `${sentence(span.said)} is counted as ${SESSIONS_BACK[over as keyof typeof SESSIONS_BACK]} trading days. ` : ''}Returns are from share prices and leave dividends out. The last column has those: the dividends of the last 12 months as a share of the price.` },
       ],
     },
     summary: `${headline}. ${top.slice(0, 5).map((s) => `${s.sym} ${pct(value(s), 1)}`).join(', ')}.`,
-    sources: ['NSE closing prices', 'NSE index members'],
+    sources: ['NSE closing prices', 'NSE index members', PAYOUT_SOURCE],
     pills: ['/divleaders 1Y', '/divyield', '/divcal', `/ta ${list[0].sym}`],
     symbols: top.slice(0, 8).map((s) => s.sym),
     _dataDate: ctx.panel.asOf,
@@ -273,8 +275,8 @@ function divLeadersCard(q: Question): CardPayload {
 
 const YIELD_INDICES = ['Nifty 50', 'Nifty Next 50', 'Nifty Midcap 150', 'Nifty Smallcap 250', DIVIDEND_50, ...SECTORS, 'Nifty PSE', 'Nifty Commodities', 'Nifty Infrastructure'];
 
-/** NSE gives a dividend yield for each index, and none for a share. */
-function divYieldCard(q: Question): CardPayload {
+/** NSE gives the yield of an index. That of a share is worked out from the dividends it paid. */
+async function divYieldCard(q: Question): Promise<CardPayload> {
   const { ctx } = q;
   const ask = readAsk(q.arg, ctx, q.nowMs, /dividends?|yields?|div/, true);
   const index = ask.group && ctx.panel.indices[ask.group]?.dy ? ask.group : ask.stocks.length ? null : 'Nifty 50';
@@ -283,24 +285,28 @@ function divYieldCard(q: Question): CardPayload {
   const mine = rows.find((r) => r.name === index);
   const day = niceDate(ctx.panel.indices[mine?.name || rows[0].name].date);
   const name = ask.stocks.length ? stockName(ask.stocks[0], ctx) : '';
-  const headline = mine ? `The ${mine.name} pays ${mine.dy.toFixed(2)}% a year in dividends, as of ${day}` : `The dividend yield of ${name} is not in the website's data`;
+  const shares = await yieldsOf(ask.stocks.length ? ask.stocks : ask.members || ctx.panel.indexMembers?.[index || ''] || [], ctx);
+  const own = ask.stocks.length ? shares.find((s) => s.sym === ask.stocks[0]) : undefined;
+  const paid = (s: YieldOf) => `₹${num(s.total12)} a share in ${plural(s.times, 'dividend')}`;
+  const headline = mine ? `The ${mine.name} pays ${mine.dy.toFixed(2)}% a year in dividends, as of ${day}` : !own ? `The dividend yield of ${name} is not on the website` : own.times ? `${name} paid ${own.yield12.toFixed(2)}% of its price in dividends over 12 months` : `${name} has paid no dividend in the last 12 months`;
   const past = marketEvents(ctx).filter((e) => e.kinds.includes('Dividend') && e.basis === 'ex' && (ask.stocks.length ? ask.stocks.includes(e.sym || '') : !ask.members || ask.members.has(e.sym || '')));
   return {
     card: {
       kicker: 'Dividend yield',
       accent: mine ? 'green' : 'saffron',
       headline,
-      sub: mine ? `₹${mine.dy.toFixed(2)} a year for each ₹100 of the index's shares. The yield of each stock in it is not in the website's data` : `NSE gives a yield for each index only. The highest here is ${rows[0].name}, ${rows[0].dy}%`,
+      sub: mine ? `₹${mine.dy.toFixed(2)} a year for each ₹100 of the index's shares. ${shares.length ? `Highest in it: ${shares[0].sym}, ${shares[0].yield12.toFixed(2)}%` : 'The list of its stocks is not on the website'}` : own ? `${own.times ? `${paid(own)}, against the close` : 'Close'} of ₹${num(own.close)} on ${niceDate(own.date)}. The Nifty 50 pays ${ctx.panel.indices['Nifty 50']?.dy}%` : 'Dividends here are those of companies on NSE, not of funds or of stocks that only trade on the BSE',
       blocks: [
-        { type: 'viz', viz: 'netbars', height: 56 + rows.length * 22, data: { unit: '%', horizontal: true, color: 'green', yLabel: 'Index', xLabel: 'Dividends paid over the past year, % of price', items: rows.map((r) => ({ label: r.name === DIVIDEND_50 ? 'Dividend Opp. 50' : r.name === 'Nifty 50' ? 'Nifty 50' : short(r.name), value: r.dy })) }, caption: `Dividend yield of NSE's main and sector indices on ${day}, highest first.` },
+        ...(shares.length > 1 ? [{ type: 'table' as const, title: ask.stocks.length ? 'Dividends of the last 12 months' : `${mine!.name}, highest yield first${shares.length > 15 ? ` (15 of ${shares.length})` : ''}`, headers: ['Stock', 'Yield', 'Paid a share', 'Close'], rows: shares.slice(0, 15).map((s) => ({ cells: [s.sym, s.times ? `${s.yield12.toFixed(2)}%` : 'None', s.times ? `₹${num(s.total12)}` : '—', `₹${num(s.close)}`], action: `/divhistory ${s.sym}` })) }] : []),
+        { type: 'viz', viz: 'netbars', height: 56 + rows.length * 22, data: { unit: '%', horizontal: true, color: 'green', yLabel: 'Index', xLabel: 'Dividends paid over the past year, % of price', items: [...rows.map((r) => ({ label: r.name === DIVIDEND_50 ? 'Dividend Opp. 50' : r.name === 'Nifty 50' ? 'Nifty 50' : short(r.name), value: r.dy })), ...(own?.times ? [{ label: `★ ${own.sym}`, value: r2(own.yield12) }] : [])].sort((a, b) => b.value - a.value) }, caption: `Dividend yield of ${own?.times ? `${own.sym} among ` : ''}NSE's main and sector indices on ${day}, highest first.` },
         ...(past.length ? [{ type: 'rows' as const, title: 'Dividends in the latest notices', rows: past.map((e) => eventRow(e, q.today, ctx)) }] : []),
         ...unknownNote(ask.unknown, 'divyield', ctx, 'an index such as NIFTY 50, BANK or PSU BANK'),
-        { type: 'note', text: 'The yield is the dividends of the past year divided by the last close. It rises when the price falls, so a high one is not always good news. Coming dividends are in /divcal.' },
+        { type: 'note', text: 'The yield is the dividends of the past year divided by the last close. It rises when the price falls, so a high one is not always good news. A one-off special dividend counts too, and may not come again. Coming dividends are in /divcal.' },
       ],
     },
-    summary: `${headline}.${mine ? '' : ''} Highest: ${rows.slice(0, 3).map((r) => `${r.name} ${r.dy}%`).join(', ')}.`,
-    sources: ['NSE index figures'],
-    pills: ['/divleaders', '/divcal', '/indexyield', '/indexpe'],
+    summary: `${headline}.${shares.length > 1 ? ` ${shares.slice(0, 3).map((s) => `${s.sym} ${s.yield12.toFixed(2)}%`).join(', ')}.` : ''} Highest indices: ${rows.slice(0, 3).map((r) => `${r.name} ${r.dy}%`).join(', ')}.`,
+    sources: ['NSE index figures', ...(shares.length ? [PAYOUT_SOURCE, 'NSE closing prices'] : [])],
+    pills: [...(own ? [`/divhistory ${own.sym}`, `/divgrowth ${own.sym}`] : []), '/divleaders', '/divcal', '/indexyield', '/indexpe'],
     _dataDate: ctx.panel.indices[mine?.name || rows[0].name].date,
   };
 }

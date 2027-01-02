@@ -1,19 +1,19 @@
 /** What the prices, lists and feeds say about one stock: who it is, where it stands, and how it scores. */
-import { indexHistory, indexReturn } from '../../core/indexHistory';
+import { indexReturn } from '../../core/indexHistory';
 import { formatNewsTime } from '../../core/marketRefresher';
 import { MIN_CLOSES } from '../../core/stockHistory';
-import type { CardBlock, CardPayload, CardRow, IpoListing, TableRow } from '../../types';
+import type { CardBlock, CardPayload, CardRow, TableRow } from '../../types';
 import { inr, level, pct, r2, toneOf } from '../format';
 import {
-  crore, cutPeriod, industryOf, isFund, listed, loadHistory, niceDate, note, olderPrice, plural, quoteOf, sectorOf, sentence, seriesOf, shareChangesOf,
+  crore, industryOf, isFund, listed, loadHistory, niceDate, note, olderPrice, plural, quoteOf, sectorOf, sentence, seriesOf,
   shortHistory, snapOf, volatilityOf, type Sector, type Series, type Snap,
 } from '../kit';
 import { maxDrawdown, mean, sma, spanReturn, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { clientName, dealRow, dealsOf, nameOf } from './askDesk';
 import { asShown, historyOf, type Asked } from './companyBase';
+import { hasMoney, moneyBlocks, moneyLines, moneyOf, moneyPlaces, moneyWords, MONEY_SOURCES, placesNote } from './companyMoney';
 import { filingWords, wireAbout } from './companyWire';
-import { termsOf } from './eventsData';
 
 const SIZE_LISTS: [string, string][] = [
   ['Nifty 50', '50 of the largest'],
@@ -27,7 +27,7 @@ const closedAt = (s: Snap, ctx: RunContext) => `${inr(s.last)}${s.stale ? ` (${o
 // ─── Who it is ──────────────────────────────────────────────────────────────
 
 /** Everything the exchange directory and NSE's lists say about a company. */
-export function profileCard({ sym, ctx }: Asked): CardPayload {
+export async function profileCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const u = ctx.universe?.bySymbol.get(sym);
   const q = quoteOf(sym, ctx);
   const s = seriesOf(ctx.panel, sym);
@@ -54,6 +54,10 @@ export function profileCard({ sym, ctx }: Asked): CardPayload {
     ...(ipo ? [['Came to market', `${niceDate(ipo.listed)} at ${inr(ipo.issue)} a share (${ipo.board === 'SME' ? 'SME' : 'main board'} IPO)`]] : []),
     ['Prices held here', s ? `${niceDate(s.dates[0])} to ${niceDate(s.dates[s.dates.length - 1])}, ${s.close.length} sessions` : 'The latest close only'],
   ].map((cells) => ({ cells, tones: ['', ''] }));
+  const money = await moneyOf(sym, ctx);
+  const lines = await moneyLines(money, ctx);
+  rows.splice(-1, 0, ...lines.map((l) => ({ cells: [l.label, `${l.value}${l.value === '—' ? '' : ','} ${l.sub}`.replace(/^— /, '').replace(/^(None), (NSE|no)/, '$1: $2')], tones: ['', l.tone] })));
+  const worth = sentence(moneyWords(money));
   const who = fund ? `${name} is a fund whose units trade like a share` : `${name} is ${industry ? `in ${industry}` : 'a listed company'}${size ? ` and one of the ${size[0]}` : ''}`;
   return {
     card: {
@@ -65,11 +69,11 @@ export function profileCard({ sym, ctx }: Asked): CardPayload {
       blocks: [
         { type: 'table', title: 'The facts', headers: ['Fact', sym], rows },
         ...wireRows(sym, ctx, 3),
-        note(fund ? 'What the fund holds, its costs and its size are not on the website. Its fund house publishes them each month.' : 'What the company sells, its staff, sales, profit and market value are not on the website. Its annual report has them.'),
+        note(fund ? 'What the fund holds, its costs and its size are not on the website. Its fund house publishes them each month.' : `What the company sells and who works there are not on the website. Its annual report has them.${lines.length ? '' : ` Market value, P/E, results and dividends here come from NSE, and none of them covers ${sym}.`}`),
       ],
     },
-    summary: `${who}. ${q ? `It closed at ${inr(q.close)} on ${niceDate(q.date)}. ` : ''}${fund ? 'What it holds is' : 'What it sells and its market value are'} not on the website.`,
-    sources: ['NSE and BSE directory', 'NSE industry and index lists'],
+    summary: `${who}. ${q ? `It closed at ${inr(q.close)} on ${niceDate(q.date)}. ` : ''}${worth ? `${worth}. ` : ''}${fund ? 'What it holds' : 'What it sells'} is not on the website.`,
+    sources: ['NSE and BSE directory', 'NSE industry and index lists', ...(lines.length ? MONEY_SOURCES : [])],
     symbols: [sym],
     pills: [`/quote ${sym}`, `/snapshot ${sym}`, `/memberships ${sym}`, `/filings ${sym}`, `/peers ${sym}`],
     ...(q ? { _dataDate: q.date } : {}),
@@ -77,7 +81,7 @@ export function profileCard({ sym, ctx }: Asked): CardPayload {
 }
 
 /** Headlines and filings that name the stock, in one list. Nothing when there are none. */
-function wireRows(sym: string, ctx: RunContext, max: number): CardBlock[] {
+export function wireRows(sym: string, ctx: RunContext, max: number): CardBlock[] {
   const { filings, news } = wireAbout(sym, ctx);
   const rows: CardRow[] = [
     ...filings.slice(0, max).map((f) => ({ title: filingWords(f, sym, ctx).subject, sub: `${f.source} · ${formatNewsTime(f.pubDate)}`, badge: 'Filing', badgeTone: 'blue', action: f.link })),
@@ -89,12 +93,18 @@ function wireRows(sym: string, ctx: RunContext, max: number): CardBlock[] {
 const PERIODS = [['1 week', '1W', 'r1w'], ['1 month', '1M', 'r1m'], ['3 months', '3M', 'r3m'], ['6 months', '6M', 'r6m'], ['1 year', '1Y', 'r1y']] as const;
 
 /** Where the price stands: in its year's range, against its averages, its sector and the market. */
-export function snapshotCard({ sym, ctx }: Asked): CardPayload {
+export async function snapshotCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const held = historyOf(sym, 'The place in the year, averages and returns', ctx);
-  if ('card' in held) return held.card;
+  const money = await moneyOf(sym, ctx);
+  const business = await moneyBlocks(money, 'The company behind the price', ctx);
+  if ('card' in held) {
+    const { card } = held;
+    return business.length ? { ...card, card: { ...card.card!, blocks: [...card.card!.blocks, ...business] }, sources: [...card.sources!, ...MONEY_SOURCES] } : card;
+  }
   const s = held.snap;
   const index = sectorOf(sym, ctx)?.index ?? null;
   const against = [...(index ? [index] : []), 'Nifty 50'];
+  const worth = sentence(moneyWords(money));
   const place = s.hi > s.lo ? ((s.last - s.lo) / (s.hi - s.lo)) * 100 : 50;
   const span = s.hi52 == null ? `since ${niceDate(s.since)}` : 'of the past year';
   const where = s.last === s.lo ? `its lowest close ${span}` : s.last === s.hi ? `its highest close ${span}` : place < 1 ? `just above its lowest close ${span}` : place > 99 ? `just below its highest close ${span}` : `${Math.round(place)}% of the way from the lowest to the highest close ${span}`;
@@ -112,6 +122,7 @@ export function snapshotCard({ sym, ctx }: Asked): CardPayload {
       blocks: [
         { type: 'gauge', title: `Place in the range ${span}`, value: Math.round(place), label: place < 20 ? 'near the low' : place < 40 ? 'in the lower part' : place <= 60 ? 'around the middle' : place <= 80 ? 'in the upper part' : 'near the high', sub: `${inr(s.last)}, ${Math.abs((s.last / s.hi - 1) * 100).toFixed(1)}% below the high`, left: 'Low', right: 'High' },
         { type: 'kpis', items: [avg('50-day average', s.sma50), avg('200-day average', s.sma200), { label: 'Traded', value: s.turnoverCr == null ? '—' : crore(s.turnoverCr), sub: s.volRatio == null ? undefined : `${s.volRatio.toFixed(1)} times its usual volume` }, { label: 'Taken to delivery', value: level(s.deliveryPct), sub: s.deliveryPct == null ? 'Not published for it' : 'bought to keep, not resold the same day' }] },
+        ...business,
         {
           type: 'table',
           title: 'Return over each period',
@@ -122,8 +133,8 @@ export function snapshotCard({ sym, ctx }: Asked): CardPayload {
         note(`An average is the mean close of that many sessions. A price above it has lately done better than its own recent past.${s.r1y == null ? ` Its ${shortHistory(s)}, so longer figures do not exist.` : ''}`),
       ],
     },
-    summary: `${sym} closed at ${inr(s.last)} on ${niceDate(s.date)}, ${where}. One year: ${pct(s.r1y)}${index ? `, against ${pct(indexReturn(ctx.panel, index, '1Y'))} for ${index}` : ''} and ${pct(indexReturn(ctx.panel, 'Nifty 50', '1Y'))} for the Nifty 50.`,
-    sources: ['NSE closing prices', 'NSE delivery', 'NSE index closes'],
+    summary: `${sym} closed at ${inr(s.last)} on ${niceDate(s.date)}, ${where}. One year: ${pct(s.r1y)}${index ? `, against ${pct(indexReturn(ctx.panel, index, '1Y'))} for ${index}` : ''} and ${pct(indexReturn(ctx.panel, 'Nifty 50', '1Y'))} for the Nifty 50.${worth ? ` ${worth}.` : ''}`,
+    sources: ['NSE closing prices', 'NSE delivery', 'NSE index closes', ...(hasMoney(money) ? MONEY_SOURCES : [])],
     symbols: [sym],
     pills: [`/quote ${sym}`, `/ta ${sym}`, `/peers ${sym}`, `/scorecard ${sym}`, `/profile ${sym}`],
     _dataDate: s.date,
@@ -189,6 +200,10 @@ export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
     ...(peers.length ? [{ name: 'Peers', color: 'pink', children: peers.map((p) => leaf(p.sym, pct(p.r1d, 2), toneOf(p.r1d), `Day’s change, close ${inr(p.last)}`)) }] : []),
     { name: 'News', color: 'blue', children: [leaf('Headlines', String(news.length), '', news[0]?.title), leaf('Filings', String(filings.length), '', filings[0] && filingWords(filings[0], sym, ctx).subject), leaf('Large deals', String(deals.length), '', deals[0] && `${clientName(deals[0].client)} ${deals[0].buy ? 'bought' : 'sold'} ${crore(deals[0].valueCr)}`)] },
   ];
+  const money = await moneyOf(sym, ctx);
+  const lines = await moneyLines(money, ctx);
+  if (lines.length) branches.splice(3, 0, { name: 'The company', color: 'green', children: lines.map((l) => leaf(l.short, l.value, l.tone, `${l.label}: ${l.sub}`)) });
+  const missing = `${lines.length ? 'Who owns it is' : 'Results and ownership are'} not on the website`;
   const leaves = branches.reduce((n, b) => n + b.children.length, 0);
   const year = s.r1y == null ? `${pct(s.sinceReturn)} since ${niceDate(s.since)}` : `${pct(s.r1y)} in a year`;
   return {
@@ -196,7 +211,7 @@ export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
       kicker: `Mind map · ${sym} · ${niceDate(s.date)}`,
       accent: 'blue',
       headline: `${sym} ${inr(s.last)}, ${year}${industry ? `, in ${industry}` : ''}`,
-      sub: `${nameOf(sym, ctx)} in ${branches.length} topics. Results and ownership are not on the website`,
+      sub: `${nameOf(sym, ctx)} in ${branches.length} topics. ${missing}`,
       tone: toneOf(s.r1y) || 'blue',
       blocks: [
         { type: 'viz', viz: 'mindmap', height: 60 + leaves * 21, data: { name: sym, sub: nameOf(sym, ctx), children: branches }, caption: 'Tap a topic to fold it, or a figure for its detail.' },
@@ -204,8 +219,8 @@ export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
         ...wireRows(sym, ctx, 3),
       ],
     },
-    summary: `${sym} closed at ${inr(s.last)} on ${niceDate(s.date)}: ${year}, yearly volatility ${level(s.volAnn)}, ${named(filings.length, news.length).replace(/^./, (c) => c.toLowerCase())} in the latest feeds. Results and ownership are not on the website.`,
-    sources: ['NSE closing prices', 'NSE industry and index lists', 'News and exchange feeds'],
+    summary: `${sym} closed at ${inr(s.last)} on ${niceDate(s.date)}: ${year}, yearly volatility ${level(s.volAnn)}, ${named(filings.length, news.length).replace(/^./, (c) => c.toLowerCase())} in the latest feeds. ${lines.length ? `${sentence(moneyWords(money))}. ` : ''}${missing}.`,
+    sources: ['NSE closing prices', 'NSE industry and index lists', 'News and exchange feeds', ...(lines.length ? MONEY_SOURCES : [])],
     symbols: [sym],
     pills: [`/snapshot ${sym}`, `/peers ${sym}`, `/why ${sym}`, `/filings ${sym}`],
     _dataDate: s.date,
@@ -213,7 +228,7 @@ export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
 }
 
 /** The closes of every stock of a sector, without which its members outside the leading stocks would be missing. */
-const loadSector = (sector: Sector | null, ctx: RunContext) => Promise.all((sector?.members || []).map((m) => loadHistory(m, ctx)));
+export const loadSector = (sector: Sector | null, ctx: RunContext) => Promise.all((sector?.members || []).map((m) => loadHistory(m, ctx)));
 
 /** The stocks of a sector with prices held, most traded first. The stock asked about is always among them. */
 export function peersOf(sym: string, sector: Sector | null, ctx: RunContext): Snap[] {
@@ -234,7 +249,7 @@ export const BANDS: { label: string; short: string; from: number; to: number; of
 ];
 
 /** A radar of one year, each measure scored on its own fixed band. A figure that is missing gets no score. */
-export function scorecardCard({ sym, ctx }: Asked): CardPayload {
+export async function scorecardCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const held = historyOf(sym, 'Scores for return, steadiness and trend', ctx);
   if ('card' in held) return held.card;
   const { snap: s, subject } = held;
@@ -248,6 +263,7 @@ export function scorecardCard({ sym, ctx }: Asked): CardPayload {
   const [best, worst] = [byScore[0], byScore[byScore.length - 1]];
   const figures = `1-year return ${pct(s.r1y)}, yearly volatility ${level(s.volAnn)}, deepest fall ${pct(s.maxDd)}`;
   const headline = scored.length < 2 ? `${sym} has too little history to score` : `${sym} scores best on ${best.short.toLowerCase()} (${best.score}) and worst on ${worst.short.toLowerCase()} (${worst.score})`;
+  const business = await moneyBlocks(await moneyOf(sym, ctx), 'The company itself, which these scores leave out', ctx);
   const band = (b: (typeof BANDS)[number]) => `${b.show(b.from)} = 0, ${b.show(b.to)} = 100`.replace(/\.0%/g, '%');
   return {
     card: {
@@ -259,11 +275,12 @@ export function scorecardCard({ sym, ctx }: Asked): CardPayload {
       blocks: [
         ...(scored.length > 2 ? [{ type: 'viz' as const, viz: 'radar', height: 290, data: { max: 100, ringLabel: 'Score (0–100)', axes: scored.map((b) => ({ label: b.short, score: b.score, band: `${b.show(b.v)}, where ${band(b)}` })) }, caption: 'Further out is a higher return, a steadier price, smaller falls, a stronger trend and more shares bought to keep.' }] : []),
         { type: 'table', title: 'How each score is made', headers: ['Measure', 'Now', 'Band', 'Score'], rows: wanted.map((b) => { const hit = scored.find((x) => x.label === b.label); return { cells: [b.label, hit ? b.show(hit.v) : '—', band(b), hit ? String(hit.score) : 'None'], tones: ['', '', '', hit ? (hit.score >= 60 ? 'up' : hit.score < 40 ? 'down' : 'blue') : ''] }; }) },
-        note(`The bands are the same for every stock, so two scorecards can be compared.${missing.length ? ` No score for ${listed(missing)}${s.r1y == null ? `: ${shortHistory(s)}` : ''}.` : ''} They describe the past year. They say nothing about the company’s profits or about what comes next.`),
+        note(`The bands are the same for every stock, so two scorecards can be compared.${missing.length ? ` No score for ${listed(missing)}${s.r1y == null ? `: ${shortHistory(s)}` : ''}.` : ''} They describe the past year of the price, and say nothing about what comes next.`),
+        ...business,
       ],
     },
     summary: `${headline}. ${sym}: ${figures} (to ${niceDate(s.date)}).`,
-    sources: ['NSE closing prices', ...(subject.isIndex ? [] : ['NSE delivery'])],
+    sources: ['NSE closing prices', ...(subject.isIndex ? [] : ['NSE delivery']), ...(business.length ? MONEY_SOURCES : [])],
     ...(subject.isIndex ? { _index: sym } : { symbols: [sym] }),
     pills: subject.isIndex ? [`/ta ${sym}`, `/drawdown ${sym}`, `/returns ${sym}`] : [`/fscore ${sym}`, `/peersmap ${sym}`, `/drawdown ${sym}`, `/corpdna ${sym}`],
     _dataDate: s.date,
@@ -271,7 +288,7 @@ export function scorecardCard({ sym, ctx }: Asked): CardPayload {
 }
 
 /** Nine yes-or-no checks. One that cannot be judged is left out of the count, never passed. */
-export function fscoreCard({ sym, ctx }: Asked): CardPayload {
+export async function fscoreCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const held = historyOf(sym, 'The nine checks', ctx);
   if ('card' in held) return held.card;
   const s = held.snap;
@@ -301,6 +318,7 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
   const risk = [swings, fall].filter(Boolean).join(' and ');
   const band = !enough ? 'too little history to sum up' : share >= 0.75 ? (risk ? `a firm trend, with ${risk}` : 'a firm trend and modest risk') : share >= 0.55 ? 'a mixed picture' : risk ? `a weak trend, with ${risk}` : 'a weak trend';
   const tone = !enough ? 'warn' : share >= 0.75 ? 'up' : share >= 0.55 ? 'warn' : 'down';
+  const business = await moneyBlocks(await moneyOf(sym, ctx), 'The company itself, which these checks leave out', ctx);
   const missed = judged.filter((c) => !c.passes).map((c) => c.label.toLowerCase());
   return {
     card: {
@@ -319,12 +337,13 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
         },
         { type: 'table', title: 'Every check', headers: ['Check', sym, 'Result'], rows: checks.map((c) => ({ cells: [c.label, c.show, c.over == null ? 'Not judged' : c.passes ? 'Pass' : 'Miss'], tones: ['', '', c.over == null ? '' : c.passes ? 'up' : 'down'] })) },
         { type: 'viz', viz: 'divbars', height: 60 + judged.length * 24, data: { unit: '%', digits: 1, xLabel: 'Percentage points past the line', yLabel: 'Check', legend: ['Pass', 'Miss'], items: judged.map((c) => ({ label: c.short, value: asShown(c.over!), tone: c.passes ? 'up' : 'down', note: c.show })) }, caption: 'How far each figure is past the line it is checked against. To the right passes.' },
-        note('This is not Piotroski’s F-score, which needs company accounts. The lines are fixed and the same for every stock. Passing says the price has been firm and steady, not that the business is sound or the share is cheap.'),
+        note('This is not Piotroski’s F-score, which compares two full years of a company’s accounts: for most companies the website has two or three quarters. The lines are fixed and the same for every stock. Passing says the price has been firm and steady, not that the business is sound or the share is cheap.'),
+        ...business,
       ],
     },
     summary: `${sym} passes ${passed} of ${judged.length} price and delivery checks (${band}): 1 year ${pct(s.r1y)}, volatility ${level(s.volAnn)}, deepest fall ${pct(s.maxDd)}${s.deliveryPct == null ? '' : `, delivery ${level(s.deliveryPct)}`}, to ${niceDate(s.date)}.${young ? ` Its ${young}.` : ''} No company accounts are used.`,
     symbols: [sym],
-    sources: ['NSE closing prices', 'NSE delivery'],
+    sources: ['NSE closing prices', 'NSE delivery', ...(business.length ? MONEY_SOURCES : [])],
     pills: [`/scorecard ${sym}`, `/ta ${sym}`, `/drawdown ${sym}`, `/delivery ${sym}`],
     _dataDate: s.date,
   };
@@ -364,6 +383,8 @@ export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
     const beaten = values.filter((x) => x.code !== sym && (t.higher ? x.v < own : x.v > own)).length;
     return { own, score: Math.round((beaten / (values.length - 1)) * 100), of: values.length };
   };
+  const money = await Promise.all([...new Set([sym, ...sector.members])].map((m) => moneyOf(m, ctx)));
+  const places = moneyPlaces(money, sym);
   const traits = TRAITS.map((t) => ({ ...t, now: rank(t, now), then: rank(t, then) }));
   const ranked = traits.filter((t) => t.now).sort((a, b) => b.now!.score - a.now!.score);
   if (!ranked.length) return { ...noSector(sym, ctx), summary: `${sym} has too little history to rank against its peers: ${shortHistory(held.snap)}.` };
@@ -385,11 +406,12 @@ export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
           ? { type: 'viz', viz: 'groupbars', height: 225, data: { unit: '', yLabel: '% of peers behind it', xLabel: 'Trait', series: [niceDate(now), niceDate(then)], items: both.map((t) => ({ label: t.short, values: [t.now!.score, t.then!.score] })) }, caption: 'Taller is further ahead of its peers on that trait.' }
           : note(`There is not enough history to rank it a year ago: ${shortHistory(held.snap) || `prices here start ${niceDate(held.snap.since)}`}.`),
         { type: 'table', title: 'The figures behind it', headers: ['Trait', 'Now', 'Ahead of', 'A year ago'], rows: traits.map((t) => ({ cells: [t.label, t.now ? t.show(t.now.own) : '—', place(t.now), place(t.then)], tones: ['', '', t.now ? (t.now.score >= 60 ? 'up' : t.now.score < 40 ? 'down' : '') : '', ''] })) },
-        note('Ahead of means the share of its peers that do worse on that trait. For volatility, a lower figure is ahead. The sector list is today’s, also for the year-ago ranks. Traits of the business itself, such as margins or debt, are not on the website.'),
+        ...places,
+        note('Ahead of means the share of its peers that do worse on that trait. For volatility, a lower figure is ahead. The sector list is today’s, also for the year-ago ranks. ' + (places.length ? placesNote(money) : `No results, P/E or dividends of ${sym} are held, so its business is not ranked.`)),
       ],
     },
     summary: `${headline}, among ${sector.members.length} ${sector.list} stocks to ${niceDate(now)}. ${best.label}: ${best.show(best.now!.own)}. ${worst.label}: ${worst.show(worst.now!.own)}.`,
-    sources: ['NSE closing prices', 'NSE industry and index lists'],
+    sources: ['NSE closing prices', 'NSE industry and index lists', ...(places.length ? MONEY_SOURCES : [])],
     symbols: [sym],
     pills: [`/peersmap ${sym}`, `/peers ${sym}`, `/scorecard ${sym}`],
     _dataDate: now,
@@ -420,132 +442,7 @@ export function noSector(sym: string, ctx: RunContext): CardPayload {
   };
 }
 
-// ─── The year as a story, and how long it has been here ─────────────────────
-
-/** A year of closes with its biggest days and any split or bonus marked on it. */
-export async function storylineCard({ sym, ctx }: Asked): Promise<CardPayload> {
-  const held = historyOf(sym, 'The story of the year', ctx);
-  if ('card' in held) return held.card;
-  const { snap: s, subject } = held;
-  const { dates, close } = subject.series;
-  const cut = cutPeriod('1Y', dates, close);
-  const nifty = indexHistory(ctx.panel, 'Nifty 50');
-  const niftyOn = (day: string) => { const i = nifty.dates.indexOf(day); return i > 0 ? (nifty.close[i] / nifty.close[i - 1] - 1) * 100 : null; };
-  const days = dates.slice(cut.start + 1).map((t, i) => ({ t, move: (close[cut.start + 1 + i] / close[cut.start + i] - 1) * 100, close: close[cut.start + 1 + i] })).sort((a, b) => b.move - a.move);
-  const rises = days.filter((d) => d.move > 0).slice(0, 3);
-  const falls = days.filter((d) => d.move < 0).slice(-3);
-  const changes = ((await shareChangesOf(sym, ctx)) || []).filter((c) => c.exDate > dates[cut.start]);
-  const said = (text: string) => sentence(termsOf(text).what);
-  const short = (text: string) => { const { kinds, bonus } = termsOf(text); return bonus ? `Bonus ${bonus[0]}:${bonus[1]}${kinds.includes('Stock split') ? ' and split' : ''}` : kinds[0]; };
-  const events = [
-    ...rises.map((d) => ({ t: d.t, what: 'Big rise', label: 'Best day', color: 'green', move: d.move })),
-    ...falls.map((d) => ({ t: d.t, what: 'Big fall', label: 'Worst day', color: 'red', move: d.move })),
-    ...changes.map((c) => ({ t: c.exDate, what: `${said(c.text)} (the prices here are adjusted for it)`, label: short(c.text), color: 'violet', move: days.find((d) => d.t === c.exDate)?.move ?? null })),
-  ].sort((a, b) => (a.t < b.t ? -1 : 1));
-  const from = close[cut.start];
-  const change = cut.change ?? 0;
-  const span = s.r1y == null ? `since ${niceDate(s.since)}` : `in the year to ${niceDate(s.date)}`;
-  const [best, worst] = [days[0], days[days.length - 1]];
-  const year = { dates: dates.slice(cut.start), close: close.slice(cut.start) };
-  const at = (v: number) => ({ t: year.dates[year.close.indexOf(v)], v: r2(v) });
-  const headline = `${sym} ${change >= 0 ? 'rose' : 'fell'} ${Math.abs(change).toFixed(1)}% ${span}, from ${inr(from)} to ${inr(s.last)}`;
-  return {
-    card: {
-      kicker: `The year in price · ${sym}`,
-      accent: change >= 0 ? 'green' : 'red',
-      headline,
-      sub: `Best day ${pct(best.move)} on ${niceDate(best.t)}, worst ${pct(worst.move)} on ${niceDate(worst.t)}`,
-      tone: toneOf(change) || 'blue',
-      blocks: [
-        { type: 'viz', viz: 'annotline', height: 270, data: { t: year.dates, v: year.close.map(r2), unit: '₹', yLabel: 'Close (₹)', events: events.map((e, i) => ({ t: e.t, n: i + 1, label: e.label, text: e.what, color: e.color, ...(e.move == null ? {} : { move: r2(e.move) }) })), rug: [], hi: at(s.hi), lo: at(s.lo) }, caption: 'The numbers match the table below.' },
-        { type: 'table', title: 'The days that mattered', headers: ['', 'Day', 'What', sym, 'Nifty 50'], rows: events.map((e, i) => ({ cells: [String(i + 1), niceDate(e.t), e.what, pct(e.move), pct(niftyOn(e.t))], tones: ['', '', '', toneOf(e.move), toneOf(niftyOn(e.t))] })) },
-        ...wireRows(sym, ctx, 3),
-        note(`Its three best and three worst days, by the size of the move. A year of filings is not on the website, so what happened on those days is not known here.${s.r1y == null ? ` Its ${shortHistory(s)}.` : ''}`),
-      ],
-    },
-    summary: `${headline}. Its best day was ${pct(best.move)} on ${niceDate(best.t)} and its worst ${pct(worst.move)} on ${niceDate(worst.t)}.`,
-    sources: ['NSE closing prices', 'NSE splits and bonuses'],
-    symbols: [sym],
-    pills: [`/ta ${sym}`, `/drawdown ${sym}`, `/filings ${sym}`, `/why ${sym}`],
-    _dataDate: s.date,
-  };
-}
-
-/** How far back the prices go for a stock and its peers, and the return since. NSE's listing dates are only held for recent IPOs. */
-/** A new listing with too few closes for a chart: its issue price, first close and latest close. */
-function justListed(ipo: IpoListing, ctx: RunContext): CardPayload | null {
-  const q = quoteOf(ipo.symbol, ctx);
-  if (!q) return null;
-  const since = (q.close / ipo.issue - 1) * 100;
-  const headline = `${ipo.symbol} came to market on ${niceDate(ipo.listed)} at ${inr(ipo.issue)}, and has ${since >= 0 ? 'gained' : 'lost'} ${Math.abs(since).toFixed(1)}% since`;
-  const row = (what: string, day: string, price: number) => ({ cells: [what, day, inr(price), what === 'Issue price' ? '—' : pct((price / ipo.issue - 1) * 100)], tones: ['', '', '', toneOf(price - ipo.issue)] });
-  return {
-    card: {
-      kicker: `How long it has traded · ${ipo.symbol}`,
-      accent: since >= 0 ? 'green' : 'red',
-      headline,
-      sub: `Now ${inr(q.close)} on ${niceDate(q.date)}. Too new for a chart`,
-      tone: toneOf(since) || 'blue',
-      blocks: [
-        { type: 'table', title: `${ipo.name}, ${ipo.board}`, headers: ['', 'Date', 'Price', 'Against the issue'], rows: [row('Issue price', '—', ipo.issue), row('First close', niceDate(ipo.listed), ipo.firstClose), row('Latest close', niceDate(q.date), q.close)] },
-      ],
-    },
-    summary: `${headline}. It closed its first day at ${inr(ipo.firstClose)}, and is now at ${inr(q.close)} on ${niceDate(q.date)}.`,
-    sources: ['NSE IPO listings', 'NSE closing prices'],
-    symbols: [ipo.symbol],
-    pills: [`/quote ${ipo.symbol}`, '/listings', '/ipogains'],
-    _dataDate: q.date,
-  };
-}
-
-export async function vintageCard({ sym, ctx }: Asked): Promise<CardPayload> {
-  const held = historyOf(sym, 'The return since the first price', ctx);
-  const ipo = ctx.feeds.ipo?.listed.find((x) => x.symbol === sym);
-  if ('card' in held) return (ipo && justListed(ipo, ctx)) || held.card;
-  const { snap: s, subject } = held;
-  const sector = sectorOf(sym, ctx);
-  await loadSector(sector, ctx);
-  const start = ctx.panel.dates[0];
-  const years = (x: Snap) => (Date.parse(x.date) - Date.parse(x.since)) / (365.25 * 86_400_000);
-  const yearly = (x: Snap) => (x.sinceReturn == null || years(x) < 1 ? null : ((1 + x.sinceReturn / 100) ** (1 / years(x)) - 1) * 100);
-  const peers = peersOf(sym, sector, ctx).sort((a, b) => (b.sinceReturn ?? 0) - (a.sinceReturn ?? 0));
-  const later = peers.filter((p) => p.since > start);
-  const nifty = indexHistory(ctx.panel, 'Nifty 50');
-  const sectorLine = sector?.index ? indexHistory(ctx.panel, sector.index) : null;
-  const t = subject.series.dates;
-  const step = Math.max(1, Math.floor(t.length / 150));
-  const days = t.filter((_, i) => i % step === 0 || i === t.length - 1);
-  const line = (name: string, color: string, h: { dates: string[]; close: number[] }) => {
-    const on = new Map(h.dates.map((d, i) => [d, h.close[i]]));
-    const base = on.get(days[0]);
-    return base ? [{ name, color, v: days.map((d) => (on.has(d) ? r2((on.get(d)! / base) * 100) : null)) }] : [];
-  };
-  const headline = ipo
-    ? `${sym} came to market on ${niceDate(ipo.listed)} at ${inr(ipo.issue)}, and has ${s.last >= ipo.issue ? 'gained' : 'lost'} ${Math.abs((s.last / ipo.issue - 1) * 100).toFixed(1)}% since`
-    : `${sym} has ${(s.sinceReturn ?? 0) >= 0 ? 'gained' : 'lost'} ${Math.abs(s.sinceReturn ?? 0).toFixed(1)}% since ${niceDate(s.since)}, the first price held here`;
-  const sub = ipo ? `Now ${inr(s.last)} on ${niceDate(s.date)}` : 'When it first listed on NSE is not on the website: those dates are held for IPOs of the past six months only';
-  return {
-    card: {
-      kicker: `How long it has traded · ${sym}`,
-      accent: toneOf(s.sinceReturn) === 'down' ? 'red' : 'green',
-      headline,
-      sub,
-      tone: toneOf(s.sinceReturn) || 'blue',
-      blocks: [
-        { type: 'viz', viz: 'multiline', height: 215, data: { t: days, base: 100, yLabel: 'Value of ₹100', series: [...line(sym, 'blue', subject.series), ...(sectorLine ? line(sector!.index!.replace(/^Nifty /, ''), 'saffron', sectorLine) : []), ...line('Nifty 50', 'green', nifty)] }, caption: `₹100 in each on ${niceDate(days[0])}, to ${niceDate(s.date)}. Dividends are not counted.` },
-        ...(peers.length > 1
-          ? [{ type: 'table' as const, title: `${sector!.list}: ${peers.length} stocks, best first${peers.length > 20 ? ', 20 shown' : ''}`, headers: ['Stock', 'Prices from', 'Since then', 'A year'], rows: shown(peers, sym, 20).map((p) => ({ cells: [p.sym, niceDate(p.since), pct(p.sinceReturn), pct(yearly(p))], tones: ['', '', toneOf(p.sinceReturn), toneOf(yearly(p))], highlight: p.sym === sym, action: `/vintage ${p.sym}` })) }]
-          : []),
-        note(`Prices here start on ${niceDate(start)}.${later.length ? ` ${listed(later.slice(0, 4).map((p) => p.sym))}${later.length > 4 ? ` and ${later.length - 4} more` : ''} ${later.length === 1 ? 'starts' : 'start'} later, because of a listing, a demerger or a new code.` : ''} Compare returns only between stocks that start on the same day.`),
-      ],
-    },
-    summary: `${headline}.${ipo ? '' : ` ${sub}.`}`,
-    sources: ['NSE closing prices', ...(ipo ? ['NSE IPO listings'] : [])],
-    symbols: [sym],
-    pills: [`/returns ${sym}`, `/peers ${sym}`, `/storyline ${sym}`, '/listings'],
-    _dataDate: s.date,
-  };
-}
+// ─── Lists of peers ─────────────────────────────────────────────────────────
 
 /** The most traded other stock of its sector, for an example of what to type next. Never Infosys, which is not used in examples. */
 export const examplePeer = (sym: string, ctx: RunContext): string | undefined => peersOf(sym, sectorOf(sym, ctx), ctx).find((s) => s.sym !== sym && s.sym !== 'INFY')?.sym;

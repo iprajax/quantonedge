@@ -28,7 +28,7 @@ export const EVENTS_WORDING: Record<string, Help> = {
   buybacks: { usage: '/buybacks', help: 'Share buybacks: record dates, exchange notices and news in the latest feed' },
   rightsissues: { usage: '/rightsissues', help: 'Rights issues: ex-dates, filings and news in the latest feed' },
   payouts: { usage: '/payouts', help: 'Bonuses, splits and demergers of the last 12 months by kind, and what went ex lately' },
-  divyield: { usage: '/divyield NIFTY 50', help: "Dividend yield of NSE's indices, highest first. A single share's yield is not in the data" },
+  divyield: { usage: '/divyield NIFTY 50', help: 'What an index, its stocks or one share paid in dividends over 12 months, as a share of the price' },
   divleaders: { usage: '/divleaders', help: 'The 50 stocks of the Nifty Dividend Opportunities index, ranked by return over 6 months or a period you type' },
 
   // Filings
