@@ -3000,7 +3000,7 @@ export const App: React.FC = () => {
                     })
                   : [
                       { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Detect unusual moves, stealth delivery, valuation stretch & regime breaks across NSE', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
-                      { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
+                      { title: 'IPO Desk (/ipo)', sub: 'NSE IPOs now: price band, least you can apply for, demand & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
                       { title: 'Learn 25 Proven Investing Playbooks', sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini & more', badge: 'Learn', badgeTone: 'violet', action: '/learn' },
                       { title: 'NSE & BSE Market Pulse Today', sub: 'Nifty 50, Bank Nifty, breadth, mood gauge & live treemap', badge: 'Live Desk', badgeTone: 'up', action: '/pulse' },
                     ],
@@ -3946,7 +3946,7 @@ export const App: React.FC = () => {
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/ipo'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Briefcase size={14} className="tone-blue" /> IPO Valuation Desk
+                      <Briefcase size={14} className="tone-blue" /> IPO Desk
                     </span>
                     {openIpos > 0 && <span className="kp-badge blue" style={{ fontSize: 9.5 }}>{openIpos} Open</span>}
                   </button>
@@ -4732,7 +4732,7 @@ export const App: React.FC = () => {
               <div className="kp-autocomplete-pop" style={{ padding: 10 }}>
                 <div className="kp-desk-grid">
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); sendQuery('/ipo'); }}>
-                    <Briefcase size={14} className="tone-blue" /> IPO Valuation &amp; Demand Desk
+                    <Briefcase size={14} className="tone-blue" /> IPO Desk
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setAlgoLabTab('live'); }}>
                     <Radar size={14} className="tone-up" /> {ALGO_COUNT} Anomaly Detectors

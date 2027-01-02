@@ -553,7 +553,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         <span>Always Active (Instant Desk · 0 MB)</span>
                       </div>
                       <ul>
-                        <li>{stockCountText()} NSE/BSE stocks, {ALGO_COUNT} anomaly algos, IPO valuation desk, 500 screens &amp; every chart</li>
+                        <li>{stockCountText()} NSE/BSE stocks, {ALGO_COUNT} anomaly algos, IPO desk, 500 screens &amp; every chart</li>
                         <li>25 learning playbooks, comparisons, DCF, FII/DII OI &amp; tax math</li>
                       </ul>
                     </div>

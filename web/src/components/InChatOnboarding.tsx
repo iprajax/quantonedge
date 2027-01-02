@@ -144,7 +144,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
       <div>
         <h1 className="kp-home-title">{greetingTitle}</h1>
         <p className="kp-home-sub">
-          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, {ALGO_COUNT} anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional AI that runs on your device.
+          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, {ALGO_COUNT} anomaly detectors, an NSE IPO desk, ACE self-improving memory, and optional AI that runs on your device.
         </p>
       </div>
 
@@ -339,7 +339,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
         {/* Quick In-Chat Flow Triggers (Zero Modals Needed) */}
         <div className="kp-onboard-quick-links">
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/ipo')}>
-            <Sparkles size={12} className="tone-blue" /> IPO Valuation Desk
+            <Sparkles size={12} className="tone-blue" /> IPO Desk
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/anomalies')}>
             <Radar size={12} className="tone-up" /> {ALGO_COUNT} Anomaly Scan

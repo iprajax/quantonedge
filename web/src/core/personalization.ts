@@ -78,7 +78,7 @@ export function personalizedStarters(profile: PersonalizationProfile): { label: 
     list.push({ label: 'Stealth Accumulation & CUSUM Hunt', prompt: 'find stealth institutional accumulation and CUSUM breaks today', badge: 'AI Selector' });
     list.push({ label: 'FII / DII / Pro F&O Positioning', prompt: '/partoi', badge: 'Derivatives' });
   } else {
-    list.push({ label: 'IPO Valuation & Demand Desk', prompt: '/ipo', badge: 'IPO Desk' });
+    list.push({ label: 'IPOs: price, demand & listings', prompt: '/ipo', badge: 'IPO Desk' });
     list.push({ label: `Full ${ALGO_COUNT}-Algo Stock Profile · BSE`, prompt: '/anomalies BSE', badge: `${ALGO_COUNT} Algos` });
   }
 
