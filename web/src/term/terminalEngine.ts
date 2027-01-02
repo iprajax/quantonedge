@@ -1,3 +1,4 @@
+import { clearDataFiles } from '../core/dataFiles';
 import type {
   AnswerOrigin,
   AnswerProvenance,
@@ -60,9 +61,10 @@ export interface RunContext {
   onResetModelMemory?: () => boolean;
 }
 
-/** Forgets the recorded charts already loaded, when new data arrives. */
+/** Forgets the recorded charts and data files already loaded, when new data arrives. */
 export function clearPackCache(): void {
   clearRecordedCache();
+  clearDataFiles();
 }
 
 function cardErr(message: string, fix?: string): CardPayload {
