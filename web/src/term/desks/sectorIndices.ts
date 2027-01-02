@@ -109,7 +109,7 @@ function dayRanking(ask: Ask, ctx: RunContext): CardPayload {
           data: { max: 100, valueLabel: 'Place in the range', items: ranged.slice(0, 18).map(({ r, at }) => ({ label: tick(r.name), value: at, status: at >= 80 ? 'up' : at <= 20 ? 'down' : '', note: `Low ${num(r.snap!.lo52)}, high ${num(r.snap!.hi52)}` })) },
           caption: `Where each close sits between its lowest (0%) and highest (100%) close of the past year.${ranged.length > 18 ? ` The 18 highest of ${ranged.length}.` : ''}`,
         },
-        { type: 'note', text: `${without > 0 ? `${without} more have no past closes here, so no change ${overWords(w, ctx)}. ` : ''}A dash in the last column means the past closes of that index are not held here. Bond, futures, inverse and leveraged indices are left out: /indices bond lists the bond ones.` },
+        { type: 'note', text: `${without > 0 ? `${without} more are not compared ${overWords(w, ctx)} in this list. ` : ''}A dash in the last column means this list has no year of closes of that index: /quote with its name opens them. Bond, futures, inverse and leveraged indices are left out: /indices bond lists the bond ones.` },
       ],
       summary: `${rose} of ${rows.length} ${words} rose ${overWords(w, ctx)} and ${fell} fell. Best was ${top.name} (${pct2(top.change)}), worst ${last.name} (${pct2(last.change)}).`,
       pills: ['/indices sectoral', '/indices broad', '/indices theme', '/indexladder', '/sectors'],
@@ -192,6 +192,7 @@ async function indexPe(ask: Ask, ctx: RunContext): Promise<CardPayload> {
 async function valuations(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const { names, words, picked } = scope(ask, ctx, null);
   const rows = indexRows(names, ctx).filter((r) => r.idx.pe).sort(by('pe'));
+  if (!rows.length) return valuations({ ...ask, all: true, short: `NSE gives no P/E for ${ask.places[0].name}.` }, ctx);
   const mid = middle(rows.map((r) => r.idx.pe!));
   const charted = rows.length > 24 ? [...rows.slice(0, 10), ...rows.slice(-10)] : rows;
   const shown = rows.length > 40 ? [...rows.slice(0, 15), ...rows.slice(-15)] : rows;
@@ -317,7 +318,7 @@ async function priceMap(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           rows: sorted.map((r) => changeRow(r.label, [r.change, times(r.idx.pe), times(r.idx.pb)], `/indexpe ${r.name}`, picked.has(r.name))),
         },
         ...recording,
-        { type: 'note', text: `Only indices with past closes here can be placed. ${PE_MEANS} Which part of a move came from profit needs the P/E at the start, which is held only in the dated charts${recording.length ? ' above' : ' of /indexmap'}.` },
+        { type: 'note', text: `Only the ${trackedIndices(ctx).length} main indices are placed. ${PE_MEANS} Which part of a move came from profit needs the P/E at the start, which is held only in the dated charts${recording.length ? ' above' : ' of /indexmap'}.` },
       ],
       summary: `Of ${rows.length} indices, ${corner.length} did better than the middle one ${overWords(w, ctx)} (${pct2(midChange)}) with a P/E below the middle (${oneDp(midPe)})${corner.length ? `: ${corner.slice(0, 4).map((r) => `${r.label} (${pct(r.change)}, P/E ${oneDp(r.idx.pe!)})`).join(', ')}` : ''}.`,
       pills: ['/indexval', '/indexladder 1y', '/indexpe Nifty 50', '/indexrisk'],
@@ -331,6 +332,7 @@ async function priceMap(ask: Ask, ctx: RunContext): Promise<CardPayload> {
 async function yields(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const { names, words, picked } = scope(ask, ctx, null);
   const rows = indexRows(names, ctx).filter((r) => r.idx.dy != null).sort(by('dy', false));
+  if (!rows.length) return yields({ ...ask, all: true, short: `NSE gives no dividend yield for ${ask.places[0].name}.` }, ctx);
   const shown = rows.length > 40 ? rows.slice(0, 25) : rows;
   const mine = rows.filter((r) => picked.has(r.name) && !shown.includes(r));
   const top = rows[0];
@@ -424,7 +426,7 @@ function ladder(ask: Ask, ctx: RunContext): CardPayload {
           headers: ['#', 'Index', ...periods],
           rows: rows.map((r, i) => ({ cells: [String(i + 1), r.label, ...r.values.map((v) => pct(v))], tones: ['', 'blue', ...r.values.map((v) => toneOf(v))], action: openIndex(r.name), highlight: r.name === NIFTY || picked.has(r.name) })),
         },
-        { type: 'note', text: `${rows.length} of ${total} ${group ? GROUP_WORDS[group] : 'NSE share'} indices have past closes here, so only those can be ranked. Changes leave out dividends. 1M and 3M count 21 and 63 sessions; a year goes by the calendar.` },
+        { type: 'note', text: `${rows.length} of ${total} ${group ? GROUP_WORDS[group] : 'NSE share'} indices are ranked, the main ones. /returns with the name of another shows its change. Changes leave out dividends. 1M and 3M count 21 and 63 sessions; a year goes by the calendar.` },
       ],
       summary: `${top.name} did best of ${rows.length} indices ${overWords(w, ctx)} (${pct2(top.rank)}), then ${rows.slice(1, 4).map((r) => `${r.name} ${pct2(r.rank)}`).join(', ')}. Worst was ${last.name} (${pct2(last.rank)}).`,
       pills: ['/indexladder 1m', '/indexladder 1y', '/sectorlead', '/indexrisk', openIndex(top.name)],
@@ -463,7 +465,7 @@ async function ranges(ask: Ask, ctx: RunContext): Promise<CardPayload> {
       {
         kicker: 'Where indices sit in their 1-year range',
         headline: `${top.name} is highest in its 1-year range: ${Math.round(place(top))}% of the way from low to high`,
-        sub: `${last.name} is lowest: ${Math.round(place(last))}% of the way up, ${last.snap!.distLo52!.toFixed(1)}% above its 1-year low. ${rows.length} indices with past closes are ranked.`,
+        sub: `${last.name} is lowest: ${Math.round(place(last))}% of the way up, ${last.snap!.distLo52!.toFixed(1)}% above its 1-year low. ${rows.length} main indices are ranked.`,
         blocks: [
           ...askNotes(ask, 'Type an index for its own ranges.'),
           { type: 'viz', viz: 'dotrange', height: 30 + charted.length * 20, data: { lowLabel: '1-year low', highLabel: '1-year high', rows: charted.map((r) => ({ ...rangeRow(r.label, year(r.name)), label: r.label })) }, caption: `${caption}${charted.length < rows.length ? ` The 10 highest and 10 lowest of ${rows.length}.` : ''}` },
@@ -514,6 +516,7 @@ async function ranges(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   }
   const { dates, close: closes } = s.series;
   const spans: [string, number | null][] = [['1 year', spanStart(dates, '1Y')], ['2 years', spanStart(dates, '2Y')], ['3 years', spanStart(dates, '3Y')]];
+  if (spans[0][1] == null) spans.unshift([`${dates.length} sessions`, 0]);
   const rows = spans.flatMap(([label, from]) => (from == null ? [] : [rangeRow(label, closes.slice(from))]));
   const main = rows[rows.length - 1];
   const past = recording.length ? null : await pastPe(named, ctx);

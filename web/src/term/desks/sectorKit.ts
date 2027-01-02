@@ -316,13 +316,15 @@ export function changeRow(name: string, cells: (string | number | null)[], actio
 
 /** The line of an index next to the Nifty 50, both starting at 100. */
 export function againstNifty(names: string[], from: string, ctx: RunContext): CardBlock | null {
-  const dates = ctx.panel.dates.filter((d) => d >= from);
+  // An index younger than the period moves the start of all lines to its first day.
+  const start = names.reduce((latest, name) => [latest, subjectOf(name, ctx)?.series.dates[0] ?? ''].sort()[1], from);
+  const dates = ctx.panel.dates.filter((d) => d >= start);
   const palette = ['blue', 'green', 'saffron', 'pink', 'violet'];
   const series = [...names, NIFTY].flatMap((name, i) => {
     const s = subjectOf(name, ctx)?.series;
     if (!s) return [];
     const at = new Map(s.dates.map((d, k) => [d, s.close[k]]));
-    const first = at.get(from) ?? s.close.find((_, k) => s.dates[k] >= from);
+    const first = at.get(start) ?? s.close.find((_, k) => s.dates[k] >= start);
     if (!first) return [];
     let last = first;
     const v = dates.map((d) => Math.round(((last = at.get(d) ?? last) / first) * 10000) / 100);
@@ -334,7 +336,7 @@ export function againstNifty(names: string[], from: string, ctx: RunContext): Ca
     viz: 'multiline',
     height: 230,
     data: { t: dates, base: 100, yLabel: 'Value of ₹100', xLabel: 'Date', series },
-    caption: `What ₹100 became from ${niceDate(from)} to ${day(ctx)}, without dividends.`,
+    caption: `What ₹100 became from ${niceDate(start)} to ${day(ctx)}, without dividends.`,
   };
 }
 
@@ -414,7 +416,7 @@ export function pickSector(ask: Ask, headline: string, id: string, ctx: RunConte
           headers: ['Sector', '1D', '1M', '1Y', 'P/E'],
           rows: rows.map((r) => changeRow(r.label, [pct2(r.idx.chg), r.snap?.r1m ?? null, r.snap?.r1y ?? null, times(r.idx.pe)], `/${id} ${r.label}`)),
         },
-        id === 'sector' && others.length > 0 && { type: 'note', text: `Also open, with the day's figures and members but no past closes: ${others.join(', ')}.` },
+        id === 'sector' && others.length > 0 && { type: 'note', text: `Also open: ${others.join(', ')}.` },
       ],
       summary: `${headline}. ${rows.length} sectors can be opened here.`,
       pills: [...stocksIn(ask.unknown, ctx).symbols.slice(0, 1).map((sym) => `/stock ${sym}`), '/sector IT', '/sector Bank', '/sectors', '/sectorboard'],

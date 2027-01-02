@@ -36,7 +36,7 @@ import type { StockOntology } from '../core/stockOntology';
 import { codeNow, type UniverseIndex } from '../core/universeLoader';
 import { NEEDS_HOLDINGS } from '../core/webCatalog';
 import { ALGO_LIBRARY } from '../core/algoLibrary';
-import { loadHistory, niceDate } from './kit';
+import { loadHistory, niceDate, withIndexCloses } from './kit';
 
 export interface RunContext {
   catalog: CatalogData;
@@ -232,17 +232,18 @@ const withCodesNow = (ctx: RunContext): RunContext => ({
 });
 
 export async function runTerminalCommand(rawCommand: string, saved: RunContext): Promise<{ id: string; arg: string; card: CardPayload }> {
-  const ctx = withCodesNow(saved);
+  const now = withCodesNow(saved);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const trimmed = rawCommand.trim();
   const withoutSlash = trimmed.startsWith('/') ? trimmed.slice(1) : trimmed;
   const sp = withoutSlash.indexOf(' ');
   const rawId = (sp < 0 ? withoutSlash : withoutSlash.slice(0, sp)).toLowerCase();
   const typed = sp < 0 ? '' : withoutSlash.slice(sp + 1).trim();
-  const id = (Object.hasOwn(ctx.catalog.aliases || {}, rawId) ? ctx.catalog.aliases[rawId] : rawId).toLowerCase();
-  const { arg, problem } = withStockCodes(id, typed, ctx);
+  const id = (Object.hasOwn(now.catalog.aliases || {}, rawId) ? now.catalog.aliases[rawId] : rawId).toLowerCase();
+  const { arg, problem } = withStockCodes(id, typed, now);
 
-  await loadNamedStocks(id, arg, ctx);
+  await loadNamedStocks(id, arg, now);
+  const ctx = await withIndexCloses([indexIn(arg, now.panel) ?? '', ...stocksIn(arg, now).indices], now);
   const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || cardErr(`Unknown command "/${id}". Type / to search all ${ctx.catalog.counts.commands} commands or run /artifacts.`);
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
   const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), ctx), ctx.catalog);
