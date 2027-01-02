@@ -26,14 +26,14 @@ import { allDeals } from '../core/deals';
 import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
 import { buildFiiDiiCard, buildLiveDynamicCard } from './liveDynamicEngine';
-import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
+import { SECTOR_COMMANDS } from './desks/sectorKit';
+import { IPO_COMMANDS } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
 import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
 import { SAVED_COMMANDS, buildSavedCard } from './savedCards';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
 import { fetchCachedJson } from '../core/dataCache';
-import { indexHistory, indexReturn } from '../core/indexHistory';
 import { MIN_CLOSES } from '../core/stockHistory';
 import { indexIn, similarStocks, splitIndex, stocksIn } from '../core/stockLookup';
 import { loadOptions } from '../core/optionsData';
@@ -101,7 +101,6 @@ import {
   rsiSeries,
   simulateMonteCarlo,
   smaSeries,
-  spanStart,
   stdev,
 } from './quantMath';
 
@@ -375,7 +374,7 @@ async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAc
 
 /** Cards built whole from current data; an old recorded chart beside them would only contradict them. */
 export function isLiveOnly(id: string): boolean {
-  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || id === 'fiidii' || id === 'events' || id === 'results';
+  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || id === 'fiidii' || id === 'events' || id === 'results';
 }
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
@@ -777,13 +776,13 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
 }
 
 /**
- * Commands that still show the card of another one (/macd the /ta card, /ipocal the card of recent listings) or leave out the index or
+ * Commands that still show the card of another one (/macd the /ta card) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
+const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'calendar', 'oishift']);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
-  const ignoresArg = (id === 'heatmap' || id === 'sectorboard') && arg !== '';
+  const ignoresArg = id === 'heatmap' && arg !== '';
   return BORROWERS.has(id) || ignoresArg ? { ...card, general: true } : card;
 }
 
@@ -2100,8 +2099,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 8. /pulse, /mood, /breadth, /sectorboard, /sector, /niftyrot ====================
-  if (id === 'pulse' || id === 'mood' || id === 'breadth' || id === 'sectorboard' || id === 'niftyrot') {
+  // ==================== 8. /pulse, /mood, /breadth ====================
+  if (id === 'pulse' || id === 'mood' || id === 'breadth') {
     const snaps = withFigures(coreSnaps(ctx), 'r1d', 'turnoverCr');
     const { all, leading } = marketBreadth(ctx);
     const { rose: up, fell: dn, unchanged: flat, above50, has50, above200, has200 } = leading;
@@ -2112,72 +2111,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const keyIdxs = ['Nifty 50', 'Nifty Bank', 'Nifty IT', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'Nifty Auto', 'Nifty Pharma', 'Nifty FMCG', 'Nifty Metal', 'Nifty PSU Bank', 'Nifty Energy', 'Nifty Realty']
       .map((k) => ({ name: k, idx: ctx.panel.indices[k] }))
       .filter((x) => x.idx);
-
-    const buildSectorMultiline = (names: string[], win = 45): CardBlock | null => {
-      const palette = ['blue', 'green', 'saffron', 'violet', 'red', 'muted'];
-      const valid = names
-        .map((n) => ({ name: n.replace(/^Nifty\s+/i, ''), hist: indexHistory(ctx.panel, n) }))
-        .filter((x) => x.hist.close.length >= 10);
-      if (!valid.length) return null;
-      const baseDates = valid[0].hist.dates.slice(-win);
-      const series = valid.map((item, i) => {
-        const dMap = new Map(item.hist.dates.map((d, j) => [d, item.hist.close[j]]));
-        const raw = baseDates.map((d) => dMap.get(d) ?? null);
-        const firstVal = raw.find((v) => typeof v === 'number' && v > 0) || 1;
-        let last = firstVal;
-        const v = raw.map((val) => {
-          if (typeof val === 'number' && val > 0) last = val;
-          return r2((last / firstVal) * 100);
-        });
-        return { name: item.name, color: palette[i % palette.length], v };
-      });
-      return {
-        type: 'viz',
-        viz: 'multiline',
-        height: 225,
-        data: {
-          t: baseDates,
-          base: 100,
-          yLabel: 'Value of ₹100',
-          xLabel: `Sessions ending ${ctx.panel.asOf}`,
-          series,
-        },
-        caption: `Each starts at 100 on ${niceDate(baseDates[0])}, to ${niceDate(ctx.panel.asOf)}.`,
-      };
-    };
-
-    if (id === 'niftyrot') {
-      const qPts = keyIdxs.flatMap(({ name, idx }) => {
-        const r3m = indexReturn(ctx.panel, name, '3M');
-        const r1y = indexReturn(ctx.panel, name, '1Y');
-        if (r3m == null || r1y == null) return [];
-        return [{ label: name.replace('Nifty ', ''), x: r2(r3m), y: r2(r1y), color: r3m >= 0 && r1y >= 0 ? 'green' : r3m < 0 && r1y < 0 ? 'red' : 'blue', note: `P/E ${idx.pe ?? '—'} · 1D ${pct(idx.chg)}` }];
-      });
-      const capTrio = ['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250'];
-      const capItems = (['1M', '3M', '6M', '1Y'] as const).flatMap((label) => {
-        const values = capTrio.map((n) => indexReturn(ctx.panel, n, label));
-        return values.every((v) => v != null) ? [{ label, values: values.map((v) => r2(v as number)) }] : [];
-      });
-      const { dates } = indexHistory(ctx.panel, 'Nifty 50');
-      const capLine = buildSectorMultiline([...capTrio, 'Nifty Bank'], dates.length - (spanStart(dates, '1Y') ?? 0));
-      return {
-        card: {
-          kicker: `NSE Sector & Cap-Size Rotation · ${ctx.panel.asOf}`,
-          accent: 'blue',
-          headline: `${qPts.filter((p) => p.x >= 0 && p.y >= 0).length} Leading Sectors`,
-          sub: `Medium-term vs long-term relative quadrant & cap-tier rotation (${ctx.panel.asOf})`,
-          blocks: [
-            { type: 'viz', viz: 'quadrant', height: 235, data: { xLabel: '3-month return (%)', yLabel: '1-year return (%)', xUnit: '%', yUnit: '%', quads: ['IMPROVING', 'LEADERS', 'LAGGING', 'WEAKENING'], points: qPts }, caption: `NSE sector rotation map (${ctx.panel.asOf}). Top-right = sustained sector leadership.` },
-            { type: 'viz', viz: 'groupbars', height: 205, data: { unit: '%', xLabel: `Window ending ${ctx.panel.asOf}`, series: ['Large caps', 'Mid caps', 'Small caps'], items: capItems }, caption: `Cap-tier cumulative return comparison ending ${ctx.panel.asOf}.` },
-            ...(capLine ? [capLine] : []),
-            { type: 'table', title: `Official NSE Sector Snapshot (${ctx.panel.asOf})`, headers: ['Index', 'Close', '1D', 'P/E'], rows: keyIdxs.map(({ name, idx }) => ({ cells: [name.replace('Nifty ', ''), num(idx.close, 0), pct(idx.chg), idx.pe ? `${idx.pe.toFixed(1)}x` : '—'], tones: ['', '', toneOf(idx.chg), ''] })) },
-          ],
-        },
-        summary: `NSE sector rotation (${ctx.panel.asOf}): ${qPts.filter((p) => p.x >= 0 && p.y >= 0).map((p) => p.label).slice(0, 4).join(', ')} sit in Leaders.`,
-        sources: ['NSE Indices'],
-        pills: ['/sectorboard', '/pulse', '/minervini', '/partoi'],
-      };
-    }
 
     const nifty = ctx.panel.indices['Nifty 50'];
     const adRatio = dn > 0 ? (up / dn).toFixed(2) : `${up}.00`;
@@ -2191,13 +2124,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         price: r2(s.last),
         mine: mine.has(s.sym),
       }));
-    const sectorLine =
-      id === 'sectorboard'
-        ? buildSectorMultiline(['Nifty Bank', 'Nifty IT', 'Nifty Auto', 'Nifty Pharma', 'Nifty Metal', 'Nifty Energy'], 45)
-        : null;
-
     const pulseBlocks: CardBlock[] = [
-      { type: 'tape', items: keyIdxs.slice(0, 8).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: num(idx.close, 0), change: idx.chg })) },
+      { type: 'tape', items: keyIdxs.slice(0, 8).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: num(idx.close, 0), change: idx.chg, action: `/sector ${name}` })) },
       { type: 'gauge', title: 'Market Mood Index (0–100)', value: moodScore, label: moodLabel, sub: `${leading.label}: ${up} up, ${dn} down, ${above50} of ${has50} above their 50-day average`, left: 'Fear', right: 'Greed' },
       ...(all ? [{ type: 'breadth' as const, title: `All ${all.label} (${all.date})`, up: all.rose, down: all.fell, flat: all.unchanged }] : []),
       { type: 'breadth', title: `${leading.label} (${leading.date})`, up, down: dn, flat },
@@ -2234,8 +2162,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
           ]
         : []),
-      ...(sectorLine ? [sectorLine] : []),
-      { type: 'bars', title: `NSE Sector Moves (1D % · ${ctx.panel.asOf})`, unit: '%', rows: keyIdxs.slice(1, 10).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: idx.chg, sub: idx.pe ? `P/E ${idx.pe.toFixed(1)}x` : '' })) },
+      { type: 'bars', title: `NSE Sector Moves (1D % · ${ctx.panel.asOf})`, unit: '%', rows: keyIdxs.slice(1, 10).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: idx.chg, sub: idx.pe ? `P/E ${idx.pe.toFixed(1)}x` : '', action: `/sector ${name}` })) },
     ];
 
     return {
@@ -2243,11 +2170,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         kicker:
           id === 'breadth'
             ? `NSE Market Breadth · ${ctx.panel.asOf}`
-            : id === 'sectorboard'
-              ? `NSE Sector Scoreboard · ${ctx.panel.asOf}`
-              : id === 'mood'
-                ? `Indian Market Mood · ${ctx.panel.asOf}`
-                : `Indian Market Pulse · ${ctx.panel.asOf}`,
+            : id === 'mood'
+              ? `Indian Market Mood · ${ctx.panel.asOf}`
+              : `Indian Market Pulse · ${ctx.panel.asOf}`,
         accent: (nifty?.chg || 0) >= 0 ? 'green' : 'red',
         headline:
           id === 'breadth'
@@ -3217,9 +3142,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       pills: ['/ipo', '/gmp', '/bse', '/events BSE'],
     };
   }
-
-  // /ipo & /gmp — Android-Parity Real NSE IPO Valuation, Subscription Quality, Allotment Odds & Decision Desk
-  if (IPO_COMMANDS.has(id)) return { ...buildIpoCard(id, arg, ctx), _dataDate: ctx.feeds.ipo?.pricesAsOf };
 
   // /events [sym] & /results [sym]
   if (id === 'events' || id === 'results') {

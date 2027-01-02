@@ -1,4 +1,5 @@
 import type { CardBlock, CardPayload } from '../types';
+import { niceDate } from './kit';
 import type { RunContext } from './terminalEngine';
 
 /**
@@ -31,7 +32,10 @@ function recordedOn(pack: CardPayload): string | null {
     const last = recordingDates(t || '').pop();
     if (last) return last;
   }
-  return null;
+  // "… · to 12 Dec" over "2026: 200 IPOs so far" gives the year in the headline.
+  const day = /\bto (\d{1,2} [A-Z][a-z]{2})$/.exec(pack.card?.kicker || '')?.[1];
+  const year = /^(20\d\d): .* so far$/.exec(pack.card?.headline || '')?.[1];
+  return (day && year && recordingDates(`${day} ${year}`)[0]) || null;
 }
 
 const subjectKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
@@ -63,4 +67,26 @@ export async function recordedCharts(id: string, arg: string, ctx: Pick<RunConte
   } catch {
     return [];
   }
+}
+
+/** A recorded chart said "now" and "today" of its own day. Here those words become that day. */
+function asOfThen<T>(part: T, when: string): T {
+  if (typeof part === 'string') {
+    return part
+      .replace(/\b(open) now\b/gi, '$1 then')
+      .replace(/\b[Tt]oday['’]s\b/g, `${when}'s`)
+      .replace(/\b([Nn]ow|[Tt]oday)\b/g, when)
+      // the website draws in other colours, and the scale under the chart says the same
+      .replace(/ Saffron = [^.]*\./, '') as T;
+  }
+  if (Array.isArray(part)) return part.map((x) => asOfThen(x, when)) as T;
+  if (part && typeof part === 'object') return Object.fromEntries(Object.entries(part).map(([k, v]) => [k, asOfThen(v, when)])) as T;
+  return part;
+}
+
+/** The recorded charts of a command under a heading with the day they were recorded. Empty when there are none for exactly this subject. */
+export async function recordedSection(id: string, arg: string, title: string, ctx: Pick<RunContext, 'packIndex'>, keep: (viz: string) => boolean = () => true): Promise<CardBlock[]> {
+  const charts = (await recordedCharts(id, arg, ctx)).filter((b) => b.type === 'viz' && keep(b.viz));
+  const date = charts[0]?.type === 'viz' ? new RegExp(`^${RECORDED} \\((?:.* · )?(\\d{4}-\\d\\d-\\d\\d)\\)`).exec(charts[0].caption || '')?.[1] : undefined;
+  return date ? [{ type: 'section', title: `${title}, recorded on ${niceDate(date)}` }, ...asOfThen(charts, niceDate(date).replace(/ \d{4}$/, ''))] : [];
 }

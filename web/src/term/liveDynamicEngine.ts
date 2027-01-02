@@ -216,7 +216,6 @@ function buildMarketScreenerOrDeskCard(
   const { rose: adv, fell: dec, above50, has50, above200, has200, label: counted } = marketBreadth(ctx).leading;
   const nearHighs = withFigures(snaps, 'distHi52').filter((s) => s.distHi52 >= -5).length;
 
-  const isIndexCmd = /^(indices|indexlist|indexpe|indexval|indexmap|indexyield|indexladder|indexrange|indexrisk|constituents|indexmix|sectors|sector|sectormovers|sectorheat|sectorbump|sectorcorr|sectorwidth|sectorvalue|sectorlead|sectorpath|sectormix|rrg)$/.test(id);
   const isDealsCmd = /^(deals|bulktape|blocktape|dealnet|dealers|dealheat|dealsize|dealsankey|dealside|dealrepeat|dealvalue|dealflow|insidermap|insidernet|promoterbuys|pitmix)$/.test(id);
   const isFilingsCmd = /^(corpactions|acts|actsmix|mna|fundraise|exits|orderwins|ratingacts|capitalacts|divcal|exdates|divyield|bonuses|splits|buybacks|rightsissues|payouts|boardmeets|boardcal|earnseason|resultswire|filingrush|circulars|annualreports|sebi|regmap|sebilanes|penalties|riskflags|asmmap|gsmlist|survmix|shorts|varmargin|bandchanges|circmix|newsacts|newsmap|buzz|tonemap|newsriver|newspulse|newswho|holidays|events|calendar|results)$/.test(id);
 
@@ -232,21 +231,7 @@ function buildMarketScreenerOrDeskCard(
     },
   ];
 
-  if (isIndexCmd) {
-    const idxEntries = Object.entries(ctx.panel.indices)
-      .filter(([name]) => !arg.trim() || name.toLowerCase().includes(arg.trim().toLowerCase()))
-      .sort((a, b) => (id.includes('pe') || id.includes('val') ? (b[1].pe || 0) - (a[1].pe || 0) : b[1].chg - a[1].chg))
-      .slice(0, 18);
-    blocks.push({
-      type: 'table',
-      title: `Live NSE Indices & Sectors (${asOf} · ${Object.keys(ctx.panel.indices).length} Tracked)`,
-      headers: ['Index / Sector', 'Close', '1D %', 'P/E', 'P/B', 'Div Yield'],
-      rows: idxEntries.map(([name, d]) => ({
-        cells: [name, d.close.toLocaleString('en-IN'), fmtPct(d.chg), d.pe != null ? d.pe.toFixed(1) : '—', d.pb != null ? d.pb.toFixed(2) : '—', d.dy != null ? `${d.dy.toFixed(2)}%` : '—'],
-        tones: ['blue', '', d.chg >= 0 ? 'up' : 'down', '', '', ''],
-      })),
-    });
-  } else if (isDealsCmd) {
+  if (isDealsCmd) {
     const deals = allDeals(ctx.feeds).slice(0, 18);
     blocks.push({
       type: 'table',

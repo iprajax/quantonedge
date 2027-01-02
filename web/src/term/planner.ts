@@ -6,6 +6,7 @@ import { stocksInSentence } from '../core/sentenceStocks';
 import type { StockOntology } from '../core/stockOntology';
 import { GENERIC, INTEREST_RATE_RE, salientTerms, stemSet } from '../core/webIntent';
 import { shortInr } from './format';
+import { indexQuestion, ipoQuestion, sectorQuestion } from './sectorQuestions';
 
 export interface PlanStep {
   title: string;
@@ -172,7 +173,6 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
 
   const cheap = /\b(?:under|below|less than|up\s?to|within)\s*(?:₹|rs\.?|inr)?\s*(\d{1,5})\b(?!\s*(?:%|pe\b|p\/e))/i.exec(t)?.[1];
   if (/\b(?:stocks?|shares?)\b/i.test(t) && (cheap || /\bpenny\b/i.test(t))) return one(`Shares priced under ₹${cheap || 10}`, `The most traded shares priced under ₹${cheap || 10}`, `/under ${cheap || 10}`, /\bbest\b|\bgood\b|\btop\b/i.test(t) ? NO_PICKS : undefined);
-  if (/\b(?:p\/e|pe)\b/i.test(t) && /\bnifty\b/i.test(t)) return one('P/E of the index', 'What the index costs against its earnings', `/indexpe ${/\bbank\b/i.test(t) ? 'Nifty Bank' : 'Nifty 50'}`);
 
   if (/\b(?:gainers?|losers?)\b|\bmost (?:up|down)\b|\b(?:stocks?|shares?) (?:that )?(?:rose|fell|gained|lost) (?:the )?most\b/i.test(t)) {
     const group = /\bbank\s?nifty\b/i.test(t) ? ' bank' : /\bf&?o\b|\bfno\b/i.test(t) ? ' fno' : /\bnext\s?50\b/i.test(t) ? ' next50' : '';
@@ -183,10 +183,6 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
     return one('52-week highs and lows', 'Stocks at a new 52-week high or low', '/highs');
   }
   if (/\b(?:fiis?|diis?|fpis?|foreign investors?)\b/i.test(t)) return one('FII and DII money', 'What FIIs and DIIs bought and sold', '/fiidii');
-  if (/\bipos?\b|\bgmp\b/i.test(t) && !/\b(?:after|since) (?:the |its )?ipo\b/i.test(t)) {
-    const known = ontology.findInText(t).find((m) => m.entity.type === 'IPO')?.entity.shortName;
-    return one(known ? `IPO · ${known}` : 'IPOs', known ? `What NSE lists for ${known}` : 'IPOs open now, coming up and just listed', `/ipo${known ? ` ${known}` : ''}`);
-  }
   if (/\bsensex\b/i.test(t)) return one('Sensex', 'Nifty 50, and what we hold on the Sensex', '/sensex');
   if (/\b(?:predict\w*|forecast|tomorrow|next week|will)\b/i.test(t) && /\bnifty\b/i.test(t)) {
     const index = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : 'NIFTY';
@@ -206,11 +202,8 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
   if (/\b(?:inflation|cpi)\b/i.test(t) && !/\b(?:impact|effect|stocks?)\b/i.test(t)) return one('Inflation in India', 'Consumer inflation by year', '/inflation');
   if (/\bgdp\b/i.test(t) && !/\b(?:impact|effect|stocks?)\b/i.test(t)) return one('India GDP growth', 'GDP growth by year', '/gdp');
 
-  const sector = THEMES.find(([re]) => re.test(t))?.[1] || ontology.findInText(t).find((m) => m.entity.type === 'SECTOR')?.entity.name;
-  if (sector && /\b(?:sectors?|stocks?|shares?|index|companies)\b/i.test(t) && !/\b(?:impact|effect|benefit|breakout|because|due to)\b/i.test(t) && !ADVICE_RE.test(t)) {
-    return one(`Sector · ${sector}`, `${sector}: the sector and its stocks`, `/sector ${sector}`, /\bbest\b|\btop\b/i.test(t) ? NO_PICKS : undefined);
-  }
-  if (/\bsectors?\b/i.test(t) && /\b(?:best|worst|top|performance|performing|today|which|wise|all|leading|strong\w*|weak\w*)\b/i.test(t) && !/\b(?:impact|effect|benefit|because|due to)\b/i.test(t)) return one('All sectors ranked', 'All NSE sectors ranked', '/sectorboard');
+  const sectors = sectorQuestion(t, ontology, ADVICE_RE.test(t));
+  if (sectors) return sectors;
   if (/\b(?:best|good|top|konsa|kaunsa|which)\b.*\b(?:stocks?|shares?)\b.*\b(?:buy|invest|kharid\w*|intraday|today|aaj|double)\b|\bmulti\s?baggers?\b|\b(?:sure\s?shot|intraday|stock|share|trading) tips?\b|\bguarantee\w*\b.*\b(?:returns?|profits?)\b/i.test(t)) {
     return {
       goal: 'We do not pick stocks: here is what moved',
@@ -267,7 +260,7 @@ function marketPlan(): Plan {
 }
 
 /** Kinds of company people ask for by a word that is not a sector's name, with the NSE index that follows them. */
-const THEMES: [RegExp, string][] = [
+export const THEMES: [RegExp, string][] = [
   [/\brail(?:ways?)?\b/i, 'Nifty India Railways PSU'],
   [/\b(?:ev|electric vehicles?)\b/i, 'Nifty EV & New Age Automotive'],
   [/\b(?:psu|public sector) banks?\b/i, 'Nifty PSU Bank'],
@@ -409,7 +402,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
         goal: `Sector Desk · ${ent.name}`,
         steps: [
           { title: `${ent.name} sector overview`, command: `/sector ${ent.name}` },
-          { title: 'Sector rotation RRG quadrant', command: '/niftyrot' },
+          { title: 'Sector rotation against the Nifty', command: '/rrg' },
           { title: `Latest ${ent.name} headlines`, command: `/news ${ent.name}`, optional: true },
         ],
       };
@@ -478,6 +471,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   }
 
   if (sym && why) return one(`Why ${nameOf(sym)} moved`, `Why ${nameOf(sym)} moved`, `/why ${sym}`);
+
+  const ipoOrIndex = ipoQuestion(t) || indexQuestion(t);
+  if (ipoOrIndex) return ipoOrIndex;
 
   if (!sym && /\b(?:risky|riskiest|high(?:est)?[- ]risk|(?:most|highly) volatile|high volatility)\b/i.test(t) && /\b(?:stocks?|shares?|(?:small|mid|large)\s?caps?)\b/i.test(t)) return one('The shares that swing the most', 'Most volatile of the leading shares', '/highbeta');
   const isLowVol = /\b(?:safe(?:st)?|low(?:est)?[- ]risk|low\s*vol(?:atility)?|least volatile)\s+(?:(?!to\b|in\b)\S+\s+){0,2}(?:stocks?|shares?|(?:small|mid|large)\s?caps?)\b/i.test(t);

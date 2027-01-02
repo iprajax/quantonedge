@@ -79,7 +79,7 @@ export function buildContextPills(opts: {
       pushSome([`/dcf ${sym}`, peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
     } else if (primary.type === 'SECTOR') {
       push(`Latest news on the ${primary.name} sector`);
-      pushSome([`/sector ${primary.name}`, '/niftyrot', '/sectorboard'], deeper);
+      pushSome([`/sector ${primary.name}`, '/rrg', '/sectorboard'], deeper);
     } else if (primary.type === 'INDEX') {
       push("What's moving the market today?");
       pushSome(['/sectorboard', '/partoi', '/tape'], deeper);
@@ -131,7 +131,8 @@ export function pillLabel(raw: string): string {
     tape: () => 'Live prices',
     sectorboard: () => 'Which sectors are leading?',
     sector: (a) => (a ? `${a} sector` : 'Sectors'),
-    niftyrot: () => 'Where is money rotating?',
+    niftyrot: () => 'Large or small companies ahead?',
+    rrg: () => 'Where is money rotating?',
     minervini: () => 'Stocks in a strong uptrend',
     darvas: () => 'Fresh breakouts',
     magic: () => 'Cheap & good companies',
@@ -142,7 +143,7 @@ export function pillLabel(raw: string): string {
     ipo: (a) => (a ? `${a} IPO` : 'Open IPOs'),
     ipodemand: () => 'IPO demand',
     ipogains: () => 'IPO listing gains',
-    gmp: () => 'IPO grey market',
+    gmp: () => 'Why no grey-market price',
     smeipo: () => 'SME IPOs',
     macro: () => 'India macro',
     fund: (a) => (a ? `${a} fund` : 'Mutual funds'),
