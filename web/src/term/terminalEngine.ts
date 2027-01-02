@@ -1432,7 +1432,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
                   viz: 'duel',
                   height: 240,
                   data: { a: symA, b: symB, colorA: 'blue', colorB: 'green', axes },
-                  caption: `Each spoke compares the two: ${symA} in blue, ${symB} in green. Further out is better.`,
+                  caption: `Each spoke compares ${symA} and ${symB}, in the colours shown above. Further out is better.`,
                 },
               ]
             : []),

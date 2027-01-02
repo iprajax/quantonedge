@@ -36,6 +36,7 @@ import {
 import { ModelCatalogList } from './ModelCatalogList';
 import { track } from '../core/telemetry';
 import { stockCountText } from '../core/stockCount';
+import { useDialog } from './useDialog';
 
 export type SetupHubTab = 'setup' | 'artifacts' | 'schedule';
 
@@ -107,6 +108,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   onSetWebOn,
   onClose,
 }) => {
+  const dialog = useDialog('Setup, market data and AI models');
   // The landing page opens this with its small first-paint file, which must not pass for the full one.
   const full = panel && !(panel as { _isLandingCore?: boolean })._isLandingCore ? panel : null;
   const [tab, setTab] = useState<SetupHubTab>(initialTab);
@@ -370,7 +372,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
+      <div {...dialog} className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Zap size={17} className="tone-up" />

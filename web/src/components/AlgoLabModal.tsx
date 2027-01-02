@@ -30,6 +30,7 @@ import {
 } from '../core/algoRouter';
 import { inr, pct } from '../term/format';
 import { track } from '../core/telemetry';
+import { useDialog } from './useDialog';
 
 export type AlgoLabTab = 'live' | 'stock' | 'catalog';
 
@@ -77,6 +78,7 @@ export const AlgoLabModal: React.FC<AlgoLabModalProps> = ({
   onTickerClick,
   onClose,
 }) => {
+  const dialog = useDialog('Anomaly detectors');
   const [tab, setTab] = useState<AlgoLabTab>(initialTab);
   const [query, setQuery] = useState('');
   const [family, setFamily] = useState<AlgoFamilyId | 'ALL'>('ALL');
@@ -139,7 +141,7 @@ export const AlgoLabModal: React.FC<AlgoLabModalProps> = ({
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
+      <div {...dialog} className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Radar size={18} className="tone-up" />

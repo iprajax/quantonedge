@@ -2232,6 +2232,7 @@ button.kp-fresh-pill:hover { filter: brightness(1.12); }
 /* Seamless D3 Viz Container */
 .kp-viz-box {
   flex-shrink: 0;
+  padding-inline: 6px; /* keeps the rounded corner clear of the axis title */
   border-radius: 16px;
   overflow: hidden;
   background: radial-gradient(75% 65% at 24% 12%, rgba(164, 198, 189, 0.08), transparent 68%), rgba(16, 20, 19, 0.42);

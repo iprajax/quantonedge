@@ -108,7 +108,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
   const defaultId: ModelPresetId = input.defaultPresetId || DEFAULT_MODEL_PRESET;
   const defaultPreset = MODEL_PRESETS[defaultId] || MODEL_PRESETS[DEFAULT_MODEL_PRESET];
   const commands = input.commandCount ? `${input.commandCount.toLocaleString('en-IN')} commands` : 'All commands';
-  const visuals = input.visualCount ? `${input.visualCount.toLocaleString('en-IN')} charts` : 'every chart';
+  const visuals = input.visualCount ? `${input.visualCount.toLocaleString('en-IN')} charts and tables` : 'every chart and table';
   const working = workingWithoutModel(commands, visuals);
   const cachedMap = input.cachedMap || {};
   const cachedIds = (Object.keys(cachedMap) as ModelPresetId[]).filter((k) => Boolean(cachedMap[k]));

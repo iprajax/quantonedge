@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { loadKnowledgeBank, searchKnowledgeScreens, type KnowledgeScreen } from '../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES } from '../core/playbook';
+import { useDialog } from './useDialog';
 
 export type StrategyHubTab = 'screens' | 'playbook' | 'live';
 
@@ -42,6 +43,7 @@ export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({
   onRunCommand,
   onClose,
 }) => {
+  const dialog = useDialog('Strategy screens and playbook');
   const [tab, setTab] = useState<StrategyHubTab>(initialTab);
   const [screens, setScreens] = useState<KnowledgeScreen[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,7 +101,7 @@ export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
+      <div {...dialog} className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <BookOpen size={17} className="tone-violet" />
