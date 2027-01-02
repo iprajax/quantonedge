@@ -50,6 +50,7 @@ const subjectKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').re
 const WITHOUT_COLOURS: [string, string][] = [
   ['saffron = closed above the value of what it holds, blue = below', 'right of zero = closed above the value of what it holds, left = below'],
   ['; India in blue', ''],
+  ['darker = more material filings', 'a stronger colour = more filings'],
   [' Saffron = above its median, on the stress side.', ''],
 ];
 

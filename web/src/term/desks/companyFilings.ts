@@ -132,7 +132,7 @@ function recordingCard(who: string, arg: string, { pack, upTo }: { pack: CardPay
         { type: 'verdict', title: 'A recording, not a live figure', badge: `To ${day}`, tone: 'warn', summary: `These figures come from its filings up to ${day}. Anything filed since is not on the website.${basis ? ` They are its ${basis} figures: ${basis === 'consolidated' ? 'with' : 'without'} the companies it owns.` : ''}` },
         ...(near.length ? [{ type: 'rows' as const, title: 'Newer, in the latest exchange feed', rows: near }] : []),
         ...blocks,
-        { type: 'rows', title: 'Newer figures, and today’s price', rows },
+        { type: 'rows', title: 'Newer figures, and the last close', rows },
       ],
     },
     summary: `${pack.summary || `${who}: ${headline}`} Figures up to ${day}; nothing newer is on the website.`,

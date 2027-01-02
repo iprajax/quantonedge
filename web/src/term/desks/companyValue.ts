@@ -51,14 +51,18 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
   const assumed = [typed.growth == null && `${percent(growth)} growth`, typed.rate == null && `${percent(rate)} a year wanted`].filter((x): x is string => Boolean(x));
   const cases = [growth - 4, growth, growth + 4].map((g) => ({ g, times: worthOf(g, rate) }));
   const times = cases[1].times;
+  const growthFor = (pe: number) => impliedGrowth(1, pe, rate / 100, FINAL_GROWTH / 100);
   const countsOn = (pe: number) => {
-    const g = impliedGrowth(1, pe, rate / 100, FINAL_GROWTH / 100);
+    const g = growthFor(pe);
     return `earnings ${g > 59 ? 'growing over 60%' : g < -14 ? 'falling over 14%' : `${g < 0 ? 'falling' : 'growing'} ${Math.abs(g).toFixed(1)}%`} a year`;
   };
   const sector = multiples(sym, ctx)[0];
   const level = eps ?? 1;
   const line = eps ? { name: 'Price', value: p.last } : sector ? { name: `${sector.name.replace(/^Nifty (?!50$)/, '')} P/E`, value: sector.pe } : null;
-  const points = Array.from({ length: 31 }, (_, i) => growth - 15 + i);
+  const meets = line ? growthFor(line.value / level) : growth;
+  const inReach = meets >= -14 && meets <= 59;
+  const first = Math.min(growth - 15, inReach ? Math.floor(meets) - 2 : growth);
+  const points = Array.from({ length: Math.ceil(Math.max(growth + 15, inReach ? meets + 2 : growth) - first) + 1 }, (_, i) => first + i);
   const headline = eps
     ? `At ${inr(p.last)}, the price of ${sym} counts on ${countsOn(p.last / eps)}`
     : `${sym} at ${inr(p.last)} is worth its price if it earns ${inr(p.last / times)} a share a year`;
@@ -98,7 +102,7 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
         {
           type: 'viz', viz: 'curve', height: 225,
           data: { xLabel: 'Growth for five years (% a year)', yLabel: eps ? 'Worth of a share (₹)' : 'Worth, times earnings', yFmt: eps ? 'price' : 'num', series: [{ name: 'Worth', color: 'blue', points: points.map((g) => [g, r2(level * worthOf(g, rate))]) }, ...(line ? [{ name: line.name, color: 'saffron', points: points.map((g) => [g, r2(line.value)]) }] : [])], markers: [{ x: growth, label: typed.growth == null ? 'Assumed' : 'Yours' }] },
-          caption: eps || line ? `Where the lines cross is the growth the ${eps ? 'price' : line!.name} counts on: ${countsOn(eps ? p.last / eps : sector.pe).replace('earnings ', '')}.` : 'More growth, more worth.',
+          caption: line ? `${inReach ? 'Where the lines cross is the growth' : 'The lines cross outside this picture. That is the growth'} the ${eps ? 'price' : line.name} counts on: ${countsOn(line.value / level).replace('earnings ', '')}.` : 'More growth, more worth.',
         },
         {
           type: 'viz', viz: 'football', height: 75 + footballRows.length * 32,
@@ -217,7 +221,7 @@ export function ddmCard({ id, sym, arg, ctx }: Asked): CardPayload {
         sub: `For example /ddm ${sym} ₹10 6%: ₹10 a share each year, growing 6%`,
         tone: 'warn',
         blocks: [
-          missingBlock('Not on the website', `With its yearly dividend per share, this card works out the return that today’s price of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
+          missingBlock('Not on the website', `With its yearly dividend per share, this card works out the return that the last close of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
           ...(yieldRows.length ? [{ type: 'table' as const, title: 'For comparison: dividends as a share of price', headers: ['Index', 'Yield', 'On'], rows: yieldRows }] : []),
         ],
       },
@@ -272,8 +276,8 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
         sub: of.length ? `For comparison: ${rest}` : `Type its earnings per share, for example /${id} ${sym} 50`,
         tone: 'warn',
         blocks: [
-          missingBlock('Not on the website', `Type its earnings per share over the past 12 months and this card works it out at today’s price of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
-          ...(rows.length ? [{ type: 'table' as const, title: 'What is known today', headers: [head[0], head[1], head[3]], rows: rows.map((r) => ({ cells: [r.cells[0], r.cells[1], r.cells[3]] })) }] : []),
+          missingBlock('Not on the website', `Type its earnings per share over the past 12 months and this card works it out at the last close of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
+          ...(rows.length ? [{ type: 'table' as const, title: 'What is known now', headers: [head[0], head[1], head[3]], rows: rows.map((r) => ({ cells: [r.cells[0], r.cells[1], r.cells[3]] })) }] : []),
           note('NSE publishes P/E for its indices each day. Only the latest is held here, not its history.'),
         ],
       },

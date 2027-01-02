@@ -30,7 +30,7 @@ import { IPO_COMMANDS } from './ipoDesk';
 import { companyOnly, companyOnlyCard, noHoldingsCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
-import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
+import { CALCULATOR, parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
 import { type UniverseIndex } from '../core/universeLoader';
 import { NEEDS_HOLDINGS } from '../core/webCatalog';
@@ -168,7 +168,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   const originLabel = live
     ? 'Fetched just now'
     : sums
-      ? usesPrices ? 'Calculator, with closing prices' : 'Calculator'
+      ? usesPrices ? 'Calculator, with closing prices' : CALCULATOR
       : ALGO_COMMANDS.has(id) ? `${ALGO_LIBRARY.length} detectors` : 'Prices and lists saved on this website';
   const pulledFrom = live
     ? `Live Public API (${sources.join(', ')})`
@@ -207,7 +207,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
         ? `Fetched from ${sources.join(', ')}.`
         : sums && !usesPrices
           ? 'No market prices were needed.'
-          : `Figures from ${sources.join(', ')}, up to ${niceDate(dataDate)}${syncedAtIst ? `. This website last collected new data at ${syncedAtIst} IST` : ''}.`,
+          : `Figures from ${sources.join(', ')}${sources.some((s) => s.includes(niceDate(dataDate))) ? '' : `, up to ${niceDate(dataDate)}`}.${syncedAtIst ? ` The saved data was last refreshed at ${syncedAtIst} IST.` : ''}`,
       'Every figure comes from that source or is calculated from it by a fixed rule.',
     ],
     sources,

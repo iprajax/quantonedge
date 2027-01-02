@@ -4,8 +4,9 @@ import { formatNewsTime } from '../../core/marketRefresher';
 import { clientName, ddMonYyyy } from './askDesk';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, sentence, shorten, snapOf } from '../kit';
+import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
+import { filingWords } from './companyWire';
 import { notTraded } from './marketMovers';
 import {
   bigMoveBlocks, closeDay, cornersChart, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, spreadChart, stockTable,
@@ -371,7 +372,10 @@ function dealRows(deals: ReturnType<typeof allDeals>, max: number): CardBlock {
   };
 }
 
-const filingRow = (f: RunContext['feeds']['filings'][number]) => ({ title: f.title, sub: `${shorten(sentence(f.summary.replace(/^.*? : /, '').replace(/^.*? has informed the Exchange (?:regarding|about|that) (?:an? )?/i, '')), 150)} · ${f.pubDate.length > 10 ? formatNewsTime(f.pubDate) : niceDate(f.pubDate)}`, action: f.link || '/bse' });
+const filingRow = (f: RunContext['feeds']['filings'][number], ctx: RunContext) => {
+  const { subject, gist } = filingWords(f, filer(f.title), ctx);
+  return { title: f.title, sub: `${gist || subject} · ${f.pubDate.length > 10 ? formatNewsTime(f.pubDate) : niceDate(f.pubDate)}`, action: f.link || '/bse' };
+};
 
 export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const mode = arg.trim().toLowerCase();
@@ -417,7 +421,7 @@ export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayloa
                     { label: 'Move', sub: '%', unit: '%', signed: true, digits: 1, name: "Day's price change" },
                     { label: 'Volume', sub: '× usual', unit: '×', color: 'blue', digits: 1, name: 'Shares traded against the 20 sessions before' },
                     { label: 'Kept', sub: '%', unit: '%', color: 'saffron', digits: 0, name: 'Share of traded shares delivered' },
-                    { label: 'Deals', sub: 'net ₹ Cr', unit: '₹ Cr', signed: true, digits: 0, name: 'Bulk and block deals: bought minus sold' },
+                    { label: 'Deals', sub: 'net ₹ Cr', unit: '₹ Cr', signed: true, digits: 1, name: 'Bulk and block deals: bought minus sold' },
                     { label: 'Filings', sub: '', unit: '', color: 'violet', digits: 0, name: 'Company filings in the list here' },
                   ],
                   rows: top.map((s) => ({ label: s.sym, mine: mine.has(s.sym), cells: [s.move, s.volume == null ? null : r2(s.volume), s.delivery, s.deals == null ? null : r2(s.deals), s.filings || null], note: `For ${listed(s.kinds)}` })),
@@ -429,7 +433,7 @@ export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayloa
         ...(one && !top.length ? ordinary(one, ctx) : []),
         ...(one || !top.length ? [] : [stockTable('Why they stand out', ['Stock', 'Reasons'], top.slice(0, 8).map((s) => ({ cells: [s.sym, listed(s.kinds)] })), ctx, '/why')]),
         ...(deals.length ? [dealRows(deals, one ? 10 : 5)] : []),
-        ...(filings.length ? [{ type: 'rows' as const, title: `Company filings${one ? '' : ` on ${day}`}${filings.length > 3 ? `: 3 of ${filings.length}` : ''}`, rows: filings.slice(0, 3).map(filingRow) }] : []),
+        ...(filings.length ? [{ type: 'rows' as const, title: `Company filings${one ? '' : ` on ${day}`}${filings.length > 3 ? `: 3 of ${filings.length}` : ''}`, rows: filings.slice(0, 3).map((f) => filingRow(f, ctx)) }] : []),
         ...(watch && !mine.size ? [{ type: 'note' as const, text: 'You are not watching any stock yet. Add one from its card, then type /tape watch again.' }] : []),
         ...(one || watch ? [] : [{ type: 'note' as const, text: 'Type /tape deals or /tape filings for the full lists, or a stock after /tape.' }]),
       ],
@@ -488,7 +492,7 @@ function tapeFilings(ctx: RunContext): CardPayload {
       accent: 'blue',
       headline: latest.length ? `${plural(latest.length, 'company filing')} on ${niceDate(day)}` : 'No company filings in the files here',
       sub: older ? `The files here also hold ${older} older ones. They are a sample, not every filing made` : 'The files here hold a sample, not every filing made',
-      blocks: latest.length ? [{ type: 'rows', title: latest.length > 15 ? `15 of ${latest.length}` : 'All of them', rows: latest.slice(0, 15).map(filingRow) }] : [],
+      blocks: latest.length ? [{ type: 'rows', title: latest.length > 15 ? `15 of ${latest.length}` : 'All of them', rows: latest.slice(0, 15).map((f) => filingRow(f, ctx)) }] : [],
     },
     summary: latest.length ? `${plural(latest.length, 'company filing')} on ${niceDate(day)} in the files here: ${latest.slice(0, 3).map((f) => f.title).join('; ')}.` : 'There are no company filings in the files here.',
     sources: ['NSE Filings'],

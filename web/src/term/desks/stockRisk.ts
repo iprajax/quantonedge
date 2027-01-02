@@ -829,7 +829,7 @@ function rangestatsCard(a: Ask): CardPayload {
         caption: 'One shape a year: the wider it is at a level, the more days moved by that much, up or down. The dot and the figure below are the median.',
       },
       {
-        type: 'table', title: `How big a day gets, at ${a.price(a.snap.last)}`, headers: ['How often', 'Moved up to', 'Today that is'],
+        type: 'table', title: `How big a day gets, at ${a.price(a.snap.last)}`, headers: ['How often', 'Moved up to', 'In rupees'],
         rows: [
           ...ladder.map(([label, q]) => ({ cells: [label, level(quantile(r, q), 2), a.price((a.snap.last * quantile(r, q)) / 100)], highlight: q === 0.5 })),
           { cells: [`Biggest, ${niceDate(on(widest))}`, level(r[widest], 2), a.price((a.snap.last * r[widest]) / 100)] },

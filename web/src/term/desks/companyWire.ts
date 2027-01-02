@@ -41,18 +41,24 @@ export function wireAbout(sym: string, ctx: RunContext): Wire {
 /** "INTERIM DIVIDEND - RS 6/- PER SHARE" as "Interim dividend, ₹6 per share". */
 const calm = (s: string) => sentence((s === s.toUpperCase() ? s.toLowerCase() : s).replace(/\brs\.?\s*/gi, '₹').replace(/\/-/g, '').replace(/\s+-\s+/g, ', '));
 
+/** A filing's text. The feed cuts it at 200 letters, often inside a word. */
+export function filingText(f: Filing): string {
+  const text = f.summary.replace(/\s+/g, ' ').trim();
+  return f.summary.length >= 199 ? `${text.replace(/\s+\S*$/, '')}…` : text;
+}
+
 /** What a filing is about and its gist, without the company name and the standard "has informed the Exchange". */
 export function filingWords(f: Filing, sym: string, ctx: RunContext): { subject: string; gist: string } {
-  const text = f.summary.replace(/\s+/g, ' ').trim();
+  const text = filingText(f);
   const field = (name: string) => new RegExp(`${name}\\s*:\\s*([^|]+)`).exec(text)?.[1].trim() || '';
   if (f.kind === 'Corporate Action') return { subject: calm(field('PURPOSE')), gist: `Ex-date ${/Ex-Date: (\S+)/.exec(f.title)?.[1].replace(/-/g, ' ') || 'not given'}, the day the price adjusts for it` };
   if (f.kind === 'Board Meeting') return { subject: sentence(/:\s*(board meeting on .+)$/i.exec(f.title)?.[1] || 'Board meeting'), gist: shorten(text, 150) };
   if (f.kind === 'Insider Trade') return { subject: 'Insider-trading disclosure', gist: 'Who traded, how much and at what price are in the document' };
   if (f.kind === 'NSE Results') return { subject: `Results filed: ${field('RELATING TO').toLowerCase() || 'a period'}`, gist: field('AUDITED/UNAUDITED') };
   if (!text) return { subject: f.title, gist: '' };
-  const name = ctx.universe?.bySymbol.get(sym)?.name || sym;
-  const at = new RegExp(`(?:\\b${escaped(sym)}\\s*:\\s*)?\\b${escaped(name)}|\\b${escaped(sym)}\\s*:`, 'i').exec(text);
-  const subject = at?.index ? text.slice(0, at.index).trim() : '';
+  const names = [/^(.*?)\s*\([A-Z0-9&-]+\)$/.exec(f.title)?.[1], ctx.universe?.bySymbol.get(sym)?.name].filter((n): n is string => Boolean(n)).map(escaped).join('|');
+  const at = new RegExp(`(?:\\b${escaped(sym)}\\s*:\\s*)?\\b(?:${names || escaped(sym)})(?!\\w)|\\b${escaped(sym)}\\s*:`, 'i').exec(text);
+  const subject = at?.index ? text.slice(0, at.index).replace(/-XBRL\b/, '').trim() : '';
   const rest = (at ? text.slice(at.index + at[0].length) : text).replace(/^[\s,:-]*(?:has\s+)?(?:informed|submitted to|intimated) the Exchange\s*(?:about|regarding|that)?\s*/i, '').trim();
   return { subject: subject || shorten(rest, 80), gist: rest.toLowerCase() === subject.toLowerCase() ? '' : sentence(shorten(rest, 150)) };
 }

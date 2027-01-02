@@ -970,8 +970,8 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(s2.state).toBe('OFFLINE_FRESH_DATASET');
     expect(s2.connectivity).toBe('offline');
     expect(s2.tone).toBe('emerald');
-    expect(s2.syncedLabel).toContain('Dataset Synced: 16 Dec');
-    expect(s2.computeLabel).toBe('Computed: 17 Dec, 10:00 am · 18ms');
+    expect(s2.syncedLabel).toContain('Data fetched: 16 Dec');
+    expect(s2.computeLabel).toBe('Worked out: 17 Dec, 10:00 am · 18ms');
     expect(s2.topRightBadge).toContain('Market Close: 16 Dec, 3:30 pm');
 
     const s3 = resolveProvenanceState({ origin: 'dataset', dataDate: '2026-12-11', syncedAtMs: syncMs, computedAtMs: refNow, pulledFrom: 'Local 3-Year NSE & BSE Panel', nowMs: refNow });
@@ -996,7 +996,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(s6.state).toBe('OFFLINE_HYBRID_FRESH');
     expect(s6.modeChip).toBe('AI + DATA');
     expect(s6.tone).toBe('lime');
-    expect(s6.syncedLabel).toContain('Dataset Synced: 16 Dec');
+    expect(s6.syncedLabel).toContain('Data fetched: 16 Dec');
 
     const s7 = resolveProvenanceState({ origin: 'hybrid', dataDate: '2026-12-11', syncedAtMs: syncMs, computedAtMs: refNow, pulledFrom: '3Y NSE Panel + Qwen3.5', nowMs: refNow });
     expect(s7.state).toBe('OFFLINE_HYBRID_STALE');
@@ -1088,11 +1088,11 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
         if (view.connectivity !== expectedConn) violations.push(`${cmd}: connectivity ${view.connectivity} !== ${expectedConn}`);
 
         // 2. Explicit labeled Date + Time on Compute, Synced, and Top-Right badge
-        if (!/^Computed:\s+/.test(view.computeLabel) || !DATE_TIME_RE.test(view.computeLabel)) {
+        if (!/^Worked out:\s+/.test(view.computeLabel) || !DATE_TIME_RE.test(view.computeLabel)) {
           violations.push(`${cmd}: computeLabel missing Date+Time -> "${view.computeLabel}"`);
         }
         if (view.state !== 'OFFLINE_LLM_ONLY') {
-          if (!view.syncedLabel || !/^(?:Dataset Synced|API Fetched|Pack Saved):\s+/.test(view.syncedLabel) || !DATE_TIME_RE.test(view.syncedLabel)) {
+          if (!view.syncedLabel || !/^(?:Data fetched|Fetched):\s+/.test(view.syncedLabel) || !DATE_TIME_RE.test(view.syncedLabel)) {
             violations.push(`${cmd}: syncedLabel missing labeled Date+Time -> "${view.syncedLabel}"`);
           }
         }
@@ -1192,7 +1192,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       expect(syncOnlineView.state).toBe('ONLINE_LIVE');
       expect(syncOnlineView.connectivity).toBe('online');
       expect(syncOnlineView.modeChip).toBe('ONLINE');
-      expect(syncOnlineView.syncedLabel).toMatch(/^API Fetched:/);
+      expect(syncOnlineView.syncedLabel).toMatch(/^Fetched:/);
     } finally {
       spy.mockRestore();
       clock.mockRestore();

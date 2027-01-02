@@ -80,7 +80,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
             { label: 'FII OI', title: 'Participant F&O OI', cmd: '/partoi', icon: <BarChart3 size={17} /> },
             { label: 'Chain', title: 'Option Chain OI Walls', cmd: '/optionchain NIFTY', icon: <Target size={17} /> },
             { label: 'Sectors', title: 'Sector Leaderboard', cmd: '/sectorboard', icon: <Scale size={17} /> },
-            { label: 'Tape', title: 'Live Signal Tape', cmd: '/tape', icon: <TrendingUp size={17} /> },
+            { label: 'Tape', title: 'What Stood Out', cmd: '/tape', icon: <TrendingUp size={17} /> },
             { label: 'News', title: 'Indian Market Headlines', cmd: '/news', icon: <Newspaper size={17} /> },
           ]
         : entity.type === 'IPO'

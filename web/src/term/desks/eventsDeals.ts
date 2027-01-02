@@ -236,7 +236,7 @@ const bulkCard = withDeals('NSE bulk deals', (_q, a) => {
     sub: `Buying ${crore(bought)} · Selling ${crore(sold)}`,
     blocks: [
       { type: 'verdict', title: 'Named buying against named selling', badge: even ? 'Balanced' : bought > sold ? 'More buying' : 'More selling', tone: even ? 'blue' : bought > sold ? 'up' : 'down', summary: `${crore(Math.abs(bought - sold))} ${bought >= sold ? 'more bought than sold' : 'more sold than bought'} by the clients NSE names, in ${plural(stocks.length, 'stock')}.` },
-      { type: 'viz', viz: 'flowbars', height: 70 + Math.min(10, stocks.length) * 26, data: { left: 'Sold', right: 'Bought', unit: '₹ Cr', digits: 0, yLabel: 'Stock', xLabel: 'Value (₹ crore)', netLabel: 'Net', rows: stocks.slice(0, 10).map((b) => ({ label: b.key, left: r2(b.sold), right: r2(b.bought), note: plural(byClient(b.deals).length, 'client') })) }, caption: 'The stocks with the largest bulk deals. Red is sold, green is bought, and the last column is bought minus sold.' },
+      { type: 'viz', viz: 'flowbars', height: 70 + Math.min(10, stocks.length) * 26, data: { left: 'Sold', right: 'Bought', unit: '₹ Cr', digits: 1, yLabel: 'Stock', xLabel: 'Value (₹ crore)', netLabel: 'Net', rows: stocks.slice(0, 10).map((b) => ({ label: b.key, left: r2(b.sold), right: r2(b.bought), note: plural(byClient(b.deals).length, 'client') })) }, caption: 'The stocks with the largest bulk deals. Red is sold, green is bought, and the last column is bought minus sold.' },
       dealTable('Largest bulk deals', a.deals, 14),
     ],
     pills: ['/blocktape', '/dealers', '/dealside', '/deals'],

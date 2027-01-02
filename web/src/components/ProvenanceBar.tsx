@@ -20,17 +20,20 @@ import type { AnswerOrigin, AnswerProvenance } from '../types';
 import {
   SYNC_SETTLED_MS,
   describeDataFreshness,
+  describeDataRecency,
   formatIstTimestamp,
   readSyncStatus,
   subscribeSyncStatus,
 } from '../core/marketRefresher';
 import {
+  CALCULATOR,
   formatCompactIst,
   parseIsoMs,
   resolveProvenanceState,
   viewFromProvenance,
   type ProvenanceStateId,
 } from '../state/provenanceState';
+import { niceDate } from '../core/stockHistory';
 
 /**
  * Defensively normalizes any persisted or legacy AnswerProvenance object so older chats
@@ -58,8 +61,8 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
         : origin === 'llm'
           ? 'On-Device Browser AI Model'
           : origin === 'hybrid'
-            ? 'Synced 3-Year NSE & BSE Panel + On-Device AI'
-            : 'Synced 3-Year NSE & BSE Panel (market_panel.json)';
+            ? 'Saved NSE and BSE prices, and the AI model on this device'
+            : 'Saved NSE and BSE prices of three years';
   const syncedAtMs = raw?.syncedAtMs ?? parseIsoMs(raw?.syncedAtIso);
   const view = resolveProvenanceState({
     origin,
@@ -122,6 +125,9 @@ function useSettledSyncNote({ dataDate, panelAsOf = dataDate }: AnswerProvenance
   return `Checked ${formatCompactIst(sync.checkedAt)} · no newer close yet`;
 }
 
+/** A sum with the person's own figures has no date and nothing to refresh. */
+const noPrices = (p: AnswerProvenance) => p.originLabel === CALCULATOR;
+
 function stateModeIcon(state: ProvenanceStateId): React.ReactNode {
   switch (state) {
     case 'ONLINE_LIVE':
@@ -152,6 +158,7 @@ export const TopRightFreshnessLabel: React.FC<{
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
   const settledNote = useSettledSyncNote(provenance, view.state);
+  if (noPrices(provenance)) return null;
   const title =
     `[${view.state}] ${view.modeDesc} | ` +
     `Data cutoff: ${provenance.dataDate} (${view.dataAgeText}) | ` +
@@ -185,7 +192,7 @@ export const TopRightFreshnessLabel: React.FC<{
 
 /**
  * Compact mobile-first single-bar telemetry strip under every card kicker:
- *   [OFFLINE] Source: NSE and BSE prices · Dataset Synced: 16 Dec, 11:49 pm · Computed: 17 Dec, 10:02 am · 14ms
+ *   [OFFLINE] Source: NSE and BSE prices · Data fetched: 16 Dec, 11:49 pm · Worked out: 17 Dec, 10:02 am · 14ms
  * Fits on 1 slim row on desktop and 2 razor-tight micro-lines on mobile (375px–440px).
  */
 export const OriginBadges: React.FC<{
@@ -197,12 +204,13 @@ export const OriginBadges: React.FC<{
   const settledNote = useSettledSyncNote(provenance, view.state);
   const showSubtleSync =
     Boolean(onRefreshClick) &&
+    !noPrices(provenance) &&
     !view.canSync &&
     view.connectivity === 'offline' &&
     view.state !== 'OFFLINE_LLM_ONLY';
 
   return (
-    <div className="kp-prov-bar" aria-label="Connectivity, source, sync time, and compute time">
+    <div className="kp-prov-bar" aria-label="Where this came from, when it was fetched and when it was worked out">
       <span className={`kp-prov-mode ${view.cssModeClass}`} title={`${view.state}: ${view.modeDesc}`}>
         {stateModeIcon(view.state)}
         <span>{view.modeChip}</span>
@@ -213,10 +221,10 @@ export const OriginBadges: React.FC<{
         <span>Source: {view.shortSource}</span>
       </span>
 
-      {view.syncedLabel && !(view.canSync && settledNote) && (
+      {view.syncedLabel && !noPrices(provenance) && !(view.canSync && settledNote) && (
         <span
           className="kp-prov-seg kp-prov-sync tabular"
-          title={`Dataset synced from exchange archives at: ${provenance.syncedAtIst || provenance.dataDate}`}
+          title={`The data was last fetched: ${provenance.syncedAtIst || provenance.dataDate}`}
         >
           <RefreshCw size={9.5} />
           <span>{view.syncedLabel}</span>
@@ -232,7 +240,7 @@ export const OriginBadges: React.FC<{
 
       <span
         className="kp-prov-seg kp-prov-run tabular"
-        title={`Computed in your browser at ${provenance.answeredAtIst} IST (distinct from dataset sync time)`}
+        title={`Worked out in your browser at ${provenance.answeredAtIst} IST`}
       >
         <Zap size={9.5} />
         <span>{view.computeLabel}</span>
@@ -243,10 +251,10 @@ export const OriginBadges: React.FC<{
           type="button"
           className="kp-prov-sync-btn stale"
           onClick={onRefreshClick}
-          title={`Data is ${view.dataAgeText}. Tap to check live public feeds & newer NSE/BSE post-market snapshot.`}
+          title={`The data is ${view.dataAgeText}. Tap to look for newer data.`}
         >
           <RefreshCw size={9.5} />
-          <span>Sync Now</span>
+          <span>Get newer data</span>
         </button>
       )}
 
@@ -255,10 +263,10 @@ export const OriginBadges: React.FC<{
           type="button"
           className="kp-prov-sync-btn subtle"
           onClick={onRefreshClick}
-          title="Check live public API feeds & newer post-market NSE/BSE dataset"
+          title="Look for newer data"
         >
           <RefreshCw size={9.5} />
-          <span>Sync</span>
+          <span>Update</span>
         </button>
       )}
     </div>
@@ -275,7 +283,7 @@ export const ExplainToggleButton: React.FC<{
     className={`kp-foot-btn kp-explain-btn ${open ? 'active' : ''}`}
     onClick={onToggle}
     aria-expanded={open}
-    title="Inspect state machine status, online/offline mode, dataset sync time, recency & privacy guard"
+    title="Where the figures come from, how old they are and how they were worked out"
   >
     <HelpCircle size={12} />
     <span>How this answer came</span>
@@ -313,61 +321,61 @@ export const ExplainabilityPanel: React.FC<{
             onClick={onRefreshClick}
           >
             <RefreshCw size={10} />
-            <span>{view.canSync && !settledNote ? 'Sync Now' : 'Check Sync'}</span>
+            <span>{view.canSync && !settledNote ? 'Get newer data' : 'Look for newer'}</span>
           </button>
         )}
       </div>
 
-      {/* Color-Coded 5-Tone Legend */}
+      {/* What the five colours mean */}
       <div className="kp-origin-legend">
         <span className={`kp-legend-dot ${view.state === 'ONLINE_LIVE' ? 'active' : ''}`}>
-          <i className="kp-swatch live" /> Online API
+          <i className="kp-swatch live" /> Fetched now
         </span>
         <span className={`kp-legend-dot ${view.state === 'OFFLINE_FRESH_DATASET' ? 'active' : ''}`}>
-          <i className="kp-swatch dataset" /> Offline Fresh
+          <i className="kp-swatch dataset" /> Saved data
         </span>
         <span className={`kp-legend-dot ${view.state === 'OFFLINE_HYBRID_FRESH' ? 'active' : ''}`}>
-          <i className="kp-swatch hybrid" /> Offline AI+Data
+          <i className="kp-swatch hybrid" /> AI + data
         </span>
         <span className={`kp-legend-dot ${view.state === 'OFFLINE_LLM_ONLY' ? 'active' : ''}`}>
-          <i className="kp-swatch llm" /> Local AI
+          <i className="kp-swatch llm" /> AI only
         </span>
         <span className={`kp-legend-dot ${view.canSync ? 'active' : ''}`}>
-          <i className="kp-swatch stale" /> Stale / Archive
+          <i className="kp-swatch stale" /> Older figures
         </span>
       </div>
 
       <div className="kp-explain-grid">
         <div>
-          <div className="kp-explain-k">Network Mode</div>
+          <div className="kp-explain-k">Where</div>
           <div className={`kp-explain-v ${isOnline ? 'tone-blue' : 'tone-up'}`}>
-            {isOnline ? 'ONLINE (Live public API request)' : 'OFFLINE (0 network requests · 100% local)'}
+            {isOnline ? 'Fetched from a public website' : 'Worked out on this device'}
           </div>
         </div>
         <div>
-          <div className="kp-explain-k">Data Cutoff &amp; Age</div>
+          <div className="kp-explain-k">Figures up to</div>
           <div className={`kp-explain-v tabular ${view.isLatest ? 'tone-up' : 'tone-warn'}`}>
-            {isOnline ? 'Live API (just fetched)' : `${provenance.dataDate} EOD · ${view.dataAgeText}`}
+            {isOnline ? 'Just now' : noPrices(provenance) ? 'No market prices were used' : /^\d{4}-/.test(provenance.dataDate) ? `${niceDate(provenance.dataDate)} (${describeDataRecency(provenance.dataDate).ageText})` : provenance.dataDate}
           </div>
         </div>
         <div>
-          <div className="kp-explain-k">Dataset Synced At</div>
+          <div className="kp-explain-k">Data fetched</div>
           <div className="kp-explain-v tabular">
-            {provenance.syncedAtIst ? `${provenance.syncedAtIst} IST` : view.syncedLabel || 'On-device model weights'}
+            {noPrices(provenance) ? 'None needed' : provenance.syncedAtIst ? `${provenance.syncedAtIst} IST` : view.syncedLabel || 'None, the AI model wrote this'}
           </div>
         </div>
         <div>
-          <div className="kp-explain-k">Computed At (Browser)</div>
+          <div className="kp-explain-k">Worked out at</div>
           <div className="kp-explain-v tabular">
             {provenance.answeredAtIst} IST{provenance.ms ? ` (${provenance.ms} ms)` : ''}
           </div>
         </div>
         <div>
-          <div className="kp-explain-k">Data Source</div>
+          <div className="kp-explain-k">Source</div>
           <div className="kp-explain-v">{provenance.pulledFrom}</div>
         </div>
         <div>
-          <div className="kp-explain-k">Engine / Model</div>
+          <div className="kp-explain-k">AI used</div>
           <div className="kp-explain-v">{provenance.modelUsed}</div>
         </div>
       </div>
@@ -375,7 +383,7 @@ export const ExplainabilityPanel: React.FC<{
       {provenance.steps.length > 0 && (
         <div className="kp-explain-steps">
           <div className="kp-explain-k" style={{ marginBottom: 4 }}>
-            How This Answer Was Produced
+            Step by step
           </div>
           <ol>
             {provenance.steps.map((st, idx) => (
@@ -387,7 +395,7 @@ export const ExplainabilityPanel: React.FC<{
 
       {provenance.pillsReason && (
         <div className="kp-explain-meta">
-          <strong>Follow-up Pills Logic:</strong> {provenance.pillsReason}
+          <strong>Suggestions:</strong> {provenance.pillsReason}
         </div>
       )}
 

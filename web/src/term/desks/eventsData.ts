@@ -12,6 +12,7 @@ import { MONTHS, niceDate, plural, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { addDays, calmName, longDate, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
 import { MONTH } from '../planner';
+import { filingText } from './companyWire';
 
 export const istDay = (ms: number): string => {
   const p = toIstParts(ms);
@@ -336,7 +337,7 @@ export function companyFilings(ctx: RunContext): Filing[] {
     const named = /^(.*?)\s*\(([A-Z0-9&-]+)\)$/.exec(f.title);
     if (f.kind !== 'NSE Filing' || !named) return [];
     const [, company, sym] = named;
-    const text = f.summary.replace(/\s+/g, ' ').trim();
+    const text = filingText(f);
     const at = text.toUpperCase();
     const ends = [` ${sym} :`, ` ${company.toUpperCase()}`].map((mark) => at.indexOf(mark)).filter((i) => i > 0);
     const subject = (ends.length ? text.slice(0, Math.min(...ends)) : text)
@@ -346,9 +347,7 @@ export function companyFilings(ctx: RunContext): Filing[] {
     const more = /has informed the Exchange (?:regarding|about|that)\s+(?:an?\s+)?(.*)$/i.exec(text)?.[1]?.replace(/["“”]/g, '').trim() || '';
     const letters = (a: string) => a.toLowerCase().replace(/\([^)]*\)|[^a-z]/g, '');
     const repeats = letters(subject).includes(letters(more)) || letters(more) === letters(subject).replace('initiated', '');
-    // The feed cuts a filing's text at 200 letters, often inside a word.
-    const whole = f.summary.length >= 199 ? `${more.replace(/\s+\S*$/, '')}…` : more;
-    const detail = !more || repeats || /pursuant to SEBI|under Regulation 30|^Change in Directors|^Closure of Trading|^Action\(s\) taken/i.test(more) ? '' : whole.replace(/^press release dated .*?, titled\s*/i, '');
+    const detail = !more || repeats || /pursuant to SEBI|under Regulation 30|^Change in Directors|^Closure of Trading|^Action\(s\) taken/i.test(more) ? '' : more.replace(/^press release dated .*?, titled\s*/i, '');
     return [{ sym, name: calmName(plainName(company)), subject, detail, act: ACTS.find(([, re]) => re.test(subject))?.[0] || 'Business update', date: istDay(newsTimeMs(f.pubDate)), link: f.link }];
   });
 }

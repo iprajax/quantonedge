@@ -148,7 +148,7 @@ async function indexPe(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           type: 'kpis',
           items: [
             { label: 'P/E', value: times(idx.pe), sub: `${at + 1} of ${peers.length} ${GROUP_WORDS[group!]} indices, cheapest first` },
-            { label: 'Profit for each ₹100', value: `₹${(100 / idx.pe).toFixed(2)}`, sub: 'A year, at today’s price' },
+            { label: 'Profit for each ₹100', value: `₹${(100 / idx.pe).toFixed(2)}`, sub: 'A year, at the last close' },
             { label: 'P/B', value: times(idx.pb), sub: 'Price to net worth' },
             { label: 'Dividend yield', value: level(idx.dy, 2), sub: idx.dy ? `${Math.round(idx.dy * idx.pe)}% of the profit is paid out` : '' },
           ],
@@ -286,7 +286,7 @@ async function priceMap(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           viz: 'scatter',
           height: 290,
           data: {
-            xLabel: 'P/E today', yLabel: `Change ${overWords(w, ctx)}`, xUnit: '', yUnit: '%', xZero: false,
+            xLabel: 'P/E now', yLabel: `Change ${overWords(w, ctx)}`, xUnit: '', yUnit: '%', xZero: false,
             refs: [{ axis: 'x', value: r1(midPe), label: 'middle P/E' }],
             points: rows.map((r) => ({ label: tick(r.name), x: r2(r.idx.pe!), y: r2(r.change), color: corner.includes(r) ? 'green' : dear.includes(r) ? 'red' : 'blue' })),
           },
@@ -324,7 +324,7 @@ async function yields(ask: Ask, ctx: RunContext): Promise<CardPayload> {
     {
       kicker: 'Dividend yield of indices',
       headline: `${top.name} pays most: ${level(top.idx.dy, 2)} a year`,
-      sub: `${named}The ${NIFTY} pays ${level(nifty.dy, 2)}. ${rows.length} ${words} are ranked by the dividends of the last 12 months against today's price (${day(ctx)}).`,
+      sub: `${named}The ${NIFTY} pays ${level(nifty.dy, 2)}. ${rows.length} ${words} are ranked by the dividends of the last 12 months against the last close (${day(ctx)}).`,
       blocks: [
         ...askNotes(ask, GROUPS_TYPED),
         {
@@ -332,7 +332,7 @@ async function yields(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           viz: 'divbars',
           height: 56 + Math.min(15, rows.length) * 20,
           data: { unit: '', digits: 2, xLabel: 'Dividend yield (%)', yLabel: 'Index', items: rows.slice(0, 15).map((r) => ({ label: barName(r.name), value: r.idx.dy, tone: 'flat' })) },
-          caption: `The ${Math.min(15, rows.length)} highest of ${rows.length}. A yield of 3 means ₹3 a year for every ₹100 at today's price.`,
+          caption: `The ${Math.min(15, rows.length)} highest of ${rows.length}. A yield of 3 means ₹3 a year for every ₹100 at the last close.`,
         },
         {
           type: 'table',
@@ -508,7 +508,7 @@ async function ranges(ask: Ask, ctx: RunContext): Promise<CardPayload> {
         facts,
         { type: 'viz', viz: 'dotrange', height: 44 + rows.length * 32, data: { lowLabel: 'Lowest', highLabel: 'Highest', rows }, caption },
         ...recording,
-        { type: 'note', text: recording.length ? "The level is today's. The ranges of P/E, P/B and yield come from the recording, as their past values are not in the daily data." : `The past values of P/E, P/B and dividend yield are not held here for ${named}, so only its level is placed in a range.` },
+        { type: 'note', text: recording.length ? "The level is the last close. The ranges of P/E, P/B and yield come from the recording, as their past values are not in the daily data." : `The past values of P/E, P/B and dividend yield are not held here for ${named}, so only its level is placed in a range.` },
       ],
       summary: `${named} closed at ${close(idx)} on ${niceDate(idx.date)}, higher than ${Math.round(main.pct)}% of the days of the last ${spans[rows.length - 1][0]} (range ${num(main.lo)} to ${num(main.hi)}). ${value}.`,
       pills,

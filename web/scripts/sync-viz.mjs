@@ -19,10 +19,17 @@ fs.mkdirSync(dstViz, { recursive: true });
 const WEB_EDITS = {
   'r_scatter.js': ['c.r === c.c ? C.dim : "#fff"', 'c.r === c.c ? C.dim : inkOn(colour(c.v))'],
   'r_corrgrid.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
-  'r_matrix.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
+  // The second pair leaves room for the words at both ends of its colour scale.
+  'r_matrix.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))', 'W() - 150', 'W() - 170'],
   'r_icicle.js': ['.style("fill", "#fff")', '.style("fill", n => inkOn(colour(n.depth === 1 ? n.change : +n.data.change)))'],
   'r_quilt.js': ['const tc = neg ? C.text : "#fff";', 'const tc = neg ? C.text : inkOn(col(c.k), 0.92);'],
   'r_surface.js': ['c => strength(c.v, c.j) >= .5 ? "#fff" : C.text', 'c => inkOn(hue(c.v, c.k), .07 + .93 * strength(c.v, c.j))'],
+  'r_weekstrip.js': ['dark ? "#FFFFFF"', 'dark ? inkOn(lead.k.col, op(v.total) * fade)'],
+  'r_calheat.js': ['strength(c) > .55 ? "#fff"', 'strength(c) > .55 ? inkOn(hue, .25 + .75 * strength(c))'],
+  'r_monthgrid.js': ['dark(x) ? "#fff"', 'dark(x) ? inkOn(C.blue, shade(x.v.n))'],
+  'r_bubbles.js': ['.style("fill", "#fff")', '.style("fill", n => inkOn(fill(n), .88))'],
+  'r_flowriver.js': ['.style("fill", "#fff")', '.style("fill", p => inkOn(col(p), .82))'],
+  'r_ladder.js': ['"9px").attr("fill", C.text)', '"9px").attr("fill", inkOn(sd === "left" ? cL : cR))'],
   // On a phone every second mark of a crowded scale is left out, so its labels do not run together.
   'r_dotplot.js': ['ticks = x.ticks(w < 400 ? 4 : 5);', 'ticks = x.ticks(w < 400 ? 4 : 5); while (ticks.length > 3 && x(ticks[1]) - x(ticks[0]) < 36) ticks = ticks.filter(t => Math.round(t / (ticks[1] - ticks[0])) % 2 === 0);'],
   // The label under the lowest spoke sits one pixel past the edge of the chart, so the circle is drawn 10 px smaller.
@@ -398,10 +405,13 @@ window.inkOn = function (color, opacity) {
     html = html.replace('</body>', hyperlendSkin + '\n</body>');
     fs.writeFileSync(dstFile, html, 'utf8');
   } else if (WEB_EDITS[entry.name]) {
-    const [from, to] = WEB_EDITS[entry.name];
-    const code = fs.readFileSync(srcFile, 'utf8');
-    if (!code.includes(from)) throw new Error(`${entry.name} changed: update WEB_EDITS in sync-viz.mjs`);
-    fs.writeFileSync(dstFile, code.replaceAll(from, to), 'utf8');
+    const edits = WEB_EDITS[entry.name];
+    let code = fs.readFileSync(srcFile, 'utf8');
+    for (let i = 0; i < edits.length; i += 2) {
+      if (!code.includes(edits[i])) throw new Error(`${entry.name} changed: update WEB_EDITS in sync-viz.mjs`);
+      code = code.replaceAll(edits[i], edits[i + 1]);
+    }
+    fs.writeFileSync(dstFile, code, 'utf8');
   } else {
     fs.copyFileSync(srcFile, dstFile);
   }

@@ -218,7 +218,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
                     <div className="kp-row-title">
                       <span className="mono tone-blue">/{c.id}</span>
                       <span className="kp-badge">{c.groupTitle}</span>
-                      {c.visualCount > 0 && <span className="kp-badge up">{c.visualCount} viz</span>}
+                      {c.visualCount > 0 && <span className="kp-badge up">{c.visualCount === 1 ? '1 chart' : `${c.visualCount} charts`}</span>}
                     </div>
                     <div className="kp-row-sub">{c.help}</div>
                   </div>

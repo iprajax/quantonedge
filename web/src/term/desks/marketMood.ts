@@ -118,7 +118,7 @@ export function moodCard(ctx: RunContext): CardPayload {
           items: [
             { label: 'A week ago', value: at(5) ? `${Math.round(at(5)!.score)}` : '—', sub: at(5) ? moodWord(at(5)!.score) : '' },
             { label: 'A month ago', value: at(21) ? `${Math.round(at(21)!.score)}` : '—', sub: at(21) ? moodWord(at(21)!.score) : '' },
-            { label: 'Lower than today', value: `${Math.round((lower / yearly.length) * 100)}%`, sub: `of the last ${yearly.length} sessions` },
+            { label: 'Lower than this', value: `${Math.round((lower / yearly.length) * 100)}%`, sub: `of the last ${yearly.length} sessions` },
           ],
         },
         {
@@ -184,7 +184,7 @@ export async function breadthCard(arg: string, ctx: RunContext): Promise<CardPay
           height: 175,
           data: {
             centre: ratio == null ? count(b.rose) : num(ratio),
-            centreLabel: ratio == null ? 'rose' : 'up per one down',
+            centreLabel: ratio == null ? 'rose' : 'up per down',
             nameLabel: 'On the day',
             valueLabel: 'Stocks',
             unit: '',

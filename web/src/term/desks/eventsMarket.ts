@@ -294,7 +294,7 @@ function divYieldCard(q: Question): CardPayload {
         { type: 'viz', viz: 'netbars', height: 56 + rows.length * 22, data: { unit: '%', horizontal: true, color: 'green', yLabel: 'Index', xLabel: 'Dividends paid over the past year, % of price', items: rows.map((r) => ({ label: r.name === DIVIDEND_50 ? 'Dividend Opp. 50' : r.name === 'Nifty 50' ? 'Nifty 50' : short(r.name), value: r.dy })) }, caption: `Dividend yield of NSE's main and sector indices on ${day}, highest first.` },
         ...(past.length ? [{ type: 'rows' as const, title: 'Dividends in the latest notices', rows: past.map((e) => eventRow(e, q.today, ctx)) }] : []),
         ...unknownNote(ask.unknown, 'divyield', ctx, 'an index such as NIFTY 50, BANK or PSU BANK'),
-        { type: 'note', text: 'The yield is the dividends of the past year divided by today\'s price. It rises when the price falls, so a high one is not always good news. Coming dividends are in /divcal.' },
+        { type: 'note', text: 'The yield is the dividends of the past year divided by the last close. It rises when the price falls, so a high one is not always good news. Coming dividends are in /divcal.' },
       ],
     },
     summary: `${headline}.${mine ? '' : ''} Highest: ${rows.slice(0, 3).map((r) => `${r.name} ${r.dy}%`).join(', ')}.`,

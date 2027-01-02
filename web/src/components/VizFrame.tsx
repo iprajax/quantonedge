@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Disc3, Maximize2, Radar, Search } from 'lucide-react';
 import { ALGO_COUNT } from '../core/algoCount';
+import { niceDate } from '../core/stockHistory';
 
 interface DrilldownStock {
   sym: string;
@@ -470,7 +471,7 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
             <span>
               {archMatch ? (
                 <>
-                  <span className="kp-cap-archive-tag">ARCHIVE · {archMatch[1]}</span>{' '}
+                  <span className="kp-cap-archive-tag">ARCHIVE · {archMatch[1].replace(/\d{4}-\d\d-\d\d/, (d) => niceDate(d))}</span>{' '}
                   {archMatch[2]}
                 </>
               ) : (

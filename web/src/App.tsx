@@ -1517,7 +1517,7 @@ export const App: React.FC = () => {
               a.modelLine,
             ],
             sources: Array.from(new Set(outcome.results.map((r) => r.site))).slice(0, 8),
-            pillsReason: 'Follow-ups from the local desk; the web toggle is one tap.',
+            pillsReason: 'Cards on the same subject.',
             privacyNote: web.webPrivacyNote(outcome),
             groundingNote: a.groundingNote,
             ms: elapsed,
@@ -2055,8 +2055,8 @@ export const App: React.FC = () => {
           const pillsReason = learnedRewireTools.length
             ? `Your rules added ${learnedRewireTools.slice(0, 2).join(', ')}.`
             : foundEnts.length
-              ? `Anchored to ${foundEnts.map((e) => e.shortName).join(', ')} + unseen sibling tools (excluding ${text}).`
-              : `Card follow-ups + desk context pills (excluding ${text}).`;
+              ? `Chosen for ${Array.from(new Set(foundEnts.map((e) => e.shortName))).join(', ')}.`
+              : 'Chosen from the card above.';
           const enrichedProv: AnswerProvenance | undefined = res.card.provenance
             ? {
                 ...res.card.provenance,
@@ -3824,7 +3824,7 @@ export const App: React.FC = () => {
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/tape'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Sparkles size={14} className="tone-blue" /> Live Signal Tape
+                      <Sparkles size={14} className="tone-blue" /> What Stood Out
                     </span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/fiidii'); }}>
@@ -3985,7 +3985,7 @@ export const App: React.FC = () => {
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/sync'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <RefreshCw size={14} /> Sync Live Feeds
+                      <RefreshCw size={14} /> Look for Newer Data
                     </span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => openOverview('top')}>
@@ -4729,8 +4729,8 @@ export const App: React.FC = () => {
             </div>
 
             <div className="kp-composer-meta">
-              <span>Zero-backend · Local browser storage · Educational desk only</span>
-              <span className="mono">{panel?.asOf ? `NSE & BSE · ${panel.asOf}` : 'Loading…'}</span>
+              <span>Saved on this device · For learning only</span>
+              <span className="mono">{panel?.asOf ? `NSE & BSE · ${niceDate(panel.asOf)}` : 'Loading…'}</span>
             </div>
           </div>
         </footer>

@@ -214,7 +214,7 @@ function oiLadder(q: Chain): Answer {
     sub: `Net change on ${niceDate(q.asOf)}, ${expiryLabel(q)}, over the ${q.e.strikes.length} strikes held.`,
     usesStrike: true,
     blocks: [
-      chart('ladder', 358, { mode: 'change', left: 'Puts', right: 'Calls', unit: 'contracts', added: 'added today', removed: 'closed today', spot: q.spot, yLabel: 'Strike', xLabel: 'Change in open contracts', rows: rows.map((r) => ({ strike: r.strike, left: Math.round(r.putAdded), right: Math.round(r.callAdded) })) }, `Change in the day at the ${rows.length} strikes nearest ${q.strike ? plain(q.strike) : 'the price'}. A solid bar means contracts were added, a dashed outline that they were closed.`),
+      chart('ladder', 358, { mode: 'change', left: 'Puts', right: 'Calls', unit: 'contracts', added: 'added that day', removed: 'closed that day', spot: q.spot, yLabel: 'Strike', xLabel: 'Change in open contracts', rows: rows.map((r) => ({ strike: r.strike, left: Math.round(r.putAdded), right: Math.round(r.callAdded) })) }, `Change in the day at the ${rows.length} strikes nearest ${q.strike ? plain(q.strike) : 'the price'}. A solid bar means contracts were added, a dashed outline that they were closed.`),
       { type: 'table', title: 'Strike by strike', headers: ['Strike', 'Calls', 'Call ₹', 'Puts', 'Put ₹'], rows: [...rows].reverse().map((r) => ({ cells: [plain(r.strike), signedCount(r.callAdded), optionPrice(r.callPrice), signedCount(r.putAdded), optionPrice(r.putPrice)], tones: ['blue'] })) },
       note(`${SIGNED_NOTE} The prices are closing prices: how much each option's price moved in the day is not held.`),
     ],
@@ -238,7 +238,7 @@ function oiWall(q: Chain): Answer {
         'ladder',
         358,
         {
-          left: 'Puts', right: 'Calls', unit: 'contracts', spot: q.spot, yLabel: 'Strike', xLabel: 'Open contracts', added: 'added today', removed: 'closed today',
+          left: 'Puts', right: 'Calls', unit: 'contracts', spot: q.spot, yLabel: 'Strike', xLabel: 'Open contracts', added: 'added that day', removed: 'closed that day',
           rows: rows.map((r) => ({ strike: r.strike, left: Math.round(r.put), right: Math.round(r.call), dLeft: Math.round(r.putAdded), dRight: Math.round(r.callAdded) })),
           tags: [{ strike: w.put.strike, side: 'left', text: 'Most' }, { strike: w.call.strike, side: 'right', text: 'Most' }].filter((t) => rows.some((r) => r.strike === t.strike)),
         },

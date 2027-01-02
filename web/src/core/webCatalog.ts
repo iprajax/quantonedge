@@ -487,7 +487,7 @@ const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse
 const GROUP_OF: Record<string, [string, string]> = { health: ['STOCK', 'Stock'], montecarlo: ['TOOLS', 'Tools'], glidepath: ['TOOLS', 'Tools'] };
 const FAMILY_OF: Record<string, string> = { glidepath: 'WEALTH', montecarlo: 'WEALTH' };
 
-const ANOMALY_LAB = { group: 'ALGO_LAB', groupTitle: `${ALGO_COUNT}-Algo Lab`, needsWeb: false, method: '', visualCount: 0, renderers: [] };
+const ANOMALY_LAB = { group: 'ALGO_LAB', groupTitle: 'Anomaly detectors', needsWeb: false, method: '', visualCount: 0, renderers: [] };
 const WEB_COMMANDS: CommandMeta[] = [
   { id: 'algos', usage: '/algos catalog', help: `The ${ALGO_COUNT} anomaly detectors by family, or those that fit a word such as rsi`, ...ANOMALY_LAB },
   { id: 'ace', usage: '/ace', help: 'The rules the chat follows and those it learned from your likes and dislikes, kept in this browser', ...ANOMALY_LAB, groupTitle: 'ACE Memory' },

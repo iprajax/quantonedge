@@ -67,6 +67,9 @@ export function formatCompactIst(tsMs: number | null | undefined, _nowMs?: numbe
   return `${p.day} ${MONTHS[p.month - 1] || ''}, ${timeStr}`;
 }
 
+/** The label of a card that used nothing but the figures typed into it. */
+export const CALCULATOR = 'Calculator';
+
 /** Parses an ISO timestamp string (e.g. feeds.generatedAt) safely into epoch ms. */
 export function parseIsoMs(iso?: string | null): number | null {
   if (!iso || typeof iso !== 'string') return null;
@@ -143,25 +146,25 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
     state = isLatest ? 'OFFLINE_FRESH_DATASET' : 'OFFLINE_STALE_DATASET';
   }
 
-  // 2. Explicit compute date+time label (always carries full "Computed: DD Mon, h:mm am/pm")
+  // 2. Explicit compute date+time label (always carries full "Worked out: DD Mon, h:mm am/pm")
   const runDateTime = compactFromAnsweredIst(input.answeredAtIst, input.computedAtMs, nowMs);
   const msPart = typeof input.ms === 'number' && input.ms > 0 ? ` · ${input.ms}ms` : '';
-  const computeLabel = `Computed: ${runDateTime}${msPart}`;
+  const computeLabel = `Worked out: ${runDateTime}${msPart}`;
 
-  // 3. Explicit dataset synced date+time label (always carries full "Dataset Synced: DD Mon, h:mm am/pm")
+  // 3. Explicit dataset synced date+time label (always carries full "Data fetched: DD Mon, h:mm am/pm")
   let syncedLabel: string | null = null;
   if (state === 'ONLINE_LIVE') {
-    syncedLabel = `API Fetched: ${runDateTime}`;
+    syncedLabel = `Fetched: ${runDateTime}`;
   } else if (state === 'OFFLINE_ARCHIVED_PACK') {
     syncedLabel = `Figures to ${recency.shortDate}`;
   } else if (state !== 'OFFLINE_LLM_ONLY') {
     if (input.syncedAtMs) {
-      syncedLabel = `Dataset Synced: ${formatCompactIst(input.syncedAtMs, nowMs)}`;
+      syncedLabel = `Data fetched: ${formatCompactIst(input.syncedAtMs, nowMs)}`;
     } else if (input.syncedAtIst) {
       const cleanSync = compactFromAnsweredIst(input.syncedAtIst, undefined, nowMs);
-      syncedLabel = `Dataset Synced: ${cleanSync}`;
+      syncedLabel = `Data fetched: ${cleanSync}`;
     } else if (recency.shortDate) {
-      syncedLabel = `Dataset Synced: ${recency.shortDate}, 3:30 pm`;
+      syncedLabel = `Data fetched: ${recency.shortDate}, 3:30 pm`;
     }
   }
 
