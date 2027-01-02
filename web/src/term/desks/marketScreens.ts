@@ -558,6 +558,7 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
       headline,
       sub: `${name} closed at ${inr(x.last)} on ${closeDay(ctx)} (${pct(x.r1d, 2)})${unknown ? `. Its ${shortHistory(x)}` : ''}`,
       blocks: [
+        ...unknownNote(scope, 'it was left out', ctx),
         {
           type: 'table',
           title: 'Each test of the screen',
@@ -566,7 +567,6 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
         },
         ...spreadChart([...leading.filter((l) => l.sym !== sym), x].map((r) => ({ value: screen.spread.of(r), picked: r.sym === sym })), { ...screen.spread, picked: sym, of: 'Leading stocks' }, [{ x: screen.spread.of(x), label: sym, color: 'saffron' }], `${sym} among the leading stocks.`),
         { type: 'note', text: screen.read },
-        ...unknownNote(scope, 'it was left out', ctx),
       ],
     },
     summary: `${headline} ("${screen.title}", close of ${closeDay(ctx)}). Tests: ${results.map(({ t, v }) => `${t.says}: ${v == null ? 'too little history' : `${t.ok(v) ? 'yes' : 'no'} (${t.show(v, x)})`}`).join('; ')}.`,
@@ -602,6 +602,7 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
   const typical = middle(checked.flatMap((x) => screen.spread.of(x) ?? []));
   const marks = [...screen.spread.marks.map((m) => ({ ...m, color: 'saffron' })), ...(screen.spread.marks.length > 1 ? [] : [{ x: typical, label: 'Middle stock' }])];
   const blocks: CardBlock[] = [
+    ...unknownNote(scope, 'every leading stock was checked', ctx),
     ...(shown.length
       ? [
           stockTable(
@@ -631,7 +632,6 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
         )),
     ...(scope.members || screen.index || screen.lead ? [] : sectorSpread(hits.map((x) => x.sym), ctx, screen.tone === 'down' ? 'down' : 'up')),
     { type: 'note', text: `${screen.read}${young ? ` ${young === 1 ? '1 stock was' : `${young} stocks were`} left out: too little price history.` : ''} A filter, not advice.` },
-    ...unknownNote(scope, 'every leading stock was checked', ctx),
   ];
   return {
     card: {

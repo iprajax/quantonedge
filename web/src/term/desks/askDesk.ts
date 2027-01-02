@@ -162,7 +162,7 @@ function sectorMove(sym: string, date: string, ctx: RunContext): { name: string;
   return null;
 }
 
-const ddMonYyyy = (s: string) => {
+export const ddMonYyyy = (s: string) => {
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(s.trim());
   return m ? formatIsoDate(Number(m[3]), MONTHS.indexOf(m[2].toLowerCase()) + 1, Number(m[1])) : '';
 };

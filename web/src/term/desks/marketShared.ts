@@ -3,7 +3,7 @@ import { loadOptions } from '../../core/optionsData';
 import { similarStocks, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, TableRow, UniverseStock } from '../../types';
 import { level, pct, r2, toneOf } from '../format';
-import { indexFor, industries, membersOf, niceDate, type DataCtx } from '../kit';
+import { coreSnaps, indexFor, industries, membersOf, niceDate, tradedCompanies, type DataCtx } from '../kit';
 import { buildTag, type RunContext } from '../terminalEngine';
 import { crore, plainName } from './askDesk';
 
@@ -64,7 +64,7 @@ export const groupNoun = (name: string) => (name.startsWith('stocks') ? name : `
 /** A line naming the words that were not understood, with what was shown instead. */
 export function unknownNote(scope: Scope, instead: string, ctx: RunContext): CardBlock[] {
   if (!scope.unknown) return [];
-  const near = similarStocks(scope.unknown, ctx, 3).map((s) => s.sym);
+  const near = scope.unknown.length > 3 ? similarStocks(scope.unknown, ctx, 3).map((s) => s.sym) : [];
   return [{ type: 'note', text: `"${scope.unknown}" is not a stock, sector or index here, so ${instead}.${near.length ? ` Did you mean ${near.join(', ')}?` : ''}` }];
 }
 
@@ -93,6 +93,22 @@ export function noListCard(id: string, name: string, ctx: RunContext): CardPaylo
 export function stockTable(title: string, headers: string[], rows: TableRow[], ctx: RunContext, open = '/ta'): CardBlock {
   const mine = watched(ctx);
   return { type: 'table', title, headers, rows: rows.map((r) => ({ action: `${open} ${r.cells[0]}`, highlight: mine.has(r.cells[0]), ...r })) };
+}
+
+/**
+ * The companies that traded on NSE in the latest session, funds left out. Until the full directory has loaded, only the leading
+ * ones, and `whole` is false.
+ */
+export function sessionStocks(ctx: RunContext): { list: UniverseStock[]; whole: boolean } {
+  const list = tradedCompanies(ctx);
+  if (list.length) return { list, whole: true };
+  const leading = coreSnaps(ctx).flatMap((s): UniverseStock[] => {
+    const vol = ctx.panel.stocks[s.sym].vol;
+    return s.r1d == null
+      ? []
+      : [{ sym: s.sym, name: s.name, ex: 'NSE', bseCode: '', close: r2(s.last), chg: r2(s.r1d), vol: vol[vol.length - 1], valCr: s.turnoverCr ?? 0, delivPct: s.deliveryPct ?? 0, sector: '', shard: '', ...(s.hi52 != null && s.lo52 != null ? { hi52: r2(s.hi52), lo52: r2(s.lo52) } : {}) }];
+  });
+  return { list: leading, whole: false };
 }
 
 export const firstOf = (shown: number, all: number) => (all > shown ? `${shown} of ${count(all)}` : `All ${all}`);

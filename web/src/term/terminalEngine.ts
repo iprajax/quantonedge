@@ -22,9 +22,9 @@ import {
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
-import { allDeals } from '../core/deals';
 import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
+import { isLiveMarket } from './desks/market';
 import { buildFiiDiiCard, buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
@@ -71,7 +71,6 @@ import {
   coreSnaps,
   correlationOf,
   cutPeriod,
-  isFund,
   loadHistory,
   marketBreadth,
   niceDate,
@@ -375,7 +374,7 @@ async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAc
 
 /** Cards built whole from current data; an old recorded chart beside them would only contradict them. */
 export function isLiveOnly(id: string): boolean {
-  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || id === 'fiidii' || id === 'events' || id === 'results';
+  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || isLiveMarket(id) || id === 'fiidii' || id === 'events' || id === 'results';
 }
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
@@ -765,7 +764,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   const sp = withoutSlash.indexOf(' ');
   const rawId = (sp < 0 ? withoutSlash : withoutSlash.slice(0, sp)).toLowerCase();
   const typed = sp < 0 ? '' : withoutSlash.slice(sp + 1).trim();
-  const id = (ctx.catalog.aliases?.[rawId] || rawId).toLowerCase();
+  const id = (Object.hasOwn(ctx.catalog.aliases || {}, rawId) ? ctx.catalog.aliases[rawId] : rawId).toLowerCase();
   const { arg, problem } = withStockCodes(id, typed, ctx);
 
   await loadNamedStocks(id, arg, ctx);
@@ -780,10 +779,10 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
  * Commands that still show the card of another one (/macd the /ta card, /ipocal the card of recent listings) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
+const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
-  const ignoresArg = (id === 'heatmap' || id === 'sectorboard') && arg !== '';
+  const ignoresArg = id === 'sectorboard' && arg !== '';
   return BORROWERS.has(id) || ignoresArg ? { ...card, general: true } : card;
 }
 
@@ -804,7 +803,6 @@ function withPriceNotes(id: string, arg: string, card: CardPayload, ctx: RunCont
 
 async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
   const mine = new Set(ctx.watchlist.map((s) => s.toUpperCase()));
-  const delivMap = new Map(ctx.feeds.delivery.map((d) => [d.symbol.toUpperCase(), d]));
 
   // ==================== 0. /anomalies & /runalgo (552-Algo Quantitative Time-Series Anomaly Engine) ====================
   if (id === 'anomalies' || id === 'anomaly' || id === 'algo' || id === 'algos' || id === 'scan' || id === 'detect') {
@@ -1074,149 +1072,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         '/anomalies',
         '/algos catalog',
       ],
-    };
-  }
-
-  // ==================== 0.5. /preopen & /heatmap (Live Latest-Session Treemap & Dispersion) ====================
-  if (id === 'preopen' || id === 'heatmap') {
-    const snaps = withFigures(coreSnaps(ctx), 'r1d', 'turnoverCr');
-    const { rose: up, fell: dn, unchanged: flat, label: counted } = marketBreadth(ctx).leading;
-    const avgMove = snaps.length ? snaps.reduce((a, b) => a + b.r1d, 0) / snaps.length : 0;
-
-    // Top 24 most-traded NSE stocks by ₹ turnover on latest session
-    const byTurnover = [...snaps]
-      .sort((a, b) => b.turnoverCr - a.turnoverCr)
-      .slice(0, 24);
-    const treemapItems = byTurnover.map((s) => ({
-      label: s.sym,
-      value: s.turnoverCr * 1e7,
-      change: r2(s.r1d),
-      price: r2(s.last),
-      mine: mine.has(s.sym),
-    }));
-
-    const bands = [
-      { label: 'above +3%', min: 3, max: Infinity, tone: 'up' },
-      { label: '+1.5% to +3%', min: 1.5, max: 3, tone: 'up' },
-      { label: '+0.5% to +1.5%', min: 0.5, max: 1.5, tone: 'up' },
-      { label: '0 to +0.5%', min: 1e-9, max: 0.5, tone: 'up' },
-      { label: 'unchanged', min: 0, max: 1e-9, tone: 'flat' },
-      { label: '−0.5% to 0', min: -0.5, max: 0, tone: 'down' },
-      { label: '−1.5% to −0.5%', min: -1.5, max: -0.5, tone: 'down' },
-      { label: '−3% to −1.5%', min: -3, max: -1.5, tone: 'down' },
-      { label: 'below −3%', min: -Infinity, max: -3, tone: 'down' },
-    ];
-    const divItems = bands.map((b) => ({
-      label: b.label,
-      value: snaps.filter((s) => s.r1d >= b.min && s.r1d < b.max).length,
-      tone: b.tone,
-      note: 'Click bar to see stocks',
-    }));
-
-    const bandDrilldowns: Record<
-      string,
-      {
-        label: string;
-        tone: string;
-        items: { sym: string; name: string; price: number; change: number; turnoverCr: number; action: string }[];
-      }
-    > = {};
-    for (const b of bands) {
-      const matched = snaps
-        .filter((s) => s.r1d >= b.min && s.r1d < b.max)
-        .sort((a, b2) => (b.tone === 'down' ? a.r1d - b2.r1d : b2.r1d - a.r1d));
-      bandDrilldowns[b.label] = {
-        label: b.label,
-        tone: b.tone,
-        items: matched.map((s) => ({
-          sym: s.sym,
-          name: s.name,
-          price: r2(s.last),
-          change: r2(s.r1d),
-          turnoverCr: r2(s.turnoverCr),
-          action: `/anomalies ${s.sym}`,
-        })),
-      };
-    }
-
-    const gainers = [...snaps].sort((a, b) => b.r1d - a.r1d).slice(0, 5);
-    const losers = [...snaps].sort((a, b) => a.r1d - b.r1d).slice(0, 5);
-    const sparkOf = (sym: string) => seriesOf(ctx.panel, sym)?.close.slice(-20) || [];
-    const isPreopen = id === 'preopen';
-
-    return {
-      card: {
-        kicker: isPreopen
-          ? `NSE Session Open / Dispersion · ${ctx.panel.asOf}`
-          : `NSE Market Heatmap · ${ctx.panel.asOf}`,
-        accent: avgMove >= 0 ? 'green' : 'red',
-        headline: `${up} advancing · ${dn} declining`,
-        sub: `Average move ${pct(avgMove, 2)} across ${counted} (${ctx.panel.asOf})`,
-        tone: toneOf(avgMove),
-        blocks: [
-          { type: 'breadth', title: `Rose and fell: ${counted} (${ctx.panel.asOf})`, up, down: dn, flat },
-          {
-            type: 'viz',
-            viz: 'treemap',
-            height: 265,
-            data: { items: treemapItems },
-            caption: `Top 24 NSE stocks by ₹ turnover on ${ctx.panel.asOf}. Size = value traded; colour = 1D move (%). Tap any tile to open its 360° Radial Wheel.`,
-          },
-          {
-            type: 'viz',
-            viz: 'divbars',
-            height: 225,
-            data: {
-              unit: '',
-              xLabel: 'Number of stocks',
-              yLabel: '1D Move Band',
-              legend: ['Up', 'Down', 'Flat'],
-              digits: 0,
-              items: divItems,
-              drilldowns: bandDrilldowns,
-              drillTitle: `1D Move Band Stocks (${ctx.panel.asOf})`,
-            },
-            caption: `Distribution of ${snaps.length} NSE stocks across move bands on ${ctx.panel.asOf}. Click any bar to expand its full stock list.`,
-          },
-          {
-            type: 'movers',
-            title: `Top Gainers (${ctx.panel.asOf})`,
-            tone: 'up',
-            rows: gainers.map((s) => ({
-              symbol: s.sym,
-              sub: `₹${num(s.turnoverCr, 1)} Cr turnover`,
-              price: r2(s.last),
-              change: r2(s.r1d),
-              spark: sparkOf(s.sym),
-              mine: mine.has(s.sym),
-            })),
-          },
-          {
-            type: 'movers',
-            title: `Top Losers (${ctx.panel.asOf})`,
-            tone: 'down',
-            rows: losers.map((s) => ({
-              symbol: s.sym,
-              sub: `₹${num(s.turnoverCr, 1)} Cr turnover`,
-              price: r2(s.last),
-              change: r2(s.r1d),
-              spark: sparkOf(s.sym),
-              mine: mine.has(s.sym),
-            })),
-          },
-          ...(isPreopen
-            ? [
-                {
-                  type: 'note' as const,
-                  text: `Computed live from your verified ${ctx.panel.asOf} NSE panel (${snaps.length} stocks). NSE's 09:08 AM live call-auction API blocks browser CORS in zero-backend mode, so this reflects the latest official session rather than a stale archive.`,
-                },
-              ]
-            : []),
-        ],
-      },
-      summary: `${isPreopen ? 'NSE Open / Dispersion' : 'NSE Heatmap'} (${ctx.panel.asOf}): ${up} advancing, ${dn} declining (avg ${pct(avgMove, 2)} across ${counted}). Top gainer ${gainers[0]?.sym} (${pct(gainers[0]?.r1d || 0)}), top loser ${losers[0]?.sym} (${pct(losers[0]?.r1d || 0)}).`,
-      sources: [`3Y NSE & BSE Panel (${ctx.panel.asOf})`],
-      pills: ['/anomalies', '/pulse', '/sectorboard', '/partoi', '/delivleaders'],
     };
   }
 
@@ -2100,9 +1955,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 8. /pulse, /mood, /breadth, /sectorboard, /sector, /niftyrot ====================
-  if (id === 'pulse' || id === 'mood' || id === 'breadth' || id === 'sectorboard' || id === 'niftyrot') {
-    const snaps = withFigures(coreSnaps(ctx), 'r1d', 'turnoverCr');
+  // ==================== 8. /sectorboard, /niftyrot ====================
+  if (id === 'sectorboard' || id === 'niftyrot') {
     const { all, leading } = marketBreadth(ctx);
     const { rose: up, fell: dn, unchanged: flat, above50, has50, above200, has200 } = leading;
     const share = (n: number, of: number) => n / Math.max(1, of);
@@ -2180,83 +2034,22 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     }
 
     const nifty = ctx.panel.indices['Nifty 50'];
-    const adRatio = dn > 0 ? (up / dn).toFixed(2) : `${up}.00`;
-    const top20Treemap = [...snaps]
-      .sort((a, b) => b.turnoverCr - a.turnoverCr)
-      .slice(0, 20)
-      .map((s) => ({
-        label: s.sym,
-        value: s.turnoverCr * 1e7,
-        change: r2(s.r1d),
-        price: r2(s.last),
-        mine: mine.has(s.sym),
-      }));
-    const sectorLine =
-      id === 'sectorboard'
-        ? buildSectorMultiline(['Nifty Bank', 'Nifty IT', 'Nifty Auto', 'Nifty Pharma', 'Nifty Metal', 'Nifty Energy'], 45)
-        : null;
+    const sectorLine = buildSectorMultiline(['Nifty Bank', 'Nifty IT', 'Nifty Auto', 'Nifty Pharma', 'Nifty Metal', 'Nifty Energy'], 45);
 
     const pulseBlocks: CardBlock[] = [
       { type: 'tape', items: keyIdxs.slice(0, 8).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: num(idx.close, 0), change: idx.chg })) },
       { type: 'gauge', title: 'Market Mood Index (0–100)', value: moodScore, label: moodLabel, sub: `${leading.label}: ${up} up, ${dn} down, ${above50} of ${has50} above their 50-day average`, left: 'Fear', right: 'Greed' },
       ...(all ? [{ type: 'breadth' as const, title: `All ${all.label} (${all.date})`, up: all.rose, down: all.fell, flat: all.unchanged }] : []),
       { type: 'breadth', title: `${leading.label} (${leading.date})`, up, down: dn, flat },
-      ...(id === 'breadth'
-        ? [
-            {
-              type: 'viz' as const,
-              viz: 'donut',
-              height: 175,
-              data: {
-                centre: adRatio,
-                centreLabel: 'adv / dec',
-                nameLabel: 'Direction',
-                valueLabel: 'Stocks',
-                unit: '',
-                items: [
-                  { label: 'Advances', value: up, color: 'green' },
-                  { label: 'Declines', value: dn, color: 'red' },
-                  { label: 'Unchanged', value: flat, color: 'muted' },
-                ],
-              },
-              caption: `Rises and falls among ${leading.label} on ${niceDate(leading.date)}.`,
-            },
-          ]
-        : []),
-      ...(id === 'pulse'
-        ? [
-            {
-              type: 'viz' as const,
-              viz: 'treemap',
-              height: 255,
-              data: { items: top20Treemap },
-              caption: `The 20 leading stocks with the most money traded on ${ctx.panel.asOf}: tile size = ₹ turnover, colour = 1D move (%). Tap any tile for its 360° Radial Wheel.`,
-            },
-          ]
-        : []),
       ...(sectorLine ? [sectorLine] : []),
       { type: 'bars', title: `NSE Sector Moves (1D % · ${ctx.panel.asOf})`, unit: '%', rows: keyIdxs.slice(1, 10).map(({ name, idx }) => ({ label: name.replace('Nifty ', ''), value: idx.chg, sub: idx.pe ? `P/E ${idx.pe.toFixed(1)}x` : '' })) },
     ];
 
     return {
       card: {
-        kicker:
-          id === 'breadth'
-            ? `NSE Market Breadth · ${ctx.panel.asOf}`
-            : id === 'sectorboard'
-              ? `NSE Sector Scoreboard · ${ctx.panel.asOf}`
-              : id === 'mood'
-                ? `Indian Market Mood · ${ctx.panel.asOf}`
-                : `Indian Market Pulse · ${ctx.panel.asOf}`,
+        kicker: `NSE Sector Scoreboard · ${ctx.panel.asOf}`,
         accent: (nifty?.chg || 0) >= 0 ? 'green' : 'red',
-        headline:
-          id === 'breadth'
-            ? all
-              ? `${all.rose.toLocaleString('en-IN')} up · ${all.fell.toLocaleString('en-IN')} down on the NSE`
-              : `${up} up · ${dn} down among leading stocks`
-            : nifty
-              ? `Nifty 50 · ${num(nifty.close, 0)} (${pct(nifty.chg)})`
-              : `Market Mood · ${moodScore}/100`,
+        headline: nifty ? `Nifty 50 · ${num(nifty.close, 0)} (${pct(nifty.chg)})` : `Market Mood · ${moodScore}/100`,
         sub: `${moodLabel} · ${up} up and ${dn} down among ${leading.label}, ${above200} of ${has200} above their 200-day average`,
         tone: toneOf(nifty?.chg),
         blocks: pulseBlocks,
@@ -2339,158 +2132,35 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  if (id === 'delivery' || id === 'delivleaders' || id === 'delivdist' || id === 'intradaychurn') {
-    const q = resolveStock(arg, ctx) || arg.trim().replace(/^@/, '').toUpperCase();
-    if (id === 'delivery' && q) {
-      const hit = delivMap.get(q);
-      const uHit = !hit ? ctx.universe?.bySymbol.get(q) : undefined;
-      if (!hit && (!uHit || uHit.delivPct <= 0)) return cardErr(`No NSE delivery record for ${q} on ${ctx.feeds.deliveryDate}.`);
-      const symD = hit ? hit.symbol : uHit!.sym;
-      const dPct = hit ? hit.deliveryPct : uHit!.delivPct;
-      const dClose = hit ? hit.close : uHit!.close;
-      const dChg = hit ? hit.chg : uHit!.chg;
-      const dTurn = hit ? hit.turnoverCr : uHit!.valCr;
-      return {
-        card: {
-          kicker: `${symD} · NSE Delivery Conviction · ${ctx.feeds.deliveryDate}`,
-          accent: dPct >= 60 ? 'green' : dPct <= 30 ? 'saffron' : 'blue',
-          headline: `${dPct.toFixed(1)}% Delivery`,
-          sub: `Close ₹${num(dClose)} (${pct(dChg)}) · Turnover ₹${dTurn.toFixed(1)} Cr`,
-          tone: dPct >= 60 ? 'up' : 'warn',
-          blocks: [
-            { type: 'stats', items: [{ label: 'Delivery %', value: `${dPct.toFixed(1)}%` }, { label: 'Turnover', value: `₹${dTurn.toFixed(1)} Cr` }, { label: 'Close', value: `₹${num(dClose)}` }, { label: 'Day Move', value: pct(dChg) }] },
-          ],
-        },
-        summary: `${symD} saw ${dPct.toFixed(1)}% settled delivery on ₹${dTurn.toFixed(1)} Cr turnover (${pct(dChg)}).`,
-        sources: ['NSE Archives'],
-        pills: [`/ta ${symD}`, `/fscore ${symD}`, '/delivleaders', '/tape'],
-      };
-    }
-    const base = ctx.feeds.delivery.filter((r) => !isFund(r.symbol, ctx));
-    const hits =
-      id === 'delivdist'
-        ? base.filter((r) => r.deliveryPct >= 60 && r.chg < 0).sort((a, b) => b.deliveryPct - a.deliveryPct).slice(0, 12)
-        : id === 'intradaychurn'
-          ? base.filter((r) => r.deliveryPct <= 30).sort((a, b) => a.deliveryPct - b.deliveryPct).slice(0, 12)
-          : base.filter((r) => r.deliveryPct >= 60 && r.chg >= 0).sort((a, b) => b.deliveryPct - a.deliveryPct).slice(0, 12);
-    const title = id === 'delivdist' ? 'Heavy Delivery Distribution' : id === 'intradaychurn' ? 'Intraday Churn Scanner' : 'Institutional Delivery Leaders';
-    const bTone = id === 'delivdist' ? 'down' : id === 'intradaychurn' ? 'warn' : 'up';
+  if (id === 'bulktape' || id === 'blocktape') {
+    const deals = id === 'blocktape' ? ctx.feeds.blockDeals : ctx.feeds.bulkDeals;
+    const kind = id === 'blocktape' ? 'block' : 'bulk';
+    const bought = deals.filter((d) => d.buy).reduce((a, d) => a + d.valueCr, 0);
+    const sold = deals.filter((d) => !d.buy).reduce((a, d) => a + d.valueCr, 0);
     return {
       card: {
-        kicker: `${title} · ${ctx.feeds.deliveryDate}`,
-        accent: bTone === 'up' ? 'green' : bTone === 'down' ? 'red' : 'saffron',
-        headline: `${hits.length} stocks`,
-        sub: `From the ${base.length} stocks in the NSE delivery list with the most money traded, funds left out`,
+        kicker: `NSE ${id === 'blocktape' ? 'Block' : 'Bulk'} Deals${deals[0] ? ` · ${deals[0].date}` : ''}`,
+        accent: 'blue',
+        headline: `${deals.length} ${kind} deals`,
+        sub: `Buying ₹${bought.toFixed(1)} Cr · Selling ₹${sold.toFixed(1)} Cr`,
         blocks: [
-          {
-            type: 'viz',
-            viz: 'quadrant',
-            height: 210,
-            data: {
-              xLabel: 'Delivery (%)',
-              yLabel: 'Day Move (%)',
-              xUnit: '%',
-              yUnit: '%',
-              quads: ['CHURN RALLY', 'ACCUMULATION', 'CHURN DROP', 'DISTRIBUTION'],
-              points: hits.map((r) => ({ label: r.symbol, x: r.deliveryPct, y: r.chg, size: Math.max(20, r.turnoverCr), color: r.chg >= 0 ? 'green' : 'red', note: `₹${r.turnoverCr} Cr turnover` })),
-            },
-            caption: 'Delivery % vs Day Move. Top-right = conviction buying; bottom-right = institutional distribution.',
-          },
+          { type: 'verdict', title: 'Institutional Deal Flow', badge: bought >= sold ? 'Net Buy' : 'Net Sell', tone: bought >= sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across NSE's ${kind} deals.` },
           {
             type: 'table',
-            title: 'Matching Equities',
-            headers: ['Stock', 'Close', 'Move', 'Deliv %'],
-            rows: hits.map((r) => ({ cells: [r.symbol, `₹${num(r.close)}`, pct(r.chg), `${r.deliveryPct.toFixed(1)}%`], tones: [mine.has(r.symbol) ? 'warn' : '', '', toneOf(r.chg), bTone], action: `/ta ${r.symbol}`, highlight: mine.has(r.symbol) })),
+            title: 'Largest Disclosed Deals',
+            headers: ['Stock', 'Client', 'Value', 'Side'],
+            rows: deals.slice(0, 14).map((d) => ({
+              cells: [d.symbol, shorten(d.client, 28), `₹${d.valueCr.toFixed(1)} Cr`, d.buy ? 'Buy' : 'Sell'],
+              tones: [mine.has(d.symbol) ? 'warn' : '', '', '', d.buy ? 'up' : 'down'],
+              action: `/ta ${d.symbol}`,
+              highlight: mine.has(d.symbol),
+            })),
           },
         ],
       },
-      summary: `${title} (${ctx.feeds.deliveryDate}): led by ${hits.slice(0, 4).map((r) => `${r.symbol} (${r.deliveryPct.toFixed(0)}%)`).join(', ')}.`,
+      summary: `${deals.length} NSE ${kind} deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
       sources: ['NSE Archives'],
-      pills: ['/delivleaders', '/delivdist', '/intradaychurn', '/tape deals'],
-    };
-  }
-
-  if (id === 'bulktape' || id === 'blocktape' || id === 'tape') {
-    const mode = arg.trim().toLowerCase();
-    if (id === 'bulktape' || id === 'blocktape' || mode === 'deals') {
-      const deals = id === 'blocktape' ? ctx.feeds.blockDeals : id === 'bulktape' ? ctx.feeds.bulkDeals : allDeals(ctx.feeds);
-      const kind = id === 'blocktape' ? 'block' : id === 'bulktape' ? 'bulk' : 'bulk and block';
-      const bought = deals.filter((d) => d.buy).reduce((a, d) => a + d.valueCr, 0);
-      const sold = deals.filter((d) => !d.buy).reduce((a, d) => a + d.valueCr, 0);
-      return {
-        card: {
-          kicker: `NSE ${id === 'blocktape' ? 'Block' : id === 'bulktape' ? 'Bulk' : 'Bulk & Block'} Deals${deals[0] ? ` · ${deals[0].date}` : ''}`,
-          accent: 'blue',
-          headline: `${deals.length} ${kind} deals`,
-          sub: `Buying ₹${bought.toFixed(1)} Cr · Selling ₹${sold.toFixed(1)} Cr`,
-          blocks: [
-            { type: 'verdict', title: 'Institutional Deal Flow', badge: bought >= sold ? 'Net Buy' : 'Net Sell', tone: bought >= sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across NSE's ${kind} deals.` },
-            {
-              type: 'table',
-              title: 'Largest Disclosed Deals',
-              headers: ['Stock', 'Client', 'Value', 'Side'],
-              rows: deals.slice(0, 14).map((d) => ({
-                cells: [d.symbol, shorten(d.client, 28), `₹${d.valueCr.toFixed(1)} Cr`, d.buy ? 'Buy' : 'Sell'],
-                tones: [mine.has(d.symbol) ? 'warn' : '', '', '', d.buy ? 'up' : 'down'],
-                action: `/ta ${d.symbol}`,
-                highlight: mine.has(d.symbol),
-              })),
-            },
-          ],
-        },
-        summary: `${deals.length} NSE ${kind} deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
-        sources: ['NSE Archives'],
-        pills: ['/tape', '/delivleaders', '/partoi', '/bse'],
-      };
-    }
-
-    // Master Bubbling Market Wire (/tape)
-    const wireRows = [
-      ...ctx.feeds.bulkDeals.slice(0, 5).map((d) => ({
-        title: `${d.symbol} — ${shorten(d.client, 44)}`,
-        sub: `${d.buy ? 'Bought' : 'Sold'} ${d.qty.toLocaleString('en-IN')} shares @ ₹${num(d.price)}`,
-        value: `₹${d.valueCr.toFixed(1)} Cr`,
-        tone: (d.buy ? 'up' : 'down') as 'up' | 'down',
-        badge: d.buy ? 'Bulk Buy' : 'Bulk Sell',
-        badgeTone: d.buy ? 'up' : 'down',
-        pinned: mine.has(d.symbol),
-        action: `/ta ${d.symbol}`,
-      })),
-      ...ctx.feeds.delivery.filter((r) => r.deliveryPct >= 65 && !isFund(r.symbol, ctx)).slice(0, 4).map((r) => ({
-        title: `${r.symbol} · ${r.deliveryPct.toFixed(0)}% settled delivery`,
-        sub: `Close ₹${num(r.close)} (${pct(r.chg)}) · Turnover ₹${r.turnoverCr.toFixed(0)} Cr`,
-        value: pct(r.chg),
-        tone: toneOf(r.chg),
-        badge: 'Delivery Surge',
-        badgeTone: r.chg >= 0 ? 'up' : 'down',
-        pinned: mine.has(r.symbol),
-        action: `/delivery ${r.symbol}`,
-      })),
-      ...ctx.feeds.filings.slice(0, 4).map((f) => ({
-        title: f.title,
-        sub: `${f.source} · ${formatNewsTime(f.pubDate)}`,
-        value: '',
-        tone: '' as const,
-        badge: f.kind || 'Exchange Filing',
-        badgeTone: 'violet',
-        pinned: false,
-        action: f.link || '/bse',
-      })),
-    ].filter((r) => !mode || mode === 'all' || (mode === 'folio' ? r.pinned : mode === 'filings' ? r.badge.includes('Filing') || r.badge.includes('Notice') : r.title.toLowerCase().includes(mode)));
-
-    return {
-      card: {
-        kicker: `Live Market Signal Tape · ${ctx.feeds.deliveryDate}`,
-        accent: 'blue',
-        headline: `${wireRows.length} bubbling institutional signals`,
-        sub: 'Heat-ranked across NSE bulk/block deals, delivery spikes & exchange filings',
-        blocks: [
-          { type: 'rows', title: mode === 'watch' ? 'Signals on your watchlist' : 'Top Bubbling Signals', rows: wireRows.length ? wireRows : [{ title: 'No watchlist-specific tape signals right now', sub: 'Star any NSE/BSE stock in the 360° Ticker Wheel or browse the full market wire.', badge: 'Watchlist', badgeTone: 'blue', action: '/tape' }] },
-        ],
-      },
-      summary: `Live signal tape surfaced ${wireRows.length} high-conviction deals, delivery surges & filings.`,
-      sources: ['NSE Archives', 'BSE Notices'],
-      pills: ['/tape deals', '/tape filings', '/partoi', '/delivleaders'],
+      pills: ['/tape', '/delivleaders', '/partoi', '/bse'],
     };
   }
 
@@ -2537,26 +2207,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 11. All 20+ Live Factor & Technical Screeners ====================
-  const yearLessMonth = (s: { r1y: number; r1m: number }) => ((1 + s.r1y / 100) / (1 + s.r1m / 100) - 1) * 100;
+  // ==================== 11. /screen and /find ====================
   const screens: Record<string, Screen> = {
-    minervini: screen('Minervini Stage-2 Trend', 'up', ['sma50', 'sma150', 'sma200', 'distHi52', 'r1y'], { filter: (s) => s.last > s.sma50 && s.sma50 > s.sma150 && s.sma150 > s.sma200 && s.distHi52 >= -22, rank: (s) => s.r1y, metric: (s) => pct(s.r1y) }),
-    golden: screen('Golden Cross & Bull Stack', 'up', ['sma50', 'sma200', 'r3m'], { filter: (s) => s.sma50 > s.sma200 && s.last > s.sma50, rank: (s) => s.r3m, metric: (s) => pct(s.r3m) }),
-    deathcross: screen('Death Cross Warning', 'down', ['sma50', 'sma200', 'r3m'], { filter: (s) => s.sma50 < s.sma200 && s.last < s.sma50, rank: (s) => -s.r3m, metric: (s) => pct(s.r3m) }),
-    vcp: screen('Volatility Contraction (VCP)', 'up', ['sma50', 'distHi52', 'volAnn'], { filter: (s) => s.last > s.sma50 && s.distHi52 >= -15 && s.volAnn < 30, rank: (s) => -s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` }),
-    rsi2: screen('Connors RSI(2) Pullback', 'warn', ['sma200', 'rsi2'], { filter: (s) => s.last > s.sma200 && s.rsi2 < 25, rank: (s) => -s.rsi2, metric: (s) => `RSI2 ${s.rsi2.toFixed(0)}` }),
-    oversold: screen('Oversold Quality Scan', 'warn', ['rsi14'], { filter: (s) => s.rsi14 < 42, rank: (s) => -s.rsi14, metric: (s) => `RSI ${s.rsi14.toFixed(0)}` }),
-    overbought: screen('Overbought Momentum', 'up', ['rsi14'], { filter: (s) => s.rsi14 > 62, rank: (s) => s.rsi14, metric: (s) => `RSI ${s.rsi14.toFixed(0)}` }),
-    sharpe1y: screen('Top 1Y Sharpe Leaders', 'up', ['sharpe'], { filter: (s) => s.sharpe > 0.2, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` }),
-    calmar: screen('Top Calmar Compounders', 'up', ['calmar'], { filter: (s) => s.calmar > 0.3, rank: (s) => s.calmar, metric: (s) => `Cal ${s.calmar.toFixed(2)}` }),
-    lowvol: screen('Low-Volatility Steady Core', 'blue', ['sma200', 'volAnn'], { filter: (s) => s.last >= s.sma200 * 0.95, rank: (s) => -s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` }),
-    highbeta: screen('High-Volatility Movers', 'warn', ['volAnn'], { filter: () => true, rank: (s) => s.volAnn, metric: (s) => `${s.volAnn.toFixed(1)}% vol` }),
-    mom121: screen('12-1 Academic Momentum', 'up', ['r1y', 'r1m'], { filter: (s) => s.r1y > 5, rank: yearLessMonth, metric: (s) => pct(yearLessMonth(s)) }),
-    mom6m: screen('6-Month Momentum Leaders', 'up', ['r6m'], { filter: (s) => s.r6m > 0, rank: (s) => s.r6m, metric: (s) => pct(s.r6m) }),
-    mom3m: screen('3-Month Momentum Leaders', 'up', ['r3m'], { filter: (s) => s.r3m > 0, rank: (s) => s.r3m, metric: (s) => pct(s.r3m) }),
-    newhighs: screen('Near 52-Week Highs', 'up', ['distHi52'], { filter: (s) => s.distHi52 >= -8, rank: (s) => s.distHi52, metric: (s) => pct(s.distHi52) }),
-    nearlows: screen('Near 52-Week Lows', 'down', ['distHi52'], { filter: (s) => s.distHi52 <= -20, rank: (s) => -s.distHi52, metric: (s) => pct(s.distHi52) }),
-    rsleaders: screen('Relative Strength Leaders', 'up', ['r1y'], { filter: (s) => s.r1y > 10, rank: (s) => s.r1y, metric: (s) => pct(s.r1y) }),
     screen: screen('Best-Tested Sharpe Strategy', 'up', ['sma200', 'sharpe'], { filter: (s) => s.last > s.sma200, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` }),
     find: screen(`Plain-English Screener${arg ? ` · ${arg}` : ''}`, 'blue', ['sma50', 'sma200', 'rsi14', 'volAnn', 'distHi52', 'sharpe', 'r1y'], { filter: (s) => {
       const q = arg.toLowerCase();
@@ -2573,29 +2225,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const { title, tone, hits, metric } = screens[id];
     const snaps = coreSnaps(ctx);
     return buildScreenerCard(title, tone, snaps, hits(snaps).slice(0, 12), metric, ctx);
-  }
-
-  // ==================== 12. Market Correlation & Watchlist Desk (portfolio/CSV tools removed) ====================
-  if (id === 'correlation') {
-    const syms = (ctx.watchlist.length >= 3 ? ctx.watchlist : ['BSE', 'MCX', 'RELIANCE', 'HDFCBANK', 'TCS', 'SBIN']).slice(0, 6);
-    const known = syms.flatMap((sym) => {
-      const s = seriesOf(ctx.panel, sym);
-      return s && s.close.length > 60 ? [{ sym, s }] : [];
-    });
-    const names = known.map((x) => x.sym);
-    const cells = known.map((a) => known.map((b) => correlationOf(a.s, b.s)).map((v) => (v == null ? null : r2(v))));
-    return {
-      card: {
-        kicker: 'NSE & BSE Correlation Heat Grid · 1Y',
-        accent: 'blue',
-        headline: `${names.length}×${names.length} Pairwise Correlation`,
-        sub: 'Spot redundant bets (>0.75) vs true diversifiers (<0.30) across NSE & BSE leaders',
-        blocks: [{ type: 'viz', viz: 'heatgrid', height: 270, data: { rows: names, cols: names, cells, min: -0.5, max: 1, unit: 'r' }, caption: '1-year daily return correlation across NSE & BSE stocks.' }],
-      },
-      summary: `Computed ${names.length}×${names.length} pairwise 1Y return correlation grid (${names.join(', ')}).`,
-      sources: ['NSE & BSE History'],
-      pills: ['/deepcompare RELIANCE HDFCBANK', '/pairs BSE MCX', '/sectorboard', '/pulse'],
-    };
   }
 
   // ==================== 13. Personalized Indian Wealth & Tax Calculators ====================
