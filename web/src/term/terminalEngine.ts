@@ -15,11 +15,15 @@ import {
   describeDataFreshness,
   describeDataRecency,
   formatIstTimestamp,
+  formatNewsTime,
   latestTradingDayIst,
   measureDynamicFreshness,
+  outsideCallsAllowed,
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
+import { allDeals } from '../core/deals';
+import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
 import { buildFiiDiiCard, buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
@@ -764,7 +768,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   await loadNamedStocks(id, arg, ctx);
   const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || borrowed(id, arg, await dispatchCommand(id, arg, ctx));
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
-  const withSeeAlso = attachSeeAlso(id, arg, hydrated, ctx.catalog);
+  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, hydrated, ctx), ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
 }
@@ -786,6 +790,13 @@ function cannotAnswer(id: string, arg: string, ctx: RunContext): CardPayload | n
   const index = companyOnly(id) ? indexIn(arg, ctx.panel) : null;
   if (!index) return null;
   return companyOnlyCard(id, index, ctx.catalog.commands.find((c) => c.id === id)?.help || '', ctx);
+}
+
+/** Says so on a stock's card when its prices hold a jump that could not be adjusted. */
+function withPriceNotes(id: string, arg: string, card: CardPayload, ctx: RunContext): CardPayload {
+  if (!card.card?.blocks || id === 'news' || id === 'bse') return card;
+  const notes = [...new Set(arg.split(/\s+/))].map((t) => priceNote(t, ctx.panel)).filter((t) => t != null);
+  return notes.length ? { ...card, card: { ...card.card, blocks: [...notes.map((text) => ({ type: 'note' as const, text })), ...card.card.blocks] } } : card;
 }
 
 async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
@@ -2394,17 +2405,18 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'bulktape' || id === 'blocktape' || id === 'tape') {
     const mode = arg.trim().toLowerCase();
     if (id === 'bulktape' || id === 'blocktape' || mode === 'deals') {
-      const deals = id === 'blocktape' ? ctx.feeds.blockDeals : [...ctx.feeds.bulkDeals, ...ctx.feeds.blockDeals].sort((a, b) => b.valueCr - a.valueCr);
+      const deals = id === 'blocktape' ? ctx.feeds.blockDeals : id === 'bulktape' ? ctx.feeds.bulkDeals : allDeals(ctx.feeds);
+      const kind = id === 'blocktape' ? 'block' : id === 'bulktape' ? 'bulk' : 'bulk and block';
       const bought = deals.filter((d) => d.buy).reduce((a, d) => a + d.valueCr, 0);
       const sold = deals.filter((d) => !d.buy).reduce((a, d) => a + d.valueCr, 0);
       return {
         card: {
-          kicker: `NSE Institutional ${id === 'blocktape' ? 'Block' : 'Bulk & Block'} Deals`,
+          kicker: `NSE ${id === 'blocktape' ? 'Block' : id === 'bulktape' ? 'Bulk' : 'Bulk & Block'} Deals${deals[0] ? ` · ${deals[0].date}` : ''}`,
           accent: 'blue',
-          headline: `${deals.length} disclosed institutional trades`,
+          headline: `${deals.length} ${kind} deals`,
           sub: `Buying ₹${bought.toFixed(1)} Cr · Selling ₹${sold.toFixed(1)} Cr`,
           blocks: [
-            { type: 'verdict', title: 'Institutional Deal Flow', badge: bought >= sold ? 'Net Buy' : 'Net Sell', tone: bought >= sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across disclosed NSE deals.` },
+            { type: 'verdict', title: 'Institutional Deal Flow', badge: bought >= sold ? 'Net Buy' : 'Net Sell', tone: bought >= sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across NSE's ${kind} deals.` },
             {
               type: 'table',
               title: 'Largest Disclosed Deals',
@@ -2418,7 +2430,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
           ],
         },
-        summary: `${deals.length} NSE bulk/block deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
+        summary: `${deals.length} NSE ${kind} deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
         sources: ['NSE Archives'],
         pills: ['/tape', '/delivleaders', '/partoi', '/bse'],
       };
@@ -2448,7 +2460,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       })),
       ...ctx.feeds.filings.slice(0, 4).map((f) => ({
         title: f.title,
-        sub: `${f.source} · ${f.pubDate}`,
+        sub: `${f.source} · ${formatNewsTime(f.pubDate)}`,
         value: '',
         tone: '' as const,
         badge: f.kind || 'Exchange Filing',
@@ -2501,7 +2513,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: none ? `Latest market ${what}, not about ${about}` : 'Latest Wire',
             rows: show.map((it) => ({
               title: it.title,
-              sub: [it.source, it.pubDate, it.summary].filter(Boolean).join(' · '),
+              sub: [it.source, formatNewsTime(it.pubDate), it.summary].filter(Boolean).join(' · '),
               badge: String('kind' in it && it.kind ? it.kind : it.source),
               badgeTone: id === 'news' ? 'blue' : 'violet',
               action: it.link || '',
@@ -2767,7 +2779,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'gdp' || id === 'inflation') {
     const liveData = id === 'gdp' ? ctx.feeds.worldBank.gdp : ctx.feeds.worldBank.cpi;
     let rows = liveData;
-    if (!rows.length) {
+    if (!rows.length && outsideCallsAllowed()) {
       try {
         const ind = id === 'gdp' ? 'NY.GDP.MKTP.KD.ZG' : 'FP.CPI.TOTL.ZG';
         const res = await fetch(`https://api.worldbank.org/v2/country/IND/indicator/${ind}?format=json&per_page=10`);
@@ -2800,7 +2812,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     }
   }
 
-  if (id === 'fund') {
+  if (id === 'fund' && outsideCallsAllowed()) {
     const code = (arg.match(/\d{5,7}/) || [])[0] || '119551';
     try {
       const res = await fetch(`https://api.mfapi.in/mf/${code}`);
@@ -2926,12 +2938,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             headers: ['Dataset Layer', 'Actual Date / Synced', 'Coverage', 'Status'],
             rows: [
               { cells: ['Nifty 500 Core 3Y Equity Panel', `${ctx.panel.asOf} · ${syncTimeLabel}`, `${ctx.panel.days}d × ${coreCount} stocks`, panelFresh.fresh ? 'Latest EOD ✓' : `Auto-Retry (${panelFresh.weekdaysBehind}d)`], tones: ['', '', '', panelFresh.fresh ? 'up' : 'warn'] },
-              { cells: ['Full India Equity Directory', ctx.universe?.asOf || ctx.panel.asOf, `${univTotal.toLocaleString('en-IN')} (${nseTotal.toLocaleString('en-IN')} NSE + ${bseOnly.toLocaleString('en-IN')} BSE)`, 'Ready ✓'], tones: ['', '', '', 'up'] },
+              { cells: ['Full India Equity Directory', ctx.universe?.asOf || ctx.panel.asOf, `${univTotal.toLocaleString('en-IN')} (${nseTotal.toLocaleString('en-IN')} NSE + ${bseOnly.toLocaleString('en-IN')} BSE)`, !ctx.universe ? 'Not loaded yet' : ctx.universe.asOf >= ctx.panel.asOf ? 'Latest ✓' : 'Older than the prices'], tones: ['', '', '', ctx.universe && ctx.universe.asOf >= ctx.panel.asOf ? 'up' : 'warn'] },
               { cells: ['Lazy 3Y History Shards (A–Z)', ctx.panel.asOf, `27 shards (${loadedShards}/27 loaded)`, 'On-Demand'], tones: ['', '', '', 'blue'] },
               { cells: ['Delivery, Bulk Deals, Filings & News', `${ctx.feeds.deliveryDate || ctx.panel.asOf}${dyn.newsAgeMin != null ? ` · news ${dyn.newsAgeMin}m ago` : ''}`, `${ctx.feeds.delivery.length} EQ · ${ctx.feeds.bulkDeals.length} deals · ${ctx.feeds.filings.length} filings · ${ctx.feeds.news.length} news`, 'Live ✓'], tones: ['', '', '', 'up'] },
               { cells: ['F&O Participant OI & Ban', `${ctx.feeds.participantDate || ctx.panel.asOf} · Ban ${ctx.feeds.foBan?.date || ''}`, `${ctx.feeds.participantOi.length} desks · ${ctx.feeds.foBan?.symbols?.length || 0} banned`, partFresh.fresh ? 'Latest ✓' : `${partFresh.weekdaysBehind}d behind`], tones: ['', '', '', partFresh.fresh ? 'up' : 'warn'] },
               { cells: ['Live Public APIs (MFAPI · FX · RSS)', lr?.liveMfNav?.date || ctx.feeds.amfiTop[0]?.date || ctx.panel.asOf, `${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI${ctx.feeds.fx ? ` · USD/INR ₹${ctx.feeds.fx.usdInr.toFixed(2)}` : ''}`, liveOk ? 'Online Live ✓' : 'Cached'], tones: ['', '', '', liveOk ? 'blue' : 'up'] },
-              { cells: [`${ctx.catalog.counts.commands} commands`, ctx.panel.asOf, 'Worked out from the files above', 'Ready ✓'], tones: ['', 'up', '', 'up'] },
             ],
           },
           {
@@ -3247,7 +3258,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           blocks: [
             gap,
             ...(rel.length
-              ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: f.pubDate, badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
+              ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: formatNewsTime(f.pubDate), badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
               : []),
           ],
         },
@@ -3265,7 +3276,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         sub: `Splits, bonuses and demergers since ${ctx.panel.dates[0]}, and NSE notices from the latest build. Dividends and AGM dates are not in this data.`,
         blocks: [
           ...(rel.length
-            ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: `${f.summary ? `${f.summary.slice(0, 110)} · ` : ''}${f.pubDate}`, badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
+            ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: `${f.summary ? `${f.summary.slice(0, 110)} · ` : ''}${formatNewsTime(f.pubDate)}`, badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
             : []),
           ...(actions.length
             ? [
@@ -3306,7 +3317,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: `Matching Indian Market Wire (${hits.length})`,
             rows: (hits.length ? hits : ctx.feeds.news.slice(0, 6)).map((it) => ({
               title: it.title,
-              sub: `${it.source} · ${it.pubDate}`,
+              sub: `${it.source} · ${formatNewsTime(it.pubDate)}`,
               badge: it.source,
               badgeTone: 'blue',
               action: it.link || '/news',

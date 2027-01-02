@@ -497,7 +497,7 @@ describe('QuantOnEdge — Multi-Model Default (Qwen3.5 0.8B), Provenance, Pills 
   });
 
   it('IST Post-Market Daily Refresh Scheduler: 7:00 PM IST close boundary, weekend rollover & live sync', async () => {
-    expect(REFRESH_TASKS).toHaveLength(5);
+    expect(REFRESH_TASKS.map((t) => t.id)).toEqual(['daily-prices', 'weekly-check']); // only the checks that do something
 
     // Wed 2026-12-16 18:59 IST (13:29 UTC) -> before 7pm close -> latest trading day is Tue 2026-12-15
     const beforeClose = Date.UTC(2026, 11, 16, 13, 29, 0);
@@ -534,7 +534,7 @@ describe('QuantOnEdge — Multi-Model Default (Qwen3.5 0.8B), Provenance, Pills 
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('market_panel.json')) return new Response(JSON.stringify(panel), { status: 200 });
-      if (url.includes('live_feeds.json')) return new Response(JSON.stringify(feeds), { status: 200 });
+      if (url.includes('live_feeds.json')) return new Response(JSON.stringify({ ...feeds, amfiTop: [] }), { status: 200 });
       if (url.includes('api.mfapi.in')) return new Response(JSON.stringify({ meta: { scheme_name: 'UTI Nifty 50' }, data: [{ nav: '172.45', date: '16-12-2026' }] }), { status: 200 });
       return new Response('{}', { status: 404 });
     });
@@ -542,7 +542,7 @@ describe('QuantOnEdge — Multi-Model Default (Qwen3.5 0.8B), Provenance, Pills 
       const res = await runScheduledMarketRefresh({ forceTaskId: 'daily-prices', nowMs: afterClose, probeLivePublicApi: true });
       expect(res.ranTasks).toEqual(['daily-prices']);
       expect(res.panelAsOf).toBe(panel.asOf);
-      expect(res.liveMfNav?.date).toBe('16-12-2026');
+      expect(res.liveMfNav?.date).toBe('16-Dec-2026');
     } finally {
       spy.mockRestore();
       vi.unstubAllGlobals();

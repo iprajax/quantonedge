@@ -1,19 +1,21 @@
 import type { LiveFeedsData, MarketPanelData } from '../types';
-import { loadKnowledgeBank } from './knowledgeBank';
-import { putCachedJson } from './dataCache';
+import { getCachedKnowledgeBank, loadKnowledgeBank } from './knowledgeBank';
+import { panelStamp, putCachedJson } from './dataCache';
+import { plain } from './newsFeeds';
+import { LocalStore } from './storage';
+
+/** When the prices of a trading day reach this site. NSE's own time is steady; the nightly build on GitHub usually starts hours late. */
+export const PRICES_ARRIVE = 'NSE publishes the day\'s prices around 7 pm. This site usually has them by the next morning.';
 
 /**
- * 1:1 port of Android's Refresh.kt + Refresher.kt:
- * Timed by Indian Standard Time (Asia/Kolkata, UTC+05:30).
- * NSE & BSE publish daily closing bhavcopy & delivery archives by 19:00 IST.
- * - Automatically checks on startup and every 15 minutes while open whether today's post-market
- *   snapshot is due, cache-busting `./data/market_panel.json` and `./data/live_feeds.json` and
- *   probing CORS-open public market feeds (MFAPI.in / World Bank) with ZERO user holdings ever sent.
+ * Looks for newer market data. Times are Indian time (UTC+05:30).
+ * While the terminal is open this runs every few minutes as long as a session is missing, and then every 15 minutes for news
+ * and exchange rates. Nothing about the user's holdings is ever sent.
  */
-export type RefreshFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+export type RefreshFrequency = 'DAILY' | 'WEEKLY';
 
 export interface RefreshTaskDef {
-  id: 'daily-prices' | 'weekly-check' | 'monthly-rebuild' | 'quarterly-compact' | 'yearly-roll';
+  id: 'daily-prices' | 'weekly-check';
   every: RefreshFrequency;
   everyLabel: string;
   title: string;
@@ -24,37 +26,16 @@ export const REFRESH_TASKS: RefreshTaskDef[] = [
   {
     id: 'daily-prices',
     every: 'DAILY',
-    everyLabel: 'Every trading day after 7:00 pm IST',
-    title: "Today's NSE & BSE closing prices",
-    what: 'Pulls the latest post-market NSE & BSE snapshot (bhavcopy, delivery %, FII/DII OI, BSE filings) once published after 7 pm IST.',
+    everyLabel: 'Every day',
+    title: 'Latest NSE & BSE closing prices',
+    what: 'Asks this site whether it has newer prices, delivery figures and filings than this browser, and downloads them only then.',
   },
   {
     id: 'weekly-check',
     every: 'WEEKLY',
     everyLabel: 'Every Saturday',
-    title: 'Fill gaps & verify packs',
-    what: 'Re-checks 3-year continuity across all 97 equities, 169 indices and verifies the 500-screen strategy knowledge bank.',
-  },
-  {
-    id: 'monthly-rebuild',
-    every: 'MONTHLY',
-    everyLabel: 'After each month ends',
-    title: 'Refresh liquid stock universe',
-    what: 'Refreshes month-end momentum, Minervini and rotation benchmarks across NSE & BSE leaders.',
-  },
-  {
-    id: 'quarterly-compact',
-    every: 'QUARTERLY',
-    everyLabel: 'After each quarter ends',
-    title: 'Tidy local browser storage',
-    what: 'Verifies local browser storage health and keeps cached data compact without touching saved notes.',
-  },
-  {
-    id: 'yearly-roll',
-    every: 'YEARLY',
-    everyLabel: 'Each January',
-    title: 'Roll the 3-year history window',
-    what: 'Keeps a rolling 3-year (740+ trading session) history window fresh for backtests and comparisons.',
+    title: 'Strategy screens',
+    what: 'Loads the library of strategy screens, if it is not loaded yet.',
   },
 ];
 
@@ -118,41 +99,48 @@ export function formatIstTimestamp(ts?: number | null): string {
   }
 }
 
-/** Exact port of Refresh.periodStart(every, now) in IST. */
+/**
+ * When a headline or filing was published, in milliseconds. Sources write this in several ways; a time without a zone is
+ * Indian time. NaN when it cannot be read.
+ */
+export function newsTimeMs(raw: string): number {
+  const nse = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{2}:\d{2})\S*)?$/.exec(raw.trim());
+  if (nse) return Date.parse(`${nse[1]} ${nse[2]} ${nse[3]} ${nse[4] || '00:00'} GMT+0530`);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return Date.parse(`${raw}T00:00:00+05:30`);
+  return Date.parse(raw);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** '1 Jan, 11:05 pm IST'; the year is added when it is not this year's, and the time left out when the source gives only a day. */
+export function formatNewsTime(raw: string, nowMs: number = Date.now()): string {
+  const at = newsTimeMs(raw);
+  if (!Number.isFinite(at)) return raw;
+  const p = toIstParts(at);
+  const day = `${p.day} ${MONTHS[p.month - 1]}${p.year === toIstParts(nowMs).year ? '' : ` ${p.year}`}`;
+  if (!p.hour && !p.minute) return day;
+  return `${day}, ${p.hour % 12 || 12}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'am' : 'pm'} IST`;
+}
+
+/** Start of the current turn: 7 pm for the daily check, Saturday for the weekly one. */
 export function periodStartMs(every: RefreshFrequency, nowMs: number = Date.now()): number {
   const p = toIstParts(nowMs);
   if (every === 'DAILY') {
     const baseDay = p.hour >= CLOSE_HOUR_IST ? p.day : p.day - 1;
     return fromIstWall(p.year, p.month, baseDay, CLOSE_HOUR_IST, 0);
   }
-  if (every === 'WEEKLY') {
-    // Previous or same Saturday (dow === 6)
-    const diff = (p.dow + 1) % 7; // Sat->0, Sun->1, Mon->2 ... Fri->6
-    return fromIstWall(p.year, p.month, p.day - diff, 0, 0);
-  }
-  if (every === 'MONTHLY') {
-    return fromIstWall(p.year, p.month, 1, 0, 0);
-  }
-  if (every === 'QUARTERLY') {
-    const qStartMonth = Math.floor((p.month - 1) / 3) * 3 + 1;
-    return fromIstWall(p.year, qStartMonth, 1, 0, 0);
-  }
-  // YEARLY
-  return fromIstWall(p.year, 1, 1, 0, 0);
+  // Previous or same Saturday (dow === 6)
+  const diff = (p.dow + 1) % 7; // Sat->0, Sun->1, Mon->2 ... Fri->6
+  return fromIstWall(p.year, p.month, p.day - diff, 0, 0);
 }
 
-/** Exact port of Refresh.nextStart(every, now) in IST. */
+/** Start of the next turn. */
 export function nextStartMs(every: RefreshFrequency, nowMs: number = Date.now()): number {
-  const start = periodStartMs(every, nowMs);
-  const s = toIstParts(start);
-  if (every === 'DAILY') return fromIstWall(s.year, s.month, s.day + 1, CLOSE_HOUR_IST, 0);
-  if (every === 'WEEKLY') return fromIstWall(s.year, s.month, s.day + 7, 0, 0);
-  if (every === 'MONTHLY') return fromIstWall(s.year, s.month + 1, 1, 0, 0);
-  if (every === 'QUARTERLY') return fromIstWall(s.year, s.month + 3, 1, 0, 0);
-  return fromIstWall(s.year + 1, 1, 1, 0, 0);
+  const s = toIstParts(periodStartMs(every, nowMs));
+  return every === 'DAILY' ? fromIstWall(s.year, s.month, s.day + 1, CLOSE_HOUR_IST, 0) : fromIstWall(s.year, s.month, s.day + 7, 0, 0);
 }
 
-/** Exact port of Refresh.due(every, lastRunMs, now). */
+/** Whether the last run was before the current turn. */
 export function isTaskDue(every: RefreshFrequency, lastRunMs: number | null | undefined, nowMs: number = Date.now()): boolean {
   if (!lastRunMs) return true;
   return lastRunMs < periodStartMs(every, nowMs);
@@ -243,8 +231,7 @@ export function describeDataRecency(
     };
   }
   const [yy, mm, dd] = clean.split('-').map(Number);
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const shortDate = `${dd} ${months[(mm || 1) - 1] || ''}`.trim();
+  const shortDate = `${dd} ${MONTHS[(mm || 1) - 1] || ''}`.trim();
   // NSE cash session closes at 15:30 IST (UTC+05:30 -> 10:00 UTC)
   const closeMs = fromIstWall(yy, mm, dd, 15, 30);
   const diffMs = Math.max(0, nowMs - closeMs);
@@ -357,6 +344,8 @@ export interface LiveRefreshResult {
   liveFilingsAdded?: number;
   panelSource?: 'origin' | 'github-mirror' | 'cached';
   stillBehindToday?: boolean;
+  /** False when neither this site nor a mirror of it answered. */
+  reachedHost?: boolean;
   note: string;
 }
 
@@ -401,9 +390,9 @@ export function getMarketSessionPhase(nowMs: number = Date.now()): { phase: Mark
   if (mins < 9 * 60 + 15) return { phase: 'PRE_OPEN', label: 'NSE Pre-Open Call Auction (9:00–9:15 IST)' };
   if (mins < 15 * 60 + 30) return { phase: 'MARKET_OPEN', label: 'NSE/BSE Cash Session Live (9:15–3:30 IST)' };
   if (mins < CLOSE_HOUR_IST * 60) {
-    return { phase: 'POST_CLOSE_PENDING', label: 'Post-Close · NSE EOD Bhavcopy publishes by 7:00 PM IST' };
+    return { phase: 'POST_CLOSE_PENDING', label: 'Market closed · NSE publishes today\'s prices around 7 pm IST' };
   }
-  return { phase: 'EOD_EXPECTED', label: 'Post-7 PM IST · Today EOD Bhavcopy Expected' };
+  return { phase: 'EOD_EXPECTED', label: 'Market closed · today\'s prices usually reach this site by the next morning' };
 }
 
 /**
@@ -426,8 +415,8 @@ export function measureDynamicFreshness(
   let newsAgeMin: number | null = null;
   if (feeds?.news?.length) {
     let newestMs = 0;
-    for (const n of feeds.news.slice(0, 15)) {
-      const t = Date.parse(n.pubDate || '');
+    for (const n of feeds.news) {
+      const t = newsTimeMs(n.pubDate || '');
       if (Number.isFinite(t) && t > newestMs) newestMs = t;
     }
     if (newestMs > 0) newsAgeMin = Math.max(0, Math.round((nowMs - newestMs) / 60000));
@@ -487,6 +476,8 @@ const MIRROR_BASES = [
 /** `data_version.json`: says what the full files hold, so they are downloaded only when they have something newer. */
 export interface DataVersion {
   panelAsOf: string;
+  /** When the price files last changed. Later than the panel's own time means its prices were corrected for the same date. */
+  panelBuiltAt?: string;
   deliveryDate: string;
   generatedAt: string;
   optionsAsOf?: string;
@@ -522,6 +513,36 @@ async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}, time
   }
 }
 
+/** Reads a large file however slow the line is, and gives up only when nothing has arrived for `stallMs`. */
+async function fetchJsonUnlessStalled<T>(url: string, init: RequestInit, stallMs = 20000): Promise<T | null> {
+  const ac = new AbortController();
+  let timer = setTimeout(() => ac.abort(), stallMs);
+  try {
+    const res = await fetch(url, { ...init, signal: ac.signal });
+    if (!res.ok) return null;
+    const reader = res.body?.getReader();
+    if (!reader) return (await res.json()) as T;
+    const chunks: BlobPart[] = [];
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      chunks.push(part.value);
+      clearTimeout(timer);
+      timer = setTimeout(() => ac.abort(), stallMs);
+    }
+    return JSON.parse(await new Blob(chunks).text()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A fund value's date, '01-Jan-2027' from AMFI or '24-12-2026' from MFAPI, as YYYY-MM-DD; '' when it is neither. */
+function navDay(raw: string): string {
+  const m = /^(\d{1,2})-(\d{2}|[A-Za-z]{3})-(\d{4})$/.exec(raw.trim());
+  const month = m ? (/\d/.test(m[2]) ? Number(m[2]) : MONTHS.findIndex((x) => x.toLowerCase() === m[2].toLowerCase()) + 1) : 0;
+  return m && month ? formatIsoDate(Number(m[3]), month, Number(m[1])) : '';
+}
+
 function mergeDedupItems<T extends { title: string }>(freshItems: T[], existingItems: T[], limit: number): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
@@ -548,6 +569,9 @@ export function readLiveMeta(): {
   }
 }
 
+/** One setting for every outside service, shared with web search (`/web off`, and the switch in Setup). */
+export const outsideCallsAllowed = (): boolean => LocalStore.getWebSearchAuto();
+
 /**
  * Runs due post-market IST refresh tasks (or a forced sync) across ALL CORS-open sources:
  * 1. Reads same-origin `./data/data_version.json` (under 1 KB) and downloads the panel or feeds only if it names newer ones.
@@ -557,6 +581,7 @@ export function readLiveMeta(): {
  *    - Live Indian market news & BSE Notices (`api.rss2json.com`)
  *    - Live USD/INR, EUR/INR, GBP/INR, JPY/INR FX (`open.er-api.com`)
  * 4. Persists the newest merged `panel` & `feeds` into Cache API (`putCachedJson`) so reloads stay fresh.
+ * With outside services switched off, only step 1 runs.
  * 5. ONLY marks `daily-prices` settled if `panel.asOf >= latestTradingDayIst(now)` — otherwise keeps
  *    retrying automatically until today's market close lands!
  */
@@ -570,6 +595,7 @@ export async function runScheduledMarketRefresh(opts: {
   userAsked?: boolean;
 } = {}): Promise<LiveRefreshResult> {
   const nowMs = opts.nowMs ?? Date.now();
+  const outside = opts.probeLivePublicApi !== false && outsideCallsAllowed();
   const runs = readRefreshRuns();
   const stamp = latestTradingDayIst(nowMs);
   const currentBehind = Boolean(
@@ -600,30 +626,30 @@ export async function runScheduledMarketRefresh(opts: {
   let reachedSnapshotHost = false;
 
   for (const task of dueTasks) {
-    if (task.id === 'daily-prices' || task.id === 'monthly-rebuild' || task.id === 'yearly-roll') {
+    if (task.id === 'daily-prices') {
       // 1 and 2. This site first, then the mirrors, but only while a session is missing.
       const sources: { base: string; from: 'origin' | 'github-mirror' }[] = [
         { base: './data', from: 'origin' },
-        ...(opts.probeLivePublicApi !== false ? MIRROR_BASES.map((base) => ({ base, from: 'github-mirror' as const })) : []),
+        ...(outside ? MIRROR_BASES.map((base) => ({ base, from: 'github-mirror' as const })) : []),
       ];
       for (const { base, from } of sources) {
         if (from === 'github-mirror' && freshPanel?.asOf && freshPanel.asOf >= stamp) break;
         const init: RequestInit = { cache: 'no-store', ...(from === 'github-mirror' ? { mode: 'cors' as const } : {}) };
-        const get = <T>(file: string, timeoutMs: number) => fetchJsonWithTimeout<T>(`${base}/${file}?v=${bust}`, init, timeoutMs);
-        const version = await get<DataVersion>('data_version.json', 6000);
+        const at = (file: string) => `${base}/${file}?v=${bust}`;
+        const version = await fetchJsonWithTimeout<DataVersion>(at('data_version.json'), init, 6000);
         setTradingHolidays(version?.holidays);
-        const wantPanel = version?.panelAsOf ? !freshPanel?.asOf || version.panelAsOf > freshPanel.asOf : !freshPanel?.asOf;
+        const wantPanel = !freshPanel?.asOf || (version?.panelAsOf ? panelStamp(version) > panelStamp(freshPanel) : false);
         const wantFeeds = version?.deliveryDate
           ? !freshFeeds?.deliveryDate ||
             version.deliveryDate > freshFeeds.deliveryDate ||
             (version.deliveryDate === freshFeeds.deliveryDate && version.generatedAt > (freshFeeds.builtAt || freshFeeds.generatedAt || ''))
           : !freshFeeds?.deliveryDate;
         const [newPanel, newFeeds] = await Promise.all([
-          wantPanel ? get<MarketPanelData>('market_panel.json', 30000) : null,
-          wantFeeds ? get<LiveFeedsData>('live_feeds.json', 20000) : null,
+          wantPanel ? fetchJsonUnlessStalled<MarketPanelData>(at('market_panel.json'), init) : null,
+          wantFeeds ? fetchJsonUnlessStalled<LiveFeedsData>(at('live_feeds.json'), init) : null,
         ]);
         if (version?.panelAsOf || newPanel?.asOf) reachedSnapshotHost = true;
-        if (newPanel?.asOf && (!freshPanel?.asOf || newPanel.asOf >= freshPanel.asOf)) {
+        if (newPanel?.asOf && (!freshPanel?.asOf || panelStamp(newPanel) >= panelStamp(freshPanel))) {
           freshPanel = newPanel;
           panelSource = from;
         }
@@ -634,7 +660,7 @@ export async function runScheduledMarketRefresh(opts: {
 
       // 3. Live CORS-open public browser feeds (AMFI NAVs, Live Indian Market News/BSE Filings, Live USD/INR FX)
       const probeDue = opts.userAsked || nowMs < lastLiveProbeMs || nowMs - lastLiveProbeMs >= LIVE_PROBE_EVERY_MS;
-      if (opts.probeLivePublicApi !== false && task.id === 'daily-prices' && probeDue) {
+      if (outside && probeDue) {
         lastLiveProbeMs = nowMs;
         const [mfResults, fxData, rssResults] = await Promise.all([
           Promise.all(
@@ -670,11 +696,11 @@ export async function runScheduledMarketRefresh(opts: {
               const cleaned = j.items
                 .slice(0, 12)
                 .map((it) => ({
-                  title: String(it.title || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180),
+                  title: plain(String(it.title || '')).slice(0, 180),
                   link: String(it.link || '').trim(),
                   source: rf.source,
-                  pubDate: String(it.pubDate || new Date(nowMs).toUTCString()).slice(0, 32),
-                  summary: String(it.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
+                  pubDate: String(it.pubDate || '').replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, '$1T$2Z'), // rss2json gives UTC and does not say so
+                  summary: plain(String(it.description || '')).slice(0, 200),
                   ...(rf.kind ? { kind: rf.kind } : {}),
                 }))
                 .filter((x) => x.title.length > 6);
@@ -684,16 +710,14 @@ export async function runScheduledMarketRefresh(opts: {
         ]);
 
         const validMf = mfResults.filter((x): x is NonNullable<typeof x> => Boolean(x));
-        if (validMf.length) {
-          liveMfNav = { scheme: validMf[0].scheme, nav: validMf[0].nav, date: validMf[0].date };
-        }
 
-        if (fxData?.result === 'success' && fxData.rates?.INR) {
-          const inr = Number(fxData.rates.INR);
-          const eur = fxData.rates.EUR ? inr / Number(fxData.rates.EUR) : 90;
-          const gbp = fxData.rates.GBP ? inr / Number(fxData.rates.GBP) : 106;
-          const jpy = fxData.rates.JPY ? (inr / Number(fxData.rates.JPY)) * 100 : 55;
-          const aed = fxData.rates.AED ? inr / Number(fxData.rates.AED) : inr / 3.6725;
+        const rates = fxData?.rates;
+        if (fxData?.result === 'success' && rates?.INR && rates.EUR && rates.GBP && rates.JPY && rates.AED) {
+          const inr = Number(rates.INR);
+          const eur = inr / Number(rates.EUR);
+          const gbp = inr / Number(rates.GBP);
+          const jpy = (inr / Number(rates.JPY)) * 100;
+          const aed = inr / Number(rates.AED);
           liveFx = {
             usdInr: Math.round(inr * 100) / 100,
             eurInr: Math.round(eur * 100) / 100,
@@ -725,21 +749,30 @@ export async function runScheduledMarketRefresh(opts: {
           liveNewsAdded = newNews.length;
           liveFilingsAdded = newFilings.length;
 
+          // The nightly file is often newer than MFAPI, so a fund's row changes only for a later day. Dates stay in AMFI's form.
           const updatedAmfi = [...(freshFeeds.amfiTop || [])];
           for (const m of validMf) {
-            const numNav = Number(m.nav);
-            if (!Number.isFinite(numNav) || numNav <= 0) continue;
+            const day = navDay(m.date);
+            const nav = Number(m.nav);
+            if (!day || !(nav > 0)) continue;
             const idx = updatedAmfi.findIndex((a) => a.code === m.code);
-            const row = { code: m.code, name: m.scheme, nav: Math.round(numNav * 10000) / 10000, date: m.date };
+            if (idx >= 0 && navDay(updatedAmfi[idx].date) >= day) continue;
+            const row = { code: m.code, name: idx >= 0 ? updatedAmfi[idx].name : m.scheme, nav: Math.round(nav * 100) / 100, date: `${day.slice(8)}-${MONTHS[Number(day.slice(5, 7)) - 1]}-${day.slice(0, 4)}` };
             if (idx >= 0) updatedAmfi[idx] = row;
             else updatedAmfi.unshift(row);
           }
+          const shown = validMf.length ? updatedAmfi.find((a) => a.code === validMf[0].code) : undefined;
+          if (shown) liveMfNav = { scheme: shown.name, nav: String(shown.nav), date: shown.date };
 
           freshFeeds = {
             ...freshFeeds,
             builtAt: freshFeeds.builtAt || freshFeeds.generatedAt,
             generatedAt: new Date(nowMs).toISOString(),
-            news: newNews.length ? mergeDedupItems(newNews, freshFeeds.news || [], 160) : freshFeeds.news,
+            news: newNews.length
+              ? mergeDedupItems(newNews, freshFeeds.news || [], 400)
+                  .sort((a, b) => (newsTimeMs(b.pubDate) || 0) - (newsTimeMs(a.pubDate) || 0))
+                  .slice(0, 160)
+              : freshFeeds.news,
             filings: newFilings.length ? mergeDedupItems(newFilings, freshFeeds.filings || [], 160) : freshFeeds.filings,
             amfiTop: updatedAmfi,
           };
@@ -751,16 +784,10 @@ export async function runScheduledMarketRefresh(opts: {
       if (freshFeeds && freshFeeds !== opts.currentFeeds) await putCachedJson('./data/live_feeds.json', freshFeeds, 'synced-live');
     }
 
-    if (task.id === 'weekly-check') {
-      await loadKnowledgeBank().catch(() => {});
-    }
-
-    // Only stamp `daily-prices` settled if we actually landed >= expectedLatest trading day!
-    // Otherwise leave it due so the continuous background auto-retry keeps checking until today's close arrives!
-    const landedToday = Boolean(freshPanel?.asOf && freshPanel.asOf >= stamp);
-    if (task.id !== 'daily-prices' || landedToday) {
-      stampRefreshRun(task.id, nowMs);
-    }
+    // Only what worked is stamped. The price check stays due until the expected session has landed, so the background loop
+    // keeps looking for it.
+    const done = task.id === 'daily-prices' ? Boolean(freshPanel?.asOf && freshPanel.asOf >= stamp) : (await loadKnowledgeBank()).count > 0;
+    if (done) stampRefreshRun(task.id, nowMs);
     ranIds.push(task.id);
   }
 
@@ -779,11 +806,16 @@ export async function runScheduledMarketRefresh(opts: {
   const stillBehindToday = Boolean(!panelAsOf || panelAsOf < stamp);
   if (reachedSnapshotHost) writeSyncStatus({ checkedAt: nowMs, panelAsOf, stillBehind: stillBehindToday });
   const noteParts = [
-    `Checked ${ranIds.length} IST task${ranIds.length === 1 ? '' : 's'} (${formatIstTimestamp(nowMs)} IST)`,
-    panelAsOf ? `Panel ${panelAsOf}${stillBehindToday ? ` (waiting for ${stamp} — auto-retrying)` : ' ✓ Latest'}` : null,
-    liveNewsAdded ? `+${liveNewsAdded} live headlines` : null,
-    liveFx ? `USD/INR ₹${liveFx.usdInr.toFixed(2)}` : null,
-    liveMfNav ? `AMFI NAV ${liveMfNav.date}` : null,
+    !ranIds.includes('daily-prices')
+      ? null
+      : !reachedSnapshotHost
+        ? 'Prices not checked: this site did not answer'
+        : stillBehindToday
+          ? `Prices go up to ${panelAsOf}; ${stamp} is not here yet`
+          : `Prices are the latest, ${panelAsOf}`,
+    liveNewsAdded ? `${liveNewsAdded} live headlines` : null,
+    liveFx ? `1 US dollar is ₹${liveFx.usdInr.toFixed(2)}` : null,
+    ranIds.includes('weekly-check') ? (getCachedKnowledgeBank()?.count ? 'strategy screens are loaded' : 'strategy screens could not be loaded') : null,
   ].filter(Boolean);
 
   return {
@@ -799,6 +831,7 @@ export async function runScheduledMarketRefresh(opts: {
     liveFilingsAdded,
     panelSource,
     stillBehindToday,
+    reachedHost: reachedSnapshotHost,
     note: noteParts.join(' · '),
   };
 }

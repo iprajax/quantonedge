@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -18,8 +18,11 @@ import type { CatalogData, LiveFeedsData, MarketPanelData, MemoryBullet } from '
 import { MODEL_PRESETS, MODEL_PRESET_LIST, type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
 import { loadKnowledgeBank } from '../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES } from '../core/playbook';
-import { ALL_SHARDS, cacheAllHistoryShards, coreSymbols, getCachedShardCount, type UniverseIndex } from '../core/universeLoader';
+import { ALL_SHARDS, cacheAllHistoryShards, type UniverseIndex } from '../core/universeLoader';
+import { savedHistoryLetters } from '../core/dataCache';
+import { LocalStore } from '../core/storage';
 import {
+  PRICES_ARRIVE,
   REFRESH_TASKS,
   describeDataFreshness,
   formatIstTimestamp,
@@ -54,12 +57,14 @@ interface SetupDataModalProps {
   onOpenMemory: () => void;
   onRunCommand: (cmd: string) => void;
   onDataRefreshed?: (res: LiveRefreshResult) => void;
+  /** The app's web-search setting, which also covers the outside data and news services. */
+  webOn?: boolean;
+  onSetWebOn?: (on: boolean) => void;
   onClose: () => void;
 }
 
 type SetupStepId = 'market' | 'shards' | 'knowledge' | 'web';
 
-const LS_WEB_ON = 'kp_web_v1_web_lookups';
 const LS_SETUP_CHOSEN = 'kp_web_v1_setup_data_chosen';
 
 function readMap<T>(key: string, fallback: T): T {
@@ -79,6 +84,9 @@ function writeMap(key: string, val: unknown): void {
   }
 }
 
+/** 'A, R and S' */
+const inWords = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0] || '');
+
 export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   initialTab = 'setup',
   panel,
@@ -96,20 +104,25 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   onOpenMemory,
   onRunCommand,
   onDataRefreshed,
+  webOn: webOnInApp,
+  onSetWebOn,
   onClose,
 }) => {
+  // The landing page opens this with its small first-paint file, which must not pass for the full one.
+  const full = panel && !(panel as { _isLandingCore?: boolean })._isLandingCore ? panel : null;
   const [tab, setTab] = useState<SetupHubTab>(initialTab);
   const [selectedPreset, setSelectedPreset] = useState<ModelPresetId>(activePreset);
   const [kbCount, setKbCount] = useState<number>(500);
   const [kbReady, setKbReady] = useState<boolean>(false);
-  const [webOn, setWebOn] = useState<boolean>(() => readMap<boolean>(LS_WEB_ON, true));
+  const [savedWebOn, setSavedWebOn] = useState<boolean>(() => LocalStore.getWebSearchAuto());
+  const webOn = webOnInApp ?? savedWebOn;
   const [chosen, setChosen] = useState<SetupStepId[]>(() =>
     readMap<SetupStepId[]>(LS_SETUP_CHOSEN, ['market', 'knowledge', 'web']),
   );
   const [lastRuns, setLastRuns] = useState<Record<string, number>>(() => readRefreshRuns());
   const [busyTask, setBusyTask] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string>('');
-  const [cachedShards, setCachedShards] = useState<number>(0);
+  const [savedLetters, setSavedLetters] = useState<string[]>([]);
   const [cachingShards, setCachingShards] = useState<{ done: number; total: number; shard: string; startedAt: number } | null>(null);
   const [dataSyncProgress, setDataSyncProgress] = useState<{
     step: string;
@@ -130,26 +143,38 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   }, [llmStatus.state, dataSyncProgress, cachingShards]);
   void dlTick;
 
-  useEffect(() => {
-    getCachedShardCount().then(setCachedShards);
-  }, []);
+  const allSaved = savedLetters.length >= ALL_SHARDS.length;
 
-  const handleCacheAllShards = async () => {
-    if (!panel || cachingShards) return;
+  useEffect(() => setStatusBanner(''), [tab]);
+
+  useEffect(() => {
+    if (full) void savedHistoryLetters(ALL_SHARDS, full.asOf).then(setSavedLetters);
+  }, [full?.asOf]);
+
+  /** Saves every letter's histories and says which are really in the browser afterwards. */
+  const saveHistories = async (): Promise<string> => {
+    if (!full) return 'the price histories were not saved, because the market data has not loaded yet';
     const startedAt = Date.now();
     setCachingShards({ done: 0, total: ALL_SHARDS.length, shard: 'A', startedAt });
-    setStatusBanner('Caching all 27 A–Z 3-year NSE history shards locally for 100% offline access…');
     try {
-      const res = await cacheAllHistoryShards(panel, (done, total, shard) => {
-        setCachingShards({ done, total, shard, startedAt });
-      });
-      setCachedShards(res.cached);
-      track('data_setup_run', { scope: 'shards_27', ms: Date.now() - startedAt, ok: true });
-      setStatusBanner(`Cached all ${res.cached}/27 shards (${res.totalStocks.toLocaleString('en-IN')} NSE stocks × ${panel.days} sessions offline).`);
+      await cacheAllHistoryShards(full, (done, total, shard) => setCachingShards({ done, total, shard, startedAt }));
+      const saved = await savedHistoryLetters(ALL_SHARDS, full.asOf);
+      setSavedLetters(saved);
+      track('data_setup_run', { scope: 'shards_27', ms: Date.now() - startedAt, ok: saved.length === ALL_SHARDS.length });
+      const failed = ALL_SHARDS.filter((k) => !saved.includes(k));
+      return failed.length
+        ? `${saved.length} of ${ALL_SHARDS.length} history files saved; ${inWords(failed)} failed, try again`
+        : `all ${ALL_SHARDS.length} history files saved in this browser`;
     } finally {
       setCachingShards(null);
     }
   };
+
+  const handleCacheAllShards = async () => {
+    if (!cachingShards) report([await saveHistories()]);
+  };
+
+  const report = (parts: string[]) => setStatusBanner(parts.map((p) => `${p[0].toUpperCase()}${p.slice(1)}.`).join(' '));
 
   const handleSelectPreset = (id: ModelPresetId) => {
     setSelectedPreset(id);
@@ -174,11 +199,6 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   const modelReady = llmStatus.state === 'ready';
   const modelBusy = llmStatus.state === 'downloading' || llmStatus.state === 'compiling';
 
-  const dateRange = useMemo(() => {
-    if (!panel?.dates?.length) return '2023-12-11 → 2026-12-11';
-    return `${panel.dates[0]} → ${panel.dates[panel.dates.length - 1]}`;
-  }, [panel]);
-
   const toggleChosen = (id: SetupStepId) => {
     setChosen((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
@@ -189,52 +209,77 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
 
   const toggleWebLookups = () => {
     const next = !webOn;
-    setWebOn(next);
-    writeMap(LS_WEB_ON, next);
-    setStatusBanner(next ? 'Public NSE & BSE feed lookups enabled (100% sanitized topic words).' : 'Offline-only local cache mode enabled.');
+    LocalStore.setWebSearchAuto(next);
+    setSavedWebOn(next);
+    onSetWebOn?.(next);
+    setStatusBanner(
+      next
+        ? 'Outside services are on: fund values, exchange rates and headlines are refreshed while you read.'
+        : 'Outside services are off. From now on only this site is asked for data, and web search runs only when you type /web.',
+    );
+  };
+
+  // What the app holds right now, so a check downloads a file only when it is newer than this.
+  const held = useRef({ panel: full, feeds });
+  held.current = { panel: full, feeds };
+
+  const checkNow = async (task: RefreshTaskDef['id'], outside: boolean) => {
+    const res = await runScheduledMarketRefresh({
+      forceTaskId: task,
+      probeLivePublicApi: outside,
+      userAsked: true,
+      currentPanel: held.current.panel,
+      currentFeeds: held.current.feeds,
+    });
+    held.current = { panel: res.panel ?? held.current.panel, feeds: res.feeds ?? held.current.feeds };
+    onDataRefreshed?.(res);
+    setLastRuns(readRefreshRuns());
+    return res;
   };
 
   const runSetupAllData = async () => {
+    if (!chosen.length) {
+      setStatusBanner('Nothing was ticked, so nothing was checked.');
+      return;
+    }
     const startedAt = Date.now();
-    setDataSyncProgress({ step: 'Verifying 500 strategy screens & 25 playbooks…', pct: 15, startedAt });
+    const did: string[] = [];
     try {
       if (chosen.includes('knowledge')) {
+        setDataSyncProgress({ step: 'Loading the strategy screens…', pct: 15, startedAt });
         const bank = await loadKnowledgeBank();
         if (bank.screens.length > 0) {
           setKbCount(bank.screens.length);
           setKbReady(true);
         }
+        did.push(bank.screens.length ? `${bank.screens.length} strategy screens loaded` : 'the strategy screens could not be loaded');
       }
-      if (chosen.includes('web') && !webOn) {
-        setWebOn(true);
-        writeMap(LS_WEB_ON, true);
+      if (chosen.includes('market') || chosen.includes('web')) {
+        setDataSyncProgress({ step: 'Checking for newer prices and news…', pct: 45, startedAt });
+        did.push((await checkNow('daily-prices', chosen.includes('web'))).note);
+        if (chosen.includes('web') && !webOn) did.push('outside services are switched off, so fund values, exchange rates and headlines were left as they are');
       }
-      setDataSyncProgress({ step: 'Checking latest post-market NSE/BSE snapshot & live public AMFI feed…', pct: 55, startedAt });
-      if (chosen.includes('market')) {
-        const res = await runScheduledMarketRefresh({ forceTaskId: 'daily-prices', probeLivePublicApi: webOn, userAsked: true });
-        onDataRefreshed?.(res);
-        setLastRuns(readRefreshRuns());
-      }
-      if (chosen.includes('shards') && panel && cachedShards < ALL_SHARDS.length) {
-        setDataSyncProgress({ step: 'Caching 27 A–Z 3-year NSE history shards offline…', pct: 75, startedAt });
-        await handleCacheAllShards();
-      }
-      setDataSyncProgress({ step: 'All market data verified!', pct: 100, startedAt });
+      if (chosen.includes('shards') && !allSaved) {
+        setDataSyncProgress({ step: 'Saving the price histories…', pct: 75, startedAt });
+        did.push(await saveHistories());
+      } else if (chosen.includes('shards')) did.push('the price histories were already saved');
+      setDataSyncProgress({ step: 'Done', pct: 100, startedAt });
       track('data_setup_run', { scope: 'all_steps', ms: Date.now() - startedAt, ok: true });
-      setStatusBanner('✓ All selected market datasets verified & synced locally (AI model remains cleanly separated in Tab 2).');
+      report(did);
     } finally {
       window.setTimeout(() => setDataSyncProgress(null), 500);
     }
   };
 
-  const runScheduleTask = async (task: RefreshTaskDef) => {
-    setBusyTask(task.id);
-    track('live_sync_trigger', { via: 'schedule', task: task.id });
-    const res = await runScheduledMarketRefresh({ forceTaskId: task.id, probeLivePublicApi: webOn, userAsked: true });
-    onDataRefreshed?.(res);
-    setLastRuns(readRefreshRuns());
+  const runScheduleTasks = async (tasks: RefreshTaskDef[]) => {
+    const notes: string[] = [];
+    for (const task of tasks) {
+      setBusyTask(task.id);
+      track('live_sync_trigger', { via: 'schedule', task: task.id });
+      notes.push((await checkNow(task.id, true)).note);
+    }
     setBusyTask(null);
-    setStatusBanner(`✓ ${res.note}`);
+    report(notes);
   };
 
   const setupSteps: {
@@ -255,7 +300,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       id: 'market',
       icon: <Database size={16} className="tone-up" />,
       title: `Core 3-Year NSE & BSE Panel + ${stockCountText(universe?.total)} Ticker Directory`,
-      size: `${panel ? coreSymbols(panel).length : 520} liquid equities × ${panel?.days ?? 743}d · ${Object.keys(panel?.indices || {}).length || 169} indices · ${freshness.label}`,
+      size: full ? `${full.coreCount} leading stocks × ${full.days} sessions · ${Object.keys(full.indices).length} indices · ${freshness.label}` : 'Loads when you open the terminal',
       why: 'Powers live charts, 652 anomaly detectors, stock compares, DCF valuation & IPO analysis with 0 MB AI download',
       ready: marketReady,
       badge: marketReady ? `✓ ${panel?.asOf || 'Ready'}` : 'Loading…',
@@ -269,16 +314,16 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
     {
       id: 'shards',
       icon: <Database size={16} className="tone-blue" />,
-      title: 'Offline 3-Year History Shards (All 3,450 NSE Stocks)',
-      size: `27 A–Z shards · ${cachedShards}/${ALL_SHARDS.length} cached offline in browser`,
-      why: 'Optional pre-cache for instant offline 3Y charts on every NSE smallcap & midcap (otherwise loads lazily on demand)',
-      ready: cachedShards >= ALL_SHARDS.length,
+      title: `3-Year Price History of ${full?.nseCount ? `All ${full.nseCount.toLocaleString('en-IN')}` : 'Every'} NSE Stocks`,
+      size: `${ALL_SHARDS.length} files, one per first letter · ${savedLetters.length} saved in this browser`,
+      why: 'Optional. A saved history opens at once; the others load when you ask for a stock. Opening the site itself still needs the internet',
+      ready: allSaved,
       badge: cachingShards
-        ? `${Math.round((cachingShards.done / cachingShards.total) * 100)}% · Shard ${cachingShards.shard}`
-        : cachedShards >= ALL_SHARDS.length
-          ? '✓ 27/27 Offline'
-          : `${cachedShards}/27 Cached`,
-      tone: cachedShards >= ALL_SHARDS.length ? 'up' : 'blue',
+        ? `${Math.round((cachingShards.done / cachingShards.total) * 100)}% · ${cachingShards.shard}`
+        : allSaved
+          ? `✓ ${ALL_SHARDS.length}/${ALL_SHARDS.length} Saved`
+          : `${savedLetters.length}/${ALL_SHARDS.length} Saved`,
+      tone: allSaved ? 'up' : 'blue',
       progress: cachingShards ? Math.round((cachingShards.done / cachingShards.total) * 100) : undefined,
       etaText: cachingShards
         ? (() => {
@@ -288,18 +333,18 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
             return `${cachingShards.done}/${cachingShards.total} · ${formatElapsed(Date.now() - cachingShards.startedAt)} · ${formatEta(eta)}`;
           })()
         : undefined,
-      actionLabel: cachingShards ? `Caching ${cachingShards.shard}…` : cachedShards >= ALL_SHARDS.length ? '✓ All Cached' : 'Cache All 27 Shards',
+      actionLabel: cachingShards ? `Saving ${cachingShards.shard}…` : allSaved ? '✓ All Saved' : `Save All ${ALL_SHARDS.length} Files`,
       onAction: handleCacheAllShards,
     },
     {
       id: 'knowledge',
       icon: <BookOpen size={16} className="tone-violet" />,
       title: 'Strategy Knowledge Bank · 500 Screens + 25 Learn Playbooks',
-      size: `289 KB · ${kbCount} Indian market screens & ${PLAYBOOK_ENTRIES.length} investing playbooks`,
+      size: `${kbCount} Indian market screens & ${PLAYBOOK_ENTRIES.length} investing playbooks`,
       why: 'Search Screener rules by theme/formula and learn timeless strategies locally without downloading an LLM',
       ready: kbReady,
-      badge: kbReady ? '✓ Ready' : 'Ready (289 KB)',
-      tone: 'up',
+      badge: kbReady ? '✓ Ready' : 'Not loaded yet',
+      tone: kbReady ? 'up' : 'blue',
       actionLabel: 'Open 500 Screens',
       onAction: () => {
         onClose();
@@ -311,11 +356,11 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       icon: <Globe size={16} className="tone-blue" />,
       title: 'Public NSE & BSE Feeds, AMFI Funds, IPO Books & News',
       size: `${(feeds?.amfiTop.length ?? 0).toLocaleString('en-IN')} AMFI funds · ${feeds?.bulkDeals.length ?? 0} bulk deals · ${feeds?.filings.length ?? 0} filings · ${feeds?.news.length ?? 0} headlines`,
-      why: 'Delivery %, FII/DII OI, IPO demand books, BSE filings & sanitized live lookups — zero personal data ever sent',
+      why: 'Fund values, exchange rates and headlines are refreshed from outside services (MFAPI, ExchangeRate API, RSS2JSON, publishers). Nothing about you is sent',
       ready: webOn,
-      badge: webOn ? '✓ Enabled' : 'Offline Only',
+      badge: webOn ? '✓ Enabled' : 'This Site Only',
       tone: webOn ? 'up' : 'warn',
-      actionLabel: webOn ? 'Switch Offline' : 'Enable Feeds',
+      actionLabel: webOn ? 'Switch Off' : 'Switch On',
       onAction: toggleWebLookups,
     },
   ];
@@ -360,13 +405,13 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
           </button>
           <button type="button" className={`kp-tab-btn ${tab === 'schedule' ? 'active' : ''}`} onClick={() => setTab('schedule')}>
             <Clock size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
-            IST Schedule (5)
+            Checks ({REFRESH_TASKS.length})
           </button>
         </div>
 
         <div className="kp-modal-body">
           {statusBanner && (
-            <div className="kp-note tone-up" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="kp-note" role="status" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <ShieldCheck size={15} style={{ flexShrink: 0 }} />
               <span>{statusBanner}</span>
             </div>
@@ -383,7 +428,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   <span className="kp-badge up">Data Only · Separate from AI</span>
                 </div>
                 <div className="kp-verdict-summary">
-                  Sync and verify your 3-year NSE &amp; BSE panel ({panel?.days ?? 743} sessions · {stockCountText(universe?.total)} tickers), 500 strategy screens &amp; live feeds cleanly — without downloading a 680 MB AI model. Manage optional local AI models separately in the <strong>On-Browser AI Models</strong> tab.
+                  Sync and verify your 3-year NSE &amp; BSE panel ({panel ? `${panel.days} sessions · ` : ''}{stockCountText(universe?.total)} tickers), 500 strategy screens &amp; live feeds cleanly — without downloading a 680 MB AI model. Manage optional local AI models separately in the <strong>On-Browser AI Models</strong> tab.
                 </div>
               </div>
 
@@ -419,14 +464,16 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                     >
                       <button
                         type="button"
+                        role="checkbox"
+                        aria-checked={isChecked}
                         onClick={() => toggleChosen(st.id)}
-                        aria-label={`Select ${st.title}`}
+                        aria-label={`Include in the sync: ${st.title}`}
                         style={{
                           width: 22,
                           height: 22,
                           borderRadius: 6,
-                          border: `1.5px solid ${isChecked || st.ready ? 'var(--kp-accent)' : 'var(--kp-hairline-strong)'}`,
-                          background: isChecked || st.ready ? 'var(--kp-mint-soft)' : 'transparent',
+                          border: `1.5px solid ${isChecked ? 'var(--kp-accent)' : 'var(--kp-hairline-strong)'}`,
+                          background: isChecked ? 'var(--kp-mint-soft)' : 'transparent',
                           color: 'var(--kp-accent)',
                           display: 'grid',
                           placeItems: 'center',
@@ -434,7 +481,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                           cursor: 'pointer',
                         }}
                       >
-                        {(isChecked || st.ready) && <Check size={13} />}
+                        {isChecked && <Check size={13} />}
                       </button>
 
                       <div style={{ flexShrink: 0 }}>{st.icon}</div>
@@ -543,10 +590,10 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   <div className="kp-verdict-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Database size={15} className="tone-up" /> Market History · 3 Years (NSE &amp; BSE)
                   </div>
-                  <span className="kp-badge up">Ready · {panel?.days ?? 740}d</span>
+                  {full && <span className="kp-badge up">Ready · {full.days}d</span>}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--kp-text-2)' }}>
-                  Adjusted daily closes &amp; volumes across <strong>{panel ? coreSymbols(panel).length : 520}</strong> liquid NSE &amp; BSE stocks (including BSE, MCX, RELIANCE, HDFCBANK, TCS, ICICIBANK, SBIN), <strong>{Object.keys(panel?.indices || {}).length || 169}</strong> official indices, delivery %, FII/DII OI, bulk/block deals &amp; BSE filings ({dateRange}).
+                  Daily closes &amp; volumes of {full ? <strong>{full.coreCount}</strong> : 'the'} leading NSE stocks, adjusted for splits, bonuses, consolidations &amp; demergers, {full ? <strong>{Object.keys(full.indices).length}</strong> : 'all'} official indices, delivery %, FII/DII OI, bulk/block deals &amp; BSE filings{full ? ` (${full.dates[0]} → ${full.asOf})` : ''}.
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                   Needed by: <span className="mono">/pulse  /bse  /tape  /minervini  /deepcompare  /dcf  /partoi</span>
@@ -581,7 +628,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   <div className="kp-verdict-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <BookOpen size={15} className="tone-violet" /> Strategy Knowledge Bank · {kbCount} Community Screens
                   </div>
-                  <span className="kp-badge up">Ready · 289 KB</span>
+                  {kbReady && <span className="kp-badge up">Ready</span>}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--kp-text-2)' }}>
                   500 curated Indian market stock screens across Quality, Low Debt, Growth, Value, Momentum, Ownership &amp; Dividend — plus all {PLAYBOOK_ENTRIES.length} institutional Playbook rules (14 live-runnable on 3Y data + 11 fundamental factor screens).
@@ -651,17 +698,17 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
             </>
           )}
 
-          {/* ==================== TAB 3: IST REFRESH SCHEDULE (Refresh.kt parity) ==================== */}
+          {/* ==================== TAB 3: WHEN NEW PRICES ARRIVE ==================== */}
           {tab === 'schedule' && (
             <>
               <div className="kp-verdict">
                 <div className="kp-verdict-head">
-                  <div className="kp-verdict-title">Automated Post-Market IST Refresh Schedule</div>
+                  <div className="kp-verdict-title">How New Prices Reach You</div>
                   <span className={`kp-badge ${freshness.fresh ? 'up' : 'warn'}`}>{freshness.label}</span>
                 </div>
                 <div className="kp-verdict-summary">
-                  Exact Android <span className="mono">Refresh.kt</span> schedule timed to 7:00 PM IST (Asia/Kolkata). Runs automatically on open &amp; every 15m while active — cache-busts static EOD NSE &amp; BSE snapshots and verifies public AMFI NAVs with zero personal data sent.
-                  {liveMeta.liveMfNav ? ` Latest live AMFI NAV check: ${liveMeta.liveMfNav.date} (₹${liveMeta.liveMfNav.nav}).` : ''}
+                  {PRICES_ARRIVE} While the terminal is open it looks by itself: every few minutes as long as a session is missing, otherwise every 15 minutes{webOn ? ', with headlines and exchange rates' : ''}.
+                  {liveMeta.liveMfNav ? ` Newest fund value seen: ${liveMeta.liveMfNav.scheme}, ₹${liveMeta.liveMfNav.nav} on ${liveMeta.liveMfNav.date}.` : ''}
                 </div>
               </div>
 
@@ -690,9 +737,9 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                         className="kp-try-chip"
                         style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                         disabled={running}
-                        onClick={() => runScheduleTask(t)}
+                        onClick={() => runScheduleTasks([t])}
                       >
-                        <Play size={11} /> {running ? 'Fetching…' : 'Run now'}
+                        <Play size={11} /> {running ? 'Checking…' : 'Run now'}
                       </button>
                     </div>
                   );
@@ -703,12 +750,10 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                 <button
                   type="button"
                   className="kp-primary-btn"
-                  onClick={async () => {
-                    for (const t of REFRESH_TASKS) await runScheduleTask(t);
-                    setStatusBanner('✓ All 5 IST schedule checks verified and stamped.');
-                  }}
+                  disabled={Boolean(busyTask)}
+                  onClick={() => runScheduleTasks(REFRESH_TASKS)}
                 >
-                  <RefreshCw size={14} /> Run all 5 checks now
+                  <RefreshCw size={14} /> Run {REFRESH_TASKS.length} checks now
                 </button>
                 <button
                   type="button"

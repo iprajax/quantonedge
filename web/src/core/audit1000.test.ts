@@ -147,7 +147,7 @@ function makeContext(overrides: Partial<RunContext> = {}): RunContext {
  *  5. 100 Ontology & Context Pills logic edge scenarios (100 scenarios)
  *  6. 100 Privacy redactor, NumberGuard, CSV parser & zero-leak scenarios (100 scenarios)
  *  7. 60 Multi-Model (Qwen3.5 0.8B default + 10 models) & reasoning tag scenarios (60 scenarios)
- *  8. 50 IST Post-Market 7:00 PM scheduler & staleness boundary scenarios (50 scenarios)
+ *  8. 41 IST Post-Market 7:00 PM scheduler & staleness boundary scenarios (41 scenarios)
  *  9. 50 Strategy Knowledge Bank (500 screens) & 25 Playbook rules scenarios (50 scenarios)
  * 10. 100 What-If math, Indian tax, & Zero-INFY Landing/UI Example Audit scenarios (100 scenarios)
  * Total: over 1,100 real executed scenarios!
@@ -639,7 +639,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     }
   });
 
-  it('Category 8 (50 scenarios): IST 7:00 PM Post-Market scheduler across hours, days, weekends, quarters & years', () => {
+  it('Category 8 (41 scenarios): IST 7:00 PM Post-Market scheduler across hours, days, weekends, quarters & years', () => {
     let count = 0;
 
     // 24 hours across a trading Wednesday (2026-12-16)
@@ -661,7 +661,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       count++;
     }
 
-    // All 5 Refresh tasks × 3 states (never run, just before periodStart, just after periodStart) = 15
+    // Both refresh tasks × 3 states (never run, just before periodStart, just after periodStart) = 6
     const refNow = Date.UTC(2026, 11, 16, 14, 0, 0); // 19:30 IST
     for (const task of REFRESH_TASKS) {
       const pStart = periodStartMs(task.every, refNow);
@@ -680,7 +680,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(describeDataFreshness('', refNow).fresh).toBe(false);
     count += 4;
 
-    expect(count).toBe(50);
+    expect(count).toBe(41);
   });
 
   it('Category 9 (50 scenarios): Strategy Knowledge Bank (500 screens) & 25 Playbook rules searches', () => {
@@ -1644,9 +1644,9 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('market_panel.json')) return new Response(JSON.stringify(stalePanel), { status: 200 });
-      if (url.includes('live_feeds.json')) return new Response(JSON.stringify({ ...feeds, deliveryDate: '2026-12-16' }), { status: 200 });
+      if (url.includes('live_feeds.json')) return new Response(JSON.stringify({ ...feeds, amfiTop: [], deliveryDate: '2026-12-16' }), { status: 200 });
       if (url.includes('open.er-api.com')) {
-        return new Response(JSON.stringify({ result: 'success', time_last_update_utc: 'Thu, 17 Dec 2026 15:00:00 +0000', rates: { INR: 84.88, EUR: 0.95, GBP: 0.79, JPY: 153.2 } }), { status: 200 });
+        return new Response(JSON.stringify({ result: 'success', time_last_update_utc: 'Thu, 17 Dec 2026 15:00:00 +0000', rates: { INR: 84.88, EUR: 0.95, GBP: 0.79, JPY: 153.2, AED: 3.67 } }), { status: 200 });
       }
       if (url.includes('api.mfapi.in')) {
         return new Response(JSON.stringify({ meta: { scheme_name: 'UTI Nifty 50 Index Direct' }, data: [{ nav: '172.85', date: '17-12-2026' }] }), { status: 200 });
@@ -1659,11 +1659,11 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
         nowMs: post7pm,
         probeLivePublicApi: true,
         currentPanel: stalePanel,
-        currentFeeds: feeds,
+        currentFeeds: { ...feeds, amfiTop: [] },
       });
       expect(r.stillBehindToday).toBe(true);
       expect(r.liveFx?.usdInr).toBe(84.88);
-      expect(r.liveMfNav?.date).toBe('17-12-2026');
+      expect(r.liveMfNav?.date).toBe('17-Dec-2026');
       // Critical: `daily-prices` MUST remain due so the auto-retry loop keeps downloading until 2026-12-17 lands!
       expect(readRefreshRuns()['daily-prices']).toBeUndefined();
       expect(isTaskDue('daily-prices', readRefreshRuns()['daily-prices'], post7pm)).toBe(true);

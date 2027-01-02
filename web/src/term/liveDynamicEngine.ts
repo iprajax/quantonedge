@@ -1,7 +1,8 @@
 import type { CardBlock, CardPayload } from '../types';
 import type { RunContext } from './terminalEngine';
 import { betaVsIndex } from '../core/indexHistory';
-import { describeDataFreshness, formatIstTimestamp, measureDynamicFreshness } from '../core/marketRefresher';
+import { allDeals } from '../core/deals';
+import { describeDataFreshness, formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../core/marketRefresher';
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
 import { inr } from './format';
@@ -19,7 +20,6 @@ function fmtPct(n: number | null): string {
 const fixed = (n: number | null, digits = 1, unit = '') => (n == null ? '—' : `${n.toFixed(digits)}${unit}`);
 const upDown = (n: number | null) => (n == null ? '' : n >= 0 ? 'up' : 'down');
 
-/** The stock or index asked for. BSE stands in only when nothing was typed; an unknown name is refused before this. */
 /** The stocks and indices typed, in that order; BSE Limited when nothing was. */
 function resolveTargets(arg: string, ctx: RunContext): string[] {
   const typed = stocksIn(arg, ctx).subjects;
@@ -40,7 +40,7 @@ function priceChart({ code, isIndex, series: { dates, close }, snap }: Subject):
     viz: 'multiline',
     height: 225,
     data: { t: dates.slice(from), yLabel: isIndex ? 'Index level' : 'Price (₹)', xLabel: `Sessions ending ${snap.date}`, series: lines },
-    caption: `${code} daily closes${isIndex ? '' : ', adjusted for splits and bonuses,'} to ${niceDate(snap.date)}.`,
+    caption: `${code} daily closes${isIndex ? '' : ', adjusted for splits, bonuses and consolidations,'} to ${niceDate(snap.date)}.`,
   };
 }
 
@@ -50,8 +50,8 @@ function wireBlock(sym: string, name: string, ctx: RunContext): CardBlock {
   const nameLow = name.toLowerCase().split(' ')[0];
   const about = (title: string) => title.toLowerCase().includes(symLow) || (nameLow.length > 3 && title.toLowerCase().includes(nameLow));
   const rows = [
-    ...ctx.feeds.filings.filter((f) => about(f.title)).slice(0, 8).map((f) => ({ title: f.title, sub: `${f.kind} · ${f.pubDate}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
-    ...ctx.feeds.news.filter((n) => about(n.title)).slice(0, 6).map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
+    ...ctx.feeds.filings.filter((f) => about(f.title)).slice(0, 8).map((f) => ({ title: f.title, sub: `${f.kind} · ${formatNewsTime(f.pubDate)}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
+    ...ctx.feeds.news.filter((n) => about(n.title)).slice(0, 6).map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
   ];
   if (rows.length) return { type: 'rows', title: `Filings and news that name ${sym}`, rows };
   return {
@@ -247,7 +247,7 @@ function buildMarketScreenerOrDeskCard(
       })),
     });
   } else if (isDealsCmd) {
-    const deals = [...ctx.feeds.bulkDeals, ...ctx.feeds.blockDeals].slice(0, 18);
+    const deals = allDeals(ctx.feeds).slice(0, 18);
     blocks.push({
       type: 'table',
       title: `Live NSE Bulk & Block Deals (${ctx.feeds.deliveryDate || asOf} · ${deals.length} shown)`,
@@ -268,7 +268,7 @@ function buildMarketScreenerOrDeskCard(
       title: `Live ${isNews ? 'Indian Market Wire' : 'NSE & BSE Corporate Filings'} (${ctx.feeds.deliveryDate || asOf})`,
       rows: (filtered.length ? filtered : pool.slice(0, 10)).map((it) => ({
         title: it.title,
-        sub: `${it.source} · ${it.pubDate}`,
+        sub: `${it.source} · ${formatNewsTime(it.pubDate)}`,
         badge: it.source,
         badgeTone: 'blue',
         action: it.link || '/news',

@@ -115,7 +115,8 @@ if (go) {
       }
     }
   }
-  for (const g of groups.values()) {
+  // Pages and the files that name the newest version go last, once everything they point to is there.
+  for (const g of [...groups.values()].sort((a, b) => (a.kind === 'page') - (b.kind === 'page'))) {
     const entries = fs.readdirSync(g.dir).map((e) => path.join(g.dir, e));
     const extra = g.encoded ? [`--content-encoding=${compression === 'br' ? 'br' : 'gzip'}`] : [];
     execFileSync('gcloud', ['storage', 'cp', '-r', ...entries, `${target}/`, `--cache-control=${POLICY[g.kind]}`, ...extra, '--quiet'], { env, stdio: 'inherit' });

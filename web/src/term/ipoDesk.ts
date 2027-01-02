@@ -1,5 +1,6 @@
 import type { CardBlock, CardPayload, IpoBook, IpoListing } from '../types';
 import { ipoPipeline } from '../core/ipoBooks';
+import { formatNewsTime } from '../core/marketRefresher';
 import type { RunContext } from './terminalEngine';
 
 export const IPO_COMMANDS = new Set(['ipo', 'gmp', 'ipopipe', 'ipodemand', 'iposize', 'ipocal', 'listings', 'ipogains', 'ipoyear', 'ipovintage', 'smeipo']);
@@ -302,7 +303,7 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
         lead,
         ...(wantsGains ? [...results, ...booksTable] : [...booksTable, ...(chart ? [chart] : []), ...results]),
         ...(stories.length
-          ? [{ type: 'rows' as const, title: 'IPO headlines', rows: stories.map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'News', badgeTone: 'blue', action: n.link || '/news ipo' })) }]
+          ? [{ type: 'rows' as const, title: 'IPO headlines', rows: stories.map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, badge: 'News', badgeTone: 'blue', action: n.link || '/news ipo' })) }]
           : []),
         note,
       ],
