@@ -194,7 +194,7 @@
   }
 
   var SCENES = [
-    { title: "Sets itself up in one tap", sub: "AI model, your own market data, knowledge bank and web — all at once, with live status", run: function () {
+    { title: "Setup in one tap", sub: "AI model, market data, knowledge bank and web at once, with live status", run: function () {
       body.innerHTML = ""; hideFinger(); user("/setup");
       var c; return sleep(500).then(function () { c = setupCard(); return sleep(1300); })
         .then(function () { return tap(c.querySelector(".cd-btn")); })
@@ -219,14 +219,14 @@
           return step();
         });
     } },
-    { title: "Starts with tasks, not a blank box", sub: "Personalised starters: plan my day, a stock you own, your portfolio", run: function () {
+    { title: "Starts with tasks, not a blank box", sub: "Personal starters: a plan for the day, a stock the user owns, the portfolio", run: function () {
       greet();
       return sleep(1600).then(function () { return tap(body.querySelector(".cd-task")); });
     } },
-    { title: "Talk to it — live captions, on the phone", sub: "Speak; see your words as you say them; hear the answer, each word lit as it's spoken", run: function () {
+    { title: "Live voice, on the phone", sub: "Spoken words appear as captions; the answer is read back, each word lit as it is spoken", run: function () {
       return liveScene();
     } },
-    { title: "Makes a plan — and runs every step", sub: "A broad question becomes 4 steps; each lands as its own card", run: function () {
+    { title: "A plan, with every step run", sub: "A broad question becomes 4 steps; each lands as its own card", run: function () {
       body.innerHTML = ""; hideFinger();
       user("Plan my day — what should I do today?");
       var p;
@@ -236,12 +236,12 @@
         .then(function () { mark(p, 2, "run"); return sleep(700); }).then(function () { mark(p, 2, "ok"); calCard(); return sleep(1600); })
         .then(function () { mark(p, 3, "run"); return sleep(700); }).then(function () { mark(p, 3, "ok"); picksCard(); return sleep(1800); });
     } },
-    { title: "Ends with next steps you can tap", sub: "What it all shows, and actions that run in one tap", run: function () {
+    { title: "Next steps at the end", sub: "What it all shows, and actions that run in one tap", run: function () {
       wrapUp(); setPills(["🩺 Check BALLIA's trend", "🎯 Today's picks", "📊 Compare strategies"]);
       return sleep(1800).then(function () { return tap(body.querySelector('.cd-act[data-cmd="/health BALLIA"]')); })
         .then(function () { hideFinger(); setPills([]); user("/health BALLIA"); return sleep(700); }).then(function () { healthCard(); return sleep(2000); });
     } },
-    { title: "Every ticker is a wheel", sub: "Tap or long-press any stock: its actions fan out in a ring around your finger", run: function () {
+    { title: "Every ticker is a wheel", sub: "A tap or long-press on any stock fans its actions out around the finger", run: function () {
       var t = Array.prototype.slice.call(body.querySelectorAll(".cd-bot .cd-tick")).pop() || body.querySelector(".cd-tick");
       // scroll only the chat, never the page
       if (t) body.scrollTo({ top: t.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - body.clientHeight / 2, behavior: fast || reduce ? "auto" : "smooth" });
@@ -265,7 +265,7 @@
       }).then(function () { return tap(wheel.querySelectorAll(".cd-spoke")[1]); })
         .then(function () { wheel.classList.remove("on"); hideFinger(); user("/chart BALLIA 1y"); return sleep(700); }).then(function () { chartCard(); return sleep(2000); });
     } },
-    { title: "Commands ask for what they need", sub: "Tap a command; it asks each parameter with choices — then runs", run: function () {
+    { title: "Commands ask for what they need", sub: "A tapped command asks for each parameter with choices, then runs", run: function () {
       return type("/sip ", 14).then(function () {
         suggest.innerHTML = '<b>/sip 10000 12% 15y</b><span>SIP growth: monthly amount, return, years</span><em>Next: How much a month? ↓</em>'; suggest.classList.add("on");
         setPills(["5000", "10000", "25000", "50000"]); return sleep(1200);
@@ -277,7 +277,7 @@
         .then(function () { hideFinger(); typed.textContent = ""; phone.classList.remove("typing"); suggest.classList.remove("on"); setPills([]); user("/sip 10000 12% 15y"); return sleep(700); })
         .then(function () { sipCard(); return sleep(2200); });
     } },
-    { title: "Downloads only when needed", sub: "Market history and the knowledge bank arrive on demand, then it runs", run: function () {
+    { title: "Downloads only when needed", sub: "Market history and the knowledge bank arrive on demand, then the command runs", run: function () {
       return type("/screens quality low debt", 20).then(send).then(function (t) { hideFinger(); user(t); return sleep(600); })
         .then(function () { needCard(); return sleep(1300); })
         .then(function () { return tap(body.lastElementChild.querySelector(".cd-btn")); })
@@ -291,7 +291,7 @@
           return step();
         }).then(function () { screensCard(); return sleep(2400); });
     } },
-    { title: "Every answer explains itself", sub: "Why you're seeing it, how it was made — and that nothing left the phone", run: function () {
+    { title: "Every answer explains itself", sub: "Why it appeared, how it was made, and that nothing left the phone", run: function () {
       var foot = add(el("div", "cd-foot", "⧉ &nbsp; ⤴ &nbsp; ⏱ 0.4 s · app · <u>how this was made ▾</u>"));
       return sleep(900).then(function () { return tap(foot); }).then(function () {
         hideFinger(); foot.innerHTML = "⧉ &nbsp; ⤴ &nbsp; ⏱ 0.4 s · app · <u>how this was made ▴</u>";

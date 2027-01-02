@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>QuantOnEdge — your private market advisor, on your own device</title>
-  <meta name="description" content="Your private market advisor: an on-device AI chat that plans, runs and explains every step on your phone with your own NSE data. No server, no analytics, no account. Open source.">
+  <title>QuantOnEdge: a private assistant for the Indian stock market</title>
+  <meta name="description" content="QuantOnEdge answers questions on the Indian stock market with cards drawn from real NSE and BSE data. It runs in a browser or on Android, with an optional AI on the device. No account. Open source.">
   <meta name="theme-color" content="#101312">
   <link rel="icon" href="media/quantonedge.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="QuantOnEdge — your private market advisor. Nothing leaves your phone.">
-  <meta property="og:description" content="Ask in plain words: it plans, runs and explains every step on your phone, with your own NSE data and an on-device AI. No server, no analytics, no account. Open source.">
+  <meta property="og:title" content="QuantOnEdge: a private assistant for the Indian stock market">
+  <meta property="og:description" content="Real NSE and BSE data as cards, in a browser or on Android, with an optional AI on the device. No account. Open source.">
   <meta property="og:image" content="https://iprajax.github.io/quantonedge/media/quantonedge-social.png">
   <meta property="og:url" content="https://iprajax.github.io/quantonedge/">
   <meta name="twitter:card" content="summary_large_image">
@@ -395,11 +395,12 @@
       <b>QuantOnEdge</b>
       <nav>
         <a href="https://prajax.com/quantonedge/">Open in browser</a>
+        <a href="#browser">Browser app</a>
         <a href="#private">Privacy</a>
-        <a href="#advisor">What it does</a>
+        <a href="#advisor">Android app</a>
         <a href="#terminal">Terminal</a>
         <a href="#wall-section">Charts</a>
-        <a href="#portfolio">Your portfolio</a>
+        <a href="#portfolio">Portfolio</a>
         <a href="#install">Install</a>
         <a href="https://github.com/iprajax/quantonedge">GitHub</a>
       </nav>
@@ -411,16 +412,16 @@
     <canvas id="aurora" aria-hidden="true"></canvas>
     <div class="hero chat-hero">
       <div class="hero-copy">
-        <p class="eyebrow shiny">Private · AI and voice on your phone · open source · nothing to sign up for</p>
-        <h1 data-split>Your private market advisor. Nothing leaves your phone.</h1>
-        <p class="lead">Ask in plain words. QuantOnEdge makes a plan, runs every step on your phone with your own copy of NSE's market data, and hands you next steps you can tap. The AI runs on the phone too — no account, no server, no analytics.</p>
-        <ol class="scenes" id="scenes" aria-label="What the demo shows — tap one to jump to it"></ol>
+        <p class="eyebrow shiny">In a browser or on Android · AI on the device · open source · no account</p>
+        <h1 data-split>A private assistant for the Indian stock market.</h1>
+        <p class="lead">QuantOnEdge takes a command or a plain question and answers with cards drawn from real NSE and BSE data, each with its source and date. The AI is optional and runs on the user's own device. There is no account, and no server reads the questions.</p>
+        <ol class="scenes" id="scenes" aria-label="Scenes of the demo; a tap jumps to one"></ol>
         <div class="cta">
-          <a class="btn primary magnet star" href="https://prajax.com/quantonedge/">Open in your browser</a>
-          <a class="btn ghost magnet" href="https://github.com/iprajax/quantonedge/releases">Android releases</a>
+          <a class="btn primary magnet star" href="https://prajax.com/quantonedge/">Open in the browser</a>
+          <a class="btn ghost magnet" href="#install">Android app</a>
           <a class="btn ghost magnet" href="#private">How it stays private</a>
         </div>
-        <p class="meaning"><b>Two ways to use it.</b> The Android app is shown here. The browser version needs nothing installed: <a href="https://prajax.com/quantonedge/">prajax.com/quantonedge</a>.</p>
+        <p class="meaning"><b>Two separate apps.</b> The replay shows the Android app. The <a href="#browser">browser app</a> needs nothing installed: <a href="https://prajax.com/quantonedge/">prajax.com/quantonedge</a>.</p>
       </div>
       <div class="demo-col">
         <div class="phone chatphone" id="chatdemo" role="img" aria-label="Animated demo of the Android app's chat, with fictional data">
@@ -436,82 +437,93 @@
           <div class="cd-live"><div class="cd-ltop"><b>Live</b><span>✕</span></div><div class="cd-you"></div><div class="cd-ans"></div><div class="cd-orb"></div><div class="cd-lhint"></div><div class="cd-lpriv">🔒 On-device · nothing leaves your phone</div></div>
           <div class="cd-finger" aria-hidden="true"></div>
         </div>
-        <p class="note">Live replay of the app's chat · fictional data · <button id="cd-toggle" class="linkbtn" type="button">Pause</button></p>
+        <p class="note">Replay of the Android app's chat · fictional data · <button id="cd-toggle" class="linkbtn" type="button">Pause</button></p>
       </div>
-    </div>
-    </div>
     </div>
     </div>
 
     <div class="wrap-stats"><div class="stats">
-          <div><b data-count="96">96</b><span>commands</span></div>
-          <div><b data-count="25">25</b><span>strategies in the playbook</span></div>
-          <div><b data-count="343">343</b><span>automated tests</span></div>
-          <div><b data-count="0">0</b><span>accounts or trackers</span></div>
+          <div><b data-count="429">429</b><span>commands in the Android app</span></div>
+          <div><b data-count="404">404</b><span>commands in the browser app</span></div>
+          <div><b data-count="25">25</b><span>strategies explained</span></div>
+          <div><b data-count="0">0</b><span>accounts to create</span></div>
     </div></div>
 
-    <div class="marquee tape" aria-hidden="true"><div class="marquee-track"><span><b>NIFTY</b> 25,375.15 <i class="up">▲ 0.33%</i></span><span><b>BANKNIFTY</b> 61,950.40 <i class="up">▲ 0.64%</i></span><span><b>SENSEX</b> 82,310.55 <i class="up">▲ 0.29%</i></span><span><b>INFRA</b> 1,450.00 <i class="up">▲ 1.21%</i></span><span><b>CHAICO</b> 658.20 <i class="down">▼ 0.45%</i></span><span><b>BALLIA</b> 1,893.00 <i class="up">▲ 1.25%</i></span><span><b>JHUMRI</b> 205.29 <i class="down">▼ 0.18%</i></span><span><b>INDIA VIX</b> 15.11 <i class="down">▼ 3.64%</i></span><span><b>USD/INR</b> 93.66 <i class="down">▼ 0.61%</i></span><span><b>GOLD ₹/10g</b> 1,16,601 <i class="down">▼ 0.12%</i></span><span><b>REALTY</b> 1.96% <i class="up">▲ 1.96%</i></span><span><b>IT</b> −0.44% <i class="down">▼ 0.44%</i></span></div></div>
-    <div class="marquee cmdloop reverse" aria-hidden="true"><div class="marquee-track"><span>/brief</span><span>/strategies</span><span>/screen sharpe</span><span>/anomalies</span><span>/regime</span><span>/health INFY</span><span>/learn magic formula</span><span>/screens quality low debt</span><span>/data 3y</span><span>/report</span><span>/sectormovers</span><span>/preopen</span><span>/watch</span><span>/heatmap NIFTY BANK</span><span>/flow INFY</span><span>/indices sectoral</span><span>/sectors</span><span>/movers fno</span><span>/breadth</span><span>/active</span><span>/status</span><span>/highs</span><span>/bands</span><span>/volume</span><span>/fiidii</span><span>/deals INFY</span><span>/insider INFY</span><span>/announcements INFY</span><span>/oispurts</span><span>/filings INFY</span><span>/etfs gold</span><span>/sgb</span><span>/xray</span><span>/pnlflow</span><span>/risk</span><span>/correlation</span><span>/riskreturn</span><span>/stress</span><span>/income</span><span>/rebalance</span><span>/foliomap</span><span>/quote INFY</span><span>/shareholding INFY</span><span>/mindmap INFY</span><span>/scorecard INFY</span><span>/peers IT</span><span>/history INFY</span><span>/ta INFY</span><span>/rsi INFY</span><span>/macd INFY</span><span>/drawdown INFY</span><span>/returns INFY</span><span>/seasonality INFY</span><span>/compare INFY TCS 1y</span><span>/levels INFY</span><span>/volatility INFY</span><span>/optionchain NIFTY</span><span>/pcr NIFTY</span><span>/maxpain NIFTY</span><span>/ivsmile NIFTY</span><span>/straddle NIFTY</span><span>/oichange NIFTY</span><span>/expiries NIFTY</span><span>/global</span><span>/fx</span><span>/commodities</span><span>/gold</span><span>/crypto</span><span>/vix</span><span>/inflation</span><span>/gdp</span><span>/yields</span><span>/fund parag flexi</span><span>/fundcompare parag flexi vs nifty 50 index</span><span>/sipreal parag flexi 10000 5y</span><span>/sip 10000 12% 15y</span><span>/stepup 10000 10% 12% 15y</span><span>/swp 1 crore 80000 8%</span><span>/emi 50 lakh 8.5% 20y</span><span>/retire 50000 25y 25y 6% 12% 8%</span><span>/lumpsum 12 lakh 12% 10y</span></div></div>
+    <div class="marquee cmdloop reverse" aria-hidden="true"><div class="marquee-track"><span>/brief</span><span>/strategies</span><span>/screen sharpe</span><span>/anomalies</span><span>/regime</span><span>/health SBIN</span><span>/learn magic formula</span><span>/screens quality low debt</span><span>/data 3y</span><span>/report</span><span>/sectormovers</span><span>/preopen</span><span>/watch</span><span>/heatmap NIFTY BANK</span><span>/flow SBIN</span><span>/indices sectoral</span><span>/sectors</span><span>/movers fno</span><span>/breadth</span><span>/active</span><span>/status</span><span>/highs</span><span>/bands</span><span>/volume</span><span>/fiidii</span><span>/deals SBIN</span><span>/insider SBIN</span><span>/announcements SBIN</span><span>/oispurts</span><span>/filings SBIN</span><span>/etfs gold</span><span>/sgb</span><span>/xray</span><span>/pnlflow</span><span>/risk</span><span>/correlation</span><span>/riskreturn</span><span>/stress</span><span>/income</span><span>/rebalance</span><span>/foliomap</span><span>/quote SBIN</span><span>/shareholding SBIN</span><span>/mindmap SBIN</span><span>/scorecard SBIN</span><span>/peers IT</span><span>/history SBIN</span><span>/ta SBIN</span><span>/rsi SBIN</span><span>/macd SBIN</span><span>/drawdown SBIN</span><span>/returns SBIN</span><span>/seasonality SBIN</span><span>/compare SBIN TCS 1y</span><span>/levels SBIN</span><span>/volatility SBIN</span><span>/optionchain NIFTY</span><span>/pcr NIFTY</span><span>/maxpain NIFTY</span><span>/ivsmile NIFTY</span><span>/straddle NIFTY</span><span>/oichange NIFTY</span><span>/expiries NIFTY</span><span>/global</span><span>/fx</span><span>/commodities</span><span>/gold</span><span>/crypto</span><span>/vix</span><span>/inflation</span><span>/gdp</span><span>/yields</span><span>/fund parag flexi</span><span>/fundcompare parag flexi vs nifty 50 index</span><span>/sipreal parag flexi 10000 5y</span><span>/sip 10000 12% 15y</span><span>/stepup 10000 10% 12% 15y</span><span>/swp 1 crore 80000 8%</span><span>/emi 50 lakh 8.5% 20y</span><span>/retire 50000 25y 25y 6% 12% 8%</span><span>/lumpsum 12 lakh 12% 10y</span></div></div>
+
+    <section id="browser" class="reveal">
+      <h2>The browser app</h2>
+      <p class="sub">At <a href="https://prajax.com/quantonedge/">prajax.com/quantonedge</a> QuantOnEdge is a page of static files: 404 commands and a gallery of 717 charts and tables, all worked out in the browser tab. There is no backend and no account.</p>
+      <div class="grid">
+        <div class="card spot"><h3>Stocks and the market</h3><p>The latest close of more than 6,400 NSE and BSE listings, and daily closes since December 2023 for the NSE stocks and 169 NSE indices. <code>/quote SBIN</code>, <code>/pulse</code> and <code>/breadth</code> are typical commands.</p></div>
+        <div class="card spot"><h3>652 anomaly detectors</h3><p>Each is a rule that looks for unusual price, volume or delivery in closing data. <code>/anomalies</code> runs a standard set of 10 over the larger NSE stocks; <code>/anomalies BSE</code> runs all of them on one stock.</p></div>
+        <div class="card spot"><h3>IPOs, flows and filings</h3><p>Demand by kind of bidder and rough allotment odds, FII and DII totals, bulk and block deals, the F&amp;O ban list and exchange filings.</p></div>
+        <div class="card spot"><h3>11 optional AI models</h3><p>Every command works without one. A chosen model is downloaded once from Hugging Face and runs in the tab; nine of the 11 need a browser with WebGPU.</p></div>
+        <div class="card spot"><h3>Dated data</h3><p>A scheduled job rebuilds the files at 7:15 pm, 9:15 pm, 12:15 am and 10:15 am IST around each trading day. The first screen states the day of the prices and the time of the last rebuild.</p></div>
+        <div class="card spot"><h3>What it does not have</h3><p>Company accounts, shareholding, each day's open, high and low, and prices from during the day. A command that needs one of these says so.</p></div>
+      </div>
+      <p class="tiny" style="text-align:left">Chats, notes and the watchlist stay in the browser. Web search sends cleaned search words to public services until <code>/web off</code> stops it. Unlike the Android app, the page loads Google Analytics and Google ads; the app gives them no question and no stock. Details: <a href="https://github.com/iprajax/quantonedge/blob/main/PRIVACY.md">privacy policy</a>.</p>
+    </section>
 
     <section id="private" class="reveal">
-      <h2>🔒 Nothing leaves your phone</h2>
-      <p class="sub">Most money apps send your portfolio to their servers, and most AI chats send your questions to the cloud. The QuantOnEdge Android app does neither. It has no server behind it: nothing to sign up for, nothing to log in to, nowhere for your data to go.</p>
+      <h2>🔒 The Android app: nothing leaves the phone</h2>
+      <p class="sub">The Android app has no server behind it: nothing to sign up for, nothing to log in to, and nowhere for a portfolio or a question to go.</p>
       <div class="grid priv">
-        <div class="card spot"><h3>🧠 The AI runs on the phone</h3><p>Gemma 4 E2B, downloaded once (2.6 GB, checked by checksum), answers on the phone. Your questions and its answers are never sent to a cloud AI.</p></div>
-        <div class="card spot"><h3>🎤 Your voice stays on the phone</h3><p>Live voice uses Android's on-device speech recognizer only — the app never gets or keeps your audio, and there's no cloud fallback. Answers are spoken with an offline voice.</p></div>
-        <div class="card spot"><h3>📱 Your data stays on the phone</h3><p>Kite holdings are matched on the phone. Your NSE history, the analysis, backtests, chat and memory live in private app storage — excluded from cloud backup and phone-to-phone transfer.</p></div>
-        <div class="card spot"><h3>🚫 No analytics. No audit trail.</h3><p>No analytics, crash reporting, ads or third-party SDKs. No account or login. The app keeps no logs anywhere but your phone, and you can wipe everything in a tap.</p></div>
-        <div class="card spot"><h3>✅ You can check it</h3><p>Three permissions: Internet; the microphone for live voice; notifications for price alerts — the last two asked only when you first use them. The code is open; CI fails the build if networking appears outside two files or an unlisted host is used. Every reply's <b>How this was made</b> panel says what, if anything, was sent.</p></div>
+        <div class="card spot"><h3>🧠 The AI runs on the phone</h3><p>Gemma 4 E2B, downloaded once (2.6 GB, checked by checksum), answers on the phone. Questions and answers are never sent to a cloud AI.</p></div>
+        <div class="card spot"><h3>🎤 Voice stays on the phone</h3><p>Live voice uses Android's on-device speech recognizer only; the app never gets or keeps the audio, and there is no cloud fallback. Answers are spoken with an offline voice.</p></div>
+        <div class="card spot"><h3>📱 Personal data stays on the phone</h3><p>Kite holdings are matched on the phone. NSE history, the analysis, backtests, chat and memory live in private app storage, excluded from cloud backup and phone-to-phone transfer.</p></div>
+        <div class="card spot"><h3>🚫 No analytics. No audit trail.</h3><p>No analytics, crash reporting, ads or third-party SDKs. No account or login. The app keeps no logs anywhere but the phone, and everything can be wiped in a tap.</p></div>
+        <div class="card spot"><h3>✅ It can be checked</h3><p>Three permissions: Internet; the microphone for live voice; notifications for price alerts, the last two asked only on first use. The code is open; CI fails the build if networking appears outside two files or an unlisted host is used. Every reply's <b>How this was made</b> panel says what, if anything, was sent.</p></div>
       </div>
-      <h3 class="tight">The only times it touches the internet — each one switched on by you</h3>
+      <h3 class="tight">The only times it uses the internet, each one switched on by the user</h3>
       <div class="net-wrap"><table class="netmap">
         <tr><th>When</th><th>Goes to</th><th>What is sent</th><th>Never sent</th></tr>
-        <tr><td data-l="When">AI model download, once</td><td data-l="Goes to">Hugging Face</td><td data-l="What is sent">The file request</td><td rowspan="5" class="never">Your holdings, amounts, questions, chat or memory</td></tr>
-        <tr><td data-l="When">Market history, when you ask</td><td data-l="Goes to">NSE's public archive</td><td data-l="What is sent">A request for each day's file</td></tr>
-        <tr><td data-l="When">Knowledge bank, when you ask</td><td data-l="Goes to">This website</td><td data-l="What is sent">The file request</td></tr>
-        <tr><td data-l="When">News and SEBI (with Web on)</td><td data-l="Goes to">Economic Times, Mint, Business Standard, BusinessLine, CNBC-TV18, SEBI</td><td data-l="What is sent">A request for each public feed — nothing about you</td></tr>
-        <tr><td data-l="When">Connect Kite (optional)</td><td data-l="Goes to">Zerodha's official Kite MCP</td><td data-l="What is sent">Read-only calls; you log in on Zerodha's own page. Order tools are blocked in code.</td></tr>
-        <tr><td data-l="When">Web lookups (opt-in)</td><td data-l="Goes to">DuckDuckGo, Yahoo Finance, NSE, Moneycontrol, InvestorGain</td><td data-l="What is sent">Topic words or a symbol — amounts, quantities and IDs are stripped first</td></tr>
+        <tr><td data-l="When">AI model download, once</td><td data-l="Goes to">Hugging Face</td><td data-l="What is sent">The file request</td><td rowspan="6" class="never">Holdings, amounts, questions, chat or memory</td></tr>
+        <tr><td data-l="When">Market history, on request</td><td data-l="Goes to">NSE's public archive</td><td data-l="What is sent">A request for each day's file</td></tr>
+        <tr><td data-l="When">Knowledge bank, on request</td><td data-l="Goes to">This website</td><td data-l="What is sent">The file request</td></tr>
+        <tr><td data-l="When">News, filings and SEBI (with Web on)</td><td data-l="Goes to">Economic Times, Mint, Business Standard, BusinessLine, CNBC-TV18, Google News RSS, SEBI, AMFI</td><td data-l="What is sent">A request for each public feed, with nothing about the user</td></tr>
+        <tr><td data-l="When">Connect Kite (optional)</td><td data-l="Goes to">Zerodha's official Kite MCP</td><td data-l="What is sent">Read-only calls; the login is on Zerodha's own page. Order tools are blocked in code.</td></tr>
+        <tr><td data-l="When">Web lookups (opt-in)</td><td data-l="Goes to">DuckDuckGo, Yahoo Finance, NSE, BSE, Moneycontrol, InvestorGain, World Bank, mfapi.in</td><td data-l="What is sent">Topic words or a symbol. Amounts, quantities and IDs are stripped first</td></tr>
       </table></div>
-      <p class="never-note">Never sent, to anyone: your holdings, amounts, questions, chat or memory.</p>
+      <p class="never-note">Never sent, to anyone: holdings, amounts, questions, chat or memory.</p>
       <p class="tiny" style="text-align:left">The app itself keeps no logs and has no server; the sites above see an ordinary request, as from any browser. Details: <a href="https://github.com/iprajax/quantonedge/blob/main/PRIVACY.md">privacy policy</a> · <a href="https://github.com/iprajax/quantonedge/blob/main/SECURITY.md">security model</a>.</p>
     </section>
 
     <section id="advisor" class="reveal">
-      <h2>What it does for you</h2>
-      <p class="sub">Every answer is built on the phone, from your own data. It shows what the data and each rule say, suggests what to look at next — and never tells you to buy or sell.</p>
+      <h2>What the Android app does</h2>
+      <p class="sub">Every answer is built on the phone, from the phone's own data. It shows what the data and each rule say, suggests what to look at next, and never tells anyone to buy or sell.</p>
       <div class="show">
-        <figure><img src="screens/chat-plan.png" alt="A plan for the day running step by step" loading="lazy"><figcaption><b>Plans your day.</b> “What should I do today?” becomes a plan: the market's trend and hidden patterns, the news behind the most unusual stock, the week ahead, and today's picks of the strategy that tested best.</figcaption></figure>
-        <figure><img src="screens/chat-setup.png" alt="One-tap setup with live status" loading="lazy"><figcaption><b>Sets itself up in one tap.</b> Pick what you want — AI, your own market data, the knowledge bank, web, Kite — and it all starts at once, with live status that survives restarts.</figcaption></figure>
-        <figure><img src="screens/chat-next-steps.png" alt="Next steps you can tap" loading="lazy"><figcaption><b>Ends with what to do next.</b> Every suggestion — in the wrap-up, a card's rows or the AI's text — is one tap away.</figcaption></figure>
-        <figure><img src="screens/chat-ticker-menu.png" alt="A ticker's circular menu" loading="lazy"><figcaption><b>Every stock is a wheel.</b> Tap any ticker and its actions fan out around your finger: trend and risk, chart, news, results, quote, a deep-dive plan.</figcaption></figure>
+        <figure><img src="screens/chat-plan.png" alt="A plan for the day running step by step" loading="lazy"><figcaption><b>A plan for the day.</b> “What should I do today?” becomes a plan: the market's trend and hidden patterns, the news behind the most unusual stock, the week ahead, and today's picks of the strategy that tested best.</figcaption></figure>
+        <figure><img src="screens/chat-setup.png" alt="One-tap setup with live status" loading="lazy"><figcaption><b>Setup in one tap.</b> The chosen parts (AI, market data, the knowledge bank, web, Kite) start at once, with live status that survives restarts.</figcaption></figure>
+        <figure><img src="screens/chat-next-steps.png" alt="Next steps that can be tapped" loading="lazy"><figcaption><b>Next steps at the end.</b> Every suggestion, in the wrap-up, a card's rows or the AI's text, is one tap away.</figcaption></figure>
+        <figure><img src="screens/chat-ticker-menu.png" alt="A ticker's circular menu" loading="lazy"><figcaption><b>Every stock is a wheel.</b> A tap on any ticker fans its actions out around the finger: trend and risk, chart, news, results, quote, a deep-dive plan.</figcaption></figure>
       </div>
       <div class="grid">
-        <div class="card spot"><h3>🎤 Talk to it</h3><p>Tap Live and talk, right inside the chat: your words become your message, the answer is read back with each word lit as it's spoken. Talk over it to interrupt — entirely on the phone.</p></div>
-        <div class="card spot"><h3>💬 Your chats, organised</h3><p>A side drawer with search, pinned and recent chats; long-press to pin, rename or delete. Under every answer: 👍 / 👎, 🔊 read aloud, and shorter, longer or simpler. All of it stays on the phone.</p></div>
-        <div class="card spot"><h3>❓ Why is it moving?</h3><p><code>/why INFY</code> splits a move into market, sector and the stock's own part, then ranks the evidence: unusual volume, a big move for this stock, 52-week levels, filings and news.</p></div>
+        <div class="card spot"><h3>🎤 Live voice</h3><p>Inside the chat, spoken words become the message and the answer is read back with each word lit as it is spoken. Talking over it interrupts it. All of it happens on the phone.</p></div>
+        <div class="card spot"><h3>💬 Organised chats</h3><p>A side drawer with search, pinned and recent chats; long-press to pin, rename or delete. Under every answer: 👍 / 👎, 🔊 read aloud, and shorter, longer or simpler. All of it stays on the phone.</p></div>
+        <div class="card spot"><h3>❓ Why a stock moved</h3><p><code>/why SBIN</code> splits a move into market, sector and the stock's own part, then ranks the evidence: unusual volume, a big move for this stock, 52-week levels, filings and news.</p></div>
         <div class="card spot"><h3>📰 News, filings and SEBI</h3><p><code>/news</code> folds five outlets into one story per event, tone-tagged and linked to tickers (buy/sell tips are never relayed). <code>/radar</code> sorts two days of exchange filings; <code>/sebi</code> shows the regulator's latest.</p></div>
-        <div class="card spot"><h3>🌡 Mood and pulse</h3><p><code>/mood</code> is a 0–100 fear-greed gauge from six parts of your own data; <code>/pulse</code> puts mood, breadth, sectors, hidden patterns and headlines on one screen.</p></div>
-        <div class="card spot"><h3>🔔 Alerts, red flags, health</h3><p><code>/alert INFY above 1800</code> notifies you after the close, even with the app closed. <code>/redflags</code> checks NSE's surveillance lists; <code>/healthscore</code> rates your portfolio's spread and risk, 0–100.</p></div>
-        <div class="card spot"><h3>🔎 Screen in plain words</h3><p><code>/find oversold above 200 day</code> — the card shows the checks it understood and the matches. Plus <code>/harvest</code> for tax-loss harvesting, <code>/positioning</code> for FII longs and shorts, <code>/concall</code> for earnings calls.</p></div>
-        <div class="card spot"><h3>📊 Tests strategies on real history</h3><p>14 rules — momentum, 52-week high, low volatility, trend, breakout on volume, steady compounders, RSI pullback… — backtested on up to 5 years of your NSE data from one start date.</p></div>
-        <div class="card spot"><h3>🏷 Every sector, officially</h3><p>All 18 NSE sector indices with 1D to 5Y returns, CAGR and P/E, for any date range — from NSE's own index closes. Tap a sector for its gainers and losers.</p></div>
-        <div class="card spot"><h3>📘 Teaches 25 strategies</h3><p><code>/learn</code> explains each: the idea, why it has worked, when it fails. Eleven fundamental families carry the thresholds most used across 500 public stock screens.</p></div>
-        <div class="card spot"><h3>💼 Your portfolio, read-only</h3><p>Connect Kite (optional) and it reviews each holding's trend, concentration and risk — plus what-ifs, FD comparison and money in hand after tax.</p></div>
-        <div class="card spot"><h3>📟 Over 400 commands, asked for you</h3><p>A full market terminal in the chat. Tap a command and it asks for each parameter with choices; ask in plain words and the right one runs.</p></div>
+        <div class="card spot"><h3>🌡 Mood and pulse</h3><p><code>/mood</code> is a 0–100 fear-greed gauge from six parts of the phone's own data; <code>/pulse</code> puts mood, breadth, sectors, hidden patterns and headlines on one screen.</p></div>
+        <div class="card spot"><h3>🔔 Alerts, red flags, health</h3><p><code>/alert SBIN above 1200</code> sends a notification after the close, even with the app closed. <code>/redflags</code> checks NSE's surveillance lists; <code>/healthscore</code> rates the portfolio's spread and risk, 0–100.</p></div>
+        <div class="card spot"><h3>🔎 Screens in plain words</h3><p>For <code>/find oversold above 200 day</code> the card shows the checks it understood and the matches. There is also <code>/harvest</code> for tax-loss harvesting, <code>/positioning</code> for FII longs and shorts, <code>/concall</code> for earnings calls.</p></div>
+        <div class="card spot"><h3>📊 Tests strategies on real history</h3><p>14 rules, among them momentum, 52-week high, low volatility, trend, breakout on volume, steady compounders and RSI pullback, backtested on up to 5 years of NSE data from one start date.</p></div>
+        <div class="card spot"><h3>🏷 Every sector, officially</h3><p>All 18 NSE sector indices with 1D to 5Y returns, CAGR and P/E, for any date range, from NSE's own index closes. A tap on a sector shows its gainers and losers.</p></div>
+        <div class="card spot"><h3>📘 25 strategies explained</h3><p><code>/learn</code> explains each: the idea, why it has worked, when it fails. Eleven fundamental families carry the thresholds most used across 500 public stock screens.</p></div>
+        <div class="card spot"><h3>💼 The portfolio, read-only</h3><p>With Kite connected (optional), it reviews each holding's trend, concentration and risk, with what-ifs, FD comparison and money in hand after tax.</p></div>
+        <div class="card spot"><h3>📟 Over 400 commands</h3><p>A full market terminal in the chat. A tapped command asks for each parameter with choices; a plain question runs the right one.</p></div>
         <div class="card spot"><h3>📅 Results, dividends, IPOs</h3><p>With web lookups on: the week's calendar, IPOs and grey-market premium, and news with numbered sources.</p></div>
-        <div class="card spot"><h3>🧠 Remembers you — on the phone</h3><p>Your goal, horizon and how you like answers, kept as short notes it curates itself. See them, edit them, erase them.</p></div>
+        <div class="card spot"><h3>🧠 A memory on the phone</h3><p>The user's goal, horizon and taste in answers, kept as short notes the chat curates. Each can be seen, edited and erased.</p></div>
       </div>
-      <p class="tiny" style="text-align:left">Educational only — not investment advice; QuantOnEdge is not a SEBI-registered adviser. Past results don't promise future ones; backtests ignore costs and taxes.</p>
+      <p class="tiny" style="text-align:left">Educational only, not investment advice; QuantOnEdge is not a SEBI-registered adviser. Past results do not promise future ones; backtests ignore costs and taxes.</p>
     </section>
     <section id="data" class="reveal">
-      <h2>📦 A light app. Everything else on demand.</h2>
-      <p class="sub">The app ships small. The AI model, market history and the knowledge bank download only when you ask — straight to your phone, each checked before use — and live in one place: <b>⋮ → Models &amp; data</b>.</p>
+      <h2>📦 A light app, everything else on demand</h2>
+      <p class="sub">The app ships small. The AI model, market history and the knowledge bank download only on request, straight to the phone, each checked before use, and live in one place: <b>⋮ → Models &amp; data</b>.</p>
       <div class="grid">
         <div class="card"><h3>One life cycle for everything</h3><p>Not installed → downloading → checking → ready → update available. Live progress, Stop and Retry, and a clear note of which commands need each download.</p></div>
-        <div class="card"><h3>Asks only when needed</h3><p>Type <code>/brief</code> without market history and the chat says what's needed, how big it is and where it comes from — then downloads it and runs what you asked.</p></div>
-        <div class="card"><h3>Your own copy of the data</h3><p>1, 3 or 5 years of NSE daily prices (about 25 MB a year), fetched by your phone straight from NSE's archive — then kept current by itself: each trading day's file after 7 pm, gaps filled on Saturdays, the stock universe refreshed monthly.</p></div>
-        <div class="card"><h3>No computer needed</h3><p>Everything runs on the phone: downloads, analysis, backtests and the brief. The Mac tools in the repository are optional, for research — EmbeddingGemma 2 search over five years of market situations, with a turbovec index.</p></div>
+        <div class="card"><h3>Asked for only when needed</h3><p>Without market history, <code>/brief</code> says what is needed, how big it is and where it comes from, then downloads it and runs.</p></div>
+        <div class="card"><h3>A copy of the data on the phone</h3><p>1, 3 or 5 years of NSE daily prices (about 25 MB a year), fetched by the phone straight from NSE's archive, then kept current by itself: each trading day's file after 7 pm, gaps filled on Saturdays, the stock universe refreshed monthly.</p></div>
+        <div class="card"><h3>No computer needed</h3><p>Everything runs on the phone: downloads, analysis, backtests and the brief. The Mac tools in the repository are optional, for research: EmbeddingGemma 2 search over five years of market situations, with a turbovec index.</p></div>
       </div>
     </section>
 <!-- terminal -->
@@ -525,13 +537,13 @@
     </section>
 <!-- /terminal -->
     <section id="wall-section" class="reveal">
-      <h2>Every chart, all at once — <span id="wall-count">40</span> of them</h2>
-      <p class="sub">Nothing to click: these are the app's own D3 renderers, drawing fictional data as you scroll. Every chart names its axes and prints its values; tap any of them to read a point. The command under each title is what you type in the chat.</p>
+      <h2>The Android app's charts, <span id="wall-count">40</span> of them at once</h2>
+      <p class="sub">These are the app's own D3 renderers, drawing fictional data as the page scrolls. Every chart names its axes and prints its values; a tap reads a point. The command under each title draws it in the chat.</p>
       <div id="wall"></div>
     </section>
     <section id="web" class="reveal">
-      <h2>Latest prices, results and news — with sources</h2>
-      <p class="sub">Off by default. Switch <b>🌐 Web</b> on and the chat can search DuckDuckGo and read the latest price from a public quote feed. Answers cite numbered sources; a figure that isn't in a source is removed before you see it.</p>
+      <h2>Latest prices, results and news, with sources</h2>
+      <p class="sub">Off by default in the Android app. With <b>🌐 Web</b> on, the chat can search DuckDuckGo and read the latest price from a public quote feed. Answers cite numbered sources; a figure that is not in a source is removed before the answer is shown.</p>
       <div class="flow">
         <div class="card">
           <span class="kicker">ANSWER · FICTIONAL EXAMPLE</span>
@@ -542,23 +554,23 @@
             <div class="src" data-s="2"><span class="n">2</span><div><b>Outcome of the board meeting</b><br><small>exchange.example ↗</small></div></div>
             <div class="src" data-s="3"><span class="n">3</span><div><b>Infra Builders results calendar</b><br><small>calendar.example ↗</small></div></div>
           </div>
-          <div class="tiny" style="text-align:left">Tap a citation to see its source. In the app, sources open in your browser.</div>
+          <div class="tiny" style="text-align:left">A tap on a citation shows its source. In the app, sources open in the browser.</div>
         </div>
         <div>
           <div class="card">
-            <h3>What actually leaves your phone</h3>
-            <p style="margin:6px 0 10px">Type anything. This is the same filter the app applies to every query before it is sent:</p>
+            <h3>What actually leaves the phone</h3>
+            <p style="margin:6px 0 10px">Any text typed here goes through the same filter the app applies to every query before it is sent:</p>
             <input class="field" id="q-in" value="should I sell my 250 shares of INFRA worth ₹3,62,500? mail me at someone@example.com" aria-label="A search query">
             <p class="tiny" style="text-align:left;margin:10px 0 6px">Sent to the search engine:</p>
             <div class="out" id="q-out"></div>
           </div>
-          <div class="card" style="margin-top:12px"><h3>/price · /events · /results · /news</h3><p>Latest price with day and 52-week range and a candlestick chart; a dated calendar of dividends, results, AGMs and board meetings; and searches with sources — also without the AI model.</p></div>
+          <div class="card" style="margin-top:12px"><h3>/price · /events · /results · /news</h3><p>Latest price with day and 52-week range and a candlestick chart; a dated calendar of dividends, results, AGMs and board meetings; and searches with sources, also without the AI model.</p></div>
         </div>
       </div>
     </section>
     <section id="memory" class="reveal">
-      <h2>Memory that learns — and stays on your phone</h2>
-      <p class="sub">Built on the idea of <i>agentic context engineering</i>: instead of rewriting one summary, the chat keeps a playbook of small notes and evolves it — <b>generate</b> (use the best notes), <b>reflect</b> (what did this turn teach?), <b>curate</b> (merge, count, drop). Try it:</p>
+      <h2>Memory that learns and stays on the phone</h2>
+      <p class="sub">Built on the idea of <i>agentic context engineering</i>: instead of rewriting one summary, the chat keeps a playbook of small notes and works on it in three steps: <b>generate</b> (use the best notes), <b>reflect</b> (what did this turn teach?), <b>curate</b> (merge, count, drop). The buttons below run it:</p>
       <div class="flow">
         <div class="card">
           <span class="kicker">SAY SOMETHING</span>
@@ -568,39 +580,39 @@
         <div class="card">
           <span class="kicker">PLAYBOOK · PRIVATE FILE ON THE PHONE</span>
           <ul class="pb" id="mem-pb"><li style="color:var(--dim)">Nothing remembered yet.</li></ul>
-          <div class="tiny" style="text-align:left;margin-top:10px">In the app: open <code>/memory</code> to read, delete or erase every note, or switch memory off.</div>
+          <div class="tiny" style="text-align:left;margin-top:10px">In the app, <code>/memory</code> reads, deletes or erases every note, and switches memory off.</div>
         </div>
       </div>
     </section>
 
     <section id="portfolio" class="reveal">
-      <h2>💼 Your portfolio — read-only, and the what-if maths</h2>
-      <p class="sub">Connect Kite (optional) and the chat reads your holdings, positions and orders through Zerodha's official Kite MCP — read-only, used only on the phone. The what-if maths lives in the <b>What-If calculator</b> in the side drawer: what a holding would be worth at +5%, +15% or 2×, whether you beat an FD, and what the profit buys in hand after tax. It can never place an order.</p>
+      <h2>💼 The portfolio, read-only, and the what-if maths</h2>
+      <p class="sub">With Kite connected (optional), the chat reads holdings, positions and orders through Zerodha's official Kite MCP, read-only and used only on the phone. The what-if maths lives in the <b>What-If calculator</b> in the side drawer: what a holding would be worth at +5%, +15% or 2×, whether it beat an FD, and what the profit buys in hand after tax. It can never place an order.</p>
     </section>
     <section id="features" class="reveal">
       <h2>Six what-if calculations</h2>
-      <p class="sub">Every number is configurable — FD rate, gold and Nifty assumptions, inflation, your expenses, ladder steps, tone.</p>
+      <p class="sub">Every number can be set: FD rate, gold and Nifty assumptions, inflation, monthly expenses, ladder steps, tone.</p>
       <div class="grid">
-        <div class="card"><h3>Move %</h3><p>0.5% steps to 5%, then 7, 10, 12, 15, 20… Slider, ± steps and target price → %. From your average or today's LTP.</p><a class="try" href="#try" data-try="MOVE">Try it →</a></div>
-        <div class="card"><h3>vs FD</h3><p>Your real yearly return and inflation-adjusted gain against savings, FD, PPF, gold, Nifty and inflation.</p><a class="try" href="#try" data-try="VSFD">Try it →</a></div>
+        <div class="card"><h3>Move %</h3><p>0.5% steps to 5%, then 7, 10, 12, 15, 20… Slider, ± steps and target price → %. From the average price or today's LTP.</p><a class="try" href="#try" data-try="MOVE">Try it →</a></div>
+        <div class="card"><h3>vs FD</h3><p>The real yearly return and inflation-adjusted gain against savings, FD, PPF, gold, Nifty and inflation.</p><a class="try" href="#try" data-try="VSFD">Try it →</a></div>
         <div class="card"><h3>Spend it</h3><p>In hand after LTCG (₹1.25 L exemption) or STCG, STT and DP charges — as FD income, months of expenses, 4%-rule income.</p><a class="try" href="#try" data-try="SPEND">Try it →</a></div>
         <div class="card"><h3>Goal</h3><p>“I want ₹2 Cr.” The rise and LTP needed, and roughly how many years at 8–25% a year.</p><a class="try" href="#try" data-try="GOAL">Try it →</a></div>
-        <div class="card"><h3>Years &amp; Regret</h3><p>Compounding over 1–30 years — and <i>agar tab liya hota</i>: what if you'd bought cheaper?</p><a class="try" href="#try" data-try="YEARS">Years →</a> &nbsp; <a class="try" href="#try" data-try="REGRET" data-kind="HOLDING">Regret →</a></div>
-        <div class="card"><h3>Spend-it maths</h3><p>Cutting chais, Bhrigu Express tickets, a bhains for the village, a plot in Ballia — or your own dream unit. Tone: Serious, Light or Masala.</p><a class="try" href="#try" data-try="SPEND">See it in Spend it →</a></div>
+        <div class="card"><h3>Years &amp; Regret</h3><p>Compounding over 1–30 years — and <i>agar tab liya hota</i>: the result of an earlier, cheaper purchase.</p><a class="try" href="#try" data-try="YEARS">Years →</a> &nbsp; <a class="try" href="#try" data-try="REGRET" data-kind="HOLDING">Regret →</a></div>
+        <div class="card"><h3>Spend-it maths</h3><p>Cutting chais, Bhrigu Express tickets, a bhains for the village, a plot in Ballia, or a unit of the user's choice. Tone: Serious, Light or Masala.</p><a class="try" href="#try" data-try="SPEND">See it in Spend it →</a></div>
       </div>
     </section>
     <section id="try" class="reveal">
-      <h2>Try it right here</h2>
-      <p class="sub">The same maths as the app, running in your browser. Change the numbers, switch tabs, pick a tone. Nothing leaves this page.</p>
+      <h2>The calculator, on this page</h2>
+      <p class="sub">The same maths as the app, running in the browser. Numbers, tabs and tone can be changed. Nothing leaves this page.</p>
       <div class="play">
         <aside id="play-inputs" aria-label="Inputs"></aside>
         <div id="play-sheet" aria-live="polite"></div>
       </div>
-      <noscript><p class="sub">The playground needs JavaScript — the screenshots below show the same thing.</p></noscript>
+      <noscript><p class="sub">The calculator needs JavaScript.</p></noscript>
     </section>
     <section id="flow" class="reveal">
-      <h2>A chat that never gets stuck</h2>
-      <p class="sub">The whole chat is one small state machine, so typing, pills, /commands, retries and reconnects all follow the same rules. Press the buttons to drive it — this is the same transition table the app ships (and unit-tests).</p>
+      <h2>The chat as a state machine</h2>
+      <p class="sub">The whole chat is one small state machine, so typing, pills, /commands, retries and reconnects all follow the same rules. The buttons drive the same transition table the app ships and unit-tests.</p>
       <div class="flow">
         <div class="card">
           <svg viewBox="0 0 520 250" role="img" aria-label="Chat state machine">
@@ -620,33 +632,20 @@
         </div>
         <div>
           <div class="card"><h3 id="flow-title">Idle</h3><p class="log" id="flow-log">Ready. Send a question, run a /command, or simulate the phone sleeping overnight.</p></div>
-          <div class="card" style="margin-top:12px"><h3>What this fixes</h3><p>Came back next morning and <code>/holdings</code> failed? Zerodha signs you out daily and Android may have unloaded the model. The app now detects both: it shows <b>Reconnect</b>, keeps your command, runs it the moment you're back, and rebuilds the model's conversation from the saved thread.</p></div>
+          <div class="card" style="margin-top:12px"><h3>After a night's sleep</h3><p>Zerodha ends the session every day, and Android may unload the model. The app detects both: it shows <b>Reconnect</b>, keeps the command, runs it once the connection is back, and rebuilds the model's conversation from the saved thread.</p></div>
         </div>
       </div>
     </section>
 
     <section id="install" class="reveal">
-      <h2>Install</h2>
+      <h2>Installing the Android app</h2>
       <ol class="steps">
-        <li>Download the APK from <a href="https://github.com/iprajax/quantonedge/releases">Releases</a> and install it. No release is published yet; until one is, build it from source.</li>
-        <li>Open QuantOnEdge, tap <b>Ask</b>, then <b>⚡ Set up everything</b> (or type <code>/setup</code>): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them.</li>
+        <li>Build the APK from <a href="https://github.com/iprajax/quantonedge#build-from-source">source</a> and install it. <a href="https://github.com/iprajax/quantonedge/releases">Releases</a> has no APK.</li>
+        <li>Open QuantOnEdge, tap <b>Ask</b>, then <b>⚡ Set up everything</b> (or type <code>/setup</code>): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; Web and Kite are ticked only if wanted.</li>
         <li>Ask <b>“What should I do today?”</b></li>
       </ol>
       <p class="sub" style="margin:0">Everything is optional and can be undone in <b>⋮ → Models &amp; data</b>. Building from source: <code>./gradlew assembleDebug</code></p>
     </section>
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   </main>
 
