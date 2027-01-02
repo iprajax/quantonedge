@@ -2,7 +2,7 @@ import { ACE_SECTION_LABELS, loadAcePlaybook, type AcePlaybookState } from '../.
 import type { CardPayload } from '../../types';
 
 /** /ace: the rules the chat follows, those it came with apart from those learned from the reader. */
-export function aceCard({ bullets }: AcePlaybookState = loadAcePlaybook()): CardPayload {
+export function aceCard(typed = '', { bullets }: AcePlaybookState = loadAcePlaybook()): CardPayload {
   const learned = bullets.filter((b) => b.source !== 'seed').length;
   const builtIn = bullets.length - learned;
   const headline = `${learned ? `${learned} ${learned === 1 ? 'rule' : 'rules'}` : 'No rules yet'} learned from you, and ${builtIn} built in`;
@@ -13,6 +13,7 @@ export function aceCard({ bullets }: AcePlaybookState = loadAcePlaybook()): Card
       headline,
       sub: 'Like or dislike an answer to add or change a rule. They stay in this browser',
       blocks: [
+        ...(typed.trim() ? [{ type: 'note' as const, text: `"${typed.trim()}" was not used: /ace only shows the rules. To add one, type it without /ace.` }] : []),
         ...[...new Set(bullets.map((b) => b.section))].map((section) => ({
           type: 'rows' as const,
           title: ACE_SECTION_LABELS[section],

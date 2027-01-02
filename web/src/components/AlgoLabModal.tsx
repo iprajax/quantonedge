@@ -39,7 +39,7 @@ const DIRECTIONS: { id: AlgoDirection | 'ALL'; label: string; tone: string }[] =
 ];
 const directionOf = (d: AlgoDirection) => DIRECTIONS.find((x) => x.id === d)!;
 
-const KINDS_OF_SCAN = ['high delivery', 'change of pace', 'moves the Nifty does not explain', 'volatility squeeze', 'heavy volume', 'new high', 'sharp falls', 'mean reversion'];
+const KINDS_OF_SCAN = ['high delivery', 'change of pace', 'against Nifty', 'volatility squeeze', 'heavy volume', 'new high', 'sharp falls', 'mean reversion'];
 const QUICK_STOCKS = ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'MCX', 'ICICIBANK', 'TRENT', '20MICRONS'];
 
 const BOX: React.CSSProperties = { padding: '10px 12px', borderRadius: 11, background: 'var(--kp-surface-2, var(--kp-well))', border: '1px solid var(--kp-hairline)' };

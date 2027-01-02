@@ -1,7 +1,7 @@
 import { findScreens, loadKnowledgeBank, type KnowledgeScreen } from '../../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES, strategyNamed, type PlaybookEntry } from '../../core/playbook';
 import { stocksIn } from '../../core/stockLookup';
-import { PRICE_RULES, RULE_BY_ID, YEAR_LIMITS, matchesOn, ruleData, ruleYear, yearSpan, type PriceRule, type RuleData, type RuleYear } from '../../core/strategyRules';
+import { PRICE_RULES, RULE_BY_ID, YEAR_LIMITS, matchesOn, ruleData, ruleYear, yearSpan, type PriceRule, type RuleData, type RuleMatch, type RuleYear } from '../../core/strategyRules';
 import type { CardBlock, CardPayload } from '../../types';
 import { pct, r2, toneOf } from '../format';
 import { niceDate, snapOf } from '../kit';
@@ -98,6 +98,19 @@ function yearBlocks(rule: PriceRule, name: string, y: RuleYear | null): CardBloc
   ];
 }
 
+/** Where the stock typed after a strategy's name stands in it. */
+function placeOf(typed: string, rule: PriceRule, fits: RuleMatch[], ctx: RunContext): string | null {
+  const { symbols, unknown } = stocksIn(typed, ctx);
+  if (!symbols.length || unknown.length) return null;
+  return symbols
+    .map((sym) => {
+      const at = fits.findIndex((m) => m.sv.sym === sym);
+      if (at < 0) return `${sym} does not meet this rule.`;
+      return `${sym} is number ${at + 1} of the ${fits.length} that qualify (${rule.show(fits[at].score)}), so it is ${at < rule.hold ? '' : 'not '}on the list.`;
+    })
+    .join(' ');
+}
+
 function ruleCard(rule: PriceRule, e: PlaybookEntry, rest: string, fallback: boolean, ctx: RunContext): CardPayload {
   const data = dataFor(ctx);
   const fits = matchesOn(rule, data);
@@ -109,7 +122,9 @@ function ruleCard(rule: PriceRule, e: PlaybookEntry, rest: string, fallback: boo
   const headline = picks.length ? `${count(picks.length, 'stock')} on ${day}: ${e.name}` : `No stock fits ${e.name} on ${day}`;
   const notes = [
     fallback && `No strategy was named, so this is ${e.name}. The others: ${PRICE_RULES.filter((r) => r !== rule).map((r) => r.id).join(', ')}.`,
-    rest && `"${rest}" was not used: this runs one strategy by name over all leading stocks. For conditions of your own, use /find.`,
+    rest && (placeOf(rest, rule, fits, ctx) || (/^\d+ ?(?:y|yr|m|mo|d|w|year|month|week|day)s?$/i.test(rest) && year
+      ? `"${rest}" was not used: the result below covers one year, ${yearSpan(year)}, as the rule also needs the prices before it.`
+      : `"${rest}" was not used: this runs one strategy by name over all leading stocks. For conditions of your own, use /find.`)),
   ].filter((t): t is string => Boolean(t));
   return {
     card: {
@@ -208,7 +223,7 @@ export function strategiesCard(arg: string, ctx: RunContext): CardPayload {
         type: 'viz',
         viz: 'divbars',
         height: 34 + tested.length * 24,
-        data: { unit: '%', digits: 1, xLabel: 'Percentage points ahead of all leading stocks', legend: ['Ahead', 'Behind', ''], items: tested.map((r) => ({ label: r.name, value: r2(r.total - market) })) },
+        data: { unit: '%', digits: 1, xLabel: 'Percentage points ahead of all leading stocks', legend: ['Ahead', 'Behind', ''], items: tested.map((r) => ({ label: r.rule.short || r.name, value: r2(r.total - market) })) },
         caption: `Return of each rule less the ${pct(market)} of all ${data.views.length} leading stocks in equal parts, ${yearSpan(first)}.`,
       },
       {
@@ -229,8 +244,8 @@ export function strategiesCard(arg: string, ctx: RunContext): CardPayload {
   blocks.push(
     {
       type: 'table',
-      title: 'Tap a strategy for its stocks today and its year',
-      headers: ['Strategy', `Stocks ${niceDate(ctx.panel.asOf, false)}`, 'Past year', 'Worst month'],
+      title: 'How many stocks each picks now, its year and its worst month. Tap one to open it',
+      headers: ['Strategy', 'Now', 'Year', 'Worst'],
       rows: (tested.length ? tested : all).map((r) => ({
         cells: [r.name, `${r.today}`, r.year ? pct(gain(r.year.rule)) : '—', r.year ? pct(Math.min(...fullMonths(r.year).map((m) => m.change))) : '—'],
         tones: ['', '', r.year ? toneOf(gain(r.year.rule)) : '', ''],
@@ -263,7 +278,7 @@ export function strategiesCard(arg: string, ctx: RunContext): CardPayload {
 const SCREENS_SHOWN = 15;
 const screenRow = (s: KnowledgeScreen) => ({ title: s.name, sub: s.query, badge: s.themes[0], badgeTone: 'violet', action: s.url });
 
-export async function screensCard(arg: string): Promise<CardPayload> {
+export async function screensCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const { screens, count: inAll } = await loadKnowledgeBank();
   if (!screens.length) return { error: 'The list of community screens did not load.', fix: 'Check the connection and try again.' };
   const query = arg.trim();
@@ -296,8 +311,11 @@ export async function screensCard(arg: string): Promise<CardPayload> {
     };
   }
   const { hits, all, unknown } = findScreens(screens, query);
+  const [sym] = hits.length ? [] : stocksIn(query, ctx).symbols;
+  if (sym) return { error: `${sym} is a stock, and these are screens that other people saved on Screener.in.`, fix: `Type /screen ${sym} for the strategies that pick it, or /anomalies ${sym} for what stands out in it.` };
   if (!hits.length) return { error: `No community screen mentions "${query}".`, fix: 'Try an idea such as /screens low debt, /screens dividend, /screens roce or /screens promoter.' };
-  const headline = all ? `${count(hits.length, 'community screen')} about ${query}` : `No screen has all of those words. ${hits.length} ${hits.length === 1 ? 'has' : 'have'} the most of them`;
+  const about = query.split(/\s+/).filter((w) => !unknown.includes(w.toLowerCase())).join(' ');
+  const headline = all ? `${count(hits.length, 'community screen')} about ${about}` : `No screen has all of those words. ${hits.length} ${hits.length === 1 ? 'has' : 'have'} the most of them`;
   return {
     card: {
       kicker: `Community screens · ${hits.length} of ${screens.length}`,

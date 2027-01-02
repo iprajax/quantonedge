@@ -3868,7 +3868,7 @@ export const App: React.FC = () => {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
                       <BookOpen size={14} className="tone-blue" /> Learn Playbooks
                     </span>
-                    <span style={{ fontSize: 10, color: 'var(--kp-text-3)', whiteSpace: 'nowrap' }}>25</span>
+                    <span style={{ fontSize: 10, color: 'var(--kp-text-3)', whiteSpace: 'nowrap' }}>{PLAYBOOK_ENTRIES.length}</span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setWhatIfOpen(true); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -4609,7 +4609,7 @@ export const App: React.FC = () => {
                     <Cpu size={14} className="tone-blue" /> On-Browser AI Models (11)
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setStrategyHubTab('screens'); }}>
-                    <BookOpen size={14} className="tone-violet" /> 500 Strategy Screens &amp; 25 Playbooks
+                    <BookOpen size={14} className="tone-violet" /> 500 Strategy Screens &amp; {PLAYBOOK_ENTRIES.length} Playbooks
                   </button>
                   <button
                     type="button"

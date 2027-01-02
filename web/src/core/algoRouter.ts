@@ -263,23 +263,23 @@ export const QUERY_SYNONYMS: Record<string, string[]> = {
   up: ['bullish'], rising: ['bullish'], gainer: ['bullish'], bull: ['bullish'], positive: ['bullish'],
   down: ['bearish'], falling: ['bearish'], loser: ['bearish'], bear: ['bearish'], negative: ['bearish'],
   buying: ['accumulation'], institutional: ['accumulation', 'distribution'], selling: ['distribution'],
-  outperform: ['outperformer'], underperform: ['laggard'], underperformer: ['laggard'],
-  liquid: ['liquidity'], volatile: ['volatility'], swing: ['volatility'], calm: ['compression'], consolidation: ['tight'],
+  outperform: ['outperformer'], beat: ['outperformer'], underperform: ['laggard'], underperformer: ['laggard'],
+  liquid: ['liquidity'], vol: ['volume', 'volatility'], volatile: ['volatility'], swing: ['volatility'], calm: ['compression'], consolidation: ['tight'],
   persistent: ['persistence'], predictable: ['entropy'], chaotic: ['chaos'], fractional: ['hurst'],
   overvalued: ['stretch'], undervalued: ['discount'], valuation: ['stretch', 'discount'], statarb: ['reversion'], arbitrage: ['reversion'],
-  reversing: ['reversal'], pattern: ['order'], selloff: ['capitulation'], panic: ['capitulation'], crash: ['crash', 'capitulation', 'drawdown'],
+  reversing: ['reversal'], pattern: ['order'], selloff: ['capitulation'], panic: ['capitulation'], crash: ['capitulation'],
   delivered: ['delivery'], earning: ['pead'], trending: ['trend'], changepoint: ['cusum', 'ewma', 'welch'],
 };
 
 const FILLER = new Set(
   ('find show run today now market nse bse indian india stock share company anomaly anomalie algo algorithm algorithmic detector detect detection ' +
-    'signal scan check for on in of me my the a an all any with and or to by is are has have that which what where who please give list get some ' +
+    'signal scan check for on in of me my the a an all any with and or to by is are has have that which what where who please give list get some it its been than ' +
     'catalog catalogue library lab browse family families').split(' ').map(root),
 );
 
 interface IndexedAlgo {
   algo: AlgoSpec;
-  /** Each word with how much it counts: 3 in the id, name or tags, 1 in the description */
+  /** Each word with how much it counts: 4 in the name, 3 in the id or tags, 1 in the description if no detector is named by it */
   words: Map<string, number>;
 }
 let algoIndex: { entries: IndexedAlgo[]; seenIn: Map<string, number> } | null = null;
@@ -287,10 +287,12 @@ let algoIndex: { entries: IndexedAlgo[]; seenIn: Map<string, number> } | null = 
 function indexOfWords() {
   if (!algoIndex) {
     const seenIn = new Map<string, number>();
-    const entries = ALGO_LIBRARY.map((algo) => {
-      const words = new Map<string, number>();
-      for (const w of wordsIn(algo.description)) words.set(w, 1);
-      for (const w of wordsIn(`${algo.id} ${algo.name} ${algo.tags.join(' ')} ${algo.direction}`)) words.set(w, 3);
+    const named = ALGO_LIBRARY.map((algo) => wordsIn(`${algo.id} ${algo.name} ${algo.tags.join(' ')} ${algo.direction}`));
+    const names = new Set(named.flat());
+    const entries = ALGO_LIBRARY.map((algo, i) => {
+      const words = new Map(named[i].map((w) => [w, 3]));
+      for (const w of wordsIn(algo.name)) words.set(w, 4);
+      for (const w of wordsIn(algo.description)) if (!names.has(w)) words.set(w, 1);
       for (const w of words.keys()) seenIn.set(w, (seenIn.get(w) || 0) + 1);
       return { algo, words };
     });
@@ -316,7 +318,8 @@ export interface AlgoMatch {
  * the start of one. Detectors that have the most of the words come first, then the best for each word those leave out.
  */
 export function matchAlgos(query: string): AlgoMatch {
-  const typed = query.trim().toLowerCase();
+  // Two names that links saved before may still carry.
+  const typed = query.trim().toLowerCase().replace('mom_cross_gold_', 'mom_cross_up_').replace('mom_cross_death_', 'mom_cross_dn_');
   const exact = ALGO_BY_ID.get(typed);
   if (exact) return { algos: [exact], unknown: [] };
   const family = FAMILY_KEYS.get(familyKey(typed)) || FAMILY_KEYS.get(wordsIn(typed).filter((w) => !FILLER.has(w)).join(' '));
@@ -329,7 +332,8 @@ export function matchAlgos(query: string): AlgoMatch {
     const w = root(raw);
     if (FILLER.has(w)) continue;
     const meant = [...(seenIn.has(w) ? [w] : []), ...(QUERY_SYNONYMS[w] || [])];
-    if (!meant.length && w.length >= 3) meant.push(...[...seenIn.keys()].filter((k) => k.startsWith(w)));
+    // Gold is a metal, not the start of a golden cross.
+    if (!meant.length && w.length >= 4 && w !== 'gold') meant.push(...[...seenIn.keys()].filter((k) => k.startsWith(w)));
     if (meant.length) asked.push(new Set(meant));
     else unknown.push(raw);
   }
@@ -576,12 +580,13 @@ export function runStockFullAnomalyProfile(
   panel: MarketPanelData,
   feeds: LiveFeedsData | null,
   universe?: UniverseIndex | null,
+  algos: readonly AlgoSpec[] = ALGO_LIBRARY,
 ): StockAnomalyProfile | null {
   const t0 = performance.now();
   const sv = getSingleSeriesView(sym, panel, feeds, universe);
   if (!sv) return null;
   const ctx = buildAlgoContext(panel, feeds);
-  const able = ALGO_LIBRARY.filter((a) => sv.close.length >= a.needs);
+  const able = algos.filter((a) => sv.close.length >= a.needs);
   const hits = able.flatMap((algo) => {
     const res = algo.evaluate(sv, ctx);
     return res.triggered ? [hitItem(algo, res)] : [];
@@ -594,7 +599,7 @@ export function runStockFullAnomalyProfile(
     asOf: panel.asOf,
     date: sv.dates[sv.dates.length - 1],
     sessions: sv.close.length,
-    totalAlgosEvaluated: ALGO_LIBRARY.length,
+    totalAlgosEvaluated: algos.length,
     checkable: able.length,
     triggeredCount: hits.length,
     bullishCount,
@@ -614,13 +619,13 @@ export function runStockFullAnomalyProfile(
   };
 }
 
-/** One detector over the leading stocks. */
-export function runSingleAlgoScan(algoId: string, panel: MarketPanelData, feeds: LiveFeedsData | null, universe?: UniverseIndex | null): SingleAlgoScanReport | null {
+/** One detector over the leading stocks, or those of them in `only`. */
+export function runSingleAlgoScan(algoId: string, panel: MarketPanelData, feeds: LiveFeedsData | null, universe?: UniverseIndex | null, only?: ReadonlySet<string>): SingleAlgoScanReport | null {
   const t0 = performance.now();
   const algo = ALGO_BY_ID.get(algoId);
   if (!algo) return null;
   const ctx = buildAlgoContext(panel, feeds);
-  const views = [...getPanelSeriesViews(panel, feeds, universe).values()];
+  const views = [...getPanelSeriesViews(panel, feeds, universe).values()].filter((sv) => !only || only.has(sv.sym));
   const able = views.filter((sv) => sv.close.length >= algo.needs);
   const hits = able.flatMap((sv) => {
     const result = algo.evaluate(sv, ctx);

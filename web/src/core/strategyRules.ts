@@ -12,6 +12,8 @@ import type { UniverseIndex } from './universeLoader';
 
 export interface PriceRule {
   id: string;
+  /** The name where a chart has no room for the whole of it */
+  short?: string;
   /** What a stock must meet, and how the list is ordered */
   rule: string;
   /** The figure the list is ordered by */
@@ -47,7 +49,7 @@ function beta(sv: SeriesView, benchRet: readonly number[], n: number): number | 
 
 export const PRICE_RULES: PriceRule[] = [
   {
-    id: 'momentum', hold: 20, needs: YEAR, figure: 'Rise over the year to a month ago',
+    id: 'momentum', short: '12-1 momentum', hold: 20, needs: YEAR, figure: 'Rise over the year to a month ago',
     rule: 'The 20 stocks that rose most from a year ago to a month ago. The latest month is left out.',
     score: (sv) => { const from = yearStart(sv); return from == null ? null : (ago(sv, MONTH) / sv.close[from] - 1) * 100; },
     show: pc,
@@ -71,7 +73,7 @@ export const PRICE_RULES: PriceRule[] = [
     show: pc,
   },
   {
-    id: 'reversal', hold: 15, needs: 200, figure: '1-month fall',
+    id: 'reversal', short: 'Pullback', hold: 15, needs: 200, figure: '1-month fall',
     rule: 'Of the stocks above their 200-day average, the 15 that fell most over the last 21 sessions (a month).',
     score: (sv) => { const r = change(sv, MONTH); return r < 0 && aboveLongAverage(sv) ? -r : null; },
     show: (v) => pc(-v),
@@ -87,13 +89,13 @@ export const PRICE_RULES: PriceRule[] = [
     show: times,
   },
   {
-    id: 'mom6', hold: 20, needs: HALF + 1, figure: 'Rise over 6 months to a week ago',
+    id: 'mom6', short: '6M momentum', hold: 20, needs: HALF + 1, figure: 'Rise over 6 months to a week ago',
     rule: 'The 20 stocks that rose most from 126 sessions ago (six months) to a week ago. The latest week is left out.',
     score: (sv) => (ago(sv, WEEK) / ago(sv, HALF) - 1) * 100,
     show: pc,
   },
   {
-    id: 'sharpe', hold: 20, needs: YEAR, figure: 'Return above cash per unit of swing (Sharpe ratio)',
+    id: 'sharpe', short: 'Compounders', hold: 20, needs: YEAR, figure: 'Return above cash per unit of swing (Sharpe ratio)',
     rule: `The 20 stocks with the best 1-year return above ${CASH_RATE}% (a cash yardstick) for each unit of yearly volatility: the Sharpe ratio.`,
     score: (sv) => {
       const from = yearStart(sv);

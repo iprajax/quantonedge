@@ -251,7 +251,7 @@ export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({ panel, feeds
                   const made = result?.year && result.year.rule[result.year.rule.length - 1] - 100;
                   return (
                     <div key={e.id} className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                      <div className="kp-verdict-head">
+                      <div className="kp-verdict-head" style={{ flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: 14 }}>{e.name}</strong>
                           <span className={`kp-badge ${rule ? 'up' : 'violet'}`}>{rule ? 'Runs here' : 'Needs company accounts'}</span>
@@ -263,11 +263,11 @@ export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({ panel, feeds
                         </div>
                         <div style={{ display: 'flex', gap: 6 }}>
                           {rule && (
-                            <button type="button" className="kp-try-chip" onClick={() => launch(`/screen ${e.id}`)}>
+                            <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => launch(`/screen ${e.id}`)}>
                               {result ? `${result.today || 'No'} ${result.today === 1 ? 'stock' : 'stocks'} now` : 'Run it'} <ArrowRight size={11} />
                             </button>
                           )}
-                          <button type="button" className="kp-try-chip" onClick={() => launch(`/learn ${e.id}`)}>
+                          <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => launch(`/learn ${e.id}`)}>
                             Learn it <ArrowRight size={11} />
                           </button>
                         </div>

@@ -14,7 +14,7 @@ import {
   selectAlgosForQuery,
   STANDARD_SCAN,
 } from '../../core/algoRouter';
-import { viewUpTo } from '../../core/algoMath';
+import { quantileArr, viewUpTo } from '../../core/algoMath';
 import { SESSIONS_AFTER, passesByChance, signalRecord, withoutJumps, type SignalRecord } from '../../core/signalRecord';
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, MoverRow } from '../../types';
@@ -24,7 +24,7 @@ import { priceOnlyCard } from '../plainCards';
 import type { RunContext } from '../terminalEngine';
 import { aceCard } from './anomalyAce';
 import { findCard } from './anomalyFind';
-import { count } from './anomalyParts';
+import { LISTED, count, groupNamed } from './anomalyParts';
 import { screenCard, screensCard, strategiesCard } from './anomalyScreens';
 
 /** Answers the commands this desk has rebuilt. Null hands the command on to the older code. */
@@ -45,11 +45,11 @@ export async function anomalyDesk(id: string, arg: string, ctx: RunContext): Pro
     case 'strategies':
       return strategiesCard(arg, ctx);
     case 'screens':
-      return screensCard(arg);
+      return screensCard(arg, ctx);
     case 'find':
       return findCard(arg, ctx);
     case 'ace':
-      return aceCard();
+      return aceCard(arg);
     default:
       return null;
   }
@@ -63,22 +63,26 @@ const READ_AS: Record<AlgoDirection, { word: string; tone: 'up' | 'down' | '' }>
   neutral: { word: 'Neither', tone: '' },
 };
 const times = (v: number | null) => (v == null ? '' : `${v.toFixed(1)}× usual volume`);
+/** "Pace has turned down (CUSUM, 60 sessions, slack 0.5)" without the small print, for lists */
+const briefly = (name: string) => name.replace(/ \([^)]*\)/g, '');
 
 /** "3 usually read as a rise, 1 as a fall". Leaves out what is zero. */
-const sides = (up: number, down: number, rest = 0) =>
-  [[up, 'as a rise'], [down, 'as a fall'], [rest, 'as neither']]
-    .filter(([n]) => n)
-    .map(([n, how], i) => `${n} ${i ? '' : 'usually read '}${how}`)
-    .join(', ');
+const sides = (up: number, down: number, rest = 0) => {
+  const some = ([[up, 'as a rise'], [down, 'as a fall'], [rest, 'as neither']] as const).filter(([n]) => n);
+  if (some.length === 1) return some[0][0] === 1 ? `it is usually read ${some[0][1]}` : `all ${some[0][0]} are usually read ${some[0][1]}`;
+  return some.map(([n, how], i) => `${n} ${i ? '' : 'usually read '}${how}`).join(', ');
+};
 
 // ─── /anomalies ─────────────────────────────────────────────────────────────
 
 interface Target {
   sym?: string;
-  /** An index whose member stocks are to be scanned */
-  index?: string;
+  /** An index or sector whose stocks are to be scanned */
+  group?: { name: string; members: string[] };
   /** What is left to look for among the detectors */
   words: string;
+  /** Other stocks typed next to the one that is answered */
+  others?: string[];
 }
 
 /**
@@ -88,34 +92,39 @@ interface Target {
 function targetOf(arg: string, ctx: RunContext): Target {
   const words = arg.trim();
   if (!words) return { words };
-  const code = words.toUpperCase();
-  if (ctx.panel.stocks[code] || ctx.universe?.bySymbol.has(code)) {
-    const known = matchAlgos(words);
-    if (!(isFund(code, ctx) && known.algos.length && !known.unknown.length)) return { sym: code, words: '' };
-  }
+  const code = words.replace(/\s+/g, '').toUpperCase();
+  const listed = ctx.panel.stocks[code] || ctx.universe?.bySymbol.has(code);
+  if (listed && (words === code || !isFund(code, ctx))) return { sym: code, words: '' };
   const known = matchAlgos(words);
-  if (known.algos.length && !known.unknown.length) return { words };
-  const { symbols, indices } = stocksIn(words, ctx);
-  if (symbols.length) return { sym: symbols[0], words: '' };
-  if (indices.length && membersOf(indices[0], ctx)) return { index: indices[0], words: '' };
+  const group = groupNamed(words, ctx);
+  const rest = group ? `${group.before} ${group.after}`.replace(/\b(?:in|of|among|stocks?|companies|shares?)\b/g, '').replace(/\s+/g, ' ').trim() : words;
+  const around = matchAlgos(rest);
+  const inGroup: Target | null = group && { group, words: around.algos.length || around.unknown.length ? rest : '' };
+  if (inGroup && !rest) return inGroup;
+  // "new high nifty 50" is about its stocks; "beats nifty 50" is a kind of signal.
+  if (known.algos.length && !known.unknown.length) return inGroup && /nifty/i.test(words) && around.algos[0]?.family !== 'CROSS_ASSET_ALPHA' ? inGroup : { words };
+  if (listed) return { sym: code, words: '' };
+  const { symbols, unknown } = stocksIn(words, ctx);
+  // "metal stocks falling" is a sector, not the fund METAL; "oil india" is a company, not the oil stocks of India.
+  const company = symbols[0] && !isFund(symbols[0], ctx) && !unknown.length;
+  if (inGroup && (!symbols.length || (!company && !around.unknown.length))) return inGroup;
+  if (symbols.length) return { sym: symbols[0], words: unknown.join(' '), others: symbols.slice(1) };
   return { words };
 }
 
-const membersOf = (index: string, ctx: DataCtx) => ctx.panel.indexMembers?.[index] || ctx.panel.sectorMembers?.[index];
-
 async function anomaliesCard(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const { sym, index, words } = targetOf(arg, ctx);
-  if (sym) return profileCard(sym, ctx);
+  const { sym, group, words, others } = targetOf(arg, ctx);
+  if (sym) return profileCard(sym, ctx, words, others);
   const { algos, mode, rationale, unknown } = selectAlgosForQuery(words, ctx.panel, ctx.feeds, ctx.universe);
-  if (mode === 'standard' && unknown.length) {
+  if (!group && mode === 'standard' && unknown.length) {
     return { error: `No stock, index or detector goes by ${unknown.map((w) => `"${w}"`).join(', ')}.`, fix: 'Type /anomalies for the market, /anomalies SBIN for one stock, or /anomalies volatility squeeze for a kind of signal.' };
   }
   const report = runMarketAnomalyScan(algos.map((a) => a.id), ctx.panel, ctx.feeds, ctx.universe, {
     selectionMode: mode,
     selectionRationale: rationale,
-    only: index ? new Set(membersOf(index, ctx)) : undefined,
+    only: group && new Set(group.members),
   });
-  return buildMarketAnomalyCard(report, { among: index, words });
+  return buildMarketAnomalyCard(report, { among: group?.name, words: mode === 'standard' ? '' : words.split(/\s+/).filter((w) => !unknown.includes(w.toLowerCase())).join(' ') });
 }
 
 /** The card of a scan over many stocks. `llmModelName` is the AI model that chose the detectors, if one did. */
@@ -126,7 +135,11 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
   const up = stockHits.reduce((a, s) => a + s.bullishCount, 0);
   const down = stockHits.reduce((a, s) => a + s.bearishCount, 0);
   const first = stockHits.slice(0, 10);
-  const placed = stockHits.filter((s) => s.volTimes != null).slice(0, 24);
+  // One volume of 40 times the usual would press every other stock onto the axis, so it is named under the chart instead.
+  const withVolume = stockHits.filter((s) => s.volTimes != null).slice(0, 24);
+  const tallest = Math.max(5, 4 * (quantileArr(withVolume.map((s) => s.volTimes!), 0.75) || 0));
+  const placed = withVolume.filter((s) => s.volTimes! <= tallest);
+  const above = withVolume.filter((s) => s.volTimes! > tallest);
   const chosen = opts?.llmModelName && report.selectionMode === 'llm' ? `Chosen by ${opts.llmModelName}: ${report.selectionRationale}` : report.selectionRationale;
   const blocks: CardBlock[] = [{ type: 'note', text: chosen }];
   if (first.length) {
@@ -136,7 +149,7 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
         title: first.length < stockHits.length ? `The first ${first.length} of ${stockHits.length}, most kinds of signal first` : 'Stocks with a signal, most kinds of signal first',
         rows: first.map((s): MoverRow => ({
           symbol: s.sym,
-          sub: [s.algoCount === 1 ? s.hits[0].algoName : `${count(s.algoCount, 'signal')}: ${s.hits.slice(0, 2).map((h) => h.algoName).join('; ')}`, times(s.volTimes)].filter(Boolean).join(' · '),
+          sub: [[...new Set(s.hits.map((h) => briefly(h.algoName)))].slice(0, 2).join('; '), s.algoCount > 2 && `${s.algoCount} signals`, times(s.volTimes)].filter(Boolean).join(' · '),
           price: s.close,
           change: r2(s.dayChgPct),
           spark: s.spark,
@@ -154,29 +167,29 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
           xShort: 'Move',
           yShort: 'Volume',
           xZero: true,
-          refs: [{ axis: 'y', value: 1, label: 'usual volume' }],
+          refs: [{ axis: 'y', value: 1 }],
           legend: [['More signals of a rise', 'green'], ['More of a fall', 'red'], ['Even', 'blue']],
           points: placed.map((s) => ({
             label: s.sym,
             x: r2(s.dayChgPct),
             y: r2(s.volTimes!),
-            size: s.algoCount,
             color: s.bias === 'bullish' ? 'green' : s.bias === 'bearish' ? 'red' : 'blue',
-            note: count(s.algoCount, 'signal'),
+            note: s.hits.slice(0, 3).map((h) => briefly(h.algoName)).join('<br>'),
           })),
         },
-        caption: `How far each one moved and how heavy its volume was on ${day}. High and far from the middle: a large move with real volume behind it.`,
+        caption: `How far each one moved and how heavy its volume was on ${day}. The dashed line is usual volume. High and far from the middle: a large move with real volume behind it.${above.length ? ` Above the chart: ${above.map((s) => `${s.sym} (${s.volTimes!.toFixed(0)}×)`).join(', ')}.` : ''}`,
       },
     );
   }
   blocks.push(
     {
-      type: 'table',
+      type: 'rows',
       title: `The ${algoStats.length} ${algoStats.length === 1 ? 'detector' : 'detectors'} that ran. Tap one for how often it was right`,
-      headers: ['Detector', 'Stocks', 'Strongest', 'Read as'],
       rows: algoStats.map((s) => ({
-        cells: [s.algo.name, `${s.hitCount} of ${s.checked}`, s.topSym ? `${s.topSym} ${s.topMetric}` : '—', READ_AS[s.algo.direction].word],
-        tones: ['', s.hitCount ? '' : 'muted', '', READ_AS[s.algo.direction].tone],
+        title: s.algo.name,
+        sub: `${s.hitCount || 'None'} of ${count(s.checked, 'stock')}${s.topSym ? ` · strongest ${s.topSym}, ${s.topMetric}` : ''}`,
+        badge: READ_AS[s.algo.direction].word,
+        badgeTone: READ_AS[s.algo.direction].tone || 'blue',
         action: `/runalgo ${s.algo.id}`,
       })),
     },
@@ -201,14 +214,22 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
   };
 }
 
-/** Every detector on one stock. */
-async function profileCard(sym: string, ctx: RunContext): Promise<CardPayload> {
+/** Every detector on one stock, or those that fit the words typed with it. */
+async function profileCard(sym: string, ctx: RunContext, words = '', others: string[] = []): Promise<CardPayload> {
   await loadHistory(sym, ctx);
-  const p = runStockFullAnomalyProfile(sym, ctx.panel, ctx.feeds, ctx.universe);
+  const { algos, unknown } = matchAlgos(words);
+  const p = runStockFullAnomalyProfile(sym, ctx.panel, ctx.feeds, ctx.universe, algos.length ? algos : undefined);
   if (!p) return priceOnlyCard(sym, ctx);
   const day = niceDate(p.date);
   const shown = p.hits.slice(0, 14);
+  const which = `${count(p.checkable, 'detector')}${algos.length ? ` for "${words}"` : ''}`;
   const blocks: CardBlock[] = [];
+  if (unknown.length || others.length) {
+    blocks.push({
+      type: 'note',
+      text: [unknown.length && `Not understood: ${unknown.map((w) => `"${w}"`).join(', ')}.`, others.length && `One stock at a time: for ${others.join(', ')} type /anomalies ${others[0]}.`].filter(Boolean).join(' '),
+    });
+  }
   if (p.checkable < p.totalAlgosEvaluated) {
     blocks.push({ type: 'note', text: `${p.totalAlgosEvaluated - p.checkable} detectors need more than the ${p.sessions} sessions of prices held for ${sym}, so they were left out.` });
   }
@@ -234,20 +255,27 @@ async function profileCard(sym: string, ctx: RunContext): Promise<CardPayload> {
       },
     );
   }
-  blocks.push({ type: 'note', text: 'Many detectors look at the same thing over different periods, so count the kinds, not the number. A few go off on most days for most stocks.' });
-  const headline = p.hits.length ? `${p.hits.length} of ${p.checkable} detectors found something unusual in ${sym}` : `None of ${p.checkable} detectors found anything unusual in ${sym}`;
+  if (!p.hits.length && algos.length) {
+    blocks.push({
+      type: 'rows',
+      title: algos.length > LISTED ? `The first ${LISTED} of ${algos.length} checked` : 'What was checked',
+      rows: algos.slice(0, LISTED).map((a) => ({ title: a.name, sub: a.formula, action: `/runalgo ${a.id} ${sym}` })),
+    });
+  }
+  if (p.checkable > LISTED) blocks.push({ type: 'note', text: 'Many detectors look at the same thing over different periods, so count the kinds, not the number. A few go off on most days for most stocks.' });
+  const headline = p.hits.length ? `${p.hits.length} of ${which} found something unusual in ${sym}` : `None of ${which} found anything unusual in ${sym}`;
   return {
     card: {
-      kicker: `${p.name} · every detector`,
+      kicker: `${p.name} · ${algos.length ? `${algos.length} of ${ALGO_LIBRARY.length} detectors` : 'every detector'}`,
       accent: p.bias === 'bullish' ? 'green' : p.bias === 'bearish' ? 'red' : 'blue',
       headline,
-      sub: `${inr(p.close)} (${pct(p.dayChgPct, 2)}) on ${day}${p.hits.length ? `. Of the ${p.hits.length}, ${sides(p.bullishCount, p.bearishCount, p.neutralCount)}` : ''}`,
+      sub: `${inr(p.close)} (${pct(p.dayChgPct, 2)}) on ${day}${p.hits.length ? `. The ${p.hits.length === 1 ? 'signal' : 'signals'}: ${sides(p.bullishCount, p.bearishCount, p.neutralCount)}` : ''}`,
       tone: toneOf(p.dayChgPct),
       blocks,
     },
     summary: `${headline} at its close of ${day} (${inr(p.close)}, ${pct(p.dayChgPct, 2)})${p.hits.length ? `: ${sides(p.bullishCount, p.bearishCount, p.neutralCount)}` : ''}.${p.hits[0] ? ` Strongest: ${p.hits[0].algoName} (${p.hits[0].metric}).` : ''}`,
     sources: [`NSE closes, volume and delivery (${p.date})`],
-    pills: [`/ta ${sym}`, `/chart ${sym}`, `/news ${sym}`, '/anomalies', '/algos'],
+    pills: [...others.slice(0, 1).map((s) => `/anomalies ${s}`), ...(algos.length ? [`/anomalies ${sym}`] : []), `/ta ${sym}`, `/chart ${sym}`, `/news ${sym}`, '/anomalies', '/algos'],
     symbols: [sym],
     _dataDate: p.date,
   };
@@ -316,13 +344,16 @@ function libraryCard(): CardPayload {
 
 // ─── /runalgo ───────────────────────────────────────────────────────────────
 
-/** The stock in "cusum SBIN", "golden cross tata steel" or "SBIN rsi": the longest run of words at either end that names one. */
-function splitStock(arg: string, ctx: RunContext): { words: string; sym?: string; unknown?: string } {
+/** The stock in "cusum SBIN", "golden cross tata steel" or "SBIN rsi": the longest run of words at either end that names one. Or the index in "golden cross nifty bank". */
+function splitStock(arg: string, ctx: RunContext): Pick<Target, 'sym' | 'group' | 'words'> & { unknown?: string } {
   const all = arg.trim().split(/\s+/).filter(Boolean);
   const named = (text: string) => {
     const found = stocksIn(text, ctx);
     return found.symbols.length === 1 && !found.unknown.length && !found.indices.length ? found.symbols[0] : undefined;
   };
+  const { group, words } = targetOf(arg, ctx);
+  const inGroup = matchAlgos(words);
+  if (group && inGroup.algos.length) return { group, words, unknown: inGroup.unknown.join(' ') };
   const whole = matchAlgos(arg);
   if (whole.algos.length && !whole.unknown.length) return { words: arg };
   for (let size = all.length - 1; size > 0; size--) {
@@ -336,7 +367,7 @@ function splitStock(arg: string, ctx: RunContext): { words: string; sym?: string
 
 async function runAlgoCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   if (!arg.trim()) return pickDetectorCard();
-  const { words, sym, unknown } = splitStock(arg, ctx);
+  const { words, sym, group, unknown } = splitStock(arg, ctx);
   const { algos } = matchAlgos(words);
   if (!algos.length) {
     const { symbols } = stocksIn(arg, ctx);
@@ -346,7 +377,7 @@ async function runAlgoCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   }
   const kinds = pickAcrossKinds(algos, words, 6);
   if (sym) return detectorOnStockCard(kinds, sym, ctx);
-  return detectorCard(kinds[0], kinds.slice(1), algos.length, unknown || '', ctx);
+  return detectorCard(kinds[0], kinds.slice(1), algos.length, unknown || '', ctx, group);
 }
 
 function pickDetectorCard(): CardPayload {
@@ -378,9 +409,9 @@ const ruleBlock = (algo: AlgoSpec): CardBlock => ({
   summary: `${algo.formula}. ${algo.description}`,
 });
 
-/** One detector over the leading stocks, with what came after its past signals. */
-async function detectorCard(algo: AlgoSpec, others: AlgoSpec[], matching: number, unknown: string, ctx: RunContext): Promise<CardPayload> {
-  const scan = runSingleAlgoScan(algo.id, ctx.panel, ctx.feeds, ctx.universe)!;
+/** One detector over the leading stocks or those of an index, with what came after its past signals in all of them. */
+async function detectorCard(algo: AlgoSpec, others: AlgoSpec[], matching: number, unknown: string, ctx: RunContext, group?: Target['group']): Promise<CardPayload> {
+  const scan = runSingleAlgoScan(algo.id, ctx.panel, ctx.feeds, ctx.universe, group && new Set(group.members))!;
   const views = withoutJumps(getPanelSeriesViews(ctx.panel, ctx.feeds, ctx.universe).values(), ctx.panel);
   const algoCtx = buildAlgoContext(ctx.panel, ctx.feeds);
   const record = await signalRecord(algo, views, algoCtx);
@@ -398,25 +429,26 @@ async function detectorCard(algo: AlgoSpec, others: AlgoSpec[], matching: number
     });
     if (hits.length > 8) blocks.push({ type: 'note', text: `Also: ${hits.slice(8, 40).map((h) => h.sym).join(', ')}${hits.length > 40 ? ` and ${hits.length - 40} more` : ''}.` });
   }
-  if (algo.chanceCheck) {
+  if (algo.chanceCheck && !group) {
     const luck = passesByChance(algo, views.filter((v) => v.close.length >= algo.needs), algoCtx);
     const shown = luck >= 10 ? Math.round(luck).toString() : luck.toFixed(1).replace(/\.0$/, '');
     blocks.push({
       type: 'note',
-      text: `By luck alone: with each stock's days put in a random order, about ${shown} of these ${checked} would pass. ${hits.length} did, ${hits.length > 2 * Math.max(luck, 1) ? 'clearly more than that' : 'so this says little about any one of them'}.`,
+      text: `By luck alone: with each stock's days put in a random order, about ${shown} of these ${checked} would pass. ${hits.length || 'None'} did, ${hits.length > 2 * Math.max(luck, 1) ? 'clearly more than that' : 'so this says little about any one of them'}.`,
     });
   }
   blocks.push(...recordBlocks(algo, record, ctx));
   if (others.length) {
     blocks.push({ type: 'rows', title: `Your words also fit ${matching - 1} ${matching === 2 ? 'other' : 'others'}`, rows: others.slice(0, 4).map((a) => ({ title: a.name, sub: a.formula, badge: READ_AS[a.direction].word, badgeTone: READ_AS[a.direction].tone || 'blue', action: `/runalgo ${a.id}` })) });
   }
-  const headline = hits.length ? `${hits.length} of ${checked} stocks on ${day}: ${algo.name}` : `No stock of ${checked} on ${day}: ${algo.name}`;
+  const whose = group ? `${group.name} stocks` : 'stocks';
+  const headline = `${hits.length || 'None'} of ${checked} ${whose} on ${day}: ${algo.name}`;
   return {
     card: {
       kicker: `Detector · ${algo.id}`,
       accent: algo.direction === 'bullish' ? 'green' : algo.direction === 'bearish' ? 'red' : 'blue',
       headline,
-      sub: `${ALGO_FAMILY_MAP[algo.family].title} · leading NSE stocks${checked < scan.scannedStocks ? `, without ${scan.scannedStocks - checked} that have too short a history` : ''}`,
+      sub: `${ALGO_FAMILY_MAP[algo.family].title} · ${group?.name || 'leading NSE stocks'}${checked < scan.scannedStocks ? `, without ${scan.scannedStocks - checked} that have too short a history` : ''}`,
       blocks,
     },
     summary: `${headline}.${hits.length ? ` First: ${hits.slice(0, 5).map((h) => `${h.sym} (${h.result.metric})`).join(', ')}.` : ''}${record ? ` ${recordWords(record)}` : ''}`,
@@ -451,7 +483,7 @@ function recordBlocks(algo: AlgoSpec, r: SignalRecord | null, ctx: RunContext): 
       headers: ['', 'After this signal', 'After any day'],
       rows: [
         { cells: ['Stock beat the Nifty 50', share(r.signals.beat), share(r.anyDay.beat)], highlight: true },
-        { cells: ['Middle result against it', pct(r.signals.median, 2), pct(r.anyDay.median, 2)], tones: ['', toneOf(r.signals.median), toneOf(r.anyDay.median)] },
+        { cells: ['Middle result against it', pct(r.signals.median, 2), pct(r.anyDay.median, 2)] },
         { cells: ['Times counted', r.signals.days.toLocaleString('en-IN'), r.anyDay.days.toLocaleString('en-IN')] },
       ],
     },

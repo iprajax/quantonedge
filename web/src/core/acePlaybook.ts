@@ -80,12 +80,12 @@ export const LS_ACE_KEY = 'kp_web_v1_ace_playbook';
 const MAX_BULLETS = 60;
 
 export const ACE_SECTION_LABELS: Record<AceSection, string> = {
-  TOOL_ROUTING: 'Tool Routing & Rewire',
-  STRATEGY_HEURISTIC: 'Strategy Heuristic',
-  VALUATION_RULE: 'Valuation & IPO Rule',
-  RISK_GUARD: 'Risk & Recency Guard',
-  USER_PREFERENCE: 'User Preference',
-  AVOID_PITFALL: 'Avoid Pitfall',
+  TOOL_ROUTING: 'Which tools to use',
+  STRATEGY_HEURISTIC: 'Reading price moves',
+  VALUATION_RULE: 'Value and IPOs',
+  RISK_GUARD: 'Risk and dates',
+  USER_PREFERENCE: 'How you like answers',
+  AVOID_PITFALL: 'What to avoid',
 };
 
 function makeId(prefix = 'ace'): string {
@@ -128,7 +128,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_ipo',
       section: 'VALUATION_RULE',
-      content: 'For Indian IPOs (/ipo), weigh QIB institutional subscription against Retail froth, lot allotment odds (1/Retail×), and how the last 180 days of Mainboard and SME listings have done (/ipogains).',
+      content: 'For Indian IPOs (/ipo), weigh the demand from large institutions (QIB) against that from small investors, the odds of getting a lot, and how the last 180 days of Mainboard and SME listings have done (/ipogains).',
       helpful: 3,
       harmful: 0,
       source: 'seed',
@@ -158,7 +158,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_visual',
       section: 'AVOID_PITFALL',
-      content: 'Avoid walls of unstructured prose when a chart, decision verdict, or compact comparison table answers the investor question faster.',
+      content: 'Avoid long blocks of text when a chart or a short table answers the question faster.',
       helpful: 2,
       harmful: 0,
       source: 'seed',

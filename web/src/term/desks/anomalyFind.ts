@@ -1,11 +1,11 @@
 import { strategyNamed } from '../../core/playbook';
-import { indexIn, stocksIn } from '../../core/stockLookup';
+import { stocksIn } from '../../core/stockLookup';
 import type { CardPayload } from '../../types';
 import { level, num, pct, r2 } from '../format';
 import { coreSnaps, niceDate, seriesOf, withFigures, type DataCtx, type Snap } from '../kit';
 import { SESSIONS_BACK, mean, spanReturn } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { LISTED, alsoNote, count, monthRow } from './anomalyParts';
+import { LISTED, alsoNote, count, groupNamed, monthRow } from './anomalyParts';
 
 /** One thing asked of a stock, in the words the card shows. */
 interface Check {
@@ -320,27 +320,14 @@ const priceCheck = (more: boolean, limit: number): Check => ({
   passes: (s) => (more ? s.last > limit : s.last < limit),
 });
 
-/** Groups people name that are not one index or sector. */
-const WIDER: Record<string, string[]> = { psu: ['Nifty PSE'], largecap: ['Nifty 50', 'Nifty Next 50'], 'large cap': ['Nifty 50', 'Nifty Next 50'] };
-
-/** The sector or index that the longest run of these words names, with the stocks in it. */
+/** The sector or index named in these words, as a condition. */
 function groupIn(rest: string, ctx: DataCtx): { check: Check; rest: string } | null {
-  const words = rest.split(' ');
-  for (let size = words.length; size > 0; size--) {
-    for (let at = 0; at + size <= words.length; at++) {
-      const name = words.slice(at, at + size).join(' ');
-      const index = indexIn(name, ctx.panel);
-      const sector = Object.keys(ctx.panel.sectorMembers).find((k) => k.toLowerCase() === name);
-      const wider = WIDER[name.replace('-', ' ')];
-      const members = wider?.flatMap((k) => ctx.panel.indexMembers?.[k] || ctx.panel.sectorMembers[k] || []) || (index && (ctx.panel.indexMembers?.[index] || ctx.panel.sectorMembers[index])) || (sector && ctx.panel.sectorMembers[sector]);
-      if (!members) continue;
-      const set = new Set(members);
-      const inIt: Check = { label: `In ${wider?.join(' or ') || index || sector}`, passes: (s) => set.has(s.sym) };
-      const not = at > 0 && new RegExp(`^${NOT}$`).test(words[at - 1]);
-      return { check: not ? opposite([inIt]) : inIt, rest: [...words.slice(0, not ? at - 1 : at), ...words.slice(at + size)].join(' ') };
-    }
-  }
-  return null;
+  const group = groupNamed(rest, ctx);
+  if (!group) return null;
+  const set = new Set(group.members);
+  const inIt: Check = { label: `In ${group.name}`, passes: (s) => set.has(s.sym) };
+  const not = new RegExp(`(?:^| )${NOT}$`);
+  return { check: not.test(group.before) ? opposite([inIt]) : inIt, rest: `${group.before.replace(not, '')} ${group.after}`.trim() };
 }
 
 const EXAMPLES = [
