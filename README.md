@@ -686,7 +686,7 @@ quantonedge/
 ```
 
 - **No backend.** The page is static files. The model is downloaded once from Hugging Face and runs in the tab; answers are computed there.
-- **Real data.** Prices for 520 liquid stocks and 169 NSE indices over 745 sessions, a directory of more than 6,400 NSE and BSE stocks, exchange and regulator feeds, and government series from data.gov.in. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
+- **Real data.** Prices for 521 leading stocks and 169 NSE indices over 760 sessions, a directory of more than 6,400 NSE and BSE stocks, exchange and regulator feeds, and government series from data.gov.in. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
 - **Refreshed on a schedule.** A GitHub job rebuilds the data files on weekdays at 7 PM and 9 PM IST and commits them.
 - **No tips.** It shows what the data and the coverage say, with the source of each line. It never tells you to buy or sell.
 

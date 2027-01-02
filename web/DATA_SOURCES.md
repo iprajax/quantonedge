@@ -6,6 +6,34 @@ What QuantOnEdge can add without a backend, and what it cannot. Checked on **18 
 
 Re-test before wiring anything: these are other people's servers and the headers can change.
 
+## 0. Where the prices come from
+
+Two scripts in `scripts/kp/` write the price files. Both read only official daily files, and neither runs in the browser.
+
+| Script | Does | Runs |
+|---|---|---|
+| `build-web-data.py` | Adds each new session, changed stock codes, new listings, splits and the day's feeds to the stored files | GitHub Action: weekdays at about 7:13 pm IST, and every night at about 9:47 pm IST. GitHub often starts a job late |
+| `build-universe-3y.py` | Builds the whole price history again from the original files. About 2,300 downloads; `QOE_NSE_FILES=<folder>` keeps them for the next run | By hand, when the history itself has to be corrected |
+
+| Source (`nsearchives.nseindia.com` unless given) | Gives |
+|---|---|
+| `products/content/sec_bhavdata_full_DDMMYYYY.csv` | Every NSE stock's close, previous close, volume, value and delivery |
+| `content/indices/ind_close_all_DDMMYYYY.csv` | Index closes, P/E, P/B and dividend yield |
+| `archives/equities/bhavcopy/pr/PRDDMMYY.zip` | Corporate actions, board meetings, announcements, and each company's shares and face value |
+| `nseindia.com/api/corporates-corporateActions` | Splits, bonuses, demergers, rights and dividends |
+| `content/equities/symbolchange.csv`, `namechange.csv` | Old codes and names, so a renamed stock keeps its history |
+| `content/equities/EQUITY_L.csv`, `eq_etfseclist.csv`, `emerge/corporates/content/SME_EQUITY_L.csv` | Names and ISINs of companies, funds and SME companies |
+| `content/indices/ind_*list.csv` | Members of the Nifty 500, its industries and the main indices |
+| `portal.amfiindia.com/spages/NAVAll.txt` | Fund values, and the full names of exchange-traded funds |
+| `bseindia.com` daily BhavCopy | Stocks listed only on BSE |
+
+What the prices are and are not:
+
+- **Every session is there**, including the weekend ones (Budget day, Diwali trading, disaster-recovery drills). The scripts ask for every calendar day.
+- **Adjusted** for splits, bonuses, share consolidations and demergers. `corporate_actions.json` lists each one with its ratio. A consolidation is in no NSE list; it is read from the face value NSE publishes each day.
+- **Not adjusted** for dividends and rights issues. A one-day rise of more than 40% or fall of more than 30% that remains is listed there under `steps` with its reason. `restarted` lists companies that came back from a long suspension with a different number of shares; their older prices are left out.
+- If a source does not answer, the daily job keeps what is stored and tries again at the next run. The full rebuild stops and writes nothing.
+
 ## 1. In the app now
 
 | Source | Gives | Reached | Search words sent |

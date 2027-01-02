@@ -28,27 +28,27 @@ Files under `public/data/`, built from public sources — listed with their limi
 
 | File | What it holds |
 |---|---|
-| `market_panel.json` | Daily closes, volume and traded value for 520 liquid stocks and 169 NSE indices over 745 sessions |
+| `market_panel.json` | Daily closes, volume and traded value for 521 leading stocks and 169 NSE indices over 760 sessions |
 | `history/*.json` | Price history for the wider list, split by first letter |
-| `universe_latest.json` | Directory of more than 6,400 stocks on NSE and BSE |
-| `corporate_actions.json` | Splits, bonuses and demergers the price history has been adjusted for, with the ratio used |
+| `universe_latest.json` | Directory of more than 6,400 listings on NSE and BSE, with the codes and names that have changed |
+| `corporate_actions.json` | Splits, bonuses, consolidations and demergers the price history has been adjusted for, with the ratio used, and the jumps left as they are, with the reason |
 | `options.json` | Open interest, max pain and put/call ratio for every F&O underlying, from NSE's end-of-day file |
 | `data_version.json` | Dates of the current files (under 1 KB); the app reads this first and downloads the rest only when it is newer |
 | `live_feeds.json` | Delivery, bulk and block deals, FII and DII totals, IPOs, trading holidays, participant open interest, F&O ban list, news, exchange filings, official releases, fund values, exchange rates |
 | `gov_series.json` | Government series from data.gov.in: petroleum, crude, FDI by sector, vehicle registrations |
 | `catalog.json`, `packs/` | The command and visual catalogue and 436 pre-built cards, exported from the Android app's code |
 
-The counts above are as of the 18 December 2026 data build.
+The counts above are as of the 1 January 2027 data build.
 
 ### Refreshing it
 
-A GitHub job (`.github/workflows/web-data.yml`) runs on weekdays at 7 PM and 9 PM IST. It rebuilds the files, commits them and uploads them to the live site's `data/` folder. Changes to the app itself still need [publishing](#publishing).
+A GitHub job (`.github/workflows/web-data.yml`) runs on weekdays after 7 PM IST and every night before 10 PM IST (GitHub may start it some hours late). It adds the new session, new listings and changed codes to the files, commits them and uploads them to the live site's `data/` folder. Changes to the app itself still need [publishing](#publishing).
 
 To run it by hand, from the repository root:
 
 ```bash
 DATA_GOV_IN_KEY=... python3 scripts/kp/build-web-data.py   # prices, feeds, government series
-python3 scripts/kp/build-universe-3y.py                      # the full stock directory
+python3 scripts/kp/build-universe-3y.py                      # the whole price history again, from NSE's files
 ```
 
 `DATA_GOV_IN_KEY` is a free key from data.gov.in. Keep it in the environment or in the repository's Actions secrets — never in a file here. Without it the government series are left as they are. When a source cannot be reached, the script keeps the last real values; it never substitutes test data.
