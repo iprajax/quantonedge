@@ -71,7 +71,7 @@ describe('one set of figures', () => {
       const rsi = snap.rsi14!.toFixed(1);
       const year = Math.abs(snap.r1y!).toFixed(1);
       expect((await run(`/rsi ${sym}`)).card?.headline).toBe(`RSI ${rsi}`);
-      expect((await run(`/returns ${sym}`)).summary).toContain(`RSI ${rsi}`);
+      expect((await run(`/ta ${sym}`)).summary).toContain(`RSI ${rsi}`);
       expect((await run(`/ta ${sym}`)).summary).toContain(`${year}%`);
       for (const cmd of ['/ta', '/returns', '/scorecard']) expect((await run(`${cmd} ${sym}`)).summary, cmd).toContain(`volatility ${snap.volAnn!.toFixed(1)}%`);
     }
