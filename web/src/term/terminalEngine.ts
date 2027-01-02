@@ -2221,7 +2221,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       return ok;
     }, rank: (s) => s.sharpe, metric: (s) => pct(s.r1y) }),
   };
-  if (screens[id]) {
+  if (Object.hasOwn(screens, id)) {
     const { title, tone, hits, metric } = screens[id];
     const snaps = coreSnaps(ctx);
     return buildScreenerCard(title, tone, snaps, hits(snaps).slice(0, 12), metric, ctx);

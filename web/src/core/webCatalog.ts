@@ -1,6 +1,7 @@
 import type { CatalogData, CommandMeta, VisualSpec } from '../types';
 import { ALGO_COUNT } from './algoCount';
 import drawable from './drawableVisuals.json';
+import { MARKET_CHARTS, MARKET_WORDING } from './marketWording';
 
 /**
  * The catalogue file comes from the Android app, which knows the user's holdings and can read every exchange file. This turns
@@ -29,24 +30,22 @@ export function webExample(text: string): string {
 const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
   setup: { help: 'Set up in one tap: AI model, market history, knowledge bank and web search' },
   sync: { help: 'Check and refresh the price history, exchange feeds and reference lists saved in this browser' },
-  brief: { help: 'The market in brief: trend, the week, sectors and unusual moves' },
   ipo: { help: 'Open and upcoming IPOs, how many times each is subscribed, and recent listings' },
   gmp: { usage: '/gmp', help: 'Why no grey-market figure is shown here, and the official IPO demand instead' },
   fd: { help: 'What a fixed deposit grows to over some years, next to other ways to keep the same money' },
   move: { usage: '/move 15 SBIN', help: 'What a share would be worth after a rise or fall of any percent' },
   tax: { help: 'Capital-gains tax and charges on a profit you type' },
-  correlation: { help: 'How stocks move together: a grid of daily-return correlations over the past year' },
   montecarlo: { help: 'A range of possible outcomes for monthly investing over some years (years, then the monthly amount)' },
   health: { help: "One stock's health: its trend against its averages, distance from its high and volatility" },
   watch: { help: "Your watchlist, or any symbols you type: the day's move, trend and distance from the high" },
   fscore: { help: 'Nine checks on one stock: price trend, risk and how much is bought for delivery' },
-  regime: { help: "The market's state today: how many stocks are in an uptrend, new highs and lows, and volatility" },
   strategies: { help: 'The rules in the playbook and how each did in a backtest' },
   data: { help: 'AI models and market data kept in this browser: download, refresh or delete' },
   alert: { help: 'A list of prices to watch for, kept in this browser and shown next to the latest close' },
   artifacts: { help: 'Browse every chart and table here by topic, and when to use each' },
   peersmap: { help: "A stock among its sector peers: 1-year return against volatility" },
   redflags: { help: 'Warning signs in the stocks you watch or type: F&O ban, steep falls and high volatility' },
+  ...MARKET_WORDING,
 };
 
 /**
@@ -54,7 +53,6 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
  * By command, or by the chart's own id.
  */
 const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse' | 'decision' | 'command'>>> = {
-  correlation: { name: 'How stocks move together', whenToUse: 'See which large stocks moved together day to day over the past year', decision: 'Which stocks would rise and fall at the same time' },
   move: { name: 'What a rise or fall would do', whenToUse: 'See what a share would be worth after a rise or fall of any percent', decision: 'How much a fall or a rise would matter', command: '/move 15 SBIN' },
   fd: { name: 'Fixed deposit vs other ways to keep money', whenToUse: 'Compare what a fixed deposit pays with the other choices over the same years', decision: 'Whether the risk taken has paid more than a deposit' },
   deepcompare_duel: { name: 'Two stocks on six measures', whenToUse: 'Put two stocks side by side on growth, steadiness, deepest fall, return for the risk and delivery' },
@@ -62,11 +60,11 @@ const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse
   ta_overlay: { whenToUse: 'See a year of price against its 20, 50 and 200-day averages' },
   drawdown_underwater: { whenToUse: 'See how far below its highest close so far a stock has been, day by day, over the price history held' },
   fscore_verdict: { name: 'Nine checks, counted', whenToUse: 'See how many of nine checks on price trend, risk and delivery the stock passes', decision: 'Whether the trend and the risk look sound' },
-  mood_bars: { name: 'Sector moves behind the mood', whenToUse: "See which NSE sectors rose and fell in the last session", decision: 'Which sectors carried the market' },
   foban_table: { name: 'Stocks in the F&O ban', whenToUse: 'Read the full list of stocks in the ban period' },
   expmove_table: { name: 'Straddle and heaviest strikes by expiry', whenToUse: "Read each expiry's straddle cost, put-call ratio and the strikes with the most open contracts" },
   oiwall_table: { name: 'Heaviest strikes and the biggest changes', whenToUse: "Read the strikes where open contracts changed most today, and the heaviest strikes of each expiry" },
   goal: { name: 'Goal progress and time', whenToUse: 'See how far a starting sum is from a target and the years it needs', decision: 'Whether the goal can be reached at a realistic return' },
+  ...MARKET_CHARTS,
 };
 
 /** Where the commands and charts of the Portfolio group that need no holdings belong. */

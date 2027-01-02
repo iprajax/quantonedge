@@ -611,7 +611,6 @@ export async function pricebandsCard(ctx: RunContext): Promise<CardPayload> {
           ],
         },
         { type: 'rows', title: 'Close to what you asked', rows: [{ title: 'Stocks that closed at what looks like their limit', sub: `Read from the closes of ${closeDay(ctx)}`, action: '/circuits' }, { title: 'Stocks in the F&O ban', action: '/foban' }] },
-        { type: 'note', text: 'Any chart below is a saved copy from its own date and shows how the bands were spread then, not now.' },
       ],
     },
     summary: `Which price band NSE has set for each stock is not in the daily data here. /circuits reads likely limit hits from the closes of ${closeDay(ctx)}.`,
@@ -641,7 +640,7 @@ export async function seriesmixCard(ctx: RunContext): Promise<CardPayload> {
               stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, crore(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
             ]
           : []),
-        { type: 'note', text: 'A fund (ETF) is bought and sold like a share but holds gold, an index or cash. Any chart below is a saved copy from its own date, when the full split was recorded.' },
+        { type: 'note', text: 'A fund (ETF) is bought and sold like a share but holds gold, an index or cash.' },
       ],
     },
     summary: `${funds.length ? `On ${day} companies made ${level((total(companies) / sum) * 100)} and exchange-traded funds ${level((total(funds) / sum) * 100)} of the ${big(sum)} traded on NSE. ` : ''}The data here does not say which board a stock trades on, so the SME, trade-for-trade, REIT and bond shares are not known.`,

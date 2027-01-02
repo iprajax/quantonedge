@@ -35,6 +35,8 @@ interface Screen {
   rank: (x: Row) => number;
   order: string;
   signal: [string, (x: Row) => string];
+  /** What the order is by, for the summary, when the signal column shows something else. */
+  ranked?: (x: Row) => string;
   spread: { label: string; unit: string; digits?: number; of: (x: Row) => number | null; marks: { x: number; label: string }[] };
   read: string;
   /** The index whose members are checked, instead of all leading stocks. */
@@ -162,6 +164,7 @@ function screensFor(rows: Row[]): Record<string, Screen> {
       rank: (x) => x.r1y ?? 0,
       order: 'biggest one-year gain first',
       signal: ['From high', (x) => pct(x.distHi52)],
+      ranked: (x) => pct(x.r1y),
       spread: { label: 'Below the 52-week high', unit: '%', of: (x) => x.distHi52, marks: [{ x: -15, label: '15% below' }] },
       read: 'This is the order of averages in the trend template of the trader Mark Minervini: price above the short average, short above long.',
     },
@@ -310,7 +313,7 @@ function screensFor(rows: Row[]): Record<string, Screen> {
       tests: [figure('distHi52', 'the close is more than 25% below its 52-week high', (v) => v < -25), aboveAverage(50)],
       rank: (x) => gap(x, 'sma50')!,
       order: 'furthest above the 50-day average first',
-      signal: ['From high', (x) => pct(x.distHi52)],
+      signal: ['From 50-day', (x) => pct(gap(x, 'sma50'))],
       spread: { label: 'Above or below the 50-day average', unit: '%', of: (x) => gap(x, 'sma50'), marks: [{ x: 0, label: 'Average' }] },
       read: 'A close above the 50-day average says the last weeks were better than the last two months. Many such recoveries fail.',
     },
@@ -459,6 +462,7 @@ function screensFor(rows: Row[]): Record<string, Screen> {
       rank: (x) => -x.r1y!,
       order: 'biggest fall first',
       signal: ['From high', (x) => pct(x.distHi52)],
+      ranked: (x) => pct(x.r1y),
       spread: { label: 'Change over one year', unit: '%', of: (x) => x.r1y, marks: [{ x: 0, label: 'No change' }, { x: usual, label: `Middle ${pct(usual)}` }] },
       read: `The middle leading stock changed ${pct(usual)} over the same year.`,
     },
@@ -642,7 +646,7 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
       tone: screen.tone,
       blocks,
     },
-    summary: `${headline} at the close of ${day}.${shown.length ? ` ${screen.order[0].toUpperCase()}${screen.order.slice(1)}: ${shown.slice(0, 5).map((x) => `${x.sym} (${screen.signal[1](x)})`).join(', ')}.` : ''}${screen.lead ? '' : ` Rule: ${ruleOf(screen)}`}`,
+    summary: `${headline} at the close of ${day}.${shown.length ? ` ${screen.order[0].toUpperCase()}${screen.order.slice(1)}: ${shown.slice(0, 5).map((x) => `${x.sym} (${(screen.ranked || screen.signal[1])(x)})`).join(', ')}.` : ''}${screen.lead ? '' : ` Rule: ${ruleOf(screen)}`}`,
     sources: ['NSE History'],
     pills: ['/breadth', ...(['golden', 'deathcross'].includes(id) ? [id === 'golden' ? '/deathcross' : '/golden'] : ['/newhighs', '/nearlows'].filter((p) => p !== `/${id}`)), ...(shown[0] ? [`/ta ${shown[0].sym}`] : []), '/screen'],
     ...(hits.length ? {} : { nothingToday: true }),

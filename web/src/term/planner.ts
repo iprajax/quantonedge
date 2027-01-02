@@ -312,8 +312,8 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       steps: [
         { title: 'Take the market pulse & mood', command: '/pulse' },
         { title: 'Institutional FII / DII / Pro F&O OI', command: '/partoi' },
-        { title: 'Live market anomaly & deals tape', command: '/tape' },
-        { title: 'Today’s Minervini Stage-2 leaders', command: '/minervini', optional: true },
+        { title: 'Stocks that stood out', command: '/tape' },
+        { title: 'Stocks in a steady uptrend', command: '/minervini', optional: true },
       ],
     };
   }
@@ -483,11 +483,11 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   const isLowVol = /\b(?:safe(?:st)?|low(?:est)?[- ]risk|low\s*vol(?:atility)?|least volatile)\s+(?:(?!to\b|in\b)\S+\s+){0,2}(?:stocks?|shares?|(?:small|mid|large)\s?caps?)\b/i.test(t);
   if (!sym && !unclear.length && (isLowVol || /\b(?:minervini|breakout stocks?)\b/i.test(t))) {
     return {
-      goal: isLowVol ? 'Defensive Low-Volatility NSE & BSE Screen' : 'Minervini Stage-2 Breakout Screen',
+      goal: isLowVol ? 'Stocks that swing the least' : 'Stocks in a steady uptrend near their high',
       steps: [
-        { title: isLowVol ? 'Shares that swing the least' : 'Minervini Stage-2 trend leaders', command: isLowVol ? '/lowvol' : '/minervini' },
+        { title: isLowVol ? 'Calmest risers' : 'Steady uptrends near the high', command: isLowVol ? '/lowvol' : '/minervini' },
         ...(isLowVol ? [{ title: 'Low-volatility playbook', command: '/learn lowvol' }] : []),
-        { title: 'Top 1Y Sharpe compounders', command: '/sharpe1y' },
+        { title: 'Best one-year return for the risk', command: '/sharpe1y' },
         { title: 'NSE & BSE market breadth & mood', command: '/pulse', optional: true },
       ],
     };

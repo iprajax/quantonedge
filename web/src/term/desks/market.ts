@@ -48,13 +48,8 @@ const ANSWERS: Record<string, Answer> = {
   seriesmix: (_, ctx) => seriesmixCard(ctx),
 };
 
-/** The daily files lack what these ask about, so a recorded chart, under its own date, is still the closest thing to an answer. */
-const KEEPS_RECORDING = new Set(['pricebands', 'seriesmix', 'tradesize']);
-
-/** Cards built whole from the latest close, which an old recorded chart would only contradict. /status is answered by askDesk. */
-export function isLiveMarket(id: string): boolean {
-  return (Object.hasOwn(ANSWERS, id) && !KEEPS_RECORDING.has(id)) || isMarketScreen(id) || id === 'status';
-}
+/** Built whole from the latest close, so an old recorded chart would only contradict the card. /status is answered by askDesk. */
+export const isLiveMarket = (id: string) => Object.hasOwn(ANSWERS, id) || isMarketScreen(id) || id === 'status';
 
 /** Market mood, movers, breadth and stock screens. Null for any other command. */
 export async function marketDesk(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {

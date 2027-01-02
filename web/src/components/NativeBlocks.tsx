@@ -311,7 +311,7 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                         <div className="kp-row-title">
                           <Disc3 size={12} className="kp-wheel-chip-ico" />
                           <span>{m.symbol}</span>
-                          {m.mine && <span className="kp-badge warn">Held</span>}
+                          {m.mine && <span className="kp-badge warn">Watched</span>}
                         </div>
                         {m.sub && <div className="kp-row-sub">{m.sub}</div>}
                       </div>

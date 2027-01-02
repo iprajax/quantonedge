@@ -37,22 +37,14 @@ const niftyLine = (ctx: RunContext) => {
   return chg == null ? '' : `Nifty 50 ${num(ctx.panel.indices[NIFTY].close)} (${pct(chg, 2)})`;
 };
 
-const moodGauge = (score: number, yesterday: number | null): CardBlock => ({
-  type: 'viz',
-  viz: 'gauge',
-  height: 120,
-  data: {
-    title: 'Market mood',
-    axis: 'From fear (0) to greed (100)',
-    unit: '',
-    min: 0,
-    max: 100,
-    value: Math.round(score),
-    minLabel: 'Fear',
-    maxLabel: 'Greed',
-    valueLabel: moodWord(score),
-    marks: yesterday == null ? [] : [{ label: 'Day before', value: Math.round(yesterday) }],
-  },
+const moodGauge = (score: number, before: number | null): CardBlock => ({
+  type: 'gauge',
+  title: 'Market mood',
+  value: Math.round(score),
+  label: moodWord(score),
+  sub: before == null ? 'From 0 (fear) to 100 (greed)' : `The day before: ${Math.round(before)}`,
+  left: 'Fear',
+  right: 'Greed',
 });
 
 const sectorMoves = (ctx: RunContext, move: (name: string) => number | null) =>

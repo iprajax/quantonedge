@@ -46,9 +46,9 @@ interface HexVizHeroProps {
 /** Charts shown until catalog.json arrives; qa-landing.test.ts checks each against the catalogue. [id, family, its label, renderer, command, name] */
 export const FIRST_VISUALS: VisualSpec[] = (
   [
-    ['minervini_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/minervini', 'Stage-2 Trend · 3-month vs 1-year return'],
-    ['golden_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/golden', 'Golden Cross · 3-month vs 1-year return'],
-    ['newhighs_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/newhighs', 'Near 52W High · 3-month vs 1-year return'],
+    ['minervini_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/minervini', 'Steady uptrend near the high: one year against three months'],
+    ['golden_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/golden', 'Fresh golden cross: one year against three months'],
+    ['newhighs_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/newhighs', 'Within 3% of the 52-week high: one year against three months'],
     ['chart_history', 'TECHNICAL', 'Technical', 'history', '/chart BSE 1y', 'Price history line'],
     ['ta_overlay', 'TECHNICAL', 'Technical', 'overlay', '/ta BSE', 'Price with 20/50/200-day averages'],
     ['volprofile_butterfly', 'TECHNICAL', 'Technical', 'butterfly', '/volprofile RELIANCE', 'Up-day against down-day volume by price'],
@@ -65,8 +65,8 @@ export const FIRST_VISUALS: VisualSpec[] = (
     ['sector_multiline', 'SECTORS', 'Sectors', 'multiline', '/sector IT', 'A sector against the Nifty 50 over a year'],
     ['ipodemand_subscribe', 'PRIMARY', 'IPOs', 'subscribe', '/ipodemand', 'Subscription by investor category'],
     ['ipogains_dotplot', 'PRIMARY', 'IPOs', 'dotplot', '/ipogains', 'Every recent IPO vs issue price'],
-    ['breadth_donut', 'BREADTH', 'Breadth', 'donut', '/breadth', 'Advances, declines and unchanged today'],
-    ['pulse_treemap', 'BREADTH', 'Breadth', 'treemap', '/pulse', 'Most-traded stocks heat map'],
+    ['breadth_donut', 'BREADTH', 'Breadth', 'donut', '/breadth', 'Stocks that rose, fell or did not change'],
+    ['pulse_treemap', 'BREADTH', 'Breadth', 'treemap', '/pulse', 'Most traded stocks'],
   ] as const
 ).map(([id, family, familyShort, renderer, command, name]) => ({
   num: 0, // the real number is known once the catalogue is there

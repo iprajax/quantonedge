@@ -1,4 +1,5 @@
 import { ALGO_COUNT } from '../core/algoCount';
+import { MARKET_LABELS } from '../core/marketWording';
 
 export function r2(v: number): number {
   return Math.round(v * 100) / 100;
@@ -52,30 +53,21 @@ export function toneOf(v: Maybe): 'up' | 'down' | '' {
 }
 
 const NICE_LABELS: Record<string, (arg: string) => string> = {
-  pulse: () => 'Market pulse',
-  mood: () => 'Market mood',
-  breadth: () => 'NSE breadth',
   partoi: () => 'FII / DII / Pro F&O OI',
   partvol: () => 'Participant F&O volume',
   foban: () => 'NSE F&O ban list',
   fiidii: () => 'FII & DII cash flows',
-  tape: (a) =>
-    a === 'deals' ? 'Bulk & block deals wire'
-      : a === 'filings' ? 'NSE & BSE filings wire'
-      : a ? `${a} live wire` : 'Live market tape',
+  tape: (a) => (a === 'deals' ? 'Bulk and block deals' : a === 'filings' ? 'Company filings' : a ? `What stood out · ${a}` : MARKET_LABELS.tape),
   deepcompare: (a) => `Compare ${a.replace(/\s+/g, ' vs ')}`,
   compare: (a) => `Compare ${a.replace(/\s+/g, ' vs ')}`,
   dcf: (a) => `DCF valuation · ${a.split(' ')[0] || 'BSE'}`,
   fscore: (a) => `Quality F-Score · ${a.split(' ')[0] || 'BSE'}`,
   pairs: (a) => `Pairs spread · ${a.replace(/\s+/g, ' / ')}`,
   montecarlo: () => 'Monte Carlo wealth fan',
-  delivery: (a) => (a ? `${a} delivery %` : 'NSE delivery scanner'),
-  delivleaders: () => 'High-delivery leaders',
-  delivdist: () => 'Delivery distribution',
-  intradaychurn: () => 'Intraday churn map',
+  delivery: (a) => (a ? `${a} delivery` : 'Highest delivery'),
+  wk52: (a) => (a ? `${a} 52-week range` : '52-week highs and lows'),
   bulktape: () => 'Bulk deals tape',
   blocktape: () => 'Block deals tape',
-  correlation: () => 'Correlation heat grid',
   artifacts: (a) => (a ? `Visuals · ${a}` : 'All visuals'),
   news: (a) => (a ? `News on ${a}` : 'Market headlines'),
   why: (a) => `Why ${a || 'stock'} moved`,
@@ -86,11 +78,6 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   fib: (a) => `Fibonacci map · ${a || 'BSE'}`,
   pivots: (a) => `Pivot levels · ${a || 'BSE'}`,
   mtf: (a) => `Multi-timeframe · ${a || 'BSE'}`,
-  minervini: () => 'Minervini Stage-2 scan',
-  vcp: () => 'VCP breakout scan',
-  golden: () => 'Golden Cross scan',
-  rsi2: () => 'RSI(2) pullback scan',
-  sharpe1y: () => 'Top Sharpe leaders',
   niftyrot: () => 'Sector rotation RRG',
   sectorboard: () => 'All NSE sectors',
   yieldcurve: () => 'Yield curve',
@@ -118,6 +105,6 @@ export function cleanCommandLabel(cmd: string): string {
   const arg = sp < 0 ? '' : t.slice(sp + 1).trim();
   const fn = NICE_LABELS[id];
   if (fn) return fn(arg);
-  const pretty = id.replace(/([a-z])(\d)/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+  const pretty = Object.hasOwn(MARKET_LABELS, id) ? MARKET_LABELS[id] : id.replace(/([a-z])(\d)/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
   return arg ? `${pretty} · ${arg}` : pretty;
 }
