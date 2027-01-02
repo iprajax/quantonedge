@@ -5,19 +5,28 @@
 export type ChatPhase = 'Idle' | 'Thinking' | 'Generating' | 'Error';
 
 export type ChatEvent =
-  | { type: 'Send'; text: string }
+  | { type: 'Send'; text: string; threadId?: string }
+  | { type: 'Queue'; text: string; threadId?: string }
+  | { type: 'Dequeue' }
   | { type: 'FirstToken' }
   | { type: 'Done' }
   | { type: 'Stopped' }
   | { type: 'Failed'; message: string }
   | { type: 'Reset' };
 
+/** A question sent while another was being answered or the data was still loading, with the chat it was typed in. */
+export interface QueuedPrompt {
+  text: string;
+  threadId?: string;
+}
+
 export interface ChatFlowState {
   phase: ChatPhase;
   busy: boolean;
   activePrompt: string | null;
   error: string | null;
-  queuedPrompt: string | null;
+  /** Oldest first. Each one runs when the answers before it are done, stopped or failed. */
+  queue: QueuedPrompt[];
 }
 
 export const INITIAL_CHAT_FLOW: ChatFlowState = {
@@ -25,22 +34,24 @@ export const INITIAL_CHAT_FLOW: ChatFlowState = {
   busy: false,
   activePrompt: null,
   error: null,
-  queuedPrompt: null,
+  queue: [],
 };
 
 export function reduceChatFlow(state: ChatFlowState, ev: ChatEvent): ChatFlowState {
   switch (ev.type) {
     case 'Send':
-      if (state.busy) {
-        return { ...state, queuedPrompt: ev.text };
-      }
+      if (state.busy) return reduceChatFlow(state, { ...ev, type: 'Queue' });
       return {
         phase: 'Thinking',
         busy: true,
         activePrompt: ev.text,
         error: null,
-        queuedPrompt: null,
+        queue: state.queue,
       };
+    case 'Queue':
+      return { ...state, queue: [...state.queue, { text: ev.text, threadId: ev.threadId }] };
+    case 'Dequeue':
+      return { ...state, queue: state.queue.slice(1) };
     case 'FirstToken':
       if (state.phase !== 'Thinking') return state;
       return { ...state, phase: 'Generating', busy: true };
@@ -51,7 +62,7 @@ export function reduceChatFlow(state: ChatFlowState, ev: ChatEvent): ChatFlowSta
         busy: false,
         activePrompt: null,
         error: null,
-        queuedPrompt: state.queuedPrompt,
+        queue: state.queue,
       };
     case 'Failed':
       return {
@@ -59,7 +70,7 @@ export function reduceChatFlow(state: ChatFlowState, ev: ChatEvent): ChatFlowSta
         busy: false,
         activePrompt: null,
         error: ev.message,
-        queuedPrompt: null,
+        queue: state.queue,
       };
     case 'Reset':
       return { ...INITIAL_CHAT_FLOW };

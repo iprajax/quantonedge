@@ -1,13 +1,22 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Layers, Pin, Star, Trash2, X } from 'lucide-react';
-import type { CardPayload, PinnedArtifact } from '../types';
+import type { CardPayload, LiveFeedsData, MarketPanelData, PinnedArtifact } from '../types';
+import type { UniverseIndex } from '../core/universeLoader';
 import { ResultCard } from './ResultCard';
+import { WatchRows } from './WatchRows';
 import { pillLabel } from '../term/contextPills';
 
+export type InspectorTab = 'live' | 'pinned' | 'watch';
+
 interface InspectorPaneProps {
-  latestCard: { title: string; command: string; card: CardPayload } | null;
+  tab: InspectorTab;
+  onTab: (tab: InspectorTab) => void;
+  latestCard: { title: string; command: string; card: CardPayload; pills: string[] } | null;
   pinned: PinnedArtifact[];
   watchlist: string[];
+  panel: MarketPanelData | null;
+  universe: UniverseIndex | null;
+  feeds: LiveFeedsData | null;
   theme: 'dark' | 'light';
   onRun: (cmd: string) => void;
   onTickerClick: (ticker: string, anchor?: { x: number; y: number }, strict?: boolean) => void;
@@ -18,9 +27,14 @@ interface InspectorPaneProps {
 }
 
 export const InspectorPane: React.FC<InspectorPaneProps> = ({
+  tab,
+  onTab,
   latestCard,
   pinned,
   watchlist,
+  panel,
+  universe,
+  feeds,
   theme,
   onRun,
   onTickerClick,
@@ -29,41 +43,38 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   onToggleWatch,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'live' | 'pinned' | 'watch'>('live');
-  const activeCard = tab === 'live' ? latestCard : null;
-
   return (
-    <aside className="kp-inspector" aria-label="Live Artifact Canvas">
+    <aside className="kp-inspector" aria-label="Side panel: latest answer, pinned answers and watchlist">
       <div className="kp-insp-head">
         <div className="kp-insp-tabs">
-          <button type="button" className={`kp-tab-btn ${tab === 'live' ? 'active' : ''}`} onClick={() => setTab('live')}>
+          <button type="button" className={`kp-tab-btn ${tab === 'live' ? 'active' : ''}`} onClick={() => onTab('live')}>
             <Layers size={12} style={{ marginRight: 4, verticalAlign: -1 }} />
             Canvas
           </button>
-          <button type="button" className={`kp-tab-btn ${tab === 'pinned' ? 'active' : ''}`} onClick={() => setTab('pinned')}>
+          <button type="button" className={`kp-tab-btn ${tab === 'pinned' ? 'active' : ''}`} onClick={() => onTab('pinned')}>
             <Pin size={12} style={{ marginRight: 4, verticalAlign: -1 }} />
             Pinned ({pinned.length})
           </button>
-          <button type="button" className={`kp-tab-btn ${tab === 'watch' ? 'active' : ''}`} onClick={() => setTab('watch')}>
+          <button type="button" className={`kp-tab-btn ${tab === 'watch' ? 'active' : ''}`} onClick={() => onTab('watch')}>
             <Star size={12} style={{ marginRight: 4, verticalAlign: -1 }} />
             Watch ({watchlist.length})
           </button>
         </div>
-        <button type="button" className="kp-icon-mini" onClick={onClose} title="Close Inspector Pane">
+        <button type="button" className="kp-icon-mini" onClick={onClose} title="Close" aria-label="Close side panel">
           <X size={15} />
         </button>
       </div>
 
       <div className="kp-insp-body">
         {tab === 'live' &&
-          (activeCard ? (
+          (latestCard ? (
             <>
-              <ResultCard card={activeCard.card} theme={theme} onAction={onRun} onTickerClick={onTickerClick} resolveTicker={resolveTicker} />
-              {activeCard.card.pills && activeCard.card.pills.length > 0 && (
+              <ResultCard card={latestCard.card} theme={theme} onAction={onRun} onTickerClick={onTickerClick} resolveTicker={resolveTicker} panel={panel} universe={universe} />
+              {latestCard.pills.length > 0 && (
                 <div>
-                  <div className="kp-block-title">Sibling Visual Views</div>
+                  <div className="kp-block-title">Next questions</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {activeCard.card.pills.map((p) => (
+                    {latestCard.pills.map((p) => (
                       <button key={p} type="button" className="kp-pill" onClick={() => onRun(p)}>
                         {pillLabel(p)}
                       </button>
@@ -73,9 +84,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               )}
             </>
           ) : (
-            <div className="kp-note">
-              Run any command or ask a question in the chat lane — live D3 charts, comparison tables, and scorecards automatically dock here side-by-side.
-            </div>
+            <div className="kp-note">Ask a question or run a command. The latest answer also shows here, beside the chat.</div>
           ))}
 
         {tab === 'pinned' &&
@@ -84,46 +93,23 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               <div key={item.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                   <span className="mono">{item.command || item.title}</span>
-                  <button type="button" className="kp-icon-mini" onClick={() => onUnpin(item.id)} title="Unpin">
+                  <button type="button" className="kp-icon-mini" onClick={() => onUnpin(item.id)} title="Unpin" aria-label={`Unpin ${item.title}`}>
                     <Trash2 size={13} />
                   </button>
                 </div>
-                <ResultCard card={item.card} theme={theme} onAction={onRun} onTickerClick={onTickerClick} resolveTicker={resolveTicker} />
+                <ResultCard card={item.card} theme={theme} onAction={onRun} onTickerClick={onTickerClick} resolveTicker={resolveTicker} panel={panel} universe={universe} />
               </div>
             ))
           ) : (
-            <div className="kp-note">Tap "Pin" on any visual card in chat to keep it docked here while exploring other stocks.</div>
+            <div className="kp-note">Nothing pinned yet. Press "Pin" on an answer to keep it here.</div>
           ))}
 
-        {tab === 'watch' && (
-          <>
-            {watchlist.length > 0 ? (
-              <div className="kp-rows-list">
-                {watchlist.map((sym) => (
-                  <div key={sym} className="kp-row-item" onClick={(e) => onTickerClick(sym, { x: e.clientX, y: e.clientY }, false)}>
-                    <div>
-                      <div className="kp-row-title mono">{sym}</div>
-                      <div className="kp-row-sub">Tap for TA, DCF, F-Score & Peer Compare</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="kp-icon-mini"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleWatch(sym);
-                      }}
-                      title="Remove from watchlist"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="kp-note">Tap any stock ticker in chat or D3 charts to inspect it or pin it to your local watchlist.</div>
-            )}
-          </>
-        )}
+        {tab === 'watch' &&
+          (watchlist.length > 0 ? (
+            <WatchRows symbols={watchlist} panel={panel} universe={universe} feeds={feeds} onOpen={(sym, at) => onTickerClick(sym, at, false)} onRemove={onToggleWatch} />
+          ) : (
+            <div className="kp-note">Nothing watched yet. Tap a stock code in an answer, then "Watch", to follow it here.</div>
+          ))}
       </div>
     </aside>
   );

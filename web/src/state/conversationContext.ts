@@ -12,7 +12,7 @@ export interface SuspendedPlan {
 /**
  * 1:1 port of Android's ConversationContext.kt:
  * Tracks human-like working memory across turns — active focus entity, topic stack for
- * mid-flow topic switches ("back to Infosys"), and suspended multi-step plans ("continue").
+ * mid-flow topic switches ("back to TCS"), and suspended multi-step plans ("continue").
  */
 export class ConversationContext {
   private focusStack: OntologySeed[] = [];

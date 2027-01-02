@@ -1268,6 +1268,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       llmStatus: { state: 'ready', preset: 'qwen35-0.8b', device: 'webgpu' },
       defaultPresetId: 'qwen35-0.8b',
       cachedMap: { 'qwen35-0.8b': true },
+      panelAsOf: '2026-12-16',
       profile: { ...DEFAULT_PROFILE, name: 'Pradeep', onboarded: true },
       memoriesCount: 2,
     });

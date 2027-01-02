@@ -70,7 +70,8 @@ describe('QuantOnEdge Web — State Machines & Core Parity', () => {
     // Sending while busy queues cleanly without corrupting phase
     s = reduceChatFlow(s, { type: 'Send', text: '/partoi' });
     expect(s.phase).toBe('Thinking');
-    expect(s.queuedPrompt).toBe('/partoi');
+    s = reduceChatFlow(s, { type: 'Send', text: '/breadth' });
+    expect(s.queue.map((q) => q.text)).toEqual(['/partoi', '/breadth']);
 
     s = reduceChatFlow(s, { type: 'FirstToken' });
     expect(s.phase).toBe('Generating');
@@ -78,7 +79,7 @@ describe('QuantOnEdge Web — State Machines & Core Parity', () => {
     s = reduceChatFlow(s, { type: 'Done' });
     expect(s.phase).toBe('Idle');
     expect(s.busy).toBe(false);
-    expect(s.queuedPrompt).toBe('/partoi');
+    expect(s.queue.map((q) => q.text)).toEqual(['/partoi', '/breadth']);
   });
 
   it('VoiceFlow handles full live loop, barge-in, pause/resume & Indian pronunciation', () => {

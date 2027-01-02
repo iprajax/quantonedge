@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   ArrowRight,
+  Bell,
   BookOpen,
   Brain,
   Briefcase,
@@ -57,8 +58,6 @@ import type {
   OntologySeed,
   PersonaId,
   PersonalizationProfile,
-  PinnedArtifact,
-  PriceAlert,
   ThemeMode,
 } from './types';
 import {
@@ -70,7 +69,6 @@ import {
   readRefreshRuns,
   runScheduledMarketRefresh,
   setTradingHolidays,
-  type LiveRefreshResult,
 } from './core/marketRefresher';
 import { parseIsoMs, resolveProvenanceState } from './state/provenanceState';
 import { resolveRuntimeMode } from './state/runtimeMode';
@@ -80,22 +78,26 @@ import { StockOntology } from './core/stockOntology';
 import { parseUniverseData, type UniverseIndex } from './core/universeLoader';
 import {
   PERSONAS,
-  buildPersonalizedSystemPrompt,
   buildStableSystemPrefix,
   extractPersonalFacts,
   greetingForProfile,
   personalizedStarters,
 } from './core/personalization';
-import { LocalStore } from './core/storage';
+import { LocalStore, MAX_NOTES, MAX_PINS, MAX_WATCH, PROFILE_KEY, pinnedThenNewest } from './core/storage';
+import { checkAlert } from './core/priceAlerts';
+import { hasHistory, sayDate } from './core/stockHistory';
 import { MODEL_TIP_OFF_COMMAND, MODEL_TIP_TO, MODEL_TIP_USE_COMMAND, modelTipBlock, shouldSkipSummary, shouldSuggestModel, WEB_SUMMARY_CAP_MS } from './core/modelTip';
 import { initGlobalTelemetry, setTelemetryContext, track, trackPageView } from './core/telemetry';
 import { dropOldCaches, fetchCachedJson } from './core/dataCache';
 import { labelStock } from './core/stockLookup';
 import { ipoPipeline } from './core/ipoBooks';
 import { stockCountText } from './core/stockCount';
-import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatFlowState } from './state/chatFlow';
-import { PageStack, shortTitle, type PageEntry } from './state/pageStack';
-import { ConversationContext } from './state/conversationContext';
+import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatEvent, type ChatFlowState } from './state/chatFlow';
+import { contextOf, pagesOf } from './state/chatDesk';
+import { useSavedList } from './state/useSavedList';
+import type { SaveResult } from './state/savedList';
+import { shortTitle, type PageEntry } from './state/pageStack';
+import type { ConversationContext, SuspendedPlan } from './state/conversationContext';
 import { buildPlanWrapUpCard, isAnomalyIntentQuery, planQuery, type PlanDone } from './term/planner';
 import {
   clearPackCache,
@@ -110,6 +112,7 @@ import {
 import { ALGO_COUNT } from './core/algoCount';
 import {
   ACE_SECTION_LABELS,
+  LS_ACE_KEY,
   buildAcePlaybookPrompt,
   createSeedAcePlaybook,
   curateAceDeltas,
@@ -124,8 +127,10 @@ import {
 } from './core/acePlaybook';
 import { buildContextPills, pillLabel } from './term/contextPills';
 import { trendingTopics } from './term/trending';
-import { REMOVED_PORTFOLIO_CMDS } from './term/format';
+import { alertCondition, sayHit } from './term/savedCards';
+import { commandChoice, commandList, isCommand, suggestCommands } from './term/commandList';
 import {
+  DEFAULT_MODEL_PRESET,
   MODEL_PRESETS,
   getAutoReuseDefault,
   getCachedModelMap,
@@ -146,6 +151,11 @@ import { LandingPage } from './components/LandingPage';
 import { ResultCard } from './components/ResultCard';
 import { MarkdownText } from './components/MarkdownText';
 import { TickerWheel } from './components/TickerWheel';
+import { Dialog } from './components/Dialog';
+import { WatchRows } from './components/WatchRows';
+import { rowButton } from './components/rowButton';
+import { useStockHistory } from './components/useStockHistory';
+import type { InspectorTab } from './components/InspectorPane';
 import type { SetupHubTab } from './components/SetupDataModal';
 import type { StrategyHubTab } from './components/StrategyHubModal';
 import type { AlgoLabTab } from './components/AlgoLabModal';
@@ -171,10 +181,41 @@ import { setAnimatedFaviconBusy, startAnimatedFavicon } from './core/animatedFav
 
 /** Queries, fetching and ranking are downloaded only when a search actually runs (a search needs the network anyway). */
 const loadWebSearch = () => import('./core/webSearch');
+/** From this width the canvas sits beside the chat; below it, it opens over the chat. Same value as in theme.css. */
+const canvasHasRoom = () => window.matchMedia('(min-width: 1260px)').matches;
+
+interface ChatRun {
+  threadId: string;
+  /** False once Stop was pressed: nothing may be added after that. */
+  live: boolean;
+  /** Says in the chat that the run was stopped, and keeps what was already done. */
+  onStop: () => void;
+}
+
+const idOf = (item: string | { id: string }) => (typeof item === 'string' ? item : item.id);
+
+/** Undo: the removed items go back to their places, next to whatever was added or changed since. */
+function putBack<T extends string | { id: string }>(now: T[], before: T[], removed: T[]): T[] {
+  const current = new Map(now.map((x) => [idOf(x), x]));
+  const were = new Set(before.map(idOf));
+  return [...now.filter((x) => !were.has(idOf(x))), ...before.flatMap((x) => current.get(idOf(x)) ?? (removed.includes(x) ? x : []))];
+}
+
+interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 const PLAYBOOK_TOPICS = PLAYBOOK_ENTRIES.map((e) => `${e.id} ${e.name} ${e.tags.join(' ')}`);
 
 function uid(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** The open chat comes back after a reload. An empty one is not saved, so it comes back as a new one. */
+function withOpenChat(saved: ChatThread[]): ChatThread[] {
+  const open = LocalStore.getOpenChat();
+  return saved.length && (!open || saved.some((t) => t.id === open)) ? saved : [createEmptyThread(), ...saved];
 }
 
 function createEmptyThread(): ChatThread {
@@ -230,7 +271,6 @@ export const App: React.FC = () => {
 
   // Persisted browser-local user state
   const [profile, setProfile] = useState<PersonalizationProfile>(() => LocalStore.getProfile());
-  const [memories, setMemories] = useState<MemoryBullet[]>(() => LocalStore.getMemory());
   const [acePlaybook, setAcePlaybook] = useState<AcePlaybookState>(() => loadAcePlaybook());
   const [turnAceNotes, setTurnAceNotes] = useState<Record<string, AceReflectionResult>>({});
   const [menuOpen, setMenuOpen] = useState<{ desk: boolean; learn: boolean; ai: boolean; explore: boolean }>({
@@ -239,28 +279,19 @@ export const App: React.FC = () => {
     ai: true,
     explore: false,
   });
-  const [watchlist, setWatchlist] = useState<string[]>(() => LocalStore.getWatchlist());
-  const [alerts, setAlerts] = useState<PriceAlert[]>(() => LocalStore.getAlerts());
-  const [pinned, setPinned] = useState<PinnedArtifact[]>(() => LocalStore.getPinned());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => LocalStore.getTheme());
   const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>(() => resolveEffectiveTheme(LocalStore.getTheme()));
-
-  // Multi-chat threads
-  const [threads, setThreads] = useState<ChatThread[]>(() => {
-    const saved = LocalStore.getChats();
-    return saved.length > 0 ? saved : [createEmptyThread()];
-  });
-  const [activeThreadId, setActiveThreadId] = useState<string>(() => {
-    const saved = LocalStore.getChats();
-    return saved[0]?.id || '';
-  });
 
   // State machines
   const [chatFlow, setChatFlow] = useState<ChatFlowState>(INITIAL_CHAT_FLOW);
   const [voiceSnap, setVoiceSnap] = useState<VoiceSnapshot>(() => voiceController.snapshot());
-  const pageStackRef = useRef(new PageStack());
-  const convCtxRef = useRef(new ConversationContext());
-  const [pageTick, setPageTick] = useState(0);
+  /** The question being answered now. At most one runs at a time. */
+  const runRef = useRef<ChatRun | null>(null);
+  /** What each chat has been about: the stocks in focus and any plan that was stopped halfway. */
+  const contextsRef = useRef(new Map<string, ConversationContext>());
+  const modelChatRef = useRef('');
+  /** The page that Back or Forward has moved to; null is the latest. */
+  const [pageAt, setPageAt] = useState<number | null>(null);
 
   // WebGPU + ONNX On-Edge AI state
   const [gpuProbe, setGpuProbe] = useState<WebGpuProbe | null>(null);
@@ -274,7 +305,7 @@ export const App: React.FC = () => {
       return false;
     }
   });
-  const pendingAiQuestionRef = useRef<string | null>(null);
+  const pendingAiQuestionRef = useRef<{ text: string; threadId: string } | null>(null);
   // Auto web search is on until the user turns it off; a ref so the send pipeline always reads the current choice.
   const [webAuto, setWebAuto] = useState<boolean>(() => LocalStore.getWebSearchAuto());
   const [liveHeadlines, setLiveHeadlines] = useState<LiveFeedsData['news']>([]);
@@ -316,11 +347,13 @@ export const App: React.FC = () => {
   const [input, setInput] = useState('');
   const [acIndex, setAcIndex] = useState(0);
   const [acDismissed, setAcDismissed] = useState(false);
+  const acMovedRef = useRef(false);
   const acActiveRef = useRef<HTMLButtonElement | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('live');
   const [personaMenuOpen, setPersonaMenuOpen] = useState(false);
   const [plusSheetOpen, setPlusSheetOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -339,7 +372,63 @@ export const App: React.FC = () => {
   const [activePlanProgress, setActivePlanProgress] = useState<ActivePlanProgress | null>(null);
   const downloadStartRef = useRef<number>(Date.now());
   const prevLlmStateRef = useRef<string>('idle');
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; action?: ToastAction } | null>(null);
+  const toastTimerRef = useRef(0);
+  const storageNoticeRef = useRef(new Set<SaveResult>());
+
+  const showToast = useCallback((text: string, action?: ToastAction) => {
+    window.clearTimeout(toastTimerRef.current);
+    setToast({ text, action });
+    toastTimerRef.current = window.setTimeout(() => setToast(null), action ? 9000 : Math.max(2800, text.length * 55));
+  }, []);
+
+  const noticeStorage = useCallback(
+    (result: SaveResult) => {
+      if ((result !== 'trimmed' && result !== 'full') || storageNoticeRef.current.has(result)) return;
+      storageNoticeRef.current.add(result);
+      showToast(
+        result === 'trimmed'
+          ? "This browser's space for the site is full, so charts and messages in your oldest chats are no longer kept."
+          : "The last change could not be saved: this browser's space for the site is full. Delete some chats or pinned answers.",
+      );
+    },
+    [showToast],
+  );
+
+  // What the person keeps in this browser. Each list is merged with what other open tabs have saved.
+  const [threads, setThreads] = useSavedList(LocalStore.chats, { init: withOpenChat, wait: 750, hold: Boolean(activeInference), onSave: noticeStorage });
+  const [memories, setMemories] = useSavedList(LocalStore.memory, { onSave: noticeStorage });
+  const [watchlist, setWatchlist] = useSavedList(LocalStore.watchlist, { onSave: noticeStorage });
+  const [alerts, setAlerts] = useSavedList(LocalStore.alerts, { onSave: noticeStorage });
+  const [pinned, setPinned] = useSavedList(LocalStore.pinned, { onSave: noticeStorage });
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => {
+    const open = LocalStore.getOpenChat();
+    return threads.some((t) => t.id === open) ? open : threads[0].id;
+  });
+  useEffect(() => LocalStore.setOpenChat(activeThreadId), [activeThreadId]);
+
+  const removeWithUndo = useCallback(
+    <T extends string | { id: string }>(list: T[], setList: React.Dispatch<React.SetStateAction<T[]>>, gone: (item: T) => boolean, said: string) => {
+      const removed = list.filter(gone);
+      if (!removed.length) return;
+      setList((prev) => prev.filter((x) => !gone(x)));
+      showToast(said, { label: 'Undo', run: () => setList((now) => putBack(now, list, removed)) });
+    },
+    [showToast],
+  );
+
+  const addNote = useCallback(
+    (text: string, source: MemoryBullet['source']): boolean => {
+      if (memories.some((m) => m.text === text)) return false;
+      if (memories.length >= MAX_NOTES) {
+        showToast(`Not saved: you have ${MAX_NOTES} notes, the most this site keeps. Delete one first.`);
+        return false;
+      }
+      setMemories((prev) => [{ id: uid('mem'), text, source, createdAt: Date.now() }, ...prev]);
+      return true;
+    },
+    [memories, setMemories, showToast],
+  );
 
   const streamRef = useRef<HTMLElement | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
@@ -348,8 +437,6 @@ export const App: React.FC = () => {
   const [visibleTurnLimit, setVisibleTurnLimit] = useState(18);
   const turnRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const abortRunRef = useRef(false);
-  const pendingLaunchQueryRef = useRef<string | null>(null);
 
   const scrollStreamToBottom = useCallback((force = false, smooth = false) => {
     const el = streamRef.current;
@@ -379,12 +466,7 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
-  }, []);
-
-  // Sync body scroll class & hash cleanly
+  // The address follows the view. Opening or leaving the desk has added its own history entry before this runs.
   useEffect(() => {
     document.body.className = viewMode === 'landing' ? 'mode-landing' : 'mode-terminal';
     if (viewMode === 'terminal' && window.location.hash !== '#terminal') {
@@ -394,15 +476,25 @@ export const App: React.FC = () => {
     }
   }, [viewMode]);
 
-  const activeThread = useMemo(() => {
-    return threads.find((t) => t.id === activeThreadId) || threads[0];
-  }, [threads, activeThreadId]);
+  const activeThread = useMemo(() => threads.find((t) => t.id === activeThreadId), [threads, activeThreadId]);
 
+  // The open chat was deleted in another tab.
   useEffect(() => {
-    if (activeThread && activeThread.id !== activeThreadId) {
-      setActiveThreadId(activeThread.id);
-    }
-  }, [activeThread, activeThreadId]);
+    if (activeThread) return;
+    const empty = threads.find((t) => !t.turns.length) ?? createEmptyThread();
+    setThreads((prev) => (prev.some((t) => t.id === empty.id) ? prev : [empty, ...prev]));
+    setActiveThreadId(empty.id);
+  }, [activeThread, threads, setThreads]);
+
+  // Another tab changed the profile or what the site has learned; the lists follow on their own.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PROFILE_KEY) setProfile(LocalStore.getProfile());
+      if (e.key === LS_ACE_KEY) setAcePlaybook(loadAcePlaybook());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // Apply Midnight Desk / Warm Paper theme
   useEffect(() => {
@@ -421,23 +513,13 @@ export const App: React.FC = () => {
     return () => mq?.removeEventListener?.('change', handler);
   }, [themeMode]);
 
-  // Persist local stores cleanly
   useEffect(() => LocalStore.setProfile(profile), [profile]);
-  useEffect(() => LocalStore.setMemory(memories), [memories]);
   useEffect(() => saveAcePlaybook(acePlaybook), [acePlaybook]);
-  useEffect(() => LocalStore.setWatchlist(watchlist), [watchlist]);
-  useEffect(() => LocalStore.setAlerts(alerts), [alerts]);
-  useEffect(() => LocalStore.setPinned(pinned), [pinned]);
-  // Debounce chat persistence & never serialize megabytes synchronously mid-stream!
-  useEffect(() => {
-    if (activeInference) return;
-    const timer = window.setTimeout(() => LocalStore.setChats(threads), 750);
-    return () => window.clearTimeout(timer);
-  }, [threads, activeInference]);
 
   // Reset progressive turn window & land right at the bottom of the last message on reload / thread switch
   useEffect(() => {
     setVisibleTurnLimit(18);
+    setPageAt(null);
     userScrolledUpRef.current = false;
     setShowScrollBottom(false);
   }, [activeThreadId]);
@@ -557,11 +639,12 @@ export const App: React.FC = () => {
   }, [loadCore]);
 
   // Trigger Stage-2 full dataset hydration immediately whenever user opens Terminal or Gallery
+  const hasAlerts = alerts.length > 0;
   useEffect(() => {
-    if (viewMode === 'terminal' || landingSection === 'gallery') {
+    if (viewMode === 'terminal' || landingSection === 'gallery' || hasAlerts) {
       void ensureFullDatasets();
     }
-  }, [viewMode, landingSection, ensureFullDatasets]);
+  }, [viewMode, landingSection, hasAlerts, ensureFullDatasets]);
 
   // Krera-style 2-Stage Zero-Backend Boot:
   // Stage 1: Fetch tiny `landing_core.json` (~30 KB raw / ~8 KB Brotli!) for instant Landing render (<150ms, -99% bounce egress)
@@ -748,37 +831,38 @@ export const App: React.FC = () => {
       profile,
       memories,
       onAddAlert: (a) => setAlerts((prev) => [a, ...prev]),
+      onRemoveAlerts: (ids) => removeWithUndo(alerts, setAlerts, (a) => ids.includes(a.id), ids.length === 1 ? 'Price alert removed' : `${ids.length} price alerts removed`),
       onTrackWatch: (sym) => {
         const ent = ontology.resolve(sym);
-        if (ent) convCtxRef.current.recordTurn([ent]);
+        if (ent) contextsRef.current.get(activeThreadId)?.recordTurn([ent]);
       },
-      onAddMemory: (txt) =>
-        setMemories((prev) => [{ id: uid('mem'), text: txt, source: 'chat' as const, createdAt: Date.now() }, ...prev].slice(0, 30)),
-      onForgetMemory: (q) => {
-        let removed = 0;
-        setMemories((prev) => {
-          if (!q) {
-            removed = prev.length;
-            return [];
-          }
-          const low = q.toLowerCase();
-          const next = prev.filter((m) => !m.text.toLowerCase().includes(low));
-          removed = prev.length - next.length;
-          return next;
-        });
-        return removed;
-      },
-      onClearChat: () => {
-        if (!activeThread) return;
-        setThreads((prev) =>
-          prev.map((t) => (t.id === activeThread.id ? { ...t, title: 'New Desk Session', turns: [], updatedAt: Date.now() } : t)),
-        );
-        pageStackRef.current.clear();
-        convCtxRef.current.clear();
-        litertEngine.resetConversation();
+      onAddMemory: (txt) => addNote(txt, 'chat'),
+      onForgetNotes: (ids) => removeWithUndo(memories, setMemories, (m) => ids.includes(m.id), ids.length === 1 ? 'Note forgotten' : `${ids.length} notes forgotten`),
+      onResetModelMemory: () => {
+        const loaded = litertEngine.ready;
+        void litertEngine.resetConversation();
+        return loaded;
       },
     };
-  }, [catalog, panel, feeds, packIndex, ontology, universe, watchlist, alerts, profile, memories, activeThread]);
+  }, [catalog, panel, feeds, packIndex, ontology, universe, watchlist, alerts, profile, memories, activeThreadId, addNote, removeWithUndo]);
+
+  // Price alerts are compared with the closing prices whenever the full price data arrives, and again when it is renewed.
+  const pricesNeeded = [...alerts.map((a) => a.symbol), ...(wheelEntity?.symbol ? [wheelEntity.symbol] : [])];
+  const historyLoads = useStockHistory(pricesNeeded, sharedRunCtx && panel, universe);
+  const reachedAlerts = useMemo(
+    () =>
+      sharedRunCtx
+        ? alerts.flatMap((alert) => {
+            const hit = checkAlert(alert, sharedRunCtx.panel, universe).news[0];
+            return hit ? { id: alert.id, text: `${alert.symbol} ${alertCondition(alert)}: ${sayHit(alert, hit)}` } : [];
+          })
+        : [],
+    [alerts, sharedRunCtx, universe, historyLoads],
+  );
+  const markAlertsSeen = () => {
+    const ids = new Set(reachedAlerts.map((r) => r.id));
+    if (ids.size && panel) setAlerts((prev) => prev.map((a) => (ids.has(a.id) ? { ...a, seen: panel.asOf } : a)));
+  };
 
   useEffect(() => {
     getCachedModelMap().then((m) => setCachedModelMap(m)).catch(() => {});
@@ -802,8 +886,10 @@ export const App: React.FC = () => {
         profile,
         memoriesCount: memories.length,
         bareMinimumChosen,
+        commandCount: catalog?.commands.length,
+        visualCount: catalog?.visuals.length,
       }),
-    [llmStatus, activePreset, cachedModelMap, gpuProbe, panel?.asOf, panel?.universeCount, universe?.total, profile, memories.length, bareMinimumChosen],
+    [llmStatus, activePreset, cachedModelMap, gpuProbe, panel?.asOf, panel?.universeCount, universe?.total, profile, memories.length, bareMinimumChosen, catalog],
   );
 
   // Sync live GA4 context + SPA virtual page_view across Landing / Visual Gallery / Terminal
@@ -842,33 +928,12 @@ export const App: React.FC = () => {
         setSettingsTab(null);
         setExpandedCard(null);
         setHistoryModalOpen(false);
+        if (!canvasHasRoom()) setInspectorOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-
-  // Rebuild PageStack when switching or reloading threads (preserving exact user queries for 1-tap re-run)
-  useEffect(() => {
-    const ps = pageStackRef.current;
-    ps.clear();
-    if (activeThread) {
-      let lastUserQuery = '';
-      for (const turn of activeThread.turns) {
-        if (turn.role === 'user') {
-          lastUserQuery = (turn.text || '').trim();
-          continue;
-        }
-        if (turn.role === 'assistant') {
-          const title = turn.card?.card?.headline || turn.command || turn.text.slice(0, 36) || 'Desk Note';
-          const query = turn.command || lastUserQuery || turn.card?.provenance?.command || '';
-          const about = turn.provenance?.entities || turn.card?.symbols || [];
-          ps.push(title, query, turn.id, turn.pills || [], about);
-        }
-      }
-    }
-    setPageTick((t) => t + 1);
-  }, [activeThread?.id]);
 
   const latestCard = useMemo(() => {
     const turns = activeThread?.turns || [];
@@ -879,18 +944,28 @@ export const App: React.FC = () => {
           title: t.card.card.headline || t.card.card.kicker,
           command: t.command || '',
           card: t.card,
+          pills: t.pills ?? [],
         };
       }
     }
     return null;
   }, [activeThread?.turns]);
 
+  const contextFor = (threadId: string): ConversationContext => {
+    let context = contextsRef.current.get(threadId);
+    if (!context) {
+      context = contextOf(threads.find((t) => t.id === threadId)?.turns ?? [], ontology);
+      contextsRef.current.set(threadId, context);
+    }
+    return context;
+  };
+
   const updateThread = useCallback(
     (threadId: string, updater: (t: ChatThread) => ChatThread) => {
       setThreads((prev) =>
         prev
           .map((t) => (t.id === threadId ? updater(t) : t))
-          .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt),
+          .sort(pinnedThenNewest),
       );
     },
     [],
@@ -911,17 +986,35 @@ export const App: React.FC = () => {
     [updateThread, scrollStreamToBottom],
   );
 
+  /** Opening the desk is a step in the browser's history, so Back returns to the home page. */
+  const enterDesk = useCallback(() => {
+    if (window.location.hash !== '#terminal') window.history.pushState(null, '', '#terminal');
+    setViewMode('terminal');
+    setMobileDrawerOpen(false);
+  }, []);
+
+  const openInspector = useCallback(
+    (tab: InspectorTab) => {
+      enterDesk();
+      setInspectorTab(tab);
+      setInspectorOpen(true);
+    },
+    [enterDesk],
+  );
+
   const handleToggleWatch = useCallback(
     (sym: string) => {
       const up = sym.toUpperCase();
-      setWatchlist((prev) => {
-        const has = prev.includes(up);
-        const next = has ? prev.filter((x) => x !== up) : [up, ...prev];
-        showToast(has ? `Removed ${up} from local watchlist` : `Added ${up} to local watchlist`);
-        return next;
-      });
+      if (watchlist.includes(up)) {
+        removeWithUndo(watchlist, setWatchlist, (s) => s === up, `${up} removed from your watchlist`);
+      } else if (watchlist.length >= MAX_WATCH) {
+        showToast(`Not added: you watch ${MAX_WATCH} stocks, the most this site keeps. Remove one first.`);
+      } else {
+        setWatchlist((prev) => [up, ...prev]);
+        showToast(`${up} added to your watchlist`, { label: 'View', run: () => openInspector('watch') });
+      }
     },
-    [showToast],
+    [watchlist, setWatchlist, removeWithUndo, showToast, openInspector],
   );
 
   const resolveTicker = useCallback((raw: string) => labelStock(raw, { panel, universe, ontology }), [ontology, panel, universe]);
@@ -956,19 +1049,21 @@ export const App: React.FC = () => {
 
   const handlePinCard = useCallback(
     (card: CardPayload, command?: string) => {
-      const title = card.card?.headline || card.card?.kicker || command || 'Desk Artifact';
+      const title = card.card?.headline || card.card?.kicker || command || 'Saved answer';
       const exists = pinned.find((p) => p.title === title && p.command === (command || ''));
+      const view: ToastAction = { label: 'View', run: () => openInspector('pinned') };
       if (exists) {
-        setPinned((prev) => prev.filter((p) => p.id !== exists.id));
-        showToast('Unpinned from Artifact Canvas');
+        removeWithUndo(pinned, setPinned, (p) => p.id === exists.id, 'Unpinned');
+      } else if (pinned.length >= MAX_PINS) {
+        showToast(`Not pinned: ${MAX_PINS} answers are pinned, the most this site keeps. Unpin one first.`, view);
       } else {
-        const item: PinnedArtifact = { id: uid('pin'), title, command: command || '', card, pinnedAt: Date.now() };
-        setPinned((prev) => [item, ...prev].slice(0, 12));
-        setInspectorOpen(true);
-        showToast('Pinned to Artifact Canvas');
+        setPinned((prev) => [{ id: uid('pin'), title, command: command || '', card, pinnedAt: Date.now() }, ...prev]);
+        // Beside the chat there is room to show it at once; on a narrow screen it would cover the answer being read.
+        if (canvasHasRoom()) openInspector('pinned');
+        showToast('Pinned', view);
       }
     },
-    [pinned, showToast],
+    [pinned, setPinned, removeWithUndo, showToast, openInspector],
   );
 
   const buildFreeformDeskContext = useCallback(
@@ -1031,16 +1126,16 @@ export const App: React.FC = () => {
 
   // Master Query Router
   const sendQuery = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, toChat?: string) => {
       const text = rawText.trim();
-      if (!text || !activeThread) return;
+      if (!text) return;
+      const threadId = toChat ?? activeThreadId;
       if (!sharedRunCtx || !catalog) {
-        pendingLaunchQueryRef.current = text;
-        showToast('Loading 3Y NSE & BSE dataset — running shortly…');
+        setChatFlow((s) => reduceChatFlow(s, { type: 'Queue', text, threadId }));
         return;
       }
 
-      if (/^https?:\/\//i.test(text)) {
+      if (/^https?:\/\/\S+$/i.test(text)) {
         window.open(text, '_blank', 'noopener,noreferrer');
         return;
       }
@@ -1094,13 +1189,10 @@ export const App: React.FC = () => {
             litertEngine.load(preset).then((ok) => {
               if (ok) {
                 showToast(`${MODEL_PRESETS[preset].name} is live locally!`);
-                const queued = pendingAiQuestionRef.current;
-                if (queued) {
+                const waiting = pendingAiQuestionRef.current;
+                if (waiting) {
                   pendingAiQuestionRef.current = null;
-                  window.setTimeout(() => {
-                    pendingLaunchQueryRef.current = queued;
-                    setPageTick((n) => n + 1);
-                  }, 120);
+                  setChatFlow((s) => reduceChatFlow(s, { type: 'Queue', ...waiting }));
                 }
               }
             });
@@ -1114,34 +1206,66 @@ export const App: React.FC = () => {
       setPersonaMenuOpen(false);
       setMobileDrawerOpen(false);
 
-      if (text.startsWith('▶ Resume ')) return sendQuery('continue');
-      if (text.startsWith('↩ Back to ')) return sendQuery(`back to ${text.replace('↩ Back to ', '').trim()}`);
+      if (text.startsWith('▶ Resume ')) return sendQuery('continue', threadId);
+      if (text.startsWith('↩ Back to ')) return sendQuery(`back to ${text.replace('↩ Back to ', '').trim()}`, threadId);
 
-      if (chatFlow.busy) {
-        setChatFlow((s) => reduceChatFlow(s, { type: 'Send', text }));
-        showToast('Queued next request…');
+      if (/^\/clear\s*$/i.test(text)) {
+        handleNewChat();
+        showToast(activeThread?.turns.length ? 'New chat started. The one you were in is in your list.' : 'This chat is already empty.');
         return;
       }
 
-      abortRunRef.current = false;
-      setChatFlow((s) => reduceChatFlow(s, { type: 'Send', text }));
+      if (runRef.current) {
+        setChatFlow((s) => reduceChatFlow(s, { type: 'Queue', text, threadId }));
+        return;
+      }
+
+      /** A short reply from the desk about the run itself. */
+      const sayStopped = (said: string, pills: string[]) =>
+        appendTurns(threadId, [{ id: uid('a'), role: 'assistant', text: said, pills, via: 'app', ts: Date.now() }]);
+      const run: ChatRun = { threadId, live: true, onStop: () => sayStopped('Stopped before there was an answer.', [text]) };
+      runRef.current = run;
+      const flow = (ev: ChatEvent) => {
+        if (run.live) setChatFlow((s) => reduceChatFlow(s, ev));
+      };
+      /** Waits for one step of this run. If Stop was pressed meanwhile the run ends here and adds nothing more. */
+      const step = async <T,>(work: Promise<T>): Promise<T> => {
+        const out = await work;
+        if (!run.live) throw new Error('stopped');
+        return out;
+      };
+      flow({ type: 'Send', text });
+      setPageAt(null);
+      // The model on this device remembers one conversation at a time.
+      if (modelChatRef.current !== threadId) {
+        modelChatRef.current = threadId;
+        void litertEngine.resetConversation();
+      }
+      const conv = contextFor(threadId);
+      /** A plan that is stopped keeps the steps that were done and can be resumed from the next one. */
+      const stopPlan = (rest: SuspendedPlan, doneTurns: ChatTurn[]) => {
+        conv.suspendPlan(rest);
+        appendTurns(threadId, doneTurns);
+        sayStopped(`Stopped with ${rest.remainingSteps.length} of the steps still to run.`, conv.resumePills());
+      };
+      const pillsFor = (o: Omit<Parameters<typeof buildContextPills>[0], 'trending' | 'ontology' | 'context' | 'hasHistory'>) =>
+        buildContextPills({ ...o, trending: trendingRef.current, ontology, context: conv, hasHistory: (sym) => hasHistory(sym, panel, universe) });
+      if (/^\/alert\b/i.test(text)) markAlertsSeen();
 
       // Personalization auto-memory extraction
       const { profilePatch, note } = extractPersonalFacts(text);
       if (Object.keys(profilePatch).length > 0 && note) {
         setProfile((p) => ({ ...p, ...profilePatch, onboarded: true }));
-        setMemories((prev) => [{ id: uid('mem'), text: note, source: 'chat' as const, createdAt: Date.now() }, ...prev].slice(0, 24));
-        showToast(`Personalized locally: ${note}`);
+        if (addNote(note, 'chat')) showToast(`Personalized locally: ${note}`);
       }
 
-      const threadId = activeThread.id;
       userScrolledUpRef.current = false;
       const userTurn: ChatTurn = { id: uid('u'), role: 'user', text, ts: Date.now() };
       appendTurns(threadId, [userTurn], text, 'bottom');
 
       const started = performance.now();
       const entitiesInQuery = ontology.findInText(text).map((s) => s.entity);
-      if (entitiesInQuery.length) convCtxRef.current.recordTurn(entitiesInQuery);
+      if (entitiesInQuery.length) conv.recordTurn(entitiesInQuery);
 
       /** A short plain reply from the desk itself (a setting changed, nothing found). */
       const appendDeskNote = (noteText: string, notePills: string[]) => {
@@ -1186,7 +1310,7 @@ export const App: React.FC = () => {
           ts: nNow,
         };
         appendTurns(threadId, [turn]);
-        setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+        flow({ type: 'Done' });
       };
 
       /**
@@ -1195,7 +1319,7 @@ export const App: React.FC = () => {
        * nothing usable came back and [fallBackToLocal] asks for the normal local answer instead.
        */
       const runWebTurn = async (question: string, kind: WebIntentKind, reason: string, fallBackToLocal: boolean): Promise<boolean> => {
-        const web = await loadWebSearch().catch(() => null);
+        const web = await step(loadWebSearch().catch(() => null));
         if (!web) {
           if (fallBackToLocal) {
             showToast('Web search is unreachable — answering from local data.');
@@ -1206,7 +1330,7 @@ export const App: React.FC = () => {
         }
         const ents = question === text ? entitiesInQuery : ontology.findInText(question).map((m) => m.entity);
         const stock = ents.find((e) => e.type === 'STOCK');
-        const focus = convCtxRef.current.active;
+        const focus = conv.active;
         const queries = web.buildWebQueries(question, kind, {
           entityName: stock?.name,
           entityAliases: stock ? [stock.shortName, stock.symbol || '', ...(stock.aliases || [])] : [],
@@ -1231,6 +1355,7 @@ export const App: React.FC = () => {
         }
         const setWebTurn = (patch: Partial<ChatTurn>) =>
           updateThread(threadId, (t) => ({ ...t, turns: t.turns.map((m) => (m.id === turnId ? { ...m, ...patch } : m)) }));
+        run.onStop = () => setWebTurn({ text: 'Web search stopped.', pills: [text] });
 
         // Listed companies a text names: used to keep company-naming coverage in an impact search, and to read it afterwards.
         const findStocksIn = (t: string) => [
@@ -1241,15 +1366,13 @@ export const App: React.FC = () => {
             .map((e) => ({ symbol: e.symbol as string, name: e.shortName || e.name })),
           ...web.namedCompanies(t, (phrase) => ontology.resolve(phrase)),
         ];
-        const outcome = await web.searchWeb(queries, kind, {
-          official: feedsRef.current?.official,
-          companies: kind === 'impact' ? (t) => new Set(findStocksIn(t).map((x) => x.symbol)).size : undefined,
-        });
+        const outcome = await step(
+          web.searchWeb(queries, kind, {
+            official: feedsRef.current?.official,
+            companies: kind === 'impact' ? (t) => new Set(findStocksIn(t).map((x) => x.symbol)).size : undefined,
+          }),
+        );
         const used = web.sourcesUsed(outcome);
-        if (abortRunRef.current) {
-          setWebTurn({ text: 'Web search stopped.' });
-          return true;
-        }
         if (!outcome.results.length) {
           track('web_search', { kind, results: 0, sources_ok: used.length, model: false, ms: outcome.ms });
           if (fallBackToLocal) {
@@ -1263,7 +1386,7 @@ export const App: React.FC = () => {
               : 'Could not reach DuckDuckGo, Wikipedia or the news sources just now. Check the connection and try again; the local desk keeps working offline.',
             pills: ['/news', '/pulse'],
           });
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return true;
         }
 
@@ -1299,10 +1422,9 @@ export const App: React.FC = () => {
         const copiedLines = hasBrief ? web.impactSummary(impact!, outcome.background) : extractLines;
         const linesLabel = hasBrief ? 'In short, read from the sources' : 'Most relevant lines';
         // Official series for the sectors named (same-origin file from the data build; no outside request).
-        const gov = impact ? await fetch('./data/gov_series.json').then((r) => (r.ok ? (r.json() as Promise<import('./core/govSeries').GovSeries>) : null)).catch(() => null) : null;
+        const gov = impact ? await step(fetch('./data/gov_series.json').then((r) => (r.ok ? (r.json() as Promise<import('./core/govSeries').GovSeries>) : null)).catch(() => null)) : null;
         const pillsOut = [
-          ...buildContextPills({
-            trending: trendingRef.current,
+          ...pillsFor({
             freshTopic: !ents.length,
             justAsked: text,
             // After an impact brief: the first company it names, and the first sector the local data can show.
@@ -1314,8 +1436,6 @@ export const App: React.FC = () => {
                 ]
               : [],
             entities: ents,
-            ontology,
-            context: convCtxRef.current,
           }),
           ...(webAutoRef.current ? [] : ['/web on']),
           ...(useModel ? [] : ['@@open-models']),
@@ -1399,6 +1519,7 @@ export const App: React.FC = () => {
         const lastStat = LocalStore.getSummaryStats()[runningPreset];
         const skipModel = useModel && shouldSkipSummary({ hasBrief, modelSizeMB: modelSpec.sizeMB, last: lastStat, nowMs: Date.now() });
         const askModel = useModel && !skipModel;
+        run.onStop = () => undefined; // the answer is on screen from here on; only the model's summary can still be stopped
         showAnswer({
           summary: copiedLines,
           summaryTitle: askModel ? `${linesLabel} · ${modelSpec.shortName} is writing a summary…` : hasBrief ? linesLabel : 'Most relevant lines · no AI model loaded',
@@ -1452,7 +1573,7 @@ export const App: React.FC = () => {
               onToken: () => {
                 if (firstToken) return;
                 firstToken = true;
-                setChatFlow((s) => reduceChatFlow(s, { type: 'FirstToken' }));
+                flow({ type: 'FirstToken' });
               },
             });
             cancelled = res.cancelled && !capped;
@@ -1499,7 +1620,7 @@ export const App: React.FC = () => {
             // The model failed mid-way; the copied lines already on screen stand.
           } finally {
             if (capTimer) window.clearTimeout(capTimer);
-            setActiveInference(null);
+            setActiveInference((cur) => (cur?.turnId === turnId ? null : cur));
           }
           if (hasBrief && modelMs > 0 && !cancelled) LocalStore.setSummaryStat(runningPreset, { ms: Math.round(modelMs), kept: linesKept, at: Date.now() });
           if (!summarised) {
@@ -1531,17 +1652,15 @@ export const App: React.FC = () => {
         }
 
         track('web_search', { kind, results: count, sources_ok: used.length, model: useModel, summarised, cancelled, from_cache: outcome.fromCache, ms: Math.round(performance.now() - started) });
-        if (ents.length) convCtxRef.current.recordTurn(ents);
-        pageStackRef.current.push(shortTitle(`Web · ${subject}`, 34), text, turnId, pillsOut, ents.map((e) => e.shortName));
-        setPageTick((n) => n + 1);
-        if (!cancelled) voiceController.speakReplyInLive(spoken.replace(/\[\d+\]|•/g, ''));
-        setChatFlow((s) => reduceChatFlow(s, { type: cancelled ? 'Stopped' : 'Done' }));
+        if (ents.length) conv.recordTurn(ents);
+        if (!cancelled && run.live) voiceController.speakReplyInLive(spoken.replace(/\[\d+\]|•/g, ''));
+        flow({ type: cancelled ? 'Stopped' : 'Done' });
         return true;
       };
 
       try {
         // 1. Mid-Flow Resume
-        const resume = convCtxRef.current.detectResumeIntent(text);
+        const resume = conv.detectResumeIntent(text);
         if (resume?.kind === 'back') {
           const target = resume.target;
           const cmd =
@@ -1550,8 +1669,8 @@ export const App: React.FC = () => {
               : target.type === 'SECTOR'
                 ? `/sector ${target.name}`
                 : '/pulse';
-          const res = await runTerminalCommand(cmd, sharedRunCtx);
-          const pills = buildContextPills({ trending: trendingRef.current, cardPills: res.card.pills, entities: [target], ontology, context: convCtxRef.current, lastCommand: cmd });
+          const res = await step(runTerminalCommand(cmd, sharedRunCtx));
+          const pills = pillsFor({ cardPills: res.card.pills, entities: [target], lastCommand: cmd });
           const turn: ChatTurn = {
             id: uid('a'),
             role: 'assistant',
@@ -1565,20 +1684,18 @@ export const App: React.FC = () => {
             ts: Date.now(),
           };
           appendTurns(threadId, [turn]);
-          pageStackRef.current.push(res.card.card?.headline || `Back to ${target.shortName}`, cmd, turn.id, pills, [target.shortName]);
-          setPageTick((n) => n + 1);
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
-        if (resume?.kind === 'continue' && convCtxRef.current.suspendedPlan) {
-          const susp = convCtxRef.current.suspendedPlan;
-          convCtxRef.current.clearSuspended();
+        if (resume?.kind === 'continue' && conv.suspendedPlan) {
+          const susp = conv.suspendedPlan;
+          conv.clearSuspended();
           const done: PlanDone[] = [];
           const outTurns: ChatTurn[] = [];
+          run.onStop = () => stopPlan({ ...susp, remainingSteps: susp.remainingSteps.slice(done.length), ranCommands: [...susp.ranCommands, ...done.map((d) => d.command)] }, outTurns);
           for (const st of susp.remainingSteps) {
-            if (abortRunRef.current) break;
-            const res = await runTerminalCommand(st.command, sharedRunCtx);
+            const res = await step(runTerminalCommand(st.command, sharedRunCtx));
             done.push({ step: st, command: st.command, summary: res.card.summary, error: res.card.error, card: res.card });
             if (!res.card.error) {
               outTurns.push({
@@ -1593,10 +1710,10 @@ export const App: React.FC = () => {
               });
             }
           }
-          const pills = buildContextPills({ trending: trendingRef.current, entities: entitiesInQuery, ontology, context: convCtxRef.current });
+          const pills = pillsFor({ entities: entitiesInQuery });
           const wrap = buildPlanWrapUpCard({ goal: susp.goal, steps: susp.remainingSteps }, done, pills);
           const contNow = Date.now();
-          const contDate = panel?.asOf || '2026-12-16';
+          const contDate = sharedRunCtx.panel.asOf;
           const contFresh = describeDataFreshness(contDate, contNow);
           const contSyncedMs = parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null;
           const contSyncedIst = contSyncedMs ? formatIstTimestamp(contSyncedMs) : undefined;
@@ -1655,9 +1772,7 @@ export const App: React.FC = () => {
             ts: Date.now(),
           };
           appendTurns(threadId, [...outTurns, wrapTurn]);
-          pageStackRef.current.push(susp.goal, text, wrapTurn.id, pills, []);
-          setPageTick((n) => n + 1);
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
@@ -1710,7 +1825,7 @@ export const App: React.FC = () => {
           }
           if (/^\/(?:ace|playbook)\b/i.test(text)) {
             const aNow = Date.now();
-            const aDate = panel?.asOf || '2026-12-16';
+            const aDate = sharedRunCtx.panel.asOf;
             const aAnsIst = formatIstTimestamp(aNow);
             const totalHelpful = acePlaybook.bullets.reduce((s, b) => s + b.helpful, 0);
             const totalHarmful = acePlaybook.bullets.reduce((s, b) => s + b.harmful, 0);
@@ -1842,15 +1957,13 @@ export const App: React.FC = () => {
               ts: Date.now(),
             };
             appendTurns(threadId, [aTurn]);
-            pageStackRef.current.push('ACE Memory Playbook', text, aTurn.id, aceCard.pills || [], []);
-            setPageTick((n) => n + 1);
-            setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+            flow({ type: 'Done' });
             return;
           }
 
           if (/^\/(?:welcome|mode|status)\b/i.test(text)) {
             const mNow = Date.now();
-            const mDate = panel?.asOf || '2026-12-16';
+            const mDate = sharedRunCtx.panel.asOf;
             const mFresh = describeDataFreshness(mDate, mNow);
             const mSyncedMs = parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null;
             const mSyncedIst = mSyncedMs ? formatIstTimestamp(mSyncedMs) : undefined;
@@ -1986,9 +2099,7 @@ export const App: React.FC = () => {
               ts: Date.now(),
             };
             appendTurns(threadId, [mTurn]);
-            pageStackRef.current.push(runtimeMode.sidebarTitle, text, mTurn.id, modeCard.pills || [], []);
-            setPageTick((n) => n + 1);
-            setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+            flow({ type: 'Done' });
             return;
           }
 
@@ -2023,7 +2134,7 @@ export const App: React.FC = () => {
               };
             }
           }
-          const res = await runTerminalCommand(text, cmdRunCtx);
+          const res = await step(runTerminalCommand(text, cmdRunCtx));
           const cmdElapsedMs = Math.round(performance.now() - started);
           track('run_command', {
             id: res.id,
@@ -2045,7 +2156,7 @@ export const App: React.FC = () => {
             });
           }
           const foundEnts = ontology.findInText(`${text} ${res.card.summary || ''}`).map((s) => s.entity);
-          convCtxRef.current.recordTurn(foundEnts, text);
+          conv.recordTurn(foundEnts, text);
           // ACE Generator: attach user-curated persistent tool-rewiring pills matching this command or stock/IPO domain
           const cmdKey = text.trim().slice(1).split(/\s+/)[0].toLowerCase();
           const firstSymForRewire = foundEnts.find((e) => e.type === 'STOCK' && e.symbol)?.symbol;
@@ -2058,11 +2169,9 @@ export const App: React.FC = () => {
           )
             .map((t) => (firstSymForRewire && /^\/(?:dcf|var|fscore|ta|quote|anomalies|news|risk|radar|season)$/i.test(t) ? `${t} ${firstSymForRewire}` : t))
             .filter((t) => t.toLowerCase() !== text.trim().toLowerCase());
-          const pills = buildContextPills({ trending: trendingRef.current,
+          const pills = pillsFor({
             cardPills: [...learnedRewireTools, ...(res.card.pills || [])],
             entities: foundEnts,
-            ontology,
-            context: convCtxRef.current,
             lastCommand: text,
           });
           const pillsReason = learnedRewireTools.length
@@ -2092,13 +2201,8 @@ export const App: React.FC = () => {
             ts: Date.now(),
           };
           appendTurns(threadId, [turn]);
-          const rawHead = res.card.card?.headline || text;
-          const firstSym = foundEnts.find((e) => e.type === 'STOCK' && e.symbol)?.symbol;
-          const stackTitle = firstSym && /^₹/.test(rawHead) ? `${firstSym} · ${rawHead}` : rawHead;
-          pageStackRef.current.push(stackTitle, text, turn.id, pills, foundEnts.map((e) => e.shortName));
-          setPageTick((n) => n + 1);
           voiceController.speakReplyInLive(res.card.summary || res.card.card?.headline || '');
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
@@ -2131,12 +2235,10 @@ export const App: React.FC = () => {
           if (stockEnts.length === 1) {
             const sym = stockEnts[0].symbol!;
             const cmd = `/quote ${sym}`;
-            const res = await runTerminalCommand(cmd, sharedRunCtx);
-            const pills = buildContextPills({ trending: trendingRef.current,
+            const res = await step(runTerminalCommand(cmd, sharedRunCtx));
+            const pills = pillsFor({
               cardPills: res.card.pills,
               entities: stockEnts,
-              ontology,
-              context: convCtxRef.current,
               lastCommand: cmd,
             });
             const turn: ChatTurn = {
@@ -2153,27 +2255,23 @@ export const App: React.FC = () => {
               ts: Date.now(),
             };
             appendTurns(threadId, [turn]);
-            const rawHead = res.card.card?.headline || `${sym} Price`;
-            const stackTitle = /^₹/.test(rawHead) ? `${sym} · ${rawHead}` : rawHead;
-            pageStackRef.current.push(stackTitle, text, turn.id, pills, [stockEnts[0].shortName]);
-            setPageTick((n) => n + 1);
             voiceController.speakReplyInLive(res.card.summary || res.card.card?.headline || '');
-            setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+            flow({ type: 'Done' });
             return;
           }
         }
 
-        // 2.5. Live On-Edge LLM Dynamic Algorithm Selection (from 652-Algo Quantitative Library)
+        // 2.5. Live On-Edge LLM Dynamic Algorithm Selection (from the algorithm library)
         if (!text.startsWith('/') && isAnomalyIntentQuery(text) && litertEngine.ready && panel) {
           const turnId = uid('a');
           const runningPreset = llmStatus.state === 'ready' ? llmStatus.preset : activePreset;
           const runningDevice = llmStatus.state === 'ready' ? llmStatus.device.toUpperCase() : 'LOCAL';
           const modelSpec = MODEL_PRESETS[runningPreset];
           const llmNow = Date.now();
-          const llmDate = panel.asOf || '2026-12-16';
+          const llmDate = sharedRunCtx.panel.asOf;
           const llmFresh = describeDataFreshness(llmDate, llmNow);
           const [{ buildLlmAlgoSelectorPrompt, buildLlmCandidatePool, parseLlmAlgoSelection, runMarketAnomalyScan, selectAlgosForQuery }, { buildMarketAnomalyCard }] =
-            await Promise.all([loadAlgoRouter(), loadEngine()]);
+            await step(Promise.all([loadAlgoRouter(), loadEngine()]));
           const { regime, candidates } = buildLlmCandidatePool(text, panel, feeds, universe, 24);
           const fallbackSel = selectAlgosForQuery(text, panel, feeds, universe, 8);
           const selPrompt = buildLlmAlgoSelectorPrompt(text, regime, candidates);
@@ -2195,7 +2293,7 @@ export const App: React.FC = () => {
           });
           const initProv: AnswerProvenance = {
             origin: 'hybrid',
-            originLabel: `Hybrid · ${modelSpec.shortName} + 652-Algo Engine`,
+            originLabel: `Hybrid · ${modelSpec.shortName} + ${ALGO_COUNT}-Algo Engine`,
             connectivity: algoView.connectivity,
             dataAgeLabel: algoView.dataAgeText,
             pulledFrom,
@@ -2207,15 +2305,15 @@ export const App: React.FC = () => {
             answeredAtIst: ansIst,
             isLatest: algoView.isLatest,
             freshnessBadge: algoView.topRightBadge,
-            dataFreshness: `Live 652-algo scan on ${llmDate} (${llmFresh.label})`,
-            modelUsed: `${modelSpec.name} (${runningDevice}) -> 652-Algo Anomaly Engine`,
+            dataFreshness: `${ALGO_COUNT}-algo scan on ${llmDate} (${llmFresh.label})`,
+            modelUsed: `${modelSpec.name} (${runningDevice}) -> ${ALGO_COUNT}-Algo Anomaly Engine`,
             entities: entitiesInQuery.map((e) => e.shortName),
             steps: [
               `State: ${algoView.state} (${algoView.connectivity.toUpperCase()}) · Session time: ${ansIst} IST (expected latest trading day: ${latestTradingDayIst(llmNow)}).`,
               `Detected live market regime: ${regime.label}.`,
               `Asking ${modelSpec.shortName} to pick non-static anomaly detectors from 24 shortlisted candidates (${ALGO_COUNT} total)…`,
             ],
-            sources: [`${modelSpec.name} (${runningDevice})`, `652-Algo Anomaly Engine (${llmDate})`],
+            sources: [`${modelSpec.name} (${runningDevice})`, `${ALGO_COUNT}-Algo Anomaly Engine (${llmDate})`],
             privacyNote: '100% browser-local AI tool-choice & execution · 0 bytes uploaded',
             groundingNote: 'Selecting algorithms via on-edge LLM…',
           };
@@ -2258,15 +2356,16 @@ export const App: React.FC = () => {
                 setActiveInference((prev) => (prev && prev.turnId === turnId ? { ...prev, progress: prog } : prev));
               },
               onToken: () => {
-                setChatFlow((s) => reduceChatFlow(s, { type: 'FirstToken' }));
+                flow({ type: 'FirstToken' });
               },
             });
             rawChoice = gen.text;
           } catch {
             rawChoice = '';
           } finally {
-            setActiveInference(null);
+            setActiveInference((cur) => (cur?.turnId === turnId ? null : cur));
           }
+          if (!run.live) return;
 
           const parsed = parseLlmAlgoSelection(
             rawChoice,
@@ -2305,11 +2404,9 @@ export const App: React.FC = () => {
             ms: elapsed,
           };
 
-          const pills = buildContextPills({ trending: trendingRef.current,
+          const pills = pillsFor({
             cardPills: card.pills,
             entities: entitiesInQuery,
-            ontology,
-            context: convCtxRef.current,
           });
           updateThread(threadId, (t) => ({
             ...t,
@@ -2319,16 +2416,14 @@ export const App: React.FC = () => {
                 : m,
             ),
           }));
-          pageStackRef.current.push(card.card?.headline || text, text, turnId, pills, entitiesInQuery.map((e) => e.shortName));
-          setPageTick((n) => n + 1);
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
         // 2.9. ACE Chat Tool Rewiring (e.g. "rewire with /dcf and /var", "always add /fscore when checking a stock")
         const activeSymHint =
           entitiesInQuery.find((e) => e.type === 'STOCK' && e.symbol)?.symbol ||
-          convCtxRef.current.active?.symbol ||
+          conv.active?.symbol ||
           'BSE';
         const rewireIntent = parseToolRewireIntent(text, activeSymHint);
         if (rewireIntent && rewireIntent.commands.length > 0) {
@@ -2354,18 +2449,19 @@ export const App: React.FC = () => {
           );
           const rewireTurns: ChatTurn[] = [];
           const rewireTrace: { label: string; ok: boolean; ms: number }[] = [];
+          run.onStop = () => {
+            appendTurns(threadId, rewireTurns);
+            sayStopped(`Stopped. The rule is saved: ${rewireIntent.ruleSummary}`, ['/ace']);
+          };
           for (const cmd of rewireIntent.commands.slice(0, 4)) {
-            if (abortRunRef.current) break;
             const rt0 = performance.now();
-            const rRes = await runTerminalCommand(cmd, sharedRunCtx);
+            const rRes = await step(runTerminalCommand(cmd, sharedRunCtx));
             const rMs = Math.round(performance.now() - rt0);
             rewireTrace.push({ label: cmd, ok: !rRes.card.error, ms: rMs });
             const rEnts = ontology.findInText(`${cmd} ${rRes.card.summary || ''}`).map((s) => s.entity);
-            const rPills = buildContextPills({ trending: trendingRef.current,
+            const rPills = pillsFor({
               cardPills: rRes.card.pills,
               entities: rEnts.length ? rEnts : entitiesInQuery,
-              ontology,
-              context: convCtxRef.current,
               lastCommand: cmd,
             });
             rewireTurns.push({
@@ -2383,7 +2479,7 @@ export const App: React.FC = () => {
             });
           }
           const rwNow = Date.now();
-          const rwDate = panel?.asOf || '2026-12-16';
+          const rwDate = sharedRunCtx.panel.asOf;
           const rwAnsIst = formatIstTimestamp(rwNow);
           const rwMs = Math.round(performance.now() - started);
           const rwView = resolveProvenanceState({
@@ -2469,10 +2565,8 @@ export const App: React.FC = () => {
             ts: Date.now(),
           };
           appendTurns(threadId, [...rewireTurns, rwSummaryTurn]);
-          pageStackRef.current.push('ACE Tool Rewire', text, rwSummaryTurn.id, rwCard.pills || [], []);
-          setPageTick((n) => n + 1);
           showToast(`ACE Rewired: ${baseCmds.join(' + ')}`);
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
@@ -2486,6 +2580,18 @@ export const App: React.FC = () => {
           const planEntities: OntologySeed[] = [...entitiesInQuery];
 
           const planStart = Date.now();
+          run.onStop = () =>
+            stopPlan(
+              {
+                goal: plan.goal,
+                originalQuery: text,
+                entityId: planEntities[0]?.id,
+                remainingSteps: plan.steps.slice(done.length),
+                completedSummary: done.map((d) => d.summary || '').filter(Boolean),
+                ranCommands: done.map((d) => d.command),
+              },
+              outTurns,
+            );
           try {
             for (let i = 0; i < plan.steps.length; i++) {
               const st = plan.steps[i];
@@ -2497,19 +2603,8 @@ export const App: React.FC = () => {
                 startedAt: planStart,
               });
               scrollStreamToBottom(false, false);
-              if (abortRunRef.current) {
-                convCtxRef.current.suspendPlan({
-                  goal: plan.goal,
-                  originalQuery: text,
-                  entityId: planEntities[0]?.id,
-                  remainingSteps: plan.steps.slice(i),
-                  completedSummary: done.map((d) => d.summary || '').filter(Boolean),
-                  ranCommands: done.map((d) => d.command),
-                });
-                break;
-              }
               const t0 = performance.now();
-              const res = await runTerminalCommand(st.command, sharedRunCtx);
+              const res = await step(runTerminalCommand(st.command, sharedRunCtx));
               const dt = Math.round(performance.now() - t0);
               stepsTrace.push({ label: st.title, ok: !res.card.error, ms: dt });
               done.push({ step: st, command: st.command, summary: res.card.summary, error: res.card.error, card: res.card });
@@ -2530,21 +2625,19 @@ export const App: React.FC = () => {
               }
             }
           } finally {
-            setActivePlanProgress(null);
+            if (run.live) setActivePlanProgress(null);
           }
 
-          convCtxRef.current.recordTurn(planEntities);
-          const pills = buildContextPills({ trending: trendingRef.current,
+          conv.recordTurn(planEntities);
+          const pills = pillsFor({
             cardPills: done[0]?.card?.pills,
             entities: planEntities,
-            ontology,
-            context: convCtxRef.current,
           });
           const wrap = buildPlanWrapUpCard(plan, done, pills);
           const anyLive = done.some((d) => d.card?.provenance?.origin === 'live_web');
           const planNow = Date.now();
           const planFresh = describeDataFreshness(panel?.asOf, planNow);
-          const planDate = panel?.asOf || '2026-12-11';
+          const planDate = sharedRunCtx.panel.asOf;
           const planSyncedMs = parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null;
           const planSyncedIst = planSyncedMs ? formatIstTimestamp(planSyncedMs) : undefined;
           const planAnsIst = formatIstTimestamp(planNow);
@@ -2607,10 +2700,8 @@ export const App: React.FC = () => {
             ts: Date.now(),
           };
           appendTurns(threadId, [...outTurns, wrapTurn]);
-          pageStackRef.current.push(plan.goal, text, wrapTurn.id, pills, planEntities.map((e) => e.shortName));
-          setPageTick((n) => n + 1);
           voiceController.speakReplyInLive(wrap.summary || plan.goal);
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
@@ -2620,9 +2711,9 @@ export const App: React.FC = () => {
         }
 
         // 4. Freeform Question -> WebGPU Gemma 4 or Instant Grounded Desk
-        await loadEngine().catch(() => null); // the IPO desk context comes from the engine
+        await step(loadEngine().catch(() => null)); // the IPO desk context comes from the engine
         const deskContext = buildFreeformDeskContext(text, entitiesInQuery);
-        const pills = [...webOfferPills, ...buildContextPills({ trending: trendingRef.current, entities: entitiesInQuery, ontology, context: convCtxRef.current })];
+        const pills = [...webOfferPills, ...pillsFor({ entities: entitiesInQuery })];
 
         if (litertEngine.ready) {
           const turnId = uid('a');
@@ -2631,7 +2722,7 @@ export const App: React.FC = () => {
           const modelSpec = MODEL_PRESETS[runningPreset];
           const hasDeskCtx = Boolean(deskContext.trim());
           const llmNow = Date.now();
-          const llmDate = panel?.asOf || '2026-12-11';
+          const llmDate = sharedRunCtx.panel.asOf;
           const llmFresh = describeDataFreshness(llmDate, llmNow);
           const llmSyncedMs = hasDeskCtx
             ? parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null
@@ -2687,6 +2778,8 @@ export const App: React.FC = () => {
             privacyNote: '100% on-device inference · prompt never leaves your browser',
             groundingNote: 'Streaming… NumberGuard pending',
           };
+          run.onStop = () =>
+            updateThread(threadId, (t) => ({ ...t, turns: t.turns.map((m) => (m.id === turnId && !m.text ? { ...m, text: 'Stopped before there was an answer.' } : m)) }));
           const placeholder: ChatTurn = {
             id: turnId,
             role: 'assistant',
@@ -2706,7 +2799,7 @@ export const App: React.FC = () => {
           const sysPrompt = buildStableSystemPrefix(profile, memories, aceContextBlock);
           const turnContext = [
             hasDeskCtx ? clockHint : '',
-            entitiesInQuery.length > 0 || isFollowUpPrompt(text) ? convCtxRef.current.workingMemoryNote() : '',
+            entitiesInQuery.length > 0 || isFollowUpPrompt(text) ? conv.workingMemoryNote() : '',
             hasDeskCtx ? ontology.contextPrompt(text) : '',
           ]
             .filter(Boolean)
@@ -2754,7 +2847,7 @@ export const App: React.FC = () => {
               onToken: (partial) => {
                 if (!firstTokenSignaled) {
                   firstTokenSignaled = true;
-                  setChatFlow((s) => reduceChatFlow(s, { type: 'FirstToken' }));
+                  flow({ type: 'FirstToken' });
                 }
                 pendingPartial = partial;
                 if (tokenRafId == null) {
@@ -2764,7 +2857,7 @@ export const App: React.FC = () => {
             });
           } finally {
             if (tokenRafId != null) cancelAnimationFrame(tokenRafId);
-            setActiveInference(null);
+            setActiveInference((cur) => (cur?.turnId === turnId ? null : cur));
           }
 
           const finalText = res.grounded
@@ -2793,21 +2886,19 @@ export const App: React.FC = () => {
           updateThread(threadId, (t) => ({
             ...t,
             turns: t.turns.map((m) =>
-              m.id === turnId ? { ...m, text: finalText || 'Generation stopped.', provenance: finalProv, ms: elapsed } : m,
+              m.id === turnId ? { ...m, text: finalText || (res.cancelled ? 'Stopped before there was an answer.' : 'The model returned nothing. Try asking in other words.'), provenance: finalProv, ms: elapsed } : m,
             ),
           }));
-          pageStackRef.current.push(shortTitle(text, 34), text, turnId, pills, entitiesInQuery.map((e) => e.shortName));
-          setPageTick((n) => n + 1);
-          voiceController.speakReplyInLive(finalText);
-          setChatFlow((s) => reduceChatFlow(s, { type: res.cancelled ? 'Stopped' : 'Done' }));
+          if (run.live) voiceController.speakReplyInLive(finalText);
+          flow({ type: res.cancelled ? 'Stopped' : 'Done' });
           return;
         }
 
         const primaryEnt = entitiesInQuery[0];
         if (primaryEnt?.type === 'STOCK' && primaryEnt.symbol) {
           const cmd = `/ta ${primaryEnt.symbol}`;
-          const res = await runTerminalCommand(cmd, sharedRunCtx);
-          const p2 = [...webOfferPills, ...buildContextPills({ trending: trendingRef.current, cardPills: res.card.pills, entities: entitiesInQuery, ontology, context: convCtxRef.current, lastCommand: cmd })];
+          const res = await step(runTerminalCommand(cmd, sharedRunCtx));
+          const p2 = [...webOfferPills, ...pillsFor({ cardPills: res.card.pills, entities: entitiesInQuery, lastCommand: cmd })];
           const turn: ChatTurn = {
             id: uid('a'),
             role: 'assistant',
@@ -2821,9 +2912,7 @@ export const App: React.FC = () => {
             ts: Date.now(),
           };
           appendTurns(threadId, [turn]);
-          pageStackRef.current.push(`${primaryEnt.shortName} Desk`, text, turn.id, p2, [primaryEnt.shortName]);
-          setPageTick((n) => n + 1);
-          setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+          flow({ type: 'Done' });
           return;
         }
 
@@ -2831,7 +2920,7 @@ export const App: React.FC = () => {
         const STOP_WORDS = new Set(['for', 'the', 'and', 'with', 'about', 'from', 'that', 'this', 'what', 'how', 'why', 'can', 'you', 'please', 'tell', 'explain', 'beginners', 'beginner', 'investing', 'guide']);
         const words = qLow.split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP_WORDS.has(w));
         const topMatches = words.length
-          ? catalog.commands
+          ? commandList(catalog)
               .map((c) => {
                 const hay = `${c.id} ${c.help} ${c.groupTitle}`.toLowerCase();
                 let sc = 0;
@@ -2845,7 +2934,7 @@ export const App: React.FC = () => {
         const playbookHits = searchPlaybook(text).slice(0, 3);
 
         // Remember this exact freeform question so if the user taps "Download Qwen3.5" below, we auto-answer it once ready!
-        pendingAiQuestionRef.current = text;
+        pendingAiQuestionRef.current = { text, threadId };
         track('no_model_fallback', {
           matched_playbooks: playbookHits.length,
           matched_tools: topMatches.length,
@@ -2853,7 +2942,7 @@ export const App: React.FC = () => {
         });
 
         const guideNow = Date.now();
-        const guideDate = panel?.asOf || '2026-12-16';
+        const guideDate = sharedRunCtx.panel.asOf;
         const guideFresh = describeDataFreshness(guideDate, guideNow);
         const guideSyncedMs = parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null;
         const guideSyncedIst = guideSyncedMs ? formatIstTimestamp(guideSyncedMs) : undefined;
@@ -2915,7 +3004,7 @@ export const App: React.FC = () => {
               playbookHits.length || topMatches.length
                 ? `Found ${playbookHits.length + topMatches.length} instant matches — or enable local AI`
                 : 'You are in Instant Desk Mode (No AI Model)',
-            sub: `Commands, ${ALGO_COUNT} anomaly scans, 500 screens & 1,012 charts work right now with 0 MB download. Enable ${defaultSpec.shortName} locally to get full conversational answers to "${shortTitle(text, 46)}".`,
+            sub: `Commands, ${ALGO_COUNT} anomaly scans, 500 screens & ${catalog.visuals.length.toLocaleString('en-IN')} charts work right now with 0 MB download. Enable ${defaultSpec.shortName} locally to get full conversational answers to "${shortTitle(text, 46)}".`,
             tone: 'blue',
             blocks: [
               {
@@ -2924,9 +3013,9 @@ export const App: React.FC = () => {
                 badge: runtimeMode.shortBadge,
                 tone: 'blue',
                 summary:
-                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & 429 tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and we will automatically answer your question locally — zero cloud uploads.`,
+                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & ${catalog.commands.length} tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and we will automatically answer your question locally — zero cloud uploads.`,
                 items: [
-                  { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, 1,012 charts`, tone: 'up' },
+                  { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, ${catalog.visuals.length.toLocaleString('en-IN')} charts`, tone: 'up' },
                   { label: 'Needs Local AI', detail: 'Open-ended finance tutoring, prose answers & AI-picked anomaly scans', tone: 'violet' },
                 ],
               },
@@ -2978,13 +3067,11 @@ export const App: React.FC = () => {
                 type: 'rows',
                 title: topMatches.length ? 'Matching Live Tools (Works Now · 0 MB)' : 'Continue Without AI (Works Now · 0 MB)',
                 rows: topMatches.length
-                  ? topMatches.map(({ c }) => ({
-                      title: `/${c.id}`,
-                      sub: c.help.replace(/\bINFY\b/g, 'BSE'),
-                      badge: c.groupTitle,
-                      badgeTone: 'blue',
-                      action: `/${c.id}`,
-                    }))
+                  ? topMatches.map(({ c }) => {
+                      const choice = commandChoice(c);
+                      const action = 'run' in choice ? choice.run : `/${c.id}`;
+                      return { title: action, sub: c.help, badge: c.groupTitle, badgeTone: 'blue', action };
+                    })
                   : [
                       { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Detect unusual moves, stealth delivery, valuation stretch & regime breaks across NSE', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
                       { title: 'IPO Valuation, Demand & Listing Odds (/ipo)', sub: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
@@ -3019,12 +3106,11 @@ export const App: React.FC = () => {
           ts: Date.now(),
         };
         appendTurns(threadId, [guideTurn]);
-        pageStackRef.current.push(shortTitle(text, 30), text, guideTurn.id, guideCard.pills || [], []);
-        setPageTick((n) => n + 1);
-        setChatFlow((s) => reduceChatFlow(s, { type: 'Done' }));
+        flow({ type: 'Done' });
       } catch (e) {
+        if (!run.live) return;
         const msg = e instanceof Error ? e.message : String(e);
-        setChatFlow((s) => reduceChatFlow(s, { type: 'Failed', message: msg }));
+        flow({ type: 'Failed', message: msg });
         appendTurns(threadId, [
           {
             id: uid('err'),
@@ -3034,19 +3120,22 @@ export const App: React.FC = () => {
           },
         ]);
       } finally {
-        // Once writing/reply is complete, smoothly anchor viewport right onto the user's command + reply start!
-        scrollCommandTurnToTop(userTurn.id);
+        if (run.live) {
+          runRef.current = null;
+          // Once the reply is complete, move to the question and the start of its answer.
+          scrollCommandTurnToTop(userTurn.id);
+        }
       }
     },
     [
       acePlaybook,
       activePreset,
-      activeThread,
+      activeThreadId,
+      addNote,
       appendTurns,
       buildFreeformDeskContext,
       cachedModelMap,
       catalog,
-      chatFlow.busy,
       gpuProbe?.supported,
       llmStatus,
       memories,
@@ -3057,6 +3146,7 @@ export const App: React.FC = () => {
       scrollStreamToBottom,
       sharedRunCtx,
       showToast,
+      threads,
       updateThread,
     ],
   );
@@ -3064,43 +3154,31 @@ export const App: React.FC = () => {
   // Launch Terminal from Landing Page with optional immediate query
   const handleLaunchTerminal = useCallback(
     (initialQuery?: string) => {
-      void ensureFullDatasets();
-      setViewMode('terminal');
-      setMobileDrawerOpen(false);
-      if (typeof window !== 'undefined' && window.location.hash !== '#terminal') {
-        window.history.replaceState(null, '', '#terminal');
-      }
-      if (initialQuery) {
-        if (sharedRunCtx) {
-          setTimeout(() => sendQuery(initialQuery), 60);
-        } else {
-          pendingLaunchQueryRef.current = initialQuery;
-        }
-      }
+      enterDesk();
+      if (initialQuery) setChatFlow((s) => reduceChatFlow(s, { type: 'Queue', text: initialQuery, threadId: activeThreadId }));
     },
-    [sendQuery, sharedRunCtx],
+    [enterDesk, activeThreadId],
   );
 
-  // Run pending query once datasets finish loading
+  const alertToastShownRef = useRef(false);
   useEffect(() => {
-    if (viewMode === 'terminal' && sharedRunCtx && pendingLaunchQueryRef.current) {
-      const q = pendingLaunchQueryRef.current;
-      pendingLaunchQueryRef.current = null;
-      sendQuery(q);
-    }
-  }, [viewMode, sharedRunCtx, sendQuery]);
+    if (viewMode !== 'landing' || !reachedAlerts.length || alertToastShownRef.current) return;
+    alertToastShownRef.current = true;
+    const more = reachedAlerts.length - 1;
+    showToast(`Price alert reached. ${reachedAlerts[0].text}${more ? `, and ${more} more` : ''}`, { label: 'See alerts', run: () => handleLaunchTerminal('/alert') });
+  }, [viewMode, reachedAlerts, showToast, handleLaunchTerminal]);
 
-  // Drain queued prompt when ChatFlow returns to Idle
+  // One question at a time, in the order they were asked, each in the chat it was typed in
   useEffect(() => {
-    if (!chatFlow.busy && chatFlow.queuedPrompt) {
-      const next = chatFlow.queuedPrompt;
-      setChatFlow((s) => ({ ...s, queuedPrompt: null }));
-      sendQuery(next);
-    }
-  }, [chatFlow.busy, chatFlow.queuedPrompt, sendQuery]);
+    const next = chatFlow.queue[0];
+    if (!next || chatFlow.busy || viewMode !== 'terminal' || !sharedRunCtx) return;
+    setChatFlow((s) => reduceChatFlow(s, { type: 'Dequeue' }));
+    if (threads.some((t) => t.id === next.threadId)) void sendQuery(next.text, next.threadId);
+  }, [chatFlow.busy, chatFlow.queue, viewMode, sharedRunCtx, threads, sendQuery]);
 
-  const handleStop = () => {
-    abortRunRef.current = true;
+  const endRun = () => {
+    if (runRef.current) runRef.current.live = false;
+    runRef.current = null;
     litertEngine.stop();
     voiceController.stopSpeaking();
     setActiveInference(null);
@@ -3108,75 +3186,75 @@ export const App: React.FC = () => {
     setChatFlow((s) => reduceChatFlow(s, { type: 'Stopped' }));
   };
 
-  const handleNewChat = () => {
-    const t = createEmptyThread();
+  const handleStop = () => {
+    const run = runRef.current;
+    endRun();
+    run?.onStop();
+  };
+
+  /** An empty chat is opened again instead of making a second one. */
+  const openEmptyChat = (among: ChatThread[]) => {
+    const empty = among.find((t) => !t.turns.length) ?? createEmptyThread();
     turnRefs.current = {};
-    setVisibleTurnLimit(18);
-    setThreads((prev) => [t, ...prev]);
-    setActiveThreadId(t.id);
-    pageStackRef.current.clear();
-    convCtxRef.current.clear();
-    litertEngine.resetConversation();
-    setPageTick((n) => n + 1);
+    setThreads((prev) => (prev.some((t) => t.id === empty.id) ? prev : [empty, ...prev]));
+    setActiveThreadId(empty.id);
+  };
+
+  const handleNewChat = () => {
+    openEmptyChat(threads);
     setMobileDrawerOpen(false);
     track('new_chat');
   };
 
+  const deleteChats = (ids: string[], said: string, thenOpen: 'next' | 'empty') => {
+    const removed = threads.filter((t) => ids.includes(t.id));
+    const left = threads.filter((t) => !ids.includes(t.id));
+    if (runRef.current && ids.includes(runRef.current.threadId)) endRun();
+    setThreads((prev) => prev.filter((t) => !ids.includes(t.id)));
+    const wasOpen = ids.includes(activeThreadId);
+    if (wasOpen && thenOpen === 'next' && left.length) setActiveThreadId(left[0].id);
+    else if (wasOpen) openEmptyChat(left);
+    if (!removed.some((t) => t.turns.length)) return;
+    showToast(said, {
+      label: 'Undo',
+      run: () => {
+        setThreads((now) => putBack(now, threads, removed).sort(pinnedThenNewest));
+        if (wasOpen) setActiveThreadId(activeThreadId);
+      },
+    });
+  };
+
   const handleClearCurrentChat = () => {
-    if (!activeThread) return;
+    if (!activeThread?.turns.length) return;
     track('chat_action', { action: 'clear' });
-    turnRefs.current = {};
-    setVisibleTurnLimit(18);
-    updateThread(activeThread.id, (t) => ({ ...t, title: 'New Desk Session', turns: [], updatedAt: Date.now() }));
-    pageStackRef.current.clear();
-    convCtxRef.current.clear();
-    litertEngine.resetConversation();
-    setPageTick((n) => n + 1);
-    showToast('Cleared current chat');
+    deleteChats([activeThread.id], 'Chat deleted', 'empty');
   };
 
   const handleClearAllChats = () => {
     track('chat_action', { action: 'clear_all' });
-    const fresh = createEmptyThread();
-    turnRefs.current = {};
-    setVisibleTurnLimit(18);
-    setThreads([fresh]);
-    setActiveThreadId(fresh.id);
-    pageStackRef.current.clear();
-    convCtxRef.current.clear();
-    litertEngine.resetConversation();
-    setPageTick((n) => n + 1);
-    showToast('Cleared all saved chats locally (memory & data packs intact)');
+    const filled = threads.filter((t) => t.turns.length);
+    deleteChats(threads.map((t) => t.id), `${filled.length} ${filled.length === 1 ? 'chat' : 'chats'} deleted`, 'empty');
   };
 
-  const handleDeleteThread = (id: string) => {
-    setThreads((prev) => {
-      const next = prev.filter((t) => t.id !== id);
-      if (!next.length) {
-        const fresh = createEmptyThread();
-        setActiveThreadId(fresh.id);
-        return [fresh];
-      }
-      if (id === activeThread?.id) setActiveThreadId(next[0].id);
-      return next;
-    });
-  };
+  const handleDeleteThread = (id: string) => deleteChats([id], 'Chat deleted', 'next');
 
   const handleTogglePinThread = (id: string) => {
     updateThread(id, (t) => ({ ...t, pinned: !t.pinned }));
   };
 
-  /** Extracts a clean live query from any PageStack / History entry so tapping always fires a fresh query in chat instead of jumping scroll. */
-  const resolveReRunQuery = (p?: PageEntry): string => {
-    if (!p) return '';
-    const q = (p.question || '').trim();
-    if (q) return q;
-    if (p.about?.length) {
-      const ent = ontology.resolve(p.about[0]);
-      if (ent?.type === 'STOCK' && ent.symbol) return `/quote ${ent.symbol}`;
-      return p.about[0];
+  /** Scrolls to a question that was already answered. It is asked again only if its messages are no longer kept. */
+  const showPage = (page?: PageEntry) => {
+    if (!page) return;
+    setPageAt(page.id === pages.latest?.id ? null : page.id);
+    const turns = activeThread?.turns ?? [];
+    const at = turns.findIndex((t) => t.id === page.turnId);
+    if (at < 0) {
+      void sendQuery(page.question);
+      return;
     }
-    return (p.title || '').trim();
+    setVisibleTurnLimit((n) => Math.max(n, turns.length - at));
+    userScrolledUpRef.current = false;
+    scrollCommandTurnToTop(page.turnId);
   };
 
   const autocomplete = useMemo(() => {
@@ -3197,63 +3275,18 @@ export const App: React.FC = () => {
       }));
     }
     if (trimmed.startsWith('/') && !trimmed.includes(' ')) {
-      const q = trimmed.slice(1).toLowerCase();
-      const blocked = new Set([...REMOVED_PORTFOLIO_CMDS, 'pnl']);
-      const extraAlgos = [
-        { id: 'anomalies', help: `Run ${ALGO_COUNT}-algo live NSE anomaly scan or full ${ALGO_COUNT}-algo stock profile`, groupTitle: `${ALGO_COUNT}-Algo Lab` },
-        { id: 'algos', help: `Browse all ${ALGO_COUNT} executable time-series & valuation anomaly families`, groupTitle: `${ALGO_COUNT}-Algo Lab` },
-        { id: 'runalgo', help: 'Execute any specific algorithm ID across 520 NSE stocks (e.g. /runalgo cusum)', groupTitle: `${ALGO_COUNT}-Algo Lab` },
-        { id: 'ipo', help: 'NSE IPO Valuation, QIB vs Retail Demand, Allotment Odds & Recent Listing Results', groupTitle: 'IPO Desk' },
-        { id: 'gmp', help: 'Grey-market implied listing premium, valuation payoff & Mainboard vs SME reality check', groupTitle: 'IPO Desk' },
-        { id: 'ace', help: 'Inspect your browser-local ACE Playbook (Generator → Reflector → Curator) & tool-rewiring rules', groupTitle: 'ACE Memory' },
-        { id: 'playbook', help: 'Open ACE evolving context playbook & active chat tool-rewiring rules', groupTitle: 'ACE Memory' },
-      ];
-      const extraIds = new Set(extraAlgos.map((x) => x.id));
-      const allCmds = [
-        ...extraAlgos,
-        ...catalog.commands
-          .filter((c) => !blocked.has(c.id.toLowerCase()) && c.group.toLowerCase() !== 'portfolio' && !extraIds.has(c.id.toLowerCase()))
-          .map((c) => ({ ...c, help: c.help.replace(/,?\s*Kite\b/gi, '') })),
-      ];
-      if (!q) {
-        return allCmds.slice(0, 8).map((c) => ({
+      return suggestCommands(catalog, trimmed.slice(1)).map((c) => {
+        const choice = commandChoice(c);
+        return {
           key: c.id,
           kind: 'command' as const,
           title: `/${c.id}`,
           sub: c.help,
           badge: c.groupTitle,
           insert: `/${c.id} `,
-          runCommand: `/${c.id}`,
-        }));
-      }
-      const escQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const wordRe = new RegExp(`\\b${escQ}`, 'i');
-      const scored = allCmds
-        .map((c) => {
-          const idL = c.id.toLowerCase();
-          const helpL = c.help.toLowerCase();
-          let score = 0;
-          if (idL === q) score = 140;
-          else if (idL.startsWith(q)) score = 100 - Math.min(20, idL.length);
-          else if (idL.includes(q)) score = 60;
-          else if (wordRe.test(helpL)) score = 35;
-          else if (helpL.includes(q)) score = 12;
-          return { c, score };
-        })
-        .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score);
-      // Avoid polluting sharp prefix matches with noisy weak substring matches
-      const strong = scored.filter((x) => x.score >= 35);
-      const finalList = (strong.length >= 3 ? strong : scored).slice(0, 8);
-      return finalList.map(({ c }) => ({
-        key: c.id,
-        kind: 'command' as const,
-        title: `/${c.id}`,
-        sub: c.help,
-        badge: c.groupTitle,
-        insert: `/${c.id} `,
-        runCommand: `/${c.id}`,
-      }));
+          runCommand: 'run' in choice ? choice.run : null,
+        };
+      });
     }
     const atM = /(?:^|\s)@([A-Za-z0-9&-]*)$/.exec(input);
     if (atM && panel) {
@@ -3323,7 +3356,23 @@ export const App: React.FC = () => {
   useEffect(() => {
     setAcIndex(0);
     setAcDismissed(false);
+    acMovedRef.current = false;
   }, [input]);
+
+  // Voice keeps listening across answers, so it must always reach the current version of this function.
+  const sendRef = useRef(sendQuery);
+  sendRef.current = sendQuery;
+
+  const sendDraft = (text: string) => {
+    setInput('');
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    void sendQuery(text);
+  };
+  const chooseSuggestion = (s: (typeof autocomplete)[number]) => {
+    if (s.kind !== 'mention' && s.runCommand) return sendDraft(s.runCommand);
+    setInput(s.insert);
+    textareaRef.current?.focus();
+  };
 
   useEffect(() => {
     acActiveRef.current?.scrollIntoView({ block: 'nearest' });
@@ -3338,7 +3387,15 @@ export const App: React.FC = () => {
 
   const greeting = useMemo(() => greetingForProfile(profile), [profile]);
   const starters = useMemo(() => personalizedStarters(profile).slice(0, 4), [profile]);
-  const stripItems = useMemo(() => pageStackRef.current.strip(6), [pageTick, activeThread?.turns.length]);
+  const pages = useMemo(() => {
+    const stack = pagesOf(activeThread?.turns ?? []);
+    if (pageAt !== null) stack.jump(pageAt);
+    return stack;
+  }, [activeThread?.turns, pageAt]);
+  const stripItems = pages.strip(6);
+  const lastTurn = activeThread?.turns.at(-1);
+  const runningHere = chatFlow.busy && runRef.current?.threadId === activeThreadId;
+  const unanswered = lastTurn?.role === 'user' && !runningHere ? lastTurn.text : null;
   const personaSpec = PERSONAS[profile.persona] || PERSONAS.ANALYST;
 
   const handleSelectPreset = (preset: ModelPresetId) => {
@@ -3374,7 +3431,7 @@ export const App: React.FC = () => {
         });
         return;
       }
-      const ref = reflectOnTurn(acePlaybook, turn, val, convCtxRef.current.active?.symbol ?? undefined);
+      const ref = reflectOnTurn(acePlaybook, turn, val, contextFor(activeThread.id).active?.symbol ?? undefined);
       track('ace_feedback', {
         sentiment: val,
         origin: turn.provenance?.origin || 'dataset',
@@ -3406,9 +3463,7 @@ export const App: React.FC = () => {
     setLandingSection(sec);
     setViewMode('landing');
     setMobileDrawerOpen(false);
-    if (typeof window !== 'undefined' && window.location.hash) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
+    if (window.location.hash) window.history.pushState(null, '', window.location.pathname + window.location.search);
     if (sec === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -3420,6 +3475,7 @@ export const App: React.FC = () => {
           peerSymbol={wheelEntity.peers?.[0] || ontology.peersOf(wheelEntity)[0]}
           watched={Boolean(wheelEntity.symbol && watchlist.includes(wheelEntity.symbol))}
           anchor={wheelAnchor}
+          canAnalyse={!wheelEntity.symbol || hasHistory(wheelEntity.symbol, panel, universe) !== false}
           onRun={(cmd) => {
             track('ticker_wheel_action', { command_id: cmd.replace(/^\//, '').split(/\s+/)[0].toLowerCase() });
             handleLaunchTerminal(cmd);
@@ -3440,7 +3496,16 @@ export const App: React.FC = () => {
       )}
 
       {paletteOpen && catalog && (
-        <CommandPalette catalog={catalog} onRun={(cmd) => handleLaunchTerminal(cmd)} onClose={() => setPaletteOpen(false)} />
+        <CommandPalette
+          catalog={catalog}
+          onRun={(cmd) => handleLaunchTerminal(cmd)}
+          onFill={(text) => {
+            enterDesk();
+            setInput(text);
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+          onClose={() => setPaletteOpen(false)}
+        />
       )}
 
       {setupHubTab && (
@@ -3500,12 +3565,19 @@ export const App: React.FC = () => {
           memories={memories}
           acePlaybook={acePlaybook}
           onCurateAce={(deltas) => {
+            const before = acePlaybook.bullets;
+            const removed = before.filter((b) => deltas.some((d) => d.op === 'PRUNE' && d.bulletId === b.id));
             handleCurateAce(deltas);
-            showToast('ACE Playbook updated locally');
+            if (removed.length) {
+              showToast('Rule removed', { label: 'Undo', run: () => setAcePlaybook((now) => ({ ...now, bullets: putBack(now.bullets, before, removed) })) });
+            } else {
+              showToast('ACE Playbook updated locally');
+            }
           }}
           onResetAce={() => {
+            const before = acePlaybook;
             setAcePlaybook(createSeedAcePlaybook());
-            showToast('ACE Playbook reset to core financial heuristics');
+            showToast('ACE Playbook reset to its first rules', { label: 'Undo', run: () => setAcePlaybook(before) });
           }}
           themeMode={themeMode}
           gpuProbe={gpuProbe}
@@ -3517,8 +3589,8 @@ export const App: React.FC = () => {
             setProfile(next);
             showToast('Personalization updated locally');
           }}
-          onAddMemory={(txt) => setMemories((prev) => [{ id: uid('mem'), text: txt, source: 'profile', createdAt: Date.now() }, ...prev])}
-          onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
+          onAddMemory={(txt) => addNote(txt, 'profile')}
+          onDeleteMemory={(id) => removeWithUndo(memories, setMemories, (m) => m.id === id, 'Note deleted')}
           onThemeMode={setThemeMode}
           onLoadModel={handleLoadModel}
           onUnloadModel={() => {
@@ -3532,76 +3604,75 @@ export const App: React.FC = () => {
       </Suspense>
 
       {expandedCard && (
-        <div className="kp-modal-backdrop" onClick={() => setExpandedCard(null)}>
-          <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
-            <div className="kp-modal-head">
-              <div className="kp-modal-title">{expandedCard.title}</div>
-              <button type="button" className="kp-icon-btn" onClick={() => setExpandedCard(null)} aria-label="Close">
-                <X size={16} />
-              </button>
-            </div>
-            <div className="kp-modal-body">
-              <ResultCard
-                card={expandedCard.card}
-                theme={effectiveTheme}
-                resolveTicker={resolveTicker}
-                onAction={(cmd) => {
-                  setExpandedCard(null);
-                  sendQuery(cmd);
-                }}
-                onTickerClick={(sym, anchor, strict) => {
-                  setExpandedCard(null);
-                  openTickerWheel(sym, anchor, strict);
-                }}
-              />
-            </div>
-          </div>
-        </div>
+        <Dialog title={expandedCard.title} className="wide" onClose={() => setExpandedCard(null)}>
+          <ResultCard
+            card={expandedCard.card}
+            theme={effectiveTheme}
+            resolveTicker={resolveTicker}
+            panel={panel}
+            universe={universe}
+            onAction={(cmd) => {
+              setExpandedCard(null);
+              sendQuery(cmd);
+            }}
+            onTickerClick={(sym, anchor, strict) => {
+              setExpandedCard(null);
+              openTickerWheel(sym, anchor, strict);
+            }}
+          />
+        </Dialog>
       )}
 
       {historyModalOpen && (
-        <div className="kp-modal-backdrop" onClick={() => setHistoryModalOpen(false)}>
-          <div className="kp-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="kp-modal-head">
-              <div>
-                <div className="kp-modal-title">Session Query History ({pageStackRef.current.size})</div>
-                <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)', marginTop: 2 }}>
-                  Tap any item to fire a fresh live query in chat
-                </div>
-              </div>
-              <button type="button" className="kp-icon-btn" onClick={() => setHistoryModalOpen(false)} aria-label="Close">
-                <X size={16} />
-              </button>
-            </div>
-            <div className="kp-modal-body">
-              <div className="kp-rows-list">
-                {[...pageStackRef.current.pages].reverse().map((p) => {
-                  const q = resolveReRunQuery(p);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="kp-row-item"
-                      onClick={() => {
-                        setHistoryModalOpen(false);
-                        if (q) sendQuery(q);
-                      }}
-                    >
-                      <div>
-                        <div className="kp-row-title">{p.title}</div>
-                        <div className="kp-row-sub">{q || p.question}</div>
-                      </div>
-                      <span className="kp-badge blue">Re-run</span>
-                    </button>
-                  );
+        <Dialog title={`Questions in this chat (${pages.size})`} sub="Tap one to go to its answer." className="narrow" onClose={() => setHistoryModalOpen(false)}>
+          <div className="kp-rows-list">
+            {[...pages.pages].reverse().map((p) => (
+              <div
+                key={p.id}
+                role="button"
+                className="kp-row-item"
+                {...rowButton(() => {
+                  setHistoryModalOpen(false);
+                  showPage(p);
                 })}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div className="kp-row-title">{p.title}</div>
+                  {!p.question.endsWith(p.title) && <div className="kp-row-sub">{p.question}</div>}
+                </div>
+                <button
+                  type="button"
+                  className="kp-foot-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHistoryModalOpen(false);
+                    sendQuery(p.question);
+                  }}
+                >
+                  Run again
+                </button>
               </div>
-            </div>
+            ))}
           </div>
-        </div>
+        </Dialog>
       )}
 
-      {toast && <div className="kp-toast">{toast}</div>}
+      {toast && (
+        <div className="kp-toast" role="status">
+          <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action?.run();
+                setToast((cur) => (cur === toast ? null : cur));
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 
@@ -3616,7 +3687,7 @@ export const App: React.FC = () => {
       (threadTurns ? (threadTurns.length > visibleTurnLimit ? threadTurns.slice(-visibleTurnLimit) : threadTurns) : []).map((turn) => {
                 const hasVerdict = Boolean(turn.card?.card?.blocks?.some((b) => b.type === 'verdict'));
                 const isPinned = Boolean(
-                  turn.card?.card && pinned.some((p) => p.title === (turn.card?.card?.headline || turn.card?.card?.kicker)),
+                  turn.card?.card && pinned.some((p) => p.title === (turn.card?.card?.headline || turn.card?.card?.kicker) && p.command === (turn.command || '')),
                 );
                 return (
                   <div
@@ -3636,6 +3707,8 @@ export const App: React.FC = () => {
                           aceNote={turnAceNotes[turn.id]}
                           theme={effectiveTheme}
                           isPinned={isPinned}
+                          panel={panel}
+                          universe={universe}
                           resolveTicker={resolveTicker}
                           onAction={(cmd) => sendQuery(cmd)}
                           onTickerClick={openTickerWheel}
@@ -3784,6 +3857,8 @@ export const App: React.FC = () => {
       pinned,
       turnAceNotes,
       effectiveTheme,
+      panel,
+      universe,
       activeInference,
       openExplainIds,
       llmStatus,
@@ -3834,6 +3909,7 @@ export const App: React.FC = () => {
   }
 
   // ==================== VIEW 2: SERENE LIQUID-GLASS LIVE TERMINAL ====================
+  const visualCount = catalog ? catalog.visuals.length.toLocaleString('en-IN') : '…';
   const openIpos = ipoPipeline(feeds).open.length;
   const nifty = panel?.indices?.['Nifty 50'];
   const bankNifty = panel?.indices?.['Nifty Bank'];
@@ -3887,7 +3963,7 @@ export const App: React.FC = () => {
                   {menuOpen.desk ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   Market &amp; IPO Desk
                 </span>
-                <span className="mono" style={{ fontSize: 9.5, opacity: 0.85 }}>{panel?.asOf?.slice(5) || 'Live'}</span>
+                <span className="mono" style={{ fontSize: 9.5 }}>{panel ? sayDate(panel.asOf, false) : '…'}</span>
               </button>
               {menuOpen.desk && (
                 <div className="kp-submenu">
@@ -3895,13 +3971,23 @@ export const App: React.FC = () => {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <Activity size={14} className="tone-up" /> NSE &amp; BSE Pulse
                     </span>
-                    <span className="kp-badge up" style={{ fontSize: 9.5 }}>Live</span>
+                    <span className="kp-badge up" style={{ fontSize: 9.5 }}>{panel ? `${sayDate(panel.asOf, false)} close` : '…'}</span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/ipo'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <Briefcase size={14} className="tone-blue" /> IPO Valuation Desk
                     </span>
                     {openIpos > 0 && <span className="kp-badge blue" style={{ fontSize: 9.5 }}>{openIpos} Open</span>}
+                  </button>
+                  <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/alert'); }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <Bell size={14} className="tone-warn" /> Price Alerts
+                    </span>
+                    {reachedAlerts.length > 0 ? (
+                      <span className="kp-badge up" style={{ fontSize: 9.5 }}>{reachedAlerts.length} reached</span>
+                    ) : (
+                      hasAlerts && <span className="kp-badge" style={{ fontSize: 9.5 }}>{alerts.length}</span>
+                    )}
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/tape'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -3929,7 +4015,7 @@ export const App: React.FC = () => {
                   {menuOpen.learn ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   Anomalies &amp; Learn
                 </span>
-                <span className="mono" style={{ fontSize: 9.5, opacity: 0.85 }}>{ALGO_COUNT}</span>
+                <span className="mono" style={{ fontSize: 9.5 }}>{ALGO_COUNT}</span>
               </button>
               {menuOpen.learn && (
                 <div className="kp-submenu">
@@ -3972,7 +4058,7 @@ export const App: React.FC = () => {
                   {menuOpen.ai ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   Data, AI &amp; Memory
                 </span>
-                <span className="mono" style={{ fontSize: 9.5, opacity: 0.85 }}>
+                <span className="mono" style={{ fontSize: 9.5 }}>
                   {llmStatus.state === 'downloading'
                     ? `${llmStatus.pct}%`
                     : runtimeMode.isAiActive
@@ -3987,7 +4073,7 @@ export const App: React.FC = () => {
                       <Database size={14} className="tone-up" /> 1-Tap Market Data
                     </span>
                     <span className={`kp-badge ${panel ? 'up' : 'blue'}`} style={{ fontSize: 9.5, whiteSpace: 'nowrap' }}>
-                      {panel ? panel.asOf.slice(5) : 'Sync'}
+                      {panel ? sayDate(panel.asOf, false) : 'Sync'}
                     </span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setSetupHubTab('artifacts'); }}>
@@ -4049,18 +4135,18 @@ export const App: React.FC = () => {
                   {menuOpen.explore ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   Explore &amp; Tools
                 </span>
-                <span className="mono" style={{ fontSize: 9.5, opacity: 0.75 }}>1,012</span>
+                <span className="mono" style={{ fontSize: 9.5 }}>{visualCount}</span>
               </button>
               {menuOpen.explore && (
                 <div className="kp-submenu">
                   <button type="button" className="kp-side-link" onClick={() => openOverview('gallery')}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Layers size={14} /> 1,012 Visual Gallery
+                      <Layers size={14} /> Visual Gallery
                     </span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setPaletteOpen(true); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Command size={14} /> 429 Commands
+                      <Command size={14} /> {catalog ? `${catalog.commands.length} Commands` : 'Commands'}
                     </span>
                     <span className="mono" style={{ fontSize: 10, color: 'var(--kp-text-3)' }}>⌘K</span>
                   </button>
@@ -4088,11 +4174,13 @@ export const App: React.FC = () => {
           {visibleThreads.map((t) => (
             <div
               key={t.id}
-              className={`kp-thread-item ${t.id === activeThread?.id ? 'active' : ''}`}
-              onClick={() => {
+              role="button"
+              aria-current={t.id === activeThreadId || undefined}
+              className={`kp-thread-item ${t.id === activeThreadId ? 'active' : ''}`}
+              {...rowButton(() => {
                 setActiveThreadId(t.id);
                 setMobileDrawerOpen(false);
-              }}
+              })}
             >
               {t.pinned && <Pin size={11} className="tone-warn" style={{ flexShrink: 0 }} />}
               <span className="kp-thread-title">{t.title}</span>
@@ -4101,6 +4189,7 @@ export const App: React.FC = () => {
                   type="button"
                   className="kp-icon-mini"
                   title={t.pinned ? 'Unpin' : 'Pin'}
+                  aria-label={`${t.pinned ? 'Unpin' : 'Pin'} chat: ${t.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleTogglePinThread(t.id);
@@ -4112,6 +4201,7 @@ export const App: React.FC = () => {
                   type="button"
                   className="kp-icon-mini"
                   title="Delete"
+                  aria-label={`Delete chat: ${t.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleDeleteThread(t.id);
@@ -4186,7 +4276,7 @@ export const App: React.FC = () => {
               }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Database size={13} className="tone-up" /> Data ({panel?.asOf?.slice(5) || 'EOD'})
+                <Database size={13} className="tone-up" /> Data ({panel ? sayDate(panel.asOf, false) : '…'})
               </span>
             </button>
             <button
@@ -4237,6 +4327,7 @@ export const App: React.FC = () => {
                 <ChevronDown size={14} style={{ color: 'var(--kp-text-3)' }} />
               </button>
 
+              {personaMenuOpen && <div className="kp-menu-backdrop" onClick={() => setPersonaMenuOpen(false)} />}
               {personaMenuOpen && (
                 <div className="kp-dropdown-menu">
                   <div className="kp-side-sec-label" style={{ paddingTop: 4 }}>
@@ -4351,8 +4442,8 @@ export const App: React.FC = () => {
                     }}
                   >
                     <div>
-                      <div className="kp-dd-title">Clear Current Chat</div>
-                      <div className="kp-dd-desc">Reset thread & conversation memory</div>
+                      <div className="kp-dd-title">Delete This Chat</div>
+                      <div className="kp-dd-desc">Opens an empty one. You can undo it</div>
                     </div>
                   </button>
                 </div>
@@ -4392,8 +4483,8 @@ export const App: React.FC = () => {
               className="kp-icon-btn"
               onClick={handleClearCurrentChat}
               disabled={!activeThread || activeThread.turns.length === 0}
-              aria-label="Clear current chat"
-              title="Clear current chat"
+              aria-label="Delete this chat"
+              title="Delete this chat"
               style={{ opacity: !activeThread || activeThread.turns.length === 0 ? 0.38 : 1 }}
             >
               <Trash2 size={15} />
@@ -4403,10 +4494,11 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              className={`kp-icon-btn kp-desktop-only ${inspectorOpen ? 'active' : ''}`}
+              className={`kp-icon-btn ${inspectorOpen ? 'active' : ''}`}
               onClick={() => setInspectorOpen((v) => !v)}
-              title="Toggle Right Artifact Canvas"
-              aria-label="Toggle Artifact Canvas"
+              title="Canvas, pinned answers and watchlist"
+              aria-label="Canvas, pinned answers and watchlist"
+              aria-expanded={inspectorOpen}
             >
               {inspectorOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
             </button>
@@ -4425,12 +4517,45 @@ export const App: React.FC = () => {
           }}
         >
           <div className="kp-lane">
+            {reachedAlerts.length > 0 && (
+              <div className="kp-alert-strip" role="status">
+                <Bell size={14} className="tone-up" />
+                <div>
+                  <strong>{reachedAlerts.length === 1 ? 'Price alert reached' : `${reachedAlerts.length} price alerts reached`}</strong>
+                  {reachedAlerts.slice(0, 3).map((r) => (
+                    <div key={r.id} className="tabular">{r.text}</div>
+                  ))}
+                </div>
+                <button type="button" className="kp-foot-btn" onClick={() => sendQuery('/alert')}>
+                  See alerts
+                </button>
+                <button type="button" className="kp-icon-mini" onClick={markAlertsSeen} aria-label="Dismiss" title="Dismiss">
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             {bootError && <div className="kp-note tone-down">Failed to load local datasets: {bootError}</div>}
 
             {!activeThread || activeThread.turns.length === 0 ? (
               <InChatOnboarding
                 greetingTitle={greeting.title}
                 runtime={runtimeMode}
+                recommendedPreset={gpuProbe ? defaultPresetFor(gpuProbe) : DEFAULT_MODEL_PRESET}
+                watch={
+                  watchlist.length > 0 && (
+                    <div>
+                      <div className="kp-block-title">Your watchlist{panel && ` at the ${sayDate(panel.asOf)} close`}</div>
+                      <div className="kp-watch-strip">
+                        <WatchRows symbols={watchlist.slice(0, 10)} panel={sharedRunCtx && panel} universe={universe} feeds={feeds} onOpen={openTickerWheel} />
+                      </div>
+                      {watchlist.length > 10 && (
+                        <button type="button" className="kp-foot-btn" onClick={() => openInspector('watch')}>
+                          All {watchlist.length}
+                        </button>
+                      )}
+                    </div>
+                  )
+                }
                 cachedMap={cachedModelMap}
                 nifty={nifty}
                 bankNifty={bankNifty}
@@ -4457,7 +4582,16 @@ export const App: React.FC = () => {
                     </button>
                   </div>
                 )}
+                {activeThread.cut && activeThread.turns.length <= visibleTurnLimit && <div className="kp-note">Older messages in this chat are not kept.</div>}
                 {turnsView}
+                {unanswered && (
+                  <div className="kp-note">
+                    No answer was saved for this question.{' '}
+                    <button type="button" className="kp-foot-btn" onClick={() => sendQuery(unanswered)}>
+                      Ask again
+                    </button>
+                  </div>
+                )}
               </>
             )}
 
@@ -4465,12 +4599,21 @@ export const App: React.FC = () => {
               <ChatModelDownloadLine status={llmStatus} startedAt={downloadStartRef.current} />
             )}
 
-            {activePlanProgress && <ChatPlanProgressLine plan={activePlanProgress} />}
+            {runningHere && activePlanProgress && <ChatPlanProgressLine plan={activePlanProgress} />}
 
-            {chatFlow.busy && !activeInference && !activePlanProgress && (
+            {chatFlow.busy && !(runningHere && (activeInference || activePlanProgress)) && (
               <div className="kp-thinking-dots">
                 <span className="kp-dot blue" />
-                <span>Computing NSE &amp; BSE decision desk…</span>
+                <span>{runningHere ? 'Working on your question…' : 'Answering a question in another chat…'}</span>
+              </div>
+            )}
+
+            {chatFlow.queue.length > 0 && (
+              <div className="kp-thinking-dots">
+                <span>
+                  {sharedRunCtx ? 'Next: ' : 'Runs when the market data has loaded: '}
+                  {chatFlow.queue.map((q) => shortTitle(q.text, 40)).join(' · ')}
+                </span>
               </div>
             )}
 
@@ -4510,52 +4653,22 @@ export const App: React.FC = () => {
             <div className="kp-pills-scroll">
               {stripItems.map((item, idx) => {
                 if (item.kind === 'back') {
-                  const prevTarget = pageStackRef.current.previous;
-                  const prevQuery = resolveReRunQuery(prevTarget);
                   return (
-                    <button
-                      key={`back-${idx}`}
-                      type="button"
-                      className="kp-pill nav"
-                      title={prevQuery ? `Run fresh query in chat: ${prevQuery}` : undefined}
-                      onClick={() => {
-                        if (prevQuery) sendQuery(prevQuery);
-                      }}
-                    >
+                    <button key={`back-${idx}`} type="button" className="kp-pill nav" title="Go to the answer before this one" onClick={() => showPage(pages.previous)}>
                       <ArrowLeft size={12} /> {item.title}
                     </button>
                   );
                 }
                 if (item.kind === 'forward') {
-                  const nextTarget = pageStackRef.current.next;
-                  const nextQuery = resolveReRunQuery(nextTarget);
                   return (
-                    <button
-                      key={`fwd-${idx}`}
-                      type="button"
-                      className="kp-pill nav"
-                      title={nextQuery ? `Run fresh query in chat: ${nextQuery}` : undefined}
-                      onClick={() => {
-                        if (nextQuery) sendQuery(nextQuery);
-                      }}
-                    >
+                    <button key={`fwd-${idx}`} type="button" className="kp-pill nav" title="Go to the answer after this one" onClick={() => showPage(pages.next)}>
                       {item.title} <ArrowRight size={12} />
                     </button>
                   );
                 }
                 if (item.kind === 'latest') {
-                  const latestTarget = pageStackRef.current.latest;
-                  const latestQuery = resolveReRunQuery(latestTarget);
                   return (
-                    <button
-                      key={`latest-${idx}`}
-                      type="button"
-                      className="kp-pill nav"
-                      title={latestQuery ? `Run fresh query in chat: ${latestQuery}` : undefined}
-                      onClick={() => {
-                        if (latestQuery) sendQuery(latestQuery);
-                      }}
-                    >
+                    <button key={`latest-${idx}`} type="button" className="kp-pill nav" title="Go to the latest answer" onClick={() => showPage(pages.latest)}>
                       Latest
                     </button>
                   );
@@ -4619,16 +4732,7 @@ export const App: React.FC = () => {
                       aria-selected={isSel}
                       className={`kp-ac-item ${isSel ? 'active' : ''}`}
                       onMouseEnter={() => setAcIndex(idx)}
-                      onClick={() => {
-                        if (ac.kind === 'mention') {
-                          setInput(ac.insert);
-                          textareaRef.current?.focus();
-                        } else {
-                          setInput('');
-                          if (textareaRef.current) textareaRef.current.style.height = 'auto';
-                          sendQuery(ac.runCommand);
-                        }
-                      }}
+                      onClick={() => chooseSuggestion(ac)}
                     >
                       <div style={{ minWidth: 0 }}>
                         <strong className="mono tone-blue">{ac.title}</strong>{' '}
@@ -4637,7 +4741,7 @@ export const App: React.FC = () => {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                         {isSel && (
                           <span className="kp-ac-kbd">
-                            {ac.kind === 'mention' ? 'Tab / ↵ Fill' : 'Tab Edit · ↵ Run'}
+                            {ac.kind === 'mention' || !ac.runCommand ? 'Tab / ↵ Fill' : 'Tab Edit · ↵ Run'}
                           </span>
                         )}
                         <span className="kp-badge">{ac.badge}</span>
@@ -4652,6 +4756,7 @@ export const App: React.FC = () => {
               </div>
             )}
 
+            {plusSheetOpen && <div className="kp-menu-backdrop" onClick={() => setPlusSheetOpen(false)} />}
             {plusSheetOpen && (
               <div className="kp-autocomplete-pop" style={{ padding: 10 }}>
                 <div className="kp-desk-grid">
@@ -4712,11 +4817,13 @@ export const App: React.FC = () => {
                   if (autocomplete.length > 0) {
                     if (e.key === 'ArrowDown') {
                       e.preventDefault();
+                      acMovedRef.current = true;
                       setAcIndex((i) => (i + 1) % autocomplete.length);
                       return;
                     }
                     if (e.key === 'ArrowUp') {
                       e.preventDefault();
+                      acMovedRef.current = true;
                       setAcIndex((i) => (i - 1 + autocomplete.length) % autocomplete.length);
                       return;
                     }
@@ -4736,31 +4843,19 @@ export const App: React.FC = () => {
                     }
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      const sel = autocomplete[safeAcIndex];
-                      if (sel) {
-                        if (sel.kind === 'mention') {
-                          setInput(sel.insert);
-                          textareaRef.current?.focus();
-                        } else {
-                          setInput('');
-                          if (textareaRef.current) textareaRef.current.style.height = 'auto';
-                          sendQuery(sel.runCommand);
-                        }
-                        return;
-                      }
+                      // A complete command runs as typed, unless another one was picked with the arrow keys.
+                      const typed = /^\/(\S+)$/.exec(input.trim())?.[1];
+                      if (typed && catalog && !acMovedRef.current && isCommand(typed, catalog)) sendDraft(input);
+                      else chooseSuggestion(autocomplete[safeAcIndex]);
+                      return;
                     }
                   }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (input.trim()) {
-                      const q = input;
-                      setInput('');
-                      if (textareaRef.current) textareaRef.current.style.height = 'auto';
-                      sendQuery(q);
-                    }
+                    if (input.trim()) sendDraft(input);
                   }
                 }}
-                placeholder="Ask anything, / commands, or @ stocks…"
+                placeholder={window.innerWidth < 520 ? 'Ask, / or @ stock…' : 'Ask anything, / commands, or @ stocks…'}
               />
 
               <button
@@ -4770,7 +4865,7 @@ export const App: React.FC = () => {
                 onClick={() => {
                   if (voiceSnap.state === 'Off') {
                     track('voice_desk_action', { action: 'start' });
-                    voiceController.startLive((t) => sendQuery(t));
+                    voiceController.startLive((t) => sendRef.current(t));
                   } else {
                     track('voice_desk_action', { action: 'stop' });
                     voiceController.endLive();
@@ -4790,13 +4885,8 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   className="kp-send-btn"
-                  disabled={!input.trim() || !catalog}
-                  onClick={() => {
-                    const q = input;
-                    setInput('');
-                    if (textareaRef.current) textareaRef.current.style.height = 'auto';
-                    sendQuery(q);
-                  }}
+                  disabled={!input.trim()}
+                  onClick={() => sendDraft(input)}
                   aria-label="Send message"
                 >
                   <Send size={16} />
@@ -4815,14 +4905,22 @@ export const App: React.FC = () => {
       {inspectorOpen && (
         <Suspense fallback={null}>
           <InspectorPane
+            tab={inspectorTab}
+            onTab={setInspectorTab}
             latestCard={latestCard}
             pinned={pinned}
             watchlist={watchlist}
+            panel={panel}
+            universe={universe}
+            feeds={feeds}
             theme={effectiveTheme}
             resolveTicker={resolveTicker}
-            onRun={(cmd) => sendQuery(cmd)}
+            onRun={(cmd) => {
+              if (!canvasHasRoom()) setInspectorOpen(false);
+              sendQuery(cmd);
+            }}
             onTickerClick={openTickerWheel}
-            onUnpin={(id) => setPinned((prev) => prev.filter((p) => p.id !== id))}
+            onUnpin={(id) => removeWithUndo(pinned, setPinned, (p) => p.id === id, 'Unpinned')}
             onToggleWatch={handleToggleWatch}
             onClose={() => setInspectorOpen(false)}
           />

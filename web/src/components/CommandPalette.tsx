@@ -1,63 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Sparkles, X } from 'lucide-react';
 import type { CatalogData, CommandMeta } from '../types';
-import { REMOVED_PORTFOLIO_CMDS, isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
-import { ALGO_COUNT } from '../core/algoCount';
+import { isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
+import { commandChoice, commandList } from '../term/commandList';
+import { useDialog } from './useDialog';
 
 interface CommandPaletteProps {
   catalog: CatalogData;
   onRun: (cmd: string) => void;
+  /** Puts a command in the message box for the person to finish. */
+  onFill: (text: string) => void;
   onClose: () => void;
 }
 
-const EXTRA_ALGO_COMMANDS: CommandMeta[] = [
-  {
-    id: 'anomalies',
-    usage: '/anomalies [stock|query]',
-    help: `Run ${ALGO_COUNT}-algo live NSE anomaly scan or full ${ALGO_COUNT}-algo stock diagnostic`,
-    group: 'ALGO_LAB',
-    groupTitle: `${ALGO_COUNT}-Algo Lab`,
-    needsWeb: false,
-    method: `${ALGO_COUNT}-Algo Anomaly Engine`,
-    visualCount: 2,
-    renderers: ['scatter', 'quadrant'],
-  },
-  {
-    id: 'algos',
-    usage: '/algos catalog',
-    help: `Browse all ${ALGO_COUNT} executable time-series & valuation anomaly families`,
-    group: 'ALGO_LAB',
-    groupTitle: `${ALGO_COUNT}-Algo Lab`,
-    needsWeb: false,
-    method: `${ALGO_COUNT}-Algo Anomaly Engine`,
-    visualCount: 0,
-    renderers: [],
-  },
-  {
-    id: 'runalgo',
-    usage: '/runalgo <algo_id|keyword> [stock]',
-    help: `Execute any specific algorithm out of ${ALGO_COUNT} across 520 NSE stocks`,
-    group: 'ALGO_LAB',
-    groupTitle: `${ALGO_COUNT}-Algo Lab`,
-    needsWeb: false,
-    method: `${ALGO_COUNT}-Algo Anomaly Engine`,
-    visualCount: 1,
-    renderers: ['bars'],
-  },
-  {
-    id: 'ace',
-    usage: '/ace',
-    help: 'Open browser-local ACE Evolving Playbook (Generator → Reflector → Curator) & tool-rewiring rules',
-    group: 'ALGO_LAB',
-    groupTitle: 'ACE Memory',
-    needsWeb: false,
-    method: 'ACE Playbook Engine',
-    visualCount: 0,
-    renderers: [],
-  },
-];
-
-export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, onClose }) => {
+export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, onFill, onClose }) => {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'commands' | 'visuals'>('commands');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -66,14 +22,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
   const [activeIdx, setActiveIdx] = useState(0);
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
 
-  const visibleCommands = useMemo(() => {
-    const blocked = new Set([...REMOVED_PORTFOLIO_CMDS, 'pnl']);
-    const existing = catalog.commands
-      .filter((c) => !blocked.has(c.id.toLowerCase()) && c.group.toLowerCase() !== 'portfolio')
-      .map((c) => ({ ...c, help: c.help.replace(/,?\s*Kite\b/gi, '') }));
-    const seen = new Set(EXTRA_ALGO_COMMANDS.map((x) => x.id));
-    return [...EXTRA_ALGO_COMMANDS, ...existing.filter((c) => !seen.has(c.id.toLowerCase()))];
-  }, [catalog]);
+  const dialog = useDialog('Commands and charts');
+  const visibleCommands = useMemo(() => commandList(catalog), [catalog]);
 
   const groups = useMemo(() => {
     const map = new Map<string, string>();
@@ -107,7 +57,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
   const allFilteredVisuals = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = catalog.visuals
-      .filter((v) => v.family !== 'PORTFOLIO' && !REMOVED_PORTFOLIO_CMDS.has(v.cmd.toLowerCase()))
       .map((v) => ({ ...v, command: normalizeNseBseExample(v.command) }))
       .filter((v) => familyFilter === 'ALL' || v.family === familyFilter)
       .filter(
@@ -139,19 +88,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
   }, [safeIdx, tab]);
 
   const runCommandItem = (c: CommandMeta) => {
-    const sample = normalizeNseBseExample(
-      c.usage.split('|')[0].replace(/<[^>]+>/g, '').replace(/\[[^\]]+\]/g, '').trim(),
-    );
-    onRun(sample || `/${c.id}`);
+    const choice = commandChoice(c);
     onClose();
+    if ('fill' in choice) onFill(choice.fill);
+    else onRun(choice.run);
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-      return;
-    }
     if (currentLen === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -167,8 +110,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
       } else {
         const chosen = filteredVisuals[safeIdx];
         if (chosen) {
-          onRun(chosen.command);
           onClose();
+          onRun(chosen.command);
         }
       }
     }
@@ -176,18 +119,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
+      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()} {...dialog}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Sparkles size={17} className="tone-blue" />
             <div>
-              <div className="kp-modal-title">Terminal Command & Visual Explorer</div>
+              <div className="kp-modal-title">Commands and charts</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-                {catalog.counts.commands} commands · {catalog.counts.visuals} real-data visuals · {catalog.counts.chartTypes} offline D3 chart types
+                {visibleCommands.length} commands · {catalog.visuals.length.toLocaleString('en-IN')} charts and tables of {catalog.counts.chartTypes} kinds
               </div>
             </div>
           </div>
-          <button type="button" className="kp-icon-btn" onClick={onClose} aria-label="Close palette">
+          <button type="button" className="kp-icon-btn" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -200,7 +143,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleInputKeyDown}
-              placeholder="Search commands (/anomalies, /dcf, /minervini, /partoi) or visuals · ↑↓ select · ↵ run..."
+              placeholder="Search, for example dividend, option or sector"
+              aria-label="Search commands and charts"
               style={{
                 width: '100%',
                 padding: '10px 12px 10px 36px',
@@ -216,10 +160,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div className="kp-insp-tabs">
               <button type="button" className={`kp-tab-btn ${tab === 'visuals' ? 'active' : ''}`} onClick={() => { setTab('visuals'); setLimit(150); }}>
-                Visual Artifacts ({catalog.counts.visuals.toLocaleString('en-IN')})
+                Charts ({catalog.visuals.length.toLocaleString('en-IN')})
               </button>
               <button type="button" className={`kp-tab-btn ${tab === 'commands' ? 'active' : ''}`} onClick={() => { setTab('commands'); setLimit(150); }}>
-                Commands ({catalog.counts.commands})
+                Commands ({visibleCommands.length})
               </button>
             </div>
             {tab === 'commands' ? (
@@ -244,11 +188,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
                   style={{ padding: '4px 9px', fontSize: 11 }}
                   onClick={() => { setFamilyFilter('ALL'); setLimit(150); }}
                 >
-                  All ({catalog.counts.visuals.toLocaleString('en-IN')})
+                  All ({catalog.visuals.length.toLocaleString('en-IN')})
                 </button>
-                {catalog.families
-                  .filter((f) => f.id !== 'PORTFOLIO')
-                  .map((f) => (
+                {catalog.families.map((f) => (
                   <button
                     key={f.id}
                     type="button"
@@ -285,7 +227,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
                     <div className="kp-row-sub">{c.help}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    {idx === safeIdx && <span className="kp-ac-kbd">↵ Run</span>}
+                    {idx === safeIdx && <span className="kp-ac-kbd">{'fill' in commandChoice(c) ? '↵ Write' : '↵ Run'}</span>}
                     <span className="mono" style={{ fontSize: 11, color: 'var(--kp-text-3)', whiteSpace: 'nowrap' }}>
                       {normalizeNseBseExample(c.usage).slice(0, 26)}
                     </span>
@@ -309,8 +251,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
                   className={`kp-row-item ${idx === safeIdx ? 'active' : ''}`}
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => {
-                    onRun(v.command);
                     onClose();
+                    onRun(v.command);
                   }}
                 >
                   <div style={{ minWidth: 0 }}>

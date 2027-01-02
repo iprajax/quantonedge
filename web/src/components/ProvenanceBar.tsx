@@ -41,7 +41,7 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
     raw?.origin === 'live_web' || raw?.origin === 'llm' || raw?.origin === 'hybrid' || raw?.origin === 'dataset'
       ? raw.origin
       : 'dataset';
-  const dataDate = typeof raw?.dataDate === 'string' && raw.dataDate.trim() ? raw.dataDate.trim() : '2026-12-11';
+  const dataDate = typeof raw?.dataDate === 'string' && raw.dataDate.trim() ? raw.dataDate.trim() : 'unknown date';
   const isLive = origin === 'live_web';
   const fresh = describeDataFreshness(dataDate);
   const isLatest = typeof raw?.isLatest === 'boolean' ? raw.isLatest : isLive || fresh.fresh;
@@ -277,7 +277,7 @@ export const ExplainToggleButton: React.FC<{
     <HelpCircle size={12} />
     <span>How this answer came</span>
     {typeof ms === 'number' && ms > 0 && (
-      <span className="tabular" style={{ opacity: 0.75 }}>
+      <span className="tabular">
         · {ms}ms
       </span>
     )}

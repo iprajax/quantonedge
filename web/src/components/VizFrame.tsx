@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Disc3, Maximize2, Radar, Search } from 'lucide-react';
+import { ALGO_COUNT } from '../core/algoCount';
 
 interface DrilldownStock {
   sym: string;
@@ -249,7 +250,7 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
         <iframe
           ref={iframeRef}
           src="./viz/viz.html"
-          title={`D3 chart: ${viz}`}
+          title={`Chart: ${viz}`}
           className="kp-viz-frame"
           style={{ height: `${measuredH}px`, display: activeBucket ? 'none' : 'block' }}
           sandbox="allow-scripts allow-same-origin"
@@ -411,9 +412,9 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
                         className="kp-try-chip"
                         style={{ padding: '4px 8px', fontSize: 10.5, whiteSpace: 'nowrap' }}
                         onClick={() => onAction(st.action || `/anomalies ${st.sym}`)}
-                        title={`Run all 652 anomaly algos on ${st.sym}`}
+                        title={`Run all ${ALGO_COUNT} anomaly algos on ${st.sym}`}
                       >
-                        <Radar size={11} /> 652 Algos
+                        <Radar size={11} /> {ALGO_COUNT} Algos
                       </button>
                     )}
                   </div>

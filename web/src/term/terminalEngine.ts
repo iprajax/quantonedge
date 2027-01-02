@@ -22,9 +22,11 @@ import {
 import { buildFiiDiiCard, buildLiveDynamicCard, ensureLiveCatalogNativeBlocks, tagArchivedViz } from './liveDynamicEngine';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
+import { SAVED_COMMANDS, buildSavedCard } from './savedCards';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
 import { fetchCachedJson } from '../core/dataCache';
 import { indexHistory, indexReturn } from '../core/indexHistory';
+import { MIN_CLOSES, closesOf } from '../core/stockHistory';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
 import { loadOptions } from '../core/optionsData';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
@@ -85,10 +87,12 @@ export interface RunContext {
   memories?: MemoryBullet[];
   liveRefresh?: LiveRefreshResult | null;
   onAddAlert?: (a: PriceAlert) => void;
+  onRemoveAlerts?: (ids: string[]) => void;
   onTrackWatch?: (sym: string) => void;
   onAddMemory?: (text: string) => void;
-  onForgetMemory?: (query: string) => number;
-  onClearChat?: () => void;
+  onForgetNotes?: (ids: string[]) => void;
+  /** Clears what the loaded AI model remembers of the chat; false when no model is loaded. */
+  onResetModelMemory?: () => boolean;
 }
 
 const packCache = new Map<string, CardPayload>();
@@ -117,7 +121,7 @@ function getSeries(panel: MarketPanelData, sym: string): { dates: string[]; clos
       valCr.push(s.valCr[i] || 0);
     }
   }
-  if (close.length < 15) return null;
+  if (close.length < MIN_CLOSES) return null;
   return { dates, close, vol, valCr, name: s.name || panel.names[sym] || sym };
 }
 
@@ -125,7 +129,12 @@ function resolveStock(raw: string, ctx: RunContext): string | null {
   return stocksIn(raw, ctx).symbols[0] || null;
 }
 
-const tooShort = (sym: string) => cardErr(`${sym} has too little price history for this (it needs 15 trading days).`, `Try /quote ${sym} for its latest price.`);
+const tooShort = (sym: string) => cardErr(`${sym} has too little price history for this (it needs ${MIN_CLOSES} trading days).`, `Try /quote ${sym} for its latest price.`);
+
+function missingHistory(id: string, sym: string, ctx: RunContext): string {
+  const n = closesOf(sym, ctx.panel).closes.length;
+  return `/${id} needs at least ${MIN_CLOSES} daily closes. This site has ${n ? `only ${n}` : 'no price history'} for ${sym}, so this is just its latest price.`;
+}
 
 const STOCK_COMMANDS = new Set([
   'ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard', 'dcf', 'fscore', 'events', 'results',
@@ -1938,6 +1947,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             sub: `${u.name}${u.sector ? ` · ${u.sector}` : ''} · Turnover ₹${u.valCr.toFixed(2)} Cr`,
             tone: toneOf(u.chg),
             blocks: [
+              ...(id === 'quote' || id === 'price' ? [] : [{ type: 'note' as const, text: missingHistory(id, u.sym, ctx) }]),
               {
                 type: 'verdict',
                 title: `${u.ex} Official BhavCopy Quote`,
@@ -3021,43 +3031,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     }
   }
 
-  // ==================== 15. /alert & /sync ====================
-  if (id === 'alert') {
-    const m = /^@?([A-Za-z0-9&-]+)\s+(above|below|moves?)\s+([\d,.]+)%?$/i.exec(arg.trim());
-    if (m && ctx.onAddAlert) {
-      const sym = resolveStock(m[1], ctx) || m[1].toUpperCase();
-      const op = m[2].toLowerCase().startsWith('m') ? 'moves' : (m[2].toLowerCase() as 'above' | 'below');
-      const value = Number(m[3].replace(/,/g, ''));
-      ctx.onAddAlert({ id: `${Date.now()}`, symbol: sym, op, value, createdAt: Date.now() });
-      return {
-        card: {
-          kicker: 'Local Browser Price Alert Saved',
-          accent: 'green',
-          headline: `${sym} ${op} ${op === 'moves' ? `${value}%` : `₹${num(value)}`}`,
-          sub: 'Saved locally in your browser · checked automatically against NSE closes',
-          tone: 'up',
-          blocks: [],
-        },
-        summary: `Saved local price alert: ${sym} ${op} ${value}.`,
-        sources: ['Local Alerts'],
-        pills: ['/alert', `/ta ${sym}`],
-      };
-    }
-    return {
-      card: {
-        kicker: `Local Price Alerts · ${ctx.alerts.length} Active`,
-        accent: 'blue',
-        headline: ctx.alerts.length ? `${ctx.alerts.length} local alerts` : 'No price alerts yet',
-        sub: 'Try /alert BSE above 4800 or /alert RELIANCE below 1200',
-        blocks: ctx.alerts.length
-          ? [{ type: 'table', title: 'Saved Alerts', headers: ['Stock', 'Condition', 'Current'], rows: ctx.alerts.map((a) => { const cur = getSeries(ctx.panel, a.symbol)?.close.slice(-1)[0]; return { cells: [a.symbol, `${a.op} ${a.op === 'moves' ? `${a.value}%` : `₹${num(a.value)}`}`, cur ? `₹${num(cur)}` : '—'], action: `/ta ${a.symbol}` }; }) }]
-          : [],
-      },
-      summary: `${ctx.alerts.length} local browser price alerts saved.`,
-      sources: ['Local Alerts'],
-      pills: ['/alert BSE above 4800', '/alert RELIANCE below 1200', '/pulse'],
-    };
-  }
+  // ==================== 15. /alert, /remember, /memory, /forget, /compact, /clear & /sync ====================
+  if (SAVED_COMMANDS.has(id)) return buildSavedCard(id, arg, ctx);
 
   if (id === 'sync') {
     const univTotal = ctx.universe?.total || ctx.panel.universeCount || Object.keys(ctx.panel.stocks).length;
@@ -3555,79 +3530,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // /remember, /memory, /forget — On-Device ACE Memory Playbook
-  if (id === 'remember' || id === 'memory' || id === 'forget') {
-    if (id === 'remember') {
-      const txt = arg.trim();
-      if (!txt) return cardErr('Tell me what to remember — e.g. /remember My goal is ₹1 crore by 2035.');
-      const blocked = /\b(password|otp|pin|cvv|aadhaar|pan\s*(number|no|card)|account number)\b/i.test(txt) || /\b[A-Z]{5}\d{4}[A-Z]\b|\b\d{9,}\b/.test(txt);
-      if (blocked) {
-        return cardErr('Refused for your safety: looks like a PAN, OTP, Aadhaar, or sensitive ID. Secrets and IDs are never stored.');
-      }
-      ctx.onAddMemory?.(txt);
-      return {
-        card: {
-          kicker: 'ACE Memory · Saved On-Device',
-          accent: 'green',
-          headline: 'Remembered locally',
-          sub: txt,
-          tone: 'up',
-          blocks: [{ type: 'note', text: 'Saved strictly in browser local storage and applied to personalized Gemma 4 chat. Never uploaded.' }],
-        },
-        summary: `Saved local memory: "${txt}".`,
-        sources: ['Local ACE Memory'],
-        pills: ['/memory', '/forget'],
-      };
-    }
-    if (id === 'forget') {
-      const removed = ctx.onForgetMemory ? ctx.onForgetMemory(arg.trim()) : 0;
-      return {
-        card: {
-          kicker: 'ACE Memory · Erase',
-          accent: 'saffron',
-          headline: removed > 0 ? `Forgot ${removed} note(s)` : 'Memory cleared / no match',
-          sub: arg.trim() ? `Matched query "${arg.trim()}"` : 'Cleared all saved personal memories',
-          blocks: [],
-        },
-        summary: `Removed ${removed} local memory note(s).`,
-        sources: ['Local ACE Memory'],
-        pills: ['/memory', '/remember Prefer direct index funds'],
-      };
-    }
-    const mems = ctx.memories || [];
-    return {
-      card: {
-        kicker: `ACE Memory Playbook · ${mems.length} Saved On-Device`,
-        accent: 'blue',
-        headline: mems.length ? `${mems.length} remembered notes` : 'No saved notes yet',
-        sub: 'Try /remember My goal is ₹1 crore by 2035 or mention your age/SIP naturally in chat',
-        blocks: mems.length
-          ? [{ type: 'rows', title: 'Stored Locally (Zero Cloud)', rows: mems.map((m) => ({ title: m.text, sub: `Source: ${m.source}`, badge: m.source, badgeTone: 'blue' })) }]
-          : [{ type: 'note', text: 'Your personalization profile & chat memories stay strictly in browser local storage.' }],
-      },
-      summary: `${mems.length} on-device memory notes stored.`,
-      sources: ['Local ACE Memory'],
-      pills: ['/remember Prefer concise bullet points', '/forget'],
-    };
-  }
-
-  // /compact, /clear, /help, /deskindex
-  if (id === 'compact' || id === 'clear') {
-    if (id === 'clear') ctx.onClearChat?.();
-    return {
-      card: {
-        kicker: id === 'clear' ? 'Session Cleared' : 'Context Compacted',
-        accent: 'blue',
-        headline: id === 'clear' ? 'Started a clean desk thread' : 'Working context compacted cleanly',
-        sub: 'Conversation history trimmed while keeping your local profile, watchlist & entity graph intact',
-        blocks: [],
-      },
-      summary: id === 'clear' ? 'Cleared current chat session.' : 'Compacted active conversation context.',
-      sources: ['Local Session'],
-      pills: ['/pulse', '/partoi', '/artifacts'],
-    };
-  }
-
+  // /help, /deskindex
   if (id === 'help' || id === 'deskindex') {
     const byGroup = new Map<string, number>();
     for (const c of ctx.catalog.commands) byGroup.set(c.groupTitle, (byGroup.get(c.groupTitle) || 0) + 1);
