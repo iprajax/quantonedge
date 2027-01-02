@@ -17,7 +17,7 @@ const TITLES: Record<string, string> = {
 const points = (now: number | null, then: number | null) => (now == null || then == null ? '—' : `${signed(asShown(now) - asShown(then), 1)} pts`);
 const before = (r: Results) => `the ${spanWord(r.last)} before`;
 /** "3.2%", without the sign, for a margin. */
-const share = (v: number | null) => (v == null ? '—' : `${v < 0 ? '−' : ''}${num(Math.abs(v), 1)}%`);
+const share = (v: number | null) => (v == null ? '—' : `${v < 0 ? '−' : ''}${num(Math.abs(v), v && Math.abs(v) < 0.05 ? 2 : 1)}%`);
 
 /** What stands behind the figures: when they were filed, for whom, and which quarters are left out and why. */
 function basisNote(r: Results, extra = ''): CardBlock {
@@ -25,7 +25,7 @@ function basisNote(r: Results, extra = ''): CardBlock {
   const others = r.all.length - r.run.length;
   return note([
     `Figures ${withSubsidiaries(q)} (${q.basis === 1 ? 'consolidated' : 'standalone'}), filed with NSE on ${filedOn(q)}${q.audited ? ' and audited' : ', not audited'}.`,
-    others ? `${others === 1 ? 'One other period is' : `${others} other periods are`} filed on another basis or for another length, so ${others === 1 ? 'it is' : 'they are'} not set beside these.` : '',
+    others ? `${others === 1 ? 'One other period is' : `${others} other periods are`} filed on another form or basis, or for another length, so ${others === 1 ? 'it is' : 'they are'} not set beside these.` : '',
     unreadNote(r),
     salesOf(q) < 0 ? `Its ${salesWord(q).toLowerCase()} is below zero: for a company that holds investments, a fall in their value is taken off it.` : '',
     extra.trim(),
@@ -78,10 +78,10 @@ function movesChart(now: Quarter, then: Quarter): CardBlock {
 
 function flowCard(a: Asked, r: Results): CardPayload {
   const q = r.last;
-  const lines = linesOf(q);
+  const lines = linesOf(q).filter((l) => r2(l.effect));
   const profit = profitOf(q);
   const into = [...lines.filter((l) => l.effect > 0), ...(profit < 0 ? [{ key: 'loss', label: 'Loss', effect: -profit }] : [])];
-  const out = [...lines.filter((l) => l.effect < 0).sort((x, y) => x.effect - y.effect), ...(profit > 0 ? [{ key: 'profit', label: 'Profit', effect: -profit }] : [])];
+  const out = [...lines.filter((l) => l.effect < 0).sort((x, y) => x.effect - y.effect), ...(r2(profit) > 0 ? [{ key: 'profit', label: 'Profit', effect: -profit }] : [])];
   const all = into.reduce((t, l) => t + l.effect, 0);
   const top = out.find((l) => l.key !== 'profit' && l.key !== 'revenue');
   const kept = perHundred(profit, q);
@@ -109,7 +109,7 @@ function flowCard(a: Asked, r: Results): CardPayload {
         ? [{
             type: 'viz' as const, viz: 'combo', height: 215,
             data: { unit: '₹ Cr', yLabel: '₹ Cr', xLabel: sentence(spanWord(q)), bars: [incomeName(q), 'Net profit'], barColors: ['blue', 'green'], lines: [], items: history.map((c) => ({ label: quarterName(c.end, q.months), bars: [r2(incomeOf(c.q!)), r2(profitOf(c.q!))], lines: [] })) },
-            caption: `All income and the profit left of it, in each ${spanWord(q)} held.`,
+            caption: `${incomeName(q)} and the profit left of it, in each ${spanWord(q)} held.`,
           }]
         : []),
       {
@@ -177,7 +177,7 @@ function changeCard(a: Asked, r: Results): CardPayload {
     summary: `${headline}. ${sales}. Figures of ${quarterMonths(q.end, q.months)}, ${withSubsidiaries(q)}.`,
     note: [
       then ? '' : `Held for ${a.sym}: ${listed(held)}.${year ? ` The change over a year needs ${older} as well.` : ''}`,
-      year ? 'The same quarter a year earlier has the same seasons and festivals in it, so this change says more than one from the quarter before.' : `Many businesses sell more in some quarters than in others, so a change from ${when} can be the season. /yoy ${a.sym} sets the same quarter a year earlier beside it where that is held.`,
+      year ? `The same ${spanWord(q)} a year earlier has the same seasons and festivals in it, so this change says more than one from the ${spanWord(q)} before.` : `Many businesses sell more in some months than in others, so a change from ${when} can be the season. /yoy ${a.sym} sets the same ${spanWord(q)} a year earlier beside it where that is held.`,
     ].filter(Boolean).join(' '),
   });
 }

@@ -128,6 +128,7 @@ export async function historyCard(a: Asked): Promise<CardPayload> {
     ? `${plural(paid.last12.length, 'dividend')}${special ? `, ${inr(special)} of it special` : ''}, against the close of ${inr(v.close)} on ${niceDate(v.date)}`
     : `The latest was ${inr(latest[TODAY])} a share, ex-date ${niceDate(latest[DAY])}`;
   const yields = indexYields(sym, ctx);
+  const years = paid.years.filter((y) => !y.partial).map((y) => `${y.name}: ${inr(y.total)}`);
   return {
     card: {
       kicker: `Dividends · ${sym}`,
@@ -154,7 +155,7 @@ export async function historyCard(a: Asked): Promise<CardPayload> {
         note(`The ex-date is the first day a buyer no longer gets the dividend. ${split ? 'Its shares were split or a bonus was given, so older amounts are shown per share of today, with the rupees paid at the time beside them. ' : ''}${paid.last12.length ? 'Marked rows are the last 12 months. ' : ''}${found && paid.total12 ? `A year’s profit is ${found.text}. ` : ''}A special dividend is a one-off. A high share of the price can also mean that the price fell.`),
       ],
     },
-    summary: `${headline}. ${sub}. ${paid.years.filter((y) => !y.partial).map((y) => `${y.name}: ${inr(y.total)}`).join(', ')}.`,
+    summary: `${headline}. ${sub}.${years.length ? ` ${years.join(', ')}.` : ''}`,
     sources: [PAYOUT_SOURCE, 'NSE closing prices'],
     symbols: [sym],
     pills: [`/divgrowth ${sym}`, `/ddm ${sym}`, `/peband ${sym}`, '/divcal', '/divleaders'],

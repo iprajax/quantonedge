@@ -14,7 +14,7 @@ export const cr = (v: number | null | undefined) => (v == null ? '—' : v === 0
 /** "+₹120 Cr", for a change. */
 export const crMove = (v: number) => `${v > 0 ? '+' : ''}${cr(v)}`;
 
-export const rupees = (v: number | null, digits = 1) => (v == null ? '—' : `${v < 0 ? '−' : ''}₹${num(Math.abs(v), digits)}`);
+export const rupees = (v: number | null, digits = 1) => (v == null ? '—' : `${v < 0 ? '−' : ''}₹${num(Math.abs(v), v && Math.abs(v) < 0.05 ? 2 : digits)}`);
 
 // ─── Quarters ───────────────────────────────────────────────────────────────
 

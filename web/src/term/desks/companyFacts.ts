@@ -95,11 +95,15 @@ const PERIODS = [['1 week', '1W', 'r1w'], ['1 month', '1M', 'r1m'], ['3 months',
 /** Where the price stands: in its year's range, against its averages, its sector and the market. */
 export async function snapshotCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const held = historyOf(sym, 'The place in the year, averages and returns', ctx);
-  if ('card' in held) return held.card;
+  const money = await moneyOf(sym, ctx);
+  const business = await moneyBlocks(money, 'The company behind the price', ctx);
+  if ('card' in held) {
+    const { card } = held;
+    return business.length ? { ...card, card: { ...card.card!, blocks: [...card.card!.blocks, ...business] }, sources: [...card.sources!, ...MONEY_SOURCES] } : card;
+  }
   const s = held.snap;
   const index = sectorOf(sym, ctx)?.index ?? null;
   const against = [...(index ? [index] : []), 'Nifty 50'];
-  const money = await moneyOf(sym, ctx);
   const worth = sentence(moneyWords(money));
   const place = s.hi > s.lo ? ((s.last - s.lo) / (s.hi - s.lo)) * 100 : 50;
   const span = s.hi52 == null ? `since ${niceDate(s.since)}` : 'of the past year';
@@ -118,7 +122,7 @@ export async function snapshotCard({ sym, ctx }: Asked): Promise<CardPayload> {
       blocks: [
         { type: 'gauge', title: `Place in the range ${span}`, value: Math.round(place), label: place < 20 ? 'near the low' : place < 40 ? 'in the lower part' : place <= 60 ? 'around the middle' : place <= 80 ? 'in the upper part' : 'near the high', sub: `${inr(s.last)}, ${Math.abs((s.last / s.hi - 1) * 100).toFixed(1)}% below the high`, left: 'Low', right: 'High' },
         { type: 'kpis', items: [avg('50-day average', s.sma50), avg('200-day average', s.sma200), { label: 'Traded', value: s.turnoverCr == null ? '—' : crore(s.turnoverCr), sub: s.volRatio == null ? undefined : `${s.volRatio.toFixed(1)} times its usual volume` }, { label: 'Taken to delivery', value: level(s.deliveryPct), sub: s.deliveryPct == null ? 'Not published for it' : 'bought to keep, not resold the same day' }] },
-        ...(await moneyBlocks(money, 'The company behind the price', ctx)),
+        ...business,
         {
           type: 'table',
           title: 'Return over each period',
