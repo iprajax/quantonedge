@@ -195,7 +195,11 @@ function learnCard(arg: string, ctx: RunContext): CardPayload {
   }
   const [top, ...others] = strategiesFor(typed);
   if (!top) {
-    const near = searchPlaybook(typed, 3);
+    const asked = wordsOf(typed).filter((w) => !SMALL_WORDS.has(w));
+    const found = asked.length ? searchPlaybook(asked.join(' '), 3) : [];
+    // A misspelt name, such as "momentun", still begins like the right one.
+    const starts = asked.filter((w) => w.length > 4).map((w) => w.slice(0, 4));
+    const near = found.length ? found : PLAYBOOK_ENTRIES.filter((e) => wordsOf([e.name, ...e.tags].join(' ')).some((w) => starts.some((p) => w.startsWith(p)))).slice(0, 3);
     return {
       card: {
         kicker: 'Playbook',
@@ -273,8 +277,8 @@ function artifactsCard(arg: string, ctx: RunContext): CardPayload {
           {
             type: 'table',
             title: 'All groups. Tap one to open it',
-            headers: ['Group', 'Use it for', 'Charts', 'With tables'],
-            rows: families.map((f) => ({ cells: [f.short, f.whenSummary, `${f.d3}`, `${f.total}`], action: `/artifacts ${f.short.toLowerCase()}` })),
+            headers: ['Group', 'Use it for', 'In all'],
+            rows: families.map((f) => ({ cells: [f.short, f.whenSummary, `${f.total}`], action: `/artifacts ${f.short.toLowerCase()}` })),
           },
         ],
       },
@@ -297,7 +301,6 @@ function artifactsCard(arg: string, ctx: RunContext): CardPayload {
     return { error: `No chart or table matches "${arg.trim()}".`, fix: `Groups include ${families.slice(0, 5).map((f) => `/artifacts ${f.short.toLowerCase()}`).join(', ')}. /help ${q} searches the commands instead.` };
   }
   const shown = matches.slice(0, MAX_LISTED);
-  const kind = (r: string) => (r.startsWith('block:') ? r.slice(6) : r);
   const headline = family ? `${family.label}: ${count(matches.length)} charts and tables` : `${count(matches.length)} charts and tables match "${arg.trim()}"`;
   return {
     card: {
@@ -309,8 +312,8 @@ function artifactsCard(arg: string, ctx: RunContext): CardPayload {
         {
           type: 'table',
           title: family ? family.short : 'Closest first',
-          headers: ['Name', 'Use it to', 'Type', 'Command'],
-          rows: shown.map((m) => ({ cells: [m.name, m.whenToUse, kind(m.renderer), m.command], tones: ['', '', m.d3 ? 'blue' : 'violet', ''], action: m.command })),
+          headers: ['Name', 'Use it to', 'Command'],
+          rows: shown.map((m) => ({ cells: [m.name, m.whenToUse, m.command], action: m.command })),
         },
       ],
     },
@@ -421,13 +424,13 @@ function layersOf(ctx: RunContext): { layers: Layer[]; expected: string; behind:
     behind: panel.asOf < expected,
     layers: [
       { what: 'Daily prices', holds: `${count(coreSymbols(panel).length)} leading stocks and ${Object.keys(panel.indices).length} indices, ${panel.days} sessions from ${daysText(panel.dates[0])}`, when: daysText(panel.asOf), state: state(panel.asOf) },
-      { what: 'All listed stocks', holds: universe ? `${count(universe.total)} on NSE and BSE, latest price only` : 'The directory has not loaded', when: daysText(universe?.asOf || ''), state: state(universe?.asOf || '') },
-      { what: 'Price history of other NSE stocks', holds: `Loaded when you ask for one. ${getLoadedShardCount(panel)} of ${SHARDS} files open now`, when: 'when asked', state: ['When asked', 'blue'] },
+      { what: 'All listed stocks', holds: universe ? `${count(universe.total)} on NSE and BSE, latest price only` : 'the directory has not loaded', when: daysText(universe?.asOf || ''), state: state(universe?.asOf || '') },
+      { what: 'Price history of other NSE stocks', holds: `loaded when you ask for one. ${getLoadedShardCount(panel)} of ${SHARDS} files open now`, when: daysText(panel.asOf), state: ['When asked', 'blue'] },
       { what: 'Delivery and big deals', holds: `${count(feeds.delivery.length)} delivery figures, ${plural(deals, 'bulk or block deal')}`, when: daysText(feeds.deliveryDate), state: state(feeds.deliveryDate) },
       { what: 'FII and DII positions in futures and options', holds: plural(feeds.participantOi.length, 'kind of trader').replace('kind of traders', 'kinds of trader'), when: daysText(feeds.participantDate), state: state(feeds.participantDate) },
       { what: 'Headlines and notices', holds: `${feeds.news.length} headlines, ${feeds.filings.length} exchange notices`, when: ageText, state: age != null && age < 1440 ? ['Recent', 'up'] : ['Older', 'warn'] },
       { what: 'Mutual fund prices', holds: `${count(feeds.amfiTop.length)} direct growth plans`, when: daysText(nav), state: state(nav) },
-      { what: 'Exchange rates', holds: fx ? `1 US dollar is ₹${fx.usdInr.toFixed(2)}` : 'Not loaded', when: Number.isFinite(fxMs) ? `${formatIstTimestamp(fxMs)} IST` : 'not loaded', state: Number.isFinite(fxMs) ? (Date.now() - fxMs < 2 * 86_400_000 ? ['Recent', 'up'] : ['Older', 'warn']) : ['Not loaded', 'warn'] },
+      { what: 'Exchange rates', holds: fx ? `1 US dollar is ₹${fx.usdInr.toFixed(2)}` : 'not loaded', when: Number.isFinite(fxMs) ? formatIstTimestamp(fxMs).split(',')[0] : '–', state: Number.isFinite(fxMs) ? (Date.now() - fxMs < 2 * 86_400_000 ? ['Recent', 'up'] : ['Older', 'warn']) : ['Not loaded', 'warn'] },
     ],
   };
 }
@@ -435,8 +438,8 @@ function layersOf(ctx: RunContext): { layers: Layer[]; expected: string; behind:
 const layerTable = (layers: Layer[], title: string): CardBlock => ({
   type: 'table',
   title,
-  headers: ['Data', 'What is held', 'Date', 'State'],
-  rows: layers.map((l) => ({ cells: [l.what, l.holds, l.when, l.state[0]], tones: ['', '', '', l.state[1]] })),
+  headers: ['What is held', 'Date', 'State'],
+  rows: layers.map((l) => ({ cells: [`${l.what}: ${l.holds}`, l.when, l.state[0]], tones: ['', '', l.state[1]] })),
 });
 
 const builtAt = (ctx: RunContext) => {

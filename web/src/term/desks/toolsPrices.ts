@@ -96,8 +96,8 @@ async function moveCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         ...before,
         {
           type: 'table',
-          title: 'Other moves',
-          headers: ['Move', 'Price', `${qty} shares`, 'Change'],
+          title: `Other moves, ${qty} shares`,
+          headers: ['Move', 'Price', 'Worth', 'Change'],
           rows: [-20, -10, -5, 5, 10, 20].map((m) => ({ cells: [pct(m), `₹${num(now * (1 + m / 100))}`, shortInr((qty * now * (100 + m)) / 100), `${m > 0 ? '+' : '−'}${shortInr((qty * now * Math.abs(m)) / 100)}`], tones: [toneOf(m), '', '', toneOf(m)] })),
         },
         ...(own && !notSet.length ? [] : [{ type: 'note' as const, text: [...notSet, own ? '' : `100 shares is an example. Type your own count and price paid: /move ${movePct} ${name} 50 ${Math.round(now)}.`].filter(Boolean).join(' ') }]),
@@ -150,6 +150,8 @@ async function fdCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const fdPct = typedRate?.value ?? fdRate(held);
   const rows = benchmarkRows(invested.v, held, fdPct);
   const fd = rows[0].value;
+  // In a few months a deposit earns less than the two decimals of "₹3.01 L" can show.
+  const sum = held < 1 ? rs : shortInr;
   const title = (name: string) => (name === GOLD_FUND ? 'Gold fund' : name);
   const dates = real[0] ? `${niceDate(real[0].past.from)} to ${niceDate(real[0].past.to)}` : '';
   const mine = current != null ? [{ label: 'Your money', value: current }] : [];
@@ -164,21 +166,23 @@ async function fdCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     ...order.filter((r) => r !== leadRow).map((r) => ({ label: title(r.name), value: r.past.value })),
     { label: 'Price rise', value: rows[3].value },
   ];
-  const yearly = current != null ? cagr(invested.v, current, held) : null;
+  const yearly = current != null && held >= 1 ? cagr(invested.v, current, held) : null;
   const gap = current != null ? current - fd : leadRow ? leadRow.past.value - fd : null;
   const nifty = real.find((r) => r.name === 'Nifty 50');
   const headline =
     current != null
-      ? `${pct(yearly, 1)} a year, against ${rate(fdPct)} from a fixed deposit`
+      ? yearly == null
+        ? `${pct((current / invested.v - 1) * 100)} in ${spanText(held)}, against ${pct((fd / invested.v - 1) * 100)} from a fixed deposit`
+        : `${pct(yearly)} a year, against ${rate(fdPct)} from a fixed deposit`
       : leadRow
-        ? `${shortInr(invested.v)} in ${leadRow.name} became ${shortInr(leadRow.past.value)}. In a deposit: ${shortInr(fd)}`
-        : `${noPrices.length ? `${noHistory(noPrices)}. ` : ''}${shortInr(invested.v)} in a fixed deposit becomes ${shortInr(fd)} in ${spanText(years.v)}`;
+        ? `${shortInr(invested.v)} in ${leadRow.name} became ${sum(leadRow.past.value)}. In a deposit: ${sum(fd)}`
+        : `${noPrices.length ? `${noHistory(noPrices)}. ` : ''}${shortInr(invested.v)} in a fixed deposit becomes ${sum(fd)} in ${spanText(years.v)}`;
   const sub =
     current != null
-      ? `${shortInr(invested.v)} became ${shortInr(current)} in ${spanText(held)}. A deposit would be ${shortInr(fd)}, so yours is ${shortInr(Math.abs(gap!))} ${gap! >= 0 ? 'ahead' : 'behind'}`
+      ? `${shortInr(invested.v)} became ${sum(current)} in ${spanText(held)}. A deposit would be ${sum(fd)}, so yours is ${sum(Math.abs(gap!))} ${gap! >= 0 ? 'ahead' : 'behind'}`
       : leadRow
         ? `${niceDate(leadRow.past.from)} to ${niceDate(leadRow.past.to)}, prices only${leadRow.past.yearly == null ? '' : `: ${pct(leadRow.past.yearly)} a year against ${rate(fdPct)}`}`
-        : `At ${rate(fdPct)} a year${nifty ? `. The Nifty 50 turned the same money into ${shortInr(nifty.past.value)} from ${dates}` : ''}`;
+        : `At ${rate(fdPct)} a year${nifty ? `. The Nifty 50 turned the same money into ${sum(nifty.past.value)} from ${dates}` : ''}`;
   const better = gap == null ? null : gap >= 0;
   const notes = [
     cut ? `The prices of ${lead!.name} here begin on ${niceDate(cut.from)}, so every row covers ${spanText(held)}, not ${spanText(years.v)}.` : '',
@@ -201,17 +205,17 @@ async function fdCard(arg: string, ctx: RunContext): Promise<CardPayload> {
           title: `The same ${shortInr(invested.v)}, ${spanText(held)} on`,
           headers: ['Kept in', 'A year', 'Becomes'],
           rows: [
-            ...(current != null ? [{ cells: ['Your money', pct(yearly), shortInr(current)], tones: ['', toneOf(yearly), ''], highlight: true }] : []),
-            ...order.map((r) => ({ cells: [`${title(r.name)}, real prices`, r.past.yearly == null ? '—' : pct(r.past.yearly), shortInr(r.past.value)], tones: ['', toneOf(r.past.yearly), ''], highlight: r === leadRow, action: `/chart ${r.name}` })),
-            ...rows.slice(0, 3).map((r, i) => ({ cells: [i === 0 ? 'Fixed deposit' : r.name === 'Savings' ? 'Savings account' : r.name, rate(r.rate), shortInr(r.value)], highlight: i === 0 && !mine.length && !leadRow })),
-            { cells: ['Needed just to keep up with prices', rate(rows[3].rate), shortInr(rows[3].value)] },
+            ...(current != null ? [{ cells: ['Your money', yearly == null ? '—' : pct(yearly), sum(current)], tones: ['', toneOf(yearly), ''], highlight: true }] : []),
+            ...order.map((r) => ({ cells: [`${title(r.name)}, real prices`, r.past.yearly == null ? '—' : pct(r.past.yearly), sum(r.past.value)], tones: ['', toneOf(r.past.yearly), ''], highlight: r === leadRow, action: `/chart ${r.name}` })),
+            ...rows.slice(0, 3).map((r, i) => ({ cells: [i === 0 ? 'Fixed deposit' : r.name === 'Savings' ? 'Savings account' : r.name, rate(r.rate), sum(r.value)], highlight: i === 0 && !mine.length && !leadRow })),
+            { cells: ['Needed just to keep up with prices', rate(rows[3].rate), sum(rows[3].value)] },
           ],
         },
         { type: 'note', text: notes.filter(Boolean).join(' ') },
         ...usedBlocks(
           [
             { what: 'Money put in', value: shortInr(invested.v), from: invested.from },
-            ...(current != null ? [{ what: 'Worth now', value: shortInr(current), from: 'typed' as From }] : []),
+            ...(current != null ? [{ what: 'Worth now', value: sum(current), from: 'typed' as From }] : []),
             cut ? { what: 'Time', value: spanText(held), from: 'data', why: 'All the prices held' } : { what: 'Time', value: spanText(years.v), from: years.from },
             { what: 'Fixed deposit a year', value: rate(fdPct), from: typedRate ? 'typed' : 'assumed', why: typedRate ? undefined : ASSUMED_WHY.fd },
             { what: 'PPF a year', value: rate(ASSUMED.ppf), from: 'assumed', why: ASSUMED_WHY.ppf },
@@ -266,7 +270,7 @@ async function breakevenCard(arg: string, ctx: RunContext): Promise<CardPayload>
       yFmt: 'pct',
       zero: true,
       series: [{ name: 'Gain needed', color: 'saffron', points: Array.from({ length: limit / 2.5 + 1 }, (_, i) => [i * 2.5, r2(gainToRecover(i * 2.5))]) }],
-      markers: fall > 0 ? [{ x: r2(fall), label: name ? `${name} down` : 'Down', color: 'blue' }] : [],
+      markers: fall > 0 ? [{ x: Number(fall.toFixed(1)), label: `${name ?? ''} fall`.trim(), color: 'blue' }] : [],
     },
     caption: 'The deeper the fall, the faster the gain needed to undo it grows.',
   };
@@ -392,7 +396,7 @@ async function margincheckCard(arg: string, ctx: RunContext): Promise<CardPayloa
     : [];
   return {
     card: {
-      kicker: `Buying with borrowed money${L === 1 ? '' : ` · ${mult} your own`}`,
+      kicker: `${L === 1 ? 'Buying with' : 'With'} borrowed money${L === 1 ? '' : ` · ${mult} your own`}`,
       accent: L === 1 ? 'green' : 'red',
       headline,
       sub,
@@ -413,7 +417,7 @@ async function margincheckCard(arg: string, ctx: RunContext): Promise<CardPayloa
               ...(L > 1 ? [{ name: `At ${mult}`, color: 'red', points: [...Array.from({ length: end + 1 }, (_, i) => i).filter((f) => f < wipe).map((f) => [f, r2(left(f))]), [r2(wipe), 0], [end, 0]] }] : []),
               { name: 'Nothing borrowed', color: 'blue', points: [[0, 100], [end, 100 - end]] },
             ],
-            markers: L === 1 ? [] : [...(call != null && !atOnce ? [{ x: r2(call), label: 'Call', color: 'saffron' }] : []), { x: r2(wipe), label: 'All gone', color: 'red' }],
+            markers: L === 1 ? [] : [...(call != null && !atOnce ? [{ x: Number(call.toFixed(1)), label: 'Margin call', color: 'saffron' }] : []), { x: Number(wipe.toFixed(1)), label: 'All gone', color: 'red' }],
           },
           caption: L === 1 ? 'You lose what the shares lose, and no more.' : 'The whole loss falls on your own part, because the borrowed part has to be paid back in full.',
         },

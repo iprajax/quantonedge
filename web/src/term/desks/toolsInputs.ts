@@ -15,7 +15,10 @@ export const rs = (v: number): string => `${v < -0.5 ? '−' : ''}₹${Math.roun
 /** "12%", "6.25%": a rate as it was typed. */
 export const rate = (v: number): string => `${Number(v.toFixed(2))}%`;
 export const spanText = (years: number): string => {
-  if (years < 1) return `${Math.round(years * 12)} months`;
+  const months = years * 12;
+  // A new listing's 16 days are not "1 month".
+  if (months < 3 && Math.abs(months - Math.round(months)) > 0.1) return `${Math.round(years * 365.25)} days`;
+  if (years < 1) return `${Math.round(months)} ${Math.round(months) === 1 ? 'month' : 'months'}`;
   return `${Number(years.toFixed(1))} ${years === 1 ? 'year' : 'years'}`;
 };
 /** A number of months in words: "22 years 5 months". */

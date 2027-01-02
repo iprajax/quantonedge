@@ -67,6 +67,7 @@ async function watchCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const cols = known.length <= 8 ? 2 : 3;
   const headline = known.length === 1 ? `${known[0].code} ${known[0].price(known[0].last)} (${pct(known[0].day, 2)})` : `${rose} of ${moved.length} rose on ${niceDate(day)}, ${fell} fell`;
   const ends = moved.length > 1 && top.day != null && bottom?.day != null ? `Best ${top.code} ${pct(top.day, 2)}, weakest ${bottom.code} ${pct(bottom.day, 2)}` : `Close on ${niceDate(day)}`;
+  const young = known.filter((r) => r.s?.snap.r1y == null);
   const gone = shown.filter((c) => !known.some((r) => r.code === c));
   const older = known.filter((r) => r.date !== day);
   const idle = known.filter((r) => r.idle);
@@ -104,23 +105,24 @@ async function watchCard(arg: string, ctx: RunContext): Promise<CardPayload> {
                   xUnit: '%',
                   yUnit: '%',
                   yMid: 0,
-                  quads: ['UP, OFF THE HIGH', 'UP, NEAR THE HIGH', 'DOWN, OFF THE HIGH', 'DOWN, NEAR THE HIGH'],
-                  points: points.map((r) => ({ label: r.code, x: r2(r.s!.snap.distHi52!), y: r2(r.s!.snap.r1y!), size: 60, color: r.s!.snap.r1y! >= 0 ? 'green' : 'red', note: r.price(r.last) })),
+                  quads: ['UP, FAR', 'UP, NEAR', 'DOWN, FAR', 'DOWN, NEAR'],
+                  points: points.map((r) => ({ label: r.code, x: r2(r.s!.snap.distHi52!), y: r2(r.s!.snap.r1y!), color: r.s!.snap.r1y! >= 0 ? 'green' : 'red', note: r.price(r.last) })),
                 },
-                caption: 'Further right is nearer to the highest close of the past year.',
+                caption: 'Top: up over the year. Right: near the highest close of the year, left: far below it.',
               },
             ]
           : []),
         {
           type: 'table',
-          title: `Close on ${niceDate(day)}`,
-          headers: ['Stock', 'Close', 'Day', '1 month', '1 year', 'From high'],
+          title: `Changes to the close on ${niceDate(day)}`,
+          headers: ['Stock', 'Day', 'Year', 'Vs high'],
           rows: order.map((r) => ({
-            cells: [r.code, r.price(r.last), pct(r.day, 2), pct(r.s?.snap.r1m), pct(r.s?.snap.r1y), pct(r.s?.snap.distHi52)],
-            tones: ['', '', toneOf(r.day), toneOf(r.s?.snap.r1m), toneOf(r.s?.snap.r1y), ''],
+            cells: [r.code, pct(r.day, 2), pct(r.s?.snap.r1y), pct(r.s?.snap.distHi52)],
+            tones: ['', toneOf(r.day), toneOf(r.s?.snap.r1y), ''],
             action: `/health ${r.code}`,
           })),
         },
+        ...(young.length ? [{ type: 'note' as const, text: `${young.map((r) => `${r.code}: ${r.s ? shortHistory(r.s.snap) : 'latest price only, no history here'}`).join('. ')}. The last two columns need a year of prices.` }] : []),
         ...(codes.length > WATCH_MAX ? [{ type: 'note' as const, text: `The first ${WATCH_MAX} of ${codes.length} are shown.` }] : []),
         ...(older.length ? [{ type: 'note' as const, text: `${older.map((r) => `${r.code}: last price is of ${niceDate(r.date)}`).join('. ')}.` }] : []),
         ...(idle.length ? [{ type: 'note' as const, text: `${idle.map((r) => r.code).join(', ')} did not trade on ${niceDate(idle[0].date)}, so the price shown is from an earlier day.` }] : []),
@@ -177,14 +179,14 @@ async function healthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
           {
             type: 'table',
             title: 'Against its averages and its high',
-            headers: ['Stock', 'Close', '200-day avg', 'From high', 'Swings', 'Weak signs'],
-            rows: [...known].sort((a, b) => b.flags.length - a.flags.length).map(({ s, vol60, flags }) => ({
-              cells: [s.code, s.price(s.snap.last), pct(s.snap.sma200 && (s.snap.last / s.snap.sma200 - 1) * 100), pct(s.snap.distHi52), level(vol60), flags.length ? `${flags.length} of 3` : 'None'],
-              tones: ['', '', toneOf(s.snap.sma200 && s.snap.last - s.snap.sma200), '', '', flags.length ? 'warn' : 'up'],
+            headers: ['Stock', 'Weak', '200-day', 'Vs high'],
+            rows: [...known].sort((a, b) => b.flags.length - a.flags.length).map(({ s, flags }) => ({
+              cells: [s.code, flags.length ? `${flags.length} of 3` : 'None', pct(s.snap.sma200 && (s.snap.last / s.snap.sma200 - 1) * 100), pct(s.snap.distHi52)],
+              tones: ['', flags.length ? 'warn' : 'up', toneOf(s.snap.sma200 && s.snap.last - s.snap.sma200), ''],
               action: `/health ${s.code}`,
             })),
           },
-          { type: 'note', text: `${rule} Swings are how much the price moved around over 60 days, as a yearly figure.` },
+          { type: 'note', text: `${rule} The last two columns are the close against its 200-day average and its one-year high.` },
           ...gap,
           ...strayNote(unknown),
         ],
@@ -216,24 +218,24 @@ async function healthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     ['Against its 200-day average', s.price(snap.sma200), against(snap.sma200)],
     ['From its one-year high', s.price(snap.hi52), snap.distHi52],
     ['From its one-year low', s.price(snap.lo52), snap.distLo52],
-  ].map(([label, at, diff]) => ({ cells: [label as string, at as string, pct(diff as number | null)], tones: ['', '', toneOf(diff as number | null)] }));
+    ...(snap.r1y == null ? [[`From its highest close since ${niceDate(snap.since)}`, s.price(snap.hi), against(snap.hi)], [`From its lowest close since ${niceDate(snap.since)}`, s.price(snap.lo), against(snap.lo)]] : []),
+  ].filter((r) => r[2] != null).map(([label, at, diff]) => ({ cells: [label as string, at as string, pct(diff as number | null)], tones: ['', '', toneOf(diff as number | null)] }));
   return {
     card: {
       kicker: `Price health · ${s.name}`,
-      accent: flags.length > 1 ? 'red' : flags.length ? 'saffron' : 'green',
+      accent: flags.length > 1 ? 'red' : flags.length ? 'saffron' : snap.sma200 == null ? 'blue' : 'green',
       headline,
       sub: `${sub}. Close on ${day}: ${s.price(snap.last)}`,
-      tone: flags.length > 1 ? 'down' : flags.length ? 'warn' : 'up',
+      tone: flags.length > 1 ? 'down' : flags.length ? 'warn' : snap.sma200 == null ? 'blue' : 'up',
       blocks: [
         {
           type: 'kpis',
           items: [
-            { label: '1 week', value: pct(snap.r1w) },
             { label: '1 month', value: pct(snap.r1m) },
             { label: '3 months', value: pct(snap.r3m) },
             { label: snap.r1y == null ? `Since ${niceDate(snap.since)}` : '1 year', value: pct(snap.r1y ?? snap.sinceReturn) },
             { label: 'Swings, 60 days', value: level(vol60), sub: `a year · ${level(snap.volAnn)} over ${snap.r1y == null ? 'all its history' : '1 year'}` },
-          ],
+          ].filter((k) => k.value !== '—'),
         },
         {
           type: 'viz',
@@ -248,7 +250,7 @@ async function healthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
             lines,
             levels: [{ label: snap.r1y == null ? 'Highest close' : 'One-year high', short: 'High', value: r2(snap.hi), color: 'green', fit: true }],
           },
-          caption: `Daily closes to ${day}, with the average of the last 50 and 200 sessions.`,
+          caption: `Daily closes to ${day}${lines.length ? `, with the average of the last ${lines.map((l) => l.name.split('-')[0]).join(' and ')} sessions` : ''}.`,
         },
         { type: 'table', title: 'Where the price stands', headers: ['Measured', 'That level', 'Difference'], rows },
         { type: 'note', text: `${snap.stale ? `${olderPrice(snap, ctx).note} ` : ''}${young ? `Its ${young}, so some figures are missing. ` : ''}${rule}` },
@@ -256,7 +258,7 @@ async function healthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         ...strayNote(unknown),
       ],
     },
-    summary: `${headline} (${sub}) at the ${day} close of ${s.price(snap.last)}. 1 month ${pct(snap.r1m)}, 1 year ${pct(snap.r1y)}, yearly swings ${level(vol60)}.`,
+    summary: `${headline} (${sub}) at the ${day} close of ${s.price(snap.last)}.${snap.r1y == null ? ` ${pct(snap.sinceReturn)} since ${niceDate(snap.since)}.` : ` 1 month ${pct(snap.r1m)}, 1 year ${pct(snap.r1y)}, yearly swings ${level(vol60)}.`}`,
     sources: [`NSE closing prices to ${day}`],
     ...(s.isIndex ? { _index: s.code } : { symbols: [s.code] }),
     _dataDate: snap.date,

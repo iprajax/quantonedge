@@ -96,17 +96,17 @@ export function projectMove(opts: {
  */
 export const ASSUMED = { shares: 12, mixed: 8, inflation: 6, ppf: 7.1, savings: 2.5 };
 export const ASSUMED_WHY = {
-  shares: 'A round guess for shares, not a forecast',
-  mixed: 'A round guess for money kept partly in shares and partly in deposits',
-  inflation: 'A round guess. Consumer prices rose 6.17% in the year to Nov 2026 (MoSPI)',
-  ppf: 'Government rate for Oct to Dec 2026',
-  savings: 'SBI savings rate since 15 Jun 2025',
-  fd: 'SBI rate for the public, for a deposit of this length, from 15 Dec 2026',
+  shares: 'A round guess, not a forecast',
+  mixed: 'A round guess for a mix of shares and deposits',
+  inflation: 'A round guess: it was 6.17% in the year to Nov 2026 (MoSPI)',
+  ppf: 'Government rate, Oct to Dec 2026',
+  savings: 'SBI rate since 15 Jun 2025',
+  fd: 'SBI rate for this length, from 15 Dec 2026',
 };
 
-/** SBI rates for deposits under ₹3 crore from 15 Dec 2026, each up to (not including) that many years. */
-const FD_RATES: [number, number][] = [[0.58, 5.65], [1, 5.9], [2, 6.5], [3, 6.65], [5, 6.3], [Infinity, 6.05]];
-export const fdRate = (years: number): number => FD_RATES.find(([below]) => years < below)![1];
+/** SBI rates for deposits under ₹3 crore from 15 Dec 2026, each up to (not including) that many days. */
+const FD_RATES: [number, number][] = [[46, 3.05], [91, 5], [180, 5.2], [211, 5.65], [365, 5.9], [730, 6.5], [1095, 6.65], [1825, 6.3], [Infinity, 6.05]];
+export const fdRate = (years: number): number => FD_RATES.find(([below]) => years * 365.25 < below)![1];
 
 /** A deposit grows every three months, as Indian banks count it. */
 export const fdValue = (invested: number, years: number, rate = fdRate(years)): number => invested * Math.pow(1 + rate / 400, years * 4);
@@ -121,10 +121,9 @@ export const once = (yearly: number, months: number) => Math.pow(1 + yearly / 12
 
 /** The same money at each published rate, and what it must become just to keep up with prices. */
 export function benchmarkRows(invested: number, years: number, fd = fdRate(years)) {
-  const y = Math.max(0.25, years);
-  const at = (rate: number) => invested * Math.pow(1 + rate / 100, y);
+  const at = (rate: number) => invested * Math.pow(1 + rate / 100, years);
   return [
-    { name: 'Bank FD', rate: fd, value: fdValue(invested, y, fd), why: ASSUMED_WHY.fd },
+    { name: 'Bank FD', rate: fd, value: fdValue(invested, years, fd), why: ASSUMED_WHY.fd },
     { name: 'PPF', rate: ASSUMED.ppf, value: at(ASSUMED.ppf), why: ASSUMED_WHY.ppf },
     { name: 'Savings', rate: ASSUMED.savings, value: at(ASSUMED.savings), why: ASSUMED_WHY.savings },
     { name: 'Price rise', rate: ASSUMED.inflation, value: at(ASSUMED.inflation), why: ASSUMED_WHY.inflation },

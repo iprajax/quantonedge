@@ -159,8 +159,8 @@ function fireCard(arg: string, ctx: RunContext): CardPayload {
         {
           type: 'table',
           title: 'Savings needed if you stop working',
-          headers: ['When', ...TIMES.map((k) => `${k} times`)],
-          rows: [0, 5, 10, 15, 20, 30].map((y) => ({ cells: [y ? `In ${y} years` : 'Now', ...TIMES.map((k) => shortInr(at(k, y)))], highlight: y === 0 })),
+          headers: ['Year', ...TIMES.map((k) => `${k} times`)],
+          rows: [0, 5, 10, 15, 20, 30].map((y) => ({ cells: [y ? `${y}` : 'Now', ...TIMES.map((k) => shortInr(at(k, y)))], highlight: y === 0 })),
         },
         {
           type: 'note',
@@ -240,20 +240,20 @@ function montecarloCard(arg: string, ctx: RunContext): CardPayload {
         {
           type: 'verdict',
           title: `${Math.round(beatFd)} in 100 end above a fixed deposit`,
-          badge: `${Math.round(lost)} in 100 lose`,
+          badge: `${Math.round(lost)} in 100 lose money`,
           tone: beatFd >= 65 ? 'up' : 'warn',
           summary: `The deposit is taken at ${rate(fdPct)} a year, which gives ${shortInr(fd)}. In ${Math.round(lost)} of 100 results less is left than was paid in.`,
         },
         {
           type: 'table',
           title: `After ${years} year${years === 1 ? '' : 's'}`,
-          headers: ['Result', 'Worth', 'Against paid in'],
+          headers: ['Result', 'Worth', 'Gain'],
           rows: [
-            row('Poor: 1 in 10 is below', at(0.1)),
-            row('Below the middle: 1 in 4', at(0.25)),
+            row('Poor: 1 in 10 worse', at(0.1)),
+            row('1 in 4 worse', at(0.25)),
             row('Middle', at(0.5), true),
-            row('Above the middle: 1 in 4', at(0.75)),
-            row('Good: 1 in 10 is above', at(0.9)),
+            row('1 in 4 better', at(0.75)),
+            row('Good: 1 in 10 better', at(0.9)),
             row(`Fixed deposit at ${rate(fdPct)}`, fd),
           ],
         },
@@ -468,8 +468,8 @@ function debtladderCard(arg: string, ctx: RunContext): CardPayload {
         {
           type: 'table',
           title: 'Where each part can sit',
-          headers: ['Can be had', 'Covers', 'Amount', 'For example in'],
-          rows: rungs.map((r) => ({ cells: [r.label, span(r), rs(r.money), r.where] })),
+          headers: ['Can be had', 'Amount', 'For example in'],
+          rows: rungs.map((r) => ({ cells: [`${r.label}: ${span(r)}`, rs(r.money), r.where] })),
         },
         ...usedBlocks(
           [

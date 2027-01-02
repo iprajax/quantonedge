@@ -64,9 +64,9 @@ function taxCard(arg: string, ctx: RunContext): CardPayload {
         {
           type: 'table',
           title: 'The same profit, by how long the shares were held',
-          headers: ['Shares', 'Rate', 'Tax', 'Left'],
+          headers: ['Held', 'Rate', 'Tax', 'Left'],
           rows: all.slice(0, kind === 'SLAB' ? 3 : 2).map(({ k, res: r }) => ({
-            cells: [KIND[k], k === 'LTCG' ? `${LTCG_RATE}% above ${shortInr(LTCG_EXEMPT)}` : k === 'STCG' ? `${STCG_RATE}%` : rate(slab.v), rs(r.tax), shortInr(r.inHand)],
+            cells: [k === 'LTCG' ? 'Over 12 months' : k === 'STCG' ? 'Up to 12 months' : 'As a trader', k === 'LTCG' ? `${LTCG_RATE}%` : k === 'STCG' ? `${STCG_RATE}%` : rate(slab.v), rs(r.tax), shortInr(r.inHand)],
             highlight: k === kind,
           })),
         },
@@ -76,15 +76,15 @@ function taxCard(arg: string, ctx: RunContext): CardPayload {
           headers: ['Step', 'Amount'],
           rows: [
             { cells: ['Profit', rs(gain.v)] },
-            { cells: [kind === 'SLAB' ? 'Less charges, which a trader may deduct' : 'Less charges, apart from the transaction tax (STT)', `−${rs(kind === 'SLAB' ? res.charges : res.charges - res.stt)}`] },
-            ...(kind === 'LTCG' ? [{ cells: ['Less the part free of tax each year', `−${rs(Math.min(LTCG_EXEMPT, res.taxable))}`] }] : []),
+            { cells: [kind === 'SLAB' ? 'Less charges, which a trader may deduct' : 'Less charges other than STT', `−${rs(kind === 'SLAB' ? res.charges : res.charges - res.stt)}`] },
+            ...(kind === 'LTCG' ? [{ cells: ['Less the tax-free part', `−${rs(Math.min(LTCG_EXEMPT, res.taxable))}`] }] : []),
             { cells: [`Tax at ${kind === 'LTCG' ? LTCG_RATE : kind === 'STCG' ? STCG_RATE : slab.v}%, with ${CESS}% cess on it`, rs(res.tax)], highlight: true },
           ],
         },
         ...usedBlocks(
           [
             { what: 'Profit', value: shortInr(gain.v), from: gain.from },
-            { what: 'Sale value', value: shortInr(sell.v), from: sell.from === 'typed' ? 'typed' : 'example', why: sell.from === 'typed' ? undefined : 'Taken as 2.5 times the profit. It changes the charges only' },
+            { what: 'Sale value', value: shortInr(sell.v), from: sell.from === 'typed' ? 'typed' : 'example', why: sell.from === 'typed' ? undefined : '2.5 times the profit. It changes the charges only' },
             { what: 'How long held', value: KIND[kind], from: /stcg|ltcg|short|long|slab|intraday|business|trad/i.test(arg) ? 'typed' : 'assumed' },
             ...(kind === 'SLAB' ? [{ what: 'Your tax slab', value: rate(slab.v), from: slab.from }] : []),
             { what: 'Depository charge', value: `₹${DP_CHARGE}`, from: 'assumed', why: "One large broker's charge, per company sold" },
@@ -93,7 +93,7 @@ function taxCard(arg: string, ctx: RunContext): CardPayload {
         ),
         {
           type: 'note',
-          text: `${ESTIMATE} ${kind === 'LTCG' ? `The ${shortInr(LTCG_EXEMPT)} is for the whole year and all shares and equity funds together, so other gains use it up. ` : ''}${kind === 'SLAB' ? '' : 'The rebate that makes income up to ₹12 lakh tax-free in the new regime does not cover these gains. If your other income is below the basic limit (₹4 lakh in the new regime), the unused part lowers the tax. '}STT cannot be deducted from a capital gain. The extra surcharge on income above ₹50 lakh is left out. Brokerage is taken as zero.`,
+          text: `${ESTIMATE} ${kind === 'LTCG' ? `The tax-free ${shortInr(LTCG_EXEMPT)} is for the whole year and all shares and equity funds together. ` : ''}${kind === 'SLAB' ? '' : 'The rebate on income up to ₹12 lakh does not cover these gains, but if your other income is under ₹4 lakh, the unused part lowers the tax. STT, the tax on each trade, cannot be deducted. '}Brokerage, and the surcharge on income above ₹50 lakh, are left out.`,
         },
       ],
     },
@@ -217,12 +217,12 @@ function regimeCard(arg: string): CardPayload {
             ]),
         {
           type: 'table',
-          title: 'Tax for the year',
-          headers: ['Deductions in the old regime', 'Old', 'New', 'Cheaper'],
+          title: `Tax in the old regime, against ${rs(newTax)} in the new`,
+          headers: ['Deductions', 'Old regime', 'Cheaper'],
           rows: steps.map((d) => {
             const old = salaryTax(salary.v, 'old', d);
             const gap = old - newTax;
-            return { cells: [say(d), rs(old), rs(newTax), Math.abs(gap) < 2 ? 'Same' : gap > 0 ? 'New' : 'Old'], tones: ['', '', '', Math.abs(gap) < 2 ? 'blue' : gap > 0 ? 'blue' : 'warn'], highlight: d === typed };
+            return { cells: [say(d), rs(old), Math.abs(gap) < 2 ? 'Same' : `${gap > 0 ? 'New' : 'Old'} by ${shortInr(Math.abs(gap))}`], tones: ['', '', Math.abs(gap) < 2 ? 'blue' : gap > 0 ? 'blue' : 'warn'], highlight: d === typed };
           }),
         },
         ...(parts.length

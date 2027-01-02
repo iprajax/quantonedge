@@ -20,6 +20,13 @@ async function pastSips(names: string[], monthly: number, years: number | undefi
   );
 }
 
+/** Why a stock has no result of its own: no prices held, or too few of them for two monthly payments. */
+function whyNot(names: string[], ctx: RunContext): string {
+  const since = (n: string) => subjectOf(n, ctx)?.series.dates[0];
+  const none = names.filter((n) => !since(n));
+  return [...(none.length ? [noHistory(none)] : []), ...names.filter(since).map((n) => `${n} is too new for this: its prices begin on ${niceDate(since(n)!)}`)].join('. ');
+}
+
 async function sipCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const { figures, subjects, stray, lost } = typedWithName(arg, ctx, '/sip SBIN 10000');
   if (lost) return lost;
@@ -37,22 +44,26 @@ async function sipCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const today = worth / Math.pow(1 + ASSUMED.inflation / 100, years.v);
 
   const named = subjects.slice(0, 3);
-  const results = await pastSips([...new Set([...named, 'Nifty 50'])], monthly.v, t.years, ctx);
+  const mine = await pastSips(named, monthly.v, t.years, ctx);
+  // The Nifty 50 is held for the same months as the stock, so that the two can be compared.
+  const own = mine.find((r) => r.past)?.past?.payments;
+  const results = [...mine, ...(named.includes('Nifty 50') ? [] : await pastSips(['Nifty 50'], monthly.v, own ? own / 12 : t.years, ctx))];
   const known = results.flatMap((r) => (r.past ? [{ name: r.name, past: r.past }] : []));
   const missing = results.filter((r) => !r.past && named.includes(r.name)).map((r) => r.name);
   const lead = known.find((r) => named.includes(r.name));
   const drawn = lead ? known.filter((r) => named.includes(r.name)) : known;
   const window = (p: PastResult) => `${monthYear(p.from)} to ${monthYear(ctx.panel.dates.filter((d) => d < p.to).slice(-1)[0])}`;
   const short = known.find((r) => r.past.cut)?.past;
+  const sameTime = new Set(known.map((r) => r.past.from)).size < 2;
 
   const past: CardBlock[] = known.length
     ? [
         {
           type: 'table',
-          title: `What ${rs(monthly.v)} a month really became, by the close on ${niceDate(known[0].past.to)}`,
+          title: `What ${rs(monthly.v)} a month${sameTime ? `, ${window(known[0].past)},` : ''} really became by ${niceDate(known[0].past.to)}`,
           headers: ['Put into', 'Paid in', 'Worth', 'A year'],
           rows: known.map(({ name, past: p }) => ({
-            cells: [`${name}, ${window(p)}`, shortInr(p.paid), shortInr(p.value), p.yearly == null ? 'under a year' : pct(p.yearly)],
+            cells: [sameTime ? name : `${name}, ${window(p)}`, shortInr(p.paid), shortInr(p.value), p.yearly == null ? 'under a year' : pct(p.yearly)],
             tones: ['', '', toneOf(p.value - p.paid), toneOf(p.yearly)],
             action: `/chart ${name}`,
             highlight: name === lead?.name,
@@ -60,7 +71,7 @@ async function sipCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         },
         {
           type: 'note',
-          text: `One payment on the first trading day of each month, at closing prices. Dividends, costs and tax are left out.${short && t.years ? ` Prices here begin in ${monthYear(short.from)}, so this covers ${short.payments} months, not ${spanText(years.v)}.` : ''}${missing.length ? ` ${noHistory(missing)}, or less than two whole months of it.` : ''}`,
+          text: `One payment on the first trading day of each month, at closing prices. Dividends, costs and tax are left out.${short && t.years ? ` Prices here begin in ${monthYear(short.from)}, so this covers ${short.payments} months, not ${spanText(years.v)}.` : ''}${missing.length ? ` ${whyNot(missing, ctx)}.` : ''}`,
         },
       ]
     : [];
@@ -145,12 +156,12 @@ async function sipCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     card: {
       kicker: 'Monthly investing (SIP)',
       accent: 'green',
-      headline: missing.length ? noHistory(missing) : `${shortInr(worth)} after ${spanText(years.v)}`,
+      headline: missing.length ? whyNot(missing, ctx) : `${shortInr(worth)} after ${spanText(years.v)}`,
       sub: missing.length ? `So this looks ahead instead: ${planLine}` : `${rs(monthly.v)} a month at ${yearly.from === 'assumed' ? 'an assumed ' : ''}${rate(yearly.v)} a year: ${shortInr(paid)} paid in, ${shortInr(worth - paid)} growth`,
       tone: 'up',
       blocks: [...strayNote(stray), ...plan, ...used, ...past, { type: 'note', text: NOT_A_FORECAST }],
     },
-    summary: `${missing.length ? `${noHistory(missing)}. ` : ''}${planLine}.${known.length ? ` In real prices, the same ${rs(monthly.v)} a month in the ${known[0].name} from ${monthYear(known[0].past.from)} turned ${shortInr(known[0].past.paid)} into ${shortInr(known[0].past.value)} by ${niceDate(known[0].past.to)}.` : ''}`,
+    summary: `${missing.length ? `${whyNot(missing, ctx)}. ` : ''}${planLine}.${known.length ? ` In real prices, the same ${rs(monthly.v)} a month in the ${known[0].name} from ${monthYear(known[0].past.from)} turned ${shortInr(known[0].past.paid)} into ${shortInr(known[0].past.value)} by ${niceDate(known[0].past.to)}.` : ''}`,
     sources: [MATHS, ...(known.length ? [`NSE closing prices to ${niceDate(known[0].past.to)}`] : [])],
     pills,
   };
@@ -182,7 +193,7 @@ function stepupCard(arg: string, ctx: RunContext): CardPayload {
   const flat = monthly.v * perRupee(yearly.v, months);
   const flatPaid = monthly.v * months;
   const end = points[points.length - 1];
-  const headline = `${shortInr(worth)} with the raise, ${shortInr(flat)} without it`;
+  const headline = `${shortInr(worth)} with the raise, ${shortInr(flat)} without`;
   return {
     card: {
       kicker: 'Monthly investing, raised every year',
@@ -227,8 +238,8 @@ function stepupCard(arg: string, ctx: RunContext): CardPayload {
         {
           type: 'table',
           title: 'Along the way',
-          headers: ['After', 'Paid a month', 'Paid in so far', 'Worth'],
-          rows: someYears(years.v).flatMap((y) => points.filter((p) => p.y === y && y > 0)).map((p) => ({ cells: [spanText(p.y), rs(p.monthly), shortInr(p.paid), shortInr(p.worth)] })),
+          headers: ['Year', 'A month', 'Paid in', 'Worth'],
+          rows: someYears(years.v).flatMap((y) => points.filter((p) => p.y === y && y > 0)).map((p) => ({ cells: [String(r2(p.y)), rs(p.monthly), shortInr(p.paid), shortInr(p.worth)] })),
         },
         ...usedBlocks(
           [
@@ -281,17 +292,20 @@ async function lumpsumCard(arg: string, ctx: RunContext): Promise<CardPayload> {
 
   const named = subjects.slice(0, 3);
   await Promise.all(named.filter((n) => !ctx.panel.indices[n]).map((n) => loadHistory(n, ctx)));
-  const real = [...new Set([...named, 'Nifty 50'])].flatMap((n) => bothWays(n, total.v, t.years, ctx) ?? []);
-  const lead = real.find((r) => named.includes(r.name));
+  const mine = named.flatMap((n) => bothWays(n, total.v, t.years, ctx) ?? []);
+  const lead = mine[0];
+  const nifty = named.includes('Nifty 50') ? null : bothWays('Nifty 50', total.v, lead ? lead.past.payments / 12 : t.years, ctx);
+  const real = nifty ? [...mine, nifty] : mine;
   const gone = named.filter((n) => !real.some((r) => r.name === n));
   const period = real[0] ? `${niceDate(real[0].past.from)} to ${niceDate(real[0].past.to)}` : '';
+  const sameTime = new Set(real.map((r) => r.past.from)).size < 2;
   const realTable: CardBlock[] = real.length
     ? [
         {
           type: 'table',
-          title: `${shortInr(total.v)} in real prices, worth on ${niceDate(real[0].past.to)}`,
+          title: `${shortInr(total.v)} in real prices, ${sameTime ? `${period}` : `worth on ${niceDate(real[0].past.to)}`}`,
           headers: ['Put into', 'At once', 'Monthly'],
-          rows: real.map((r) => ({ cells: [`${r.name}, from ${niceDate(r.past.from)}`, shortInr(r.atOnce), shortInr(r.spread)], tones: ['', toneOf(r.atOnce - total.v), toneOf(r.spread - total.v)], highlight: r === lead, action: `/chart ${r.name}` })),
+          rows: real.map((r) => ({ cells: [sameTime ? r.name : `${r.name}, from ${niceDate(r.past.from)}`, shortInr(r.atOnce), shortInr(r.spread)], tones: ['', toneOf(r.atOnce - total.v), toneOf(r.spread - total.v)], highlight: r === lead, action: `/chart ${r.name}` })),
         },
         {
           type: 'note',
@@ -328,7 +342,7 @@ async function lumpsumCard(arg: string, ctx: RunContext): Promise<CardPayload> {
             caption: 'What had been put in was worth this much at each close. The monthly line starts low because the money goes in a part at a time.',
           },
           ...realTable,
-          ...usedBlocks([{ what: 'Total', value: shortInr(total.v), from: total.from }, { what: 'Months', value: `${lead.past.payments}`, from: t.years && !lead.past.cut ? 'typed' : 'data', why: t.years && !lead.past.cut ? undefined : 'All the whole months held here' }], '/lumpsum SBIN 5 lakh 2y, or leave the stock out for an assumed return, as in /lumpsum 12 lakh 12% 10y.'),
+          ...usedBlocks([{ what: 'Total amount', value: shortInr(total.v), from: total.from }, { what: 'Months', value: `${lead.past.payments}`, from: t.years && !lead.past.cut ? 'typed' : 'data', why: t.years && !lead.past.cut ? undefined : 'All the whole months held here' }], '/lumpsum SBIN 5 lakh 2y, or leave the stock out for an assumed return, as in /lumpsum 12 lakh 12% 10y.'),
           ...strayNote(t.rate == null ? '' : `The ${rate(t.rate)} is not needed for real prices, so it is left out.`),
         ],
       },
@@ -343,7 +357,7 @@ async function lumpsumCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     card: {
       kicker: 'At once or monthly',
       accent: 'green',
-      headline: gone.length ? noHistory(gone) : headline,
+      headline: gone.length ? whyNot(gone, ctx) : headline,
       sub: gone.length ? `At ${yearly.from === 'assumed' ? 'an assumed ' : ''}${rate(yearly.v)} a year, ${shortInr(total.v)} over ${spanText(years.v)} becomes ${headline}` : `${shortInr(total.v)} today, or ${rs(monthly)} a month for ${months} months, both at ${rate(yearly.v)} a year`,
       tone: 'up',
       blocks: [
@@ -381,7 +395,7 @@ async function lumpsumCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         },
         ...usedBlocks(
           [
-            { what: 'Total', value: shortInr(total.v), from: total.from },
+            { what: 'Total amount', value: shortInr(total.v), from: total.from },
             { what: 'Return a year', value: rate(yearly.v), from: yearly.from, why: yearly.from === 'assumed' ? ASSUMED_WHY.shares : undefined },
             yearsUsed(years.v, years.from),
           ],
@@ -391,7 +405,7 @@ async function lumpsumCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         { type: 'note', text: `The yearly return is added as a twelfth each month in both, to compare like with like. Added once a year instead, as /grow does, all at once comes to ${shortInr(yearlyCount)}. ${NOT_A_FORECAST}` },
       ],
     },
-    summary: `${gone.length ? `${noHistory(gone)}. ` : ''}${shortInr(total.v)} at ${rate(yearly.v)} for ${spanText(years.v)}: ${headline}.`,
+    summary: `${gone.length ? `${whyNot(gone, ctx)}. ` : ''}${shortInr(total.v)} at ${rate(yearly.v)} for ${spanText(years.v)}: ${headline}.`,
     sources: [MATHS, ...(real.length ? [`NSE closing prices, ${period}`] : [])],
     pills: [`/grow ${total.v} ${yearly.v}% ${years.v}y`, `/sip ${Math.round(monthly)} ${yearly.v}% ${years.v}y`, '/lumpsum SBIN', '/fd SBIN'],
   };
@@ -657,7 +671,7 @@ function swpCard(arg: string): CardPayload {
           items: [
             { label: 'Same amount', value: flat.months == null ? '50+ years' : `${(flat.months / 12).toFixed(1)} years`, sub: flat.months == null ? 'not used up' : `${flat.months} months` },
             { label: `Raised ${rate(raise.v)} a year`, value: rising.months == null ? '50+ years' : `${(rising.months / 12).toFixed(1)} years`, sub: rising.months == null ? 'not used up' : `${rising.months} months` },
-            { label: 'Earned in month 1', value: rs(firstInterest), sub: firstInterest >= out.v ? 'covers the withdrawal' : `${rs(out.v - firstInterest)} less than is taken` },
+            { label: 'Taken out in all', value: shortInr(out.v * (flat.months ?? 600) + (flat.months == null ? 0 : flat.last)), sub: flat.months == null ? 'in 50 years, same amount' : 'at the same amount' },
             { label: 'Lasts for ever at', value: rs(firstInterest), sub: 'a month or less' },
           ],
         },

@@ -32,7 +32,7 @@ const viz = (c: CardPayload, name: string) => c.card!.blocks.find((b) => b.type 
 const rowsOf = (c: CardPayload, n = 0) => block(c, 'table', n).rows as { cells: string[]; highlight?: boolean }[];
 /** ₹ amounts as the cards write them: 1234567 is ₹12.35 L. */
 const inr = (v: number) => (v >= 1e7 ? `₹${+(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${+(v / 1e5).toFixed(2)} L` : `₹${Math.round(v).toLocaleString('en-IN')}`);
-const near = (shown: string, v: number) => expect(shown.replace(/(\.\d)0(?= )|\.00(?= )/g, '$1')).toContain(inr(v));
+const near = (shown: string, v: number) => expect(shown.replace(/\u00a0/g, ' ').replace(/(\.\d)0(?= )|\.00(?= )/g, '$1')).toContain(inr(v));
 
 beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -153,7 +153,7 @@ describe('calculators against sums worked out here', () => {
     expect(x.card!.headline).toContain(`${((1.9 ** 0.25 / (1 + ASSUMED.inflation / 100) - 1) * 100).toFixed(2)}%`);
     near(head(await run('/fire 50000')), 50000 * 12 * 30);
     expect((await run('/fire 100000 8')).card!.sub).toContain('₹12 L');
-    expect(text(await run('/fire 100000 8'))).toContain(inr(1.2e6 * 30 * 1.08 ** 10));
+    near(text(await run('/fire 100000 8')), 1.2e6 * 30 * 1.08 ** 10);
     expect((await run('/debtladder 100000')).card!.headline).toBe('Keep ₹12 L: ₹2 L at once, ₹4 L in a day, ₹6 L in a few days');
     expect((await run('/glidepath 35 100')).card!.headline).toContain('65% shares');
     expect((await run('/breakeven 35')).card!.headline).toContain(`${((1 / 0.65 - 1) * 100).toFixed(1)}%`);
@@ -290,7 +290,7 @@ describe('/watch and /health answer for the stocks asked', () => {
   it('/watch: the typed stocks, else the saved ones, else an empty list', async () => {
     for (const c of [await run('/watch TCS ITC'), await run('/watch', { watchlist: ['TCS', 'ITC'] })]) {
       expect(rowsOf(c).map((r) => r.cells[0]).sort()).toEqual(['ITC', 'TCS']);
-      for (const r of rowsOf(c)) expect(r.cells[2]).toBe(signed(dayMove(r.cells[0])));
+      for (const r of rowsOf(c)) expect(r.cells[1]).toBe(signed(dayMove(r.cells[0])));
     }
     expect(text(await run('/watch'))).toMatch(/watchlist is empty/i);
   });
@@ -304,12 +304,48 @@ describe('/watch and /health answer for the stocks asked', () => {
   });
 });
 
+describe('a stock listed a few days ago', () => {
+  // SBIN with all but its last 12 closes taken away.
+  const n = ctx.panel.dates.length;
+  const keep = (a: (number | null)[]) => a.map((v, i) => (i < n - 12 ? null : v));
+  const young = { panel: { ...ctx.panel, stocks: { ...ctx.panel.stocks, SBIN: { ...ctx.panel.stocks.SBIN, close: keep(ctx.panel.stocks.SBIN.close), vol: keep(ctx.panel.stocks.SBIN.vol) } } } } as Partial<RunContext>;
+  const [first, last] = [ctx.panel.dates[n - 12], ctx.panel.dates[n - 1]];
+  const days = Math.round((Date.parse(last) - Date.parse(first)) / 864e5);
+
+  it('/fd compares the days it has, at the rate for so few days', async () => {
+    const c = await run('/fd SBIN 3', young);
+    const fd = 300000 * (1 + 3.05 / 400) ** ((days / 365.25) * 4);
+    expect(c.card!.headline).toContain(`₹${Math.round(fd).toLocaleString('en-IN')}`);
+    expect(text(c)).toContain(`every row covers ${days} days`);
+  });
+
+  it('/sip and /lumpsum say it is too new, not that it has no prices', async () => {
+    for (const cmd of ['/sip SBIN', '/lumpsum SBIN']) expect((await run(cmd, young)).card!.headline, cmd).toMatch(/^SBIN is too new for this: its prices begin on /);
+  });
+
+  it('/health shows only the figures it can work out', async () => {
+    const c = await run('/health SBIN', young);
+    expect(c.card!.headline).toBe('SBIN: too new for a full check');
+    for (const r of rowsOf(c)) expect(r.cells, r.cells[0]).not.toContain('—');
+  });
+
+  it('the Nifty 50 beside a stock covers the same months', async () => {
+    const half = { panel: { ...ctx.panel, stocks: { ...ctx.panel.stocks, SBIN: { ...ctx.panel.stocks.SBIN, close: ctx.panel.stocks.SBIN.close.map((v, i) => (i < n - 130 ? null : v)) } } } } as Partial<RunContext>;
+    const paid = rowsOf(await run('/sip SBIN 10000', half)).filter((r) => ['SBIN', 'Nifty 50'].includes(r.cells[0])).map((r) => r.cells[1]);
+    expect(paid).toHaveLength(2);
+    expect(paid[0]).toBe(paid[1]);
+  });
+});
+
 describe('/learn, /help, /sync, /data and /setup', () => {
   it('/learn says when a topic is unknown, and lists every strategy', async () => {
     for (const topic of ['ipo', 'intraday', 'zzzz']) expect((await run(`/learn ${topic}`)).card!.headline).toContain(`No strategy called "${topic}"`);
     const all = (await run('/learn')).card!.blocks.flatMap((b) => (b.type === 'rows' ? b.rows : []));
     expect(all).toHaveLength(PLAYBOOK_ENTRIES.length);
     expect((await run('/learn lowvol')).card!.headline).toBe('Low volatility');
+    const closest = async (topic: string) => (await run(`/learn ${topic}`)).card!.blocks.flatMap((b) => (b.type === 'rows' && b.title === 'Closest' ? b.rows.map((r) => r.title) : []));
+    expect(await closest('momentun')).toContain('12-1 month momentum');
+    expect(await closest('what is a stop loss')).toEqual([]);
   });
 
   it('/help lists the commands of a group, and every row runs', async () => {
