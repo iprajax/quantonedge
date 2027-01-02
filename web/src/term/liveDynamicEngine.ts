@@ -2,8 +2,7 @@ import type { CardBlock, CardPayload } from '../types';
 import type { RunContext } from './terminalEngine';
 import { betaVsIndex } from '../core/indexHistory';
 import { indexIn, stocksIn } from '../core/stockLookup';
-import { inr } from './format';
-import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, readInputs, snapOf, subjectOf, withFigures, type Snap, type Subject } from './kit';
+import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, snapOf, subjectOf, withFigures, type Snap, type Subject } from './kit';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
 import { priceOnlyCard } from './plainCards';
 import { smaSeries, spanStart } from './quantMath';
@@ -44,7 +43,6 @@ function priceChart({ code, isIndex, series: { dates, close }, snap }: Subject):
 function buildStockLiveCard(id: string, arg: string, title: string, help: string, ctx: RunContext): CardPayload {
   const [sym, ...others] = resolveTargets(arg, ctx);
   const subject = subjectOf(sym, ctx);
-  const isPeers = /^(strategies|screen|find)$/.test(id);
   const gap = notOnWebBlock(id, sym);
   const gapText = gap ? `${missingDataFor(id)}: not available here` : '';
 
@@ -124,8 +122,8 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
     ],
   });
 
-  const peers = isPeers && !isIndex ? Object.entries(ctx.panel.sectorMembers || {}).find(([, members]) => members.includes(sym)) : undefined;
-  if (isPeers && !peers) {
+  const peers = false && !isIndex ? Object.entries(ctx.panel.sectorMembers || {}).find(([, members]) => members.includes(sym)) : undefined;
+  if (false && !peers) {
     blocks.push({ type: 'verdict', title: 'No peer list', badge: 'Peers', tone: 'blue', summary: `${sym} is not in any of the NSE sector lists held here, so there are no peers to compare it with.` });
   } else if (peers) {
     const rows = peers[1].slice(0, 12).flatMap((m) => snapOf(m, ctx) ?? []);

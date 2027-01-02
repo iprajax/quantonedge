@@ -183,7 +183,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
                 className={`kp-foot-btn ${turn?.feedback === 'up' ? 'active' : ''}`}
                 onClick={() => onFeedback('up')}
                 aria-label="Helpful"
-                title="Like · reinforce in ACE Playbook"
+                title="Like: more answers of this kind"
               >
                 <ThumbsUp size={12} />
               </button>
@@ -192,7 +192,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
                 className={`kp-foot-btn ${turn?.feedback === 'down' ? 'active' : ''}`}
                 onClick={() => onFeedback('down')}
                 aria-label="Not helpful"
-                title="Dislike · reflect & rewire tools in ACE"
+                title="Dislike: see other ways to look at it"
               >
                 <ThumbsDown size={12} />
               </button>
@@ -205,7 +205,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
         <div className={`kp-ace-reflect-bar ${aceNote.sentiment === 'up' ? 'up' : 'down'}`} role="status">
           <div className="kp-ace-reflect-head">
             <Sparkles size={12} />
-            <strong>ACE Reflector · Playbook Updated</strong>
+            <strong>Remembered</strong>
             <span>{aceNote.diagnosis}</span>
           </div>
           {aceNote.rewireSuggestions.length > 0 && (

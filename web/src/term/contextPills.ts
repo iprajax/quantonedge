@@ -108,7 +108,7 @@ export function pillLabel(raw: string): string {
   const t = raw.trim();
   if (t.startsWith('@@')) {
     const AT_MAP: Record<string, string> = {
-      '@@open-ace': 'ACE Studio',
+      '@@open-ace': 'Edit the rules',
       '@@open-models': '11 AI Models',
       '@@open-data-setup': '1-Tap Data',
       '@@open-profile': 'Profile',
@@ -209,11 +209,11 @@ export function pillLabel(raw: string): string {
     cashpark: 'Parked cash after tax',
     optionchain: 'Option Chain',
     pcr: 'Put-call ratio',
-    algos: `${ALGO_COUNT} Algos`,
-    runalgo: 'Run Algo',
+    algos: `${ALGO_COUNT} detectors`,
+    runalgo: 'Run a detector',
     iposize: 'IPO Sizes',
-    ace: 'ACE Playbook',
-    playbook: 'ACE Playbook',
+    ace: 'What the chat remembers',
+    playbook: 'What the chat remembers',
     mode: 'Mode & Setup',
     artifacts: 'Visuals',
   };

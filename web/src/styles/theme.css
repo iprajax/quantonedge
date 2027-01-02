@@ -1049,6 +1049,9 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   color: var(--kp-mint-ink);
 }
 .kp-try-chip:disabled { opacity: 0.35; cursor: not-allowed; }
+/* The lime words of a dark button, in a green that can be read on a light one */
+.kp-try-chip.kp-lime-text { color: var(--kp-lime); }
+[data-theme='light'] .kp-try-chip.kp-lime-text { color: var(--kp-up); }
 
 /* Stage & Interactive Visual Library — True Mobile-First (Zero Scroll Traps!) */
 .kp-stage { border-radius: var(--kp-radius-lg); overflow: hidden; display: flex; flex-direction: column; }

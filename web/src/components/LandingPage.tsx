@@ -113,7 +113,7 @@ const DESKS = [
     title: `${ALGO_COUNT} anomaly detectors`,
     icon: Radar,
     tone: 'up',
-    desc: `Looks for unusual price, volume and delivery patterns in daily closing data. The market scan runs ${MARKET_SCAN_DETECTORS} detectors chosen for the day; naming one NSE stock runs all ${ALGO_COUNT} on it.`,
+    desc: `Looks for unusual price, volume and delivery patterns in daily closing data. The market scan runs a standard set of ${MARKET_SCAN_DETECTORS}; naming one stock runs all ${ALGO_COUNT} on it, and naming one detector shows how often it was right before.`,
     actions: [
       { label: 'Scan the market', cmd: '/anomalies' },
       { label: 'List of detectors', cmd: '/algos catalog' },

@@ -11,7 +11,7 @@ import { WhatIfCalculator } from '../components/WhatIfCalculator';
 import { marketBreadth, snapOf } from '../term/kit';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { ALGO_COUNT } from './algoCount';
-import { ALGO_FAMILIES } from './algoLibrary';
+import { ALGO_FAMILIES, ALGO_LIBRARY } from './algoLibrary';
 import { selectAlgosForQuery } from './algoRouter';
 import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, croreText, withWeekday, type LandingCore } from './landingData';
 import { niceDate } from './stockHistory';
@@ -111,7 +111,8 @@ describe('landing page claims', () => {
     expect(ALGO_FAMILIES).toHaveLength(ALGO_FAMILY_COUNT);
     const { card } = await runTerminalCommand('/anomalies', { ...ctx, universe: parseUniverseData(data('universe_latest.json')) });
     expect(card.summary).toContain(`ran ${MARKET_SCAN_DETECTORS} detectors over ${core.counts!.scanStocks} NSE stocks`);
-    expect(JSON.stringify(card)).toContain(`${ALGO_FAMILY_COUNT} quant families`);
+    const library = await runTerminalCommand('/algos', { ...ctx });
+    expect(library.card.card?.headline).toBe(`${ALGO_LIBRARY.length} detectors in ${ALGO_FAMILY_COUNT} families`);
 
     const page = textOf(landing(withCore));
     expect(page).toContain(`runs ${MARKET_SCAN_DETECTORS} of them over ${core.counts!.scanStocks} NSE stocks on closing prices of ${niceDate(core.asOf)}`);

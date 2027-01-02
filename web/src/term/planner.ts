@@ -551,9 +551,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   if (isAnomalyIntentQuery(t)) {
     if (sym && /\b(?:on|for|of|in|check|profile|scan)\b/i.test(t)) {
       return {
-        goal: `${ALGO_COUNT}-Algo Anomaly Diagnostic · ${nameOf(sym)} (${sym})`,
+        goal: `Anything unusual in ${nameOf(sym)} (${sym})`,
         steps: [
-          { title: `Run all ${ALGO_COUNT} time-series & valuation algos on ${sym}`, command: `/anomalies ${sym}` },
+          { title: `Run all ${ALGO_COUNT} detectors on ${sym}`, command: `/anomalies ${sym}` },
           { title: `Technical trend & Bollinger bands · ${sym}`, command: `/ta ${sym}` },
           { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
         ],
@@ -562,7 +562,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
     return {
       goal: `Market anomaly scan · ${t}`,
       steps: [
-        { title: 'Run regime & query-matched non-static anomaly detectors', command: `/anomalies ${t}` },
+        { title: 'Run the detectors that fit your words', command: `/anomalies ${t}` },
         { title: 'Today’s NSE & BSE market pulse & breadth', command: '/pulse', optional: true },
       ],
     };

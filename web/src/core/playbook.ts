@@ -1,4 +1,7 @@
-/** The 25 strategies of the phone app's playbook (Playbook.kt), worded for people new to investing, with a BM25 search over them. */
+/**
+ * The strategies explained by /learn: the idea, why it has worked, when it struggles and how to read it, with a search over all
+ * of that. Those without `needs` also run here on prices alone: their rules are in strategyRules.ts.
+ */
 export interface PlaybookEntry {
   id: string;
   name: string;
@@ -13,7 +16,7 @@ export interface PlaybookEntry {
 
 export const PLAYBOOK_ENTRIES: PlaybookEntry[] = [
   { id: 'momentum', name: '12-1 month momentum', idea: 'Picks the stocks that rose most over the past year, leaving out the latest month, and refreshes the list monthly.', why: 'Trends tend to carry on. News is taken in slowly, and large investors build a position over months. It is one of the most studied effects in the world, India included.', struggles: "When a crash ends, last year's losers often jump and the winners lag. It trades a lot, so costs and short-term tax eat into it.", read: 'It lists stocks that have already risen. It says nothing about what a company is worth.', tags: ['trend', 'winners', 'relative strength', 'rising', 'breakout'] },
-  { id: 'highs', name: 'Near 52-week high', idea: 'Holds stocks trading close to their 52-week high and above their 200-day average price.', why: 'Many people hesitate to pay more than an old high, so good news reaches the price slowly.', struggles: 'Markets that move sideways, where a new high is often followed by a drop back.', read: 'Near a high tells you where the price stands, not whether it is expensive.', tags: ['52-week', 'breakout', 'high', 'strength', 'new highs'] },
+  { id: 'highs', name: 'Near 52-week high', idea: 'Holds stocks trading close to their 52-week high and above their 200-day average price.', why: 'Many people hesitate to pay more than an old high, so good news reaches the price slowly.', struggles: 'Markets that move sideways, where a new high is often followed by a drop back.', read: 'Near a high tells you where the price stands, not whether it is expensive.', tags: ['52-week', '52 week high', 'breakout', 'high', 'strength', 'new highs'] },
   { id: 'lowvol', name: 'Low volatility', idea: 'Holds the steadiest stocks: those with the smallest daily moves over the last three months.', why: 'Calm stocks have tended to return about as much as the market, with much smaller falls on the way.', struggles: 'Strong rallies, when the riskiest stocks lead and calm ones are left behind.', read: 'Having been calm is no promise of staying calm.', tags: ['defensive', 'safe', 'stable', 'low risk', 'calm', 'drawdown'] },
   { id: 'trend', name: 'Trend following', idea: 'Holds stocks in a clear uptrend: the 50-day average price is above the 200-day one and the price is above both. Ranked by the past 3 months.', why: 'It keeps you out of long falls and in long rises.', struggles: 'Sideways markets, where the trend keeps switching and each switch costs a little.', read: 'A stock leaving the list means its price trend broke, not that its business did.', tags: ['golden cross', 'moving average', 'uptrend', 'trend', '200 day', '50 day'] },
   { id: 'reversal', name: 'Pullback in an uptrend', idea: 'Looks at stocks above their 200-day average price that fell the most over the last month.', why: 'In a healthy uptrend, people often overreact to a small piece of bad news, and part of the fall is undone.', struggles: 'When the bad news is real. A sharp dip can be the start of a long fall.', read: 'Every stock on the list has just fallen sharply, so look up why before anything else.', tags: ['dip', 'mean reversion', 'meanrev', 'oversold', 'pullback', 'contrarian'] },
@@ -21,7 +24,7 @@ export const PLAYBOOK_ENTRIES: PlaybookEntry[] = [
   { id: 'mom6', name: '6-month momentum', idea: 'Holds the stocks that rose most over six months, leaving out the latest week.', why: 'It notices new leaders sooner than the 12-month version.', struggles: 'Choppy markets, where the six-month leaders keep changing.', read: 'It trades more often than the 12-month version and turns faster when the market does.', tags: ['momentum', '6 month', 'medium term', 'winners'] },
   { id: 'sharpe', name: 'Steady compounders', idea: 'Holds stocks with the highest 1-year return for the amount their price swung about (the Sharpe ratio).', why: 'Smooth risers keep their owners longer than stocks that jump about.', struggles: 'When money moves to other sectors and the steady leaders all fall together.', read: 'A smooth past year does not promise a smooth next one.', tags: ['quality', 'steady', 'compounder', 'risk adjusted', 'sharpe', 'consistent'] },
   { id: 'lowbeta', name: 'Low beta', idea: 'Holds stocks that moved least with the market over six months (a low beta).', why: 'Smaller falls leave less ground to make up, which helps over many years.', struggles: 'Strong bull markets, when stocks that swing more than the market pull ahead.', read: 'Beta says how much a stock moved with the market, not how safe the company is.', tags: ['beta', 'market sensitivity', 'less risky'] },
-  { id: 'accumulation', name: 'Accumulation', idea: 'Holds stocks that are up over 3 months while their traded volume kept rising.', why: 'A rising price with rising volume suggests that large investors are building a position.', struggles: 'When everyone owns the same stocks, one bad set of results can send them all down.', read: "It reads price and volume only. Who bought shows up later, in the company's filings.", tags: ['accumulation', 'institutional buying', 'demand', 'on balance volume'] },
+  { id: 'accumulation', name: 'Accumulation', idea: 'Holds stocks that are up over 3 months while their traded volume kept rising.', why: 'A rising price on growing volume shows that demand is spreading. It does not show who is buying.', struggles: 'When everyone owns the same stocks, one bad set of results can send them all down.', read: "It reads price and volume only. Who bought shows up later, in the company's filings.", tags: ['accumulation', 'institutional buying', 'demand', 'on balance volume'] },
   { id: 'rsi', name: 'RSI pullback', idea: 'Looks at stocks above their 200-day average price whose 14-day RSI is lowest. RSI is a score from 0 to 100 that is low after a run of falls.', why: 'Inside a lasting uptrend, a stock that fell many days in a row has often recovered.', struggles: 'When the trend itself breaks: a low score then comes before a longer fall.', read: 'Worked out from daily closing prices.', tags: ['rsi', 'relative strength index', 'short term weakness'] },
   { id: 'nolottery', name: 'No lottery tickets', idea: 'Leaves out stocks that jumped sharply on a single day and holds those whose biggest 1-day rise last month was smallest.', why: 'People overpay for stocks that might jump like a lottery ticket, and these have tended to do worse afterwards.', struggles: 'Speculative rallies, when exactly those stocks keep jumping.', read: 'It favours calm stocks, so the list overlaps with low volatility.', tags: ['lottery', 'max effect', 'speculative', 'jumps'] },
   { id: 'largecap', name: 'Largest traded', idea: 'Holds the 30 most traded NSE stocks in equal amounts.', why: 'A simple way to own large companies that are easy to buy and sell.', struggles: 'Years when mid-size and small companies lead.', read: 'Ranked by money traded, not by the official Nifty 50 weights.', tags: ['large cap', 'index', 'blue chip', 'nifty', 'core'] },
@@ -87,4 +90,19 @@ export function searchPlaybook(query: string, limit = 5): PlaybookEntry[] {
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.e);
+}
+
+const nameKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** The strategy at the start of typed text, by id, other name or full name, and the words after it. Null when none is named. */
+export function strategyNamed(text: string): { entry: PlaybookEntry; rest: string } | null {
+  const typed = text.trim().split(/\s+/);
+  for (let n = typed.length; n > 0; n--) {
+    const phrase = typed.slice(0, n).join(' ').toLowerCase();
+    const joined = phrase.replace(/[\s-]/g, '');
+    const byTag = PLAYBOOK_ENTRIES.filter((e) => e.tags.some((t) => nameKey(t) === nameKey(phrase)));
+    const entry = PLAYBOOK_ENTRIES.find((e) => e.id === (ALIASES[joined] || joined) || nameKey(e.name) === nameKey(phrase)) || (byTag.length === 1 && byTag[0]);
+    if (entry) return { entry, rest: typed.slice(n).join(' ') };
+  }
+  return null;
 }

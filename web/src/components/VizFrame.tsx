@@ -283,12 +283,12 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="kp-try-chip"
+                className="kp-try-chip kp-lime-text"
                 onClick={() => {
                   setActiveDrillKey(null);
                   setDrillQuery('');
                 }}
-                style={{ color: 'var(--kp-lime, #c7f984)', borderColor: 'var(--kp-lime-ring)', fontWeight: 600 }}
+                style={{ borderColor: 'var(--kp-lime-ring)', fontWeight: 600 }}
               >
                 <ArrowLeft size={13} /> Back to Move Bands
               </button>

@@ -25,7 +25,7 @@ const AMBIGUOUS_SINGLE = new Set([
   'green', 'red', 'white', 'black', 'india', 'indian', 'global', 'national', 'united', 'state', 'central',
   'general', 'modern', 'smart', 'royal', 'supreme', 'advance', 'premier', 'standard', 'vision', 'world',
   'future', 'capital', 'finance', 'markets', 'market', 'stock', 'stocks', 'share', 'shares', 'price',
-  'news', 'today', 'latest', 'chart', 'report', 'plan', 'brief', 'health', 'trend', 'score', 'risk',
+  'news', 'today', 'latest', 'chart', 'report', 'plan', 'brief', 'health', 'trend', 'score', 'risk', 'quality',
   'nse', 'bse', 'ipo', 'gmp', 'sip', 'fd', 'pe', 'pb', 'roe', 'fii', 'dii', 'etf', 'rbi', 'sebi',
 ]);
 
