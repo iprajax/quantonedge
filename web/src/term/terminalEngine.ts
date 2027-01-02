@@ -20,6 +20,7 @@ import {
   type LiveRefreshResult,
 } from '../core/marketRefresher';
 import { buildFiiDiiCard, buildLiveDynamicCard, ensureLiveCatalogNativeBlocks, tagArchivedViz } from './liveDynamicEngine';
+import { askDesk } from './desks/askDesk';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
@@ -42,6 +43,7 @@ import {
   sanitizeWebQuery,
   yearsToGoal,
 } from '../core/whatIfMath';
+import { isOwnFigure } from '../core/personalization';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from '../core/playbook';
 import { loadKnowledgeBank, searchKnowledgeScreens } from '../core/knowledgeBank';
 import { ALGO_BY_ID, ALGO_FAMILY_MAP, ALGO_LIBRARY } from '../core/algoLibrary';
@@ -99,6 +101,12 @@ export function clearPackCache(): void {
 
 function cardErr(message: string, fix?: string): CardPayload {
   return { error: message, fix };
+}
+
+/** Says which figures the visitor never gave. Empty when every one is their own. */
+function exampleNote(figures: (string | false)[], typing = ''): CardBlock[] {
+  const made = figures.filter(Boolean);
+  return made.length ? [{ type: 'note', text: `Examples, not your figures: ${made.join(', ')}. Save your own in Profile & Notes${typing && `, or ${typing}`}.` }] : [];
 }
 
 function getSeries(panel: MarketPanelData, sym: string): { dates: string[]; close: number[]; vol: number[]; valCr: number[]; name: string } | null {
@@ -934,6 +942,9 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
 }
 
 async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
+  const asked = await askDesk(id, arg, ctx);
+  if (asked) return asked;
+
   const mine = new Set(ctx.watchlist.map((s) => s.toUpperCase()));
   const delivMap = new Map(ctx.feeds.delivery.map((d) => [d.symbol.toUpperCase(), d]));
   const nums = (s: string) => (s.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(Number.isFinite);
@@ -1902,6 +1913,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             data: { unit: 'inr', xLabel: 'Years', yLabel: 'Wealth (₹)', target: { value: fdFinal, label: `7% FD ${shortInr(fdFinal)}` }, points: fanPoints },
             caption: 'Outer cone = P10–P90, inner cone = P25–P75, bold line = median P50. Drag across years.',
           },
+          ...exampleNote([
+            ns[0] === undefined && !isOwnFigure(ctx.profile, 'horizonYears') && `${years} years`,
+            ns[1] === undefined && !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(sip)} SIP`,
+            ns[2] === undefined && `the ${shortInr(initial)} start`,
+          ], 'type your own, such as /montecarlo 15 10000 200000'),
           {
             type: 'table',
             title: `Ending Wealth Scenarios (${years}Y)`,
@@ -2798,20 +2814,22 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 13. Personalized Indian Wealth & Tax Calculators ====================
   if (id === 'fire') {
-    const monthly = nums(arg)[0] || ctx.profile.monthlyExpense || 100000;
+    const typed = nums(arg)[0];
+    const monthly = typed || ctx.profile.monthlyExpense || 100000;
     const annual = monthly * 12;
     const lean = annual * 25;
     const india = annual * 30;
     const fat = annual * 40;
     return {
       card: {
-        kicker: `India FIRE Planner · Personalized (Age ${ctx.profile.age})`,
+        kicker: `India FIRE Planner · ${inr(monthly)} a month${typed || isOwnFigure(ctx.profile, 'monthlyExpense') ? '' : ' (example)'}`,
         accent: 'blue',
         headline: `Target ${shortInr(india)} (30×)`,
         sub: `Monthly spend ${inr(monthly)} · 3.3% India-safe withdrawal rate`,
         blocks: [
           { type: 'bars', title: 'FIRE Corpus Tiers (₹ Cr)', unit: 'Cr', rows: [{ label: 'Standard 25× (4%)', value: r2(lean / 1e7), sub: shortInr(lean) }, { label: 'India-Safe 30× (3.3%)', value: r2(india / 1e7), sub: shortInr(india) }, { label: 'Fat FIRE 40× (2.5%)', value: r2(fat / 1e7), sub: shortInr(fat) }] },
-          { type: 'stats', items: [{ label: 'India-Safe (30×)', value: shortInr(india) }, { label: '10Y Inflation Adj (6%)', value: shortInr(india * Math.pow(1.06, 10)) }, { label: 'Your Monthly SIP', value: inr(ctx.profile.monthlySip) }, { label: 'Annual Spend', value: shortInr(annual) }] },
+          { type: 'stats', items: [{ label: 'India-Safe (30×)', value: shortInr(india) }, { label: '10Y Inflation Adj (6%)', value: shortInr(india * Math.pow(1.06, 10)) }, { label: isOwnFigure(ctx.profile, 'monthlySip') ? 'Your Monthly SIP' : 'Example SIP', value: inr(ctx.profile.monthlySip) }, { label: 'Annual Spend', value: shortInr(annual) }] },
+          ...exampleNote([!typed && !isOwnFigure(ctx.profile, 'monthlyExpense') && `spending of ${inr(monthly)} a month`, !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(ctx.profile.monthlySip)} SIP`], 'type your own, such as /fire 60000'),
         ],
       },
       summary: `For ${inr(monthly)}/mo expenses, India-safe 30× FIRE corpus is ${shortInr(india)} (25× ${shortInr(lean)}, 40× ${shortInr(fat)}).`,
@@ -2851,13 +2869,14 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'cashpark') {
     const amt = nums(arg)[0] || 1000000;
     const slab = ctx.profile.taxSlab || 30;
+    const ownSlab = isOwnFigure(ctx.profile, 'taxSlab');
     const effSlab = (slab / 100) * 1.04;
     const arbLt = 7.2 * (1 - 0.125);
     const arbSt = 7.2 * (1 - 0.2);
     const liq = 7.0 * (1 - effSlab);
     return {
       card: {
-        kicker: `Cash Parking · Personalized ${slab}% Tax Slab`,
+        kicker: `Cash Parking · ${ownSlab ? `Your ${slab}% Tax Slab` : `${slab}% Tax Slab (example)`}`,
         accent: 'green',
         headline: `Arbitrage nets ${arbLt.toFixed(2)}% vs FD ${liq.toFixed(2)}%`,
         sub: `Saves ${inr(amt * (arbLt - liq) / 100)}/yr post-tax on ${shortInr(amt)}`,
@@ -2869,9 +2888,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             { cells: ['Arbitrage (<1Y)', '20% STCG', `${arbSt.toFixed(2)}%`, inr(amt * arbSt / 100)], tones: ['', '', 'blue', ''] },
             { cells: ['Liquid / Bank FD', `${(effSlab * 100).toFixed(1)}% Slab`, `${liq.toFixed(2)}%`, inr(amt * liq / 100)], tones: ['', '', 'warn', ''] },
           ] },
+          ...exampleNote([!ownSlab && `the ${slab}% slab`]),
         ],
       },
-      summary: `In your ${slab}% slab on ${shortInr(amt)}, Arbitrage (>1Y) nets ${arbLt.toFixed(2)}% vs ${liq.toFixed(2)}% in Bank FD/Liquid funds.`,
+      summary: `In ${ownSlab ? 'your' : 'the'} ${slab}% slab on ${shortInr(amt)}, Arbitrage (>1Y) nets ${arbLt.toFixed(2)}% vs ${liq.toFixed(2)}% in Bank FD/Liquid funds.`,
       sources: ['Indian Tax Rules'],
       pills: ['/regime80c', '/glidepath', '/fire'],
     };
@@ -2924,19 +2944,22 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   if (id === 'glidepath') {
-    const age = Math.max(20, Math.min(75, Math.round(nums(arg)[0] || ctx.profile.age || 34)));
+    const typed = nums(arg)[0];
+    const age = Math.max(20, Math.min(75, Math.round(typed || ctx.profile.age || 34)));
+    const ownAge = Boolean(typed) || isOwnFigure(ctx.profile, 'age');
     const eq = Math.max(25, Math.min(80, 105 - age));
     const gold = 10;
     const debt = Math.max(10, 100 - eq - gold);
     return {
       card: {
-        kicker: `Strategic Asset Glidepath · Age ${age}`,
+        kicker: `Strategic Asset Glidepath · ${ownAge ? '' : 'Example: '}Age ${age}`,
         accent: 'blue',
         headline: `${eq}% Equity · ${debt}% Debt · ${gold}% Gold`,
-        sub: `Personalized for age ${age} (${ctx.profile.riskStyle} profile)`,
+        sub: `Shares = 105 minus age, kept between 25% and 80%, plus ${gold}% gold. The rest is debt.`,
         blocks: [
           { type: 'viz', viz: 'allocation', height: 185, data: { items: [{ label: 'Equities', value: eq }, { label: 'Debt/Arb', value: debt }, { label: 'Gold/SGB', value: gold }] }, caption: 'Target strategic allocation mix.' },
-          { type: 'stats', items: [{ label: 'Indian Equities', value: `${eq}%` }, { label: 'Debt & Arbitrage', value: `${debt}%` }, { label: 'Gold / SGB', value: `${gold}%` }, { label: 'Risk Profile', value: ctx.profile.riskStyle }] },
+          { type: 'stats', items: [{ label: 'Indian Equities', value: `${eq}%` }, { label: 'Debt & Arbitrage', value: `${debt}%` }, { label: 'Gold / SGB', value: `${gold}%` }] },
+          ...exampleNote([!ownAge && `age ${age}`], 'type your own, such as /glidepath 45'),
         ],
       },
       summary: `At age ${age}, target strategic glidepath allocates ${eq}% equity, ${debt}% debt/arbitrage, and ${gold}% gold.`,

@@ -946,9 +946,9 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(cmdSingle.card.card?.kicker).toContain('break_cusum_up_60_k50');
 
     expect(isAnomalyIntentQuery('find stealth accumulation and CUSUM breaks today')).toBe(true);
-    expect(isAnomalyIntentQuery('check hurst regime flip on BSE')).toBe(true);
-    const planAnom = planQuery('check hurst regime flip on BSE', rCtx.ontology);
-    expect(planAnom?.steps[0].command).toBe('/anomalies BSE');
+    expect(isAnomalyIntentQuery('check hurst regime flip on SBIN')).toBe(true);
+    const planAnom = planQuery('check hurst regime flip on SBIN', rCtx.ontology);
+    expect(planAnom?.steps[0].command).toBe('/anomalies SBIN');
 
     // Zero-INFY check on AlgoLabModal.tsx
     const algoModalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/AlgoLabModal.tsx'), 'utf8');
@@ -1335,14 +1335,15 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       command: '/ipo',
       ts: Date.now(),
     };
-    const upRef = reflectOnTurn(pb, fakeIpoTurn, 'up', 'BSE');
+    const aceCtx = { ontology: rCtx.ontology, asOf: panel.asOf, activeSymbol: 'BSE' };
+    const upRef = reflectOnTurn(pb, fakeIpoTurn, 'up', aceCtx);
     expect(upRef.sentiment).toBe('up');
     expect(upRef.deltas.length).toBeGreaterThanOrEqual(1);
     pb = curateAceDeltas(pb, upRef.deltas);
     expect(pb.curationsCount).toBe(1);
 
     // Reflector on 👎 Dislike of /ipo -> returns concrete Rewired Tool suggestions!
-    const downRef = reflectOnTurn(pb, fakeIpoTurn, 'down', 'BSE');
+    const downRef = reflectOnTurn(pb, fakeIpoTurn, 'down', aceCtx);
     expect(downRef.sentiment).toBe('down');
     expect(downRef.rewireSuggestions.length).toBeGreaterThanOrEqual(3);
     expect(downRef.rewireSuggestions.some((s) => s.command.includes('/ipogains'))).toBe(true);
@@ -1355,11 +1356,11 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(pbDup.bullets.length).toBe(countAfterFirst);
 
     // 3. Natural-language Chat Tool Rewiring parser & persistent trigger activation
-    const rwChain = parseToolRewireIntent('rewire with /dcf BSE and /var BSE', 'BSE');
+    const rwChain = parseToolRewireIntent('rewire with /dcf BSE and /var BSE', rCtx.ontology, 'BSE');
     expect(rwChain?.kind).toBe('chain_now');
     expect(rwChain?.commands).toEqual(['/dcf BSE', '/var BSE']);
 
-    const rwPersist = parseToolRewireIntent('always add /fscore when checking a stock', 'RELIANCE');
+    const rwPersist = parseToolRewireIntent('always add /fscore when checking a stock', rCtx.ontology, 'RELIANCE');
     expect(rwPersist?.kind).toBe('persist_rule');
     expect(rwPersist?.trigger).toBe('stock');
     expect(rwPersist?.commands).toContain('/fscore RELIANCE');
@@ -1377,7 +1378,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     ]);
     expect(getActiveRewireToolsForTrigger(pb, 'stock')).toContain('/fscore');
 
-    const rwSemantic = parseToolRewireIntent('also add valuation and risk', 'BSE');
+    const rwSemantic = parseToolRewireIntent('also add valuation and risk', rCtx.ontology, 'BSE');
     expect(rwSemantic?.commands).toContain('/dcf BSE');
     expect(rwSemantic?.commands).toContain('/var BSE');
   });
@@ -1420,7 +1421,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     const kNextDay = buildAiCacheKey({ prompt: 'What is Piotroski F-Score?', preset: 'qwen35-0.8b', persona: 'ANALYST', dataDate: '2026-12-17', mode: 'chat' });
     expect(k1).toBe(k2);
     expect(k1).not.toBe(kNextDay);
-    storeAiCache({ key: k1, text: 'Piotroski F-Score scores financial strength from 0 to 9.', grounded: true, ungroundedNumbers: [], preset: 'qwen35-0.8b', dataDate: '2026-12-16' });
+    storeAiCache({ key: k1, text: 'Piotroski F-Score scores financial strength from 0 to 9.', checked: true, removedLines: 0, preset: 'qwen35-0.8b', dataDate: '2026-12-16' });
     expect(() => lookupAiCache(k2)).not.toThrow();
 
     // 4. OPFS graceful fallback in non-OPFS environment

@@ -1,6 +1,10 @@
-import type { CardPayload, OntologySeed } from '../types';
+import type { CardPayload, CommandMeta, OntologySeed, PersonalizationProfile } from '../types';
+import { EVERYDAY_WORDS, QUESTION_WORDS } from '../core/everydayWords';
+import { isOwnFigure } from '../core/personalization';
+import { stocksInSentence } from '../core/sentenceStocks';
 import type { StockOntology } from '../core/stockOntology';
-import { stocksIn } from '../core/stockLookup';
+import { GENERIC, INTEREST_RATE_RE, salientTerms, stemSet } from '../core/webIntent';
+import { shortInr } from './format';
 
 export interface PlanStep {
   title: string;
@@ -23,26 +27,284 @@ export interface PlanDone {
 }
 
 const NO_CALLS = "Educational desk analysis — not a buy or sell recommendation.";
+const NO_PICKS = 'We do not pick stocks.';
 
 const DAY_RE = /^(?:please |can you )?(?:what should i (?:do|look at|focus on)(?: today| now)?|plan my (?:day|week)|give me (?:a |my )?(?:daily |morning )?(?:plan|brief|briefing)|daily plan)\s*[?.!]*$/i;
 const MARKET_RE = /(?:why (?:is|did|has) the (?:market|nifty|sensex) (?:fall|fell|drop|down|rise|rose|up|move|moving)|what(?:'s| is) happening (?:in|with) the (?:market|nifty|sensex|nse)|market (?:update|today|pulse)|morning (?:desk )?(?:note|brief))/i;
-const COMPARE_RE = /^(?:(?:please\s+|can you\s+)?(?:compare|contrast|which is better(?: between)?|difference between|head[- ]to[- ]head)\s+)?@?([A-Za-z][A-Za-z0-9&-]{1,18}(?:\s+[A-Za-z0-9&-]+)?)\s+(?:vs\.?|versus|and|or)\s+@?([A-Za-z][A-Za-z0-9&-]{1,18}(?:\s+[A-Za-z0-9&-]+)?)(?:\s+(?:stock|stocks|shares?|briefly|in detail|for\b.*|over\b.*|valuation\b.*|long[- ]?term\b.*|short[- ]?term\b.*|investment\b.*|but\b.*|if\b.*))?\s*[?.!]*$/i;
-const TEARSHEET_RE = /^(?:DES|tearsheet|tear[- ]sheet|desk note(?: on| for)?|full (?:analysis|report|research)(?: on| of| for)?|deep dive(?: into| on)?|analy[sz]e|tell me about)\s+@?([A-Za-z][A-Za-z0-9&-]{1,22}(?:\s+[A-Za-z0-9&-]+){0,2})(?:\s+(?:if\b.*|but\b.*|for\b.*))?\s*[?.!]*$/i;
-const TECH_RE = /^(?:technical (?:setup|desk|check|analysis)|technicals|chart setup)(?: (?:on|for|of))?\s+@?([A-Za-z][A-Za-z0-9&-]+)\s*[?.!]*$/i;
-const DERIV_RE = /^(?:derivatives (?:check|setup|desk)|f&o (?:setup|check|desk)|options (?:setup|desk|check))(?:\s+(?:on|for|of))?(?:\s+@?([A-Za-z0-9&-]+))?\s*[?.!]*$/i;
+const TEARSHEET_RE = /^(?:please |can you )?(?:DES|tearsheet|tear[- ]sheet|desk note(?: on| for)?|full (?:analysis|report|research)(?: on| of| for)?|deep dive(?: into| on)?|analy[sz]e|tell me about)\s+@?(.+?)(?:\s+(?:if\b.*|but\b.*|for\b.*))?\s*[?.!]*$/i;
+const TECH_RE = /^(?:show (?:me )?)?(?:the )?(?:technical (?:setup|desk|check|analysis|view)|technicals|chart setup)\b/i;
+const DERIV_RE = /^(?:derivatives (?:check|setup|desk)|f&o (?:setup|check|desk)|options (?:setup|desk|check))\b/i;
 export const ANOMALY_INTENT_RE =
   /\b(?:anomal(?:y|ies)|algo(?:s|rithms?)?|cusum|changepoints?|structural\s+breaks?|hurst|entropy|amihud|illiquidity|stealth\s+(?:accum\w*|absorp\w*|buying)|regime\s+(?:shift|flip|break)|z-?scores?|mad\s+outlier|tukey\s+iqr|capm\s+residual|idiosyncratic|ornstein|half-?life|stat[- ]?arb|time[- ]?series\s+(?:pattern|anomal|detect)|variance\s+ratio|vol(?:atility)?\s+squeeze|tail\s+shock|var\s+breach|unusual\s+(?:volume|delivery|activity|moves?))\b/i;
 
 export function isAnomalyIntentQuery(text: string): boolean {
   const t = text.trim();
   if (!t || t.startsWith('/')) return false;
-  return ANOMALY_INTENT_RE.test(t);
+  // "What is algo trading" asks for an explanation, "algo trading in India" for the business: neither asks for a scan.
+  if (/^(?:what(?:'s| is| are)|explain|define|meaning of|how (?:does|do))\b/i.test(t) && !/\b(?:today|now|stocks?)\b/i.test(t)) return false;
+  return ANOMALY_INTENT_RE.test(t.replace(/\balgo(?:rithmic)?\s+(?:trading|traders?)\b/gi, ' '));
 }
 
-export function planQuery(text: string, ontology: StockOntology): Plan | null {
-  const t = text.trim().replace(/\s+/g, ' ');
-  if (t.startsWith('/') || t.split(' ').length > 18) return null;
+const MARKET_WORD = /\b(?:markets?|bazaa?r|nifty|sensex)\b/i;
+const WHY_RE = /\b(?:why|reason|kyu|kyun|kyon|what happened|what(?:'s| is) (?:happening|driving|wrong))\b/i;
+const FALL_WORDS = 'falls?|fell|fallen|falling|drops?|dropped|dropping|crash(?:es|ed|ing)?|down|loses?|lost|losing|declin(?:e|es|ed|ing)|sinks?|sank|sinking|slips?|slipped|slid|slides?|sliding|tanks?|tanked|tanking|plung(?:e|es|ed|ing)|tumbl(?:e|es|ed|ing)|corrects?|gir\\w*|niche|neeche';
+const RISE_WORDS = 'ris(?:e|es|ing|en)|rose|up|jump(?:s|ed|ing)?|gain(?:s|ed|ing)?|surg(?:e|es|ed|ing)|soar(?:s|ed|ing)?|rall(?:y|ies|ied|ying)|climb(?:s|ed|ing)?|grows?|badh\\w*|chadh\\w*|upar';
+const FALL_RE = new RegExp(`\\b(?:${FALL_WORDS})\\b`, 'i');
+const MOVE_RE = new RegExp(`\\b(?:${FALL_WORDS}|${RISE_WORDS}|red|green|mov(?:e|es|ed|ing))\\b`, 'i');
+const ADVICE_RE = /\b(?:should i|shall i|can i|buy or sell|sell or buy|hold or sell|good (?:buy|time to|stock)|right time to|worth (?:buying|it)|target|le ?lu|lena chahiye|khar?e?e?d\w*|bech\w*)\b/i;
+const PRICE_RE = /\b(?:prices?|quote|ltp|cmp|rate|bhav|daam|dam|kitne ka|kitna|trading at)\b/i;
 
+const PERCENT = '(?:%|percent\\b|per\\s?cent\\b|pct\\b|pratishat\\b)';
+const AMOUNT_RE = /(?:₹|\brs\.?|\binr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|l|thousand|hazaa?r|k)?(?![a-z0-9])(?!\s*(?:%|percent|per cent|years?|yrs?|months?|weeks?|days?|saal))/gi;
+const UNITS: Record<string, number> = { c: 1e7, l: 1e5, t: 1e3, h: 1e3, k: 1e3 };
+
+/** The rupee amounts in a question: "50000", "₹1,50,000", "1.5 lakh", "2 cr", "80k". Years and "%" figures are not amounts. */
+export function amountsIn(text: string): number[] {
+  return [...text.matchAll(AMOUNT_RE)]
+    .map((m) => ({ value: Number(m[1].replace(/,/g, '')) * (UNITS[m[2]?.[0].toLowerCase()] || 1), bare: !m[2] && !/₹|rs|inr/i.test(m[0]), digits: m[1] }))
+    .filter((a) => a.value > 0 && !(a.bare && (a.value < 100 || /^(?:19|20)\d\d$/.test(a.digits))))
+    .map((a) => Math.round(a.value));
+}
+
+const percentIn = (t: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${PERCENT}`, 'i').exec(t)?.[1]) || null;
+const yearsIn = (t: string) => Number(/(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y|saal)\b/i.exec(t)?.[1]) || null;
+
+/** The move a "what if" asks about, in percent and with its sign, or null when none is stated. */
+export function askedMove(t: string): number | null {
+  if (/\bdoubles?\b/i.test(t)) return 100;
+  if (/\bhal(?:f|ves?)\b/i.test(t)) return -50;
+  const m = new RegExp(`([+\\-−]?)\\s*(\\d+(?:\\.\\d+)?)\\s*${PERCENT}`, 'i').exec(t);
+  if (!m) return null;
+  return m[1] === '-' || m[1] === '−' || (m[1] !== '+' && FALL_RE.test(t)) ? -Number(m[2]) : Number(m[2]);
+}
+
+/** One-company questions with a command of their own, most specific first. */
+const ABOUT_ONE: [RegExp, string, string][] = [
+  [/\b(?:bulk|block|big)\b.*\bdeals?\b/i, 'deals', 'Bulk and block deals'],
+  [/\b(?:filings?|announcements?|board meetings?|notices?)\b/i, 'bse', 'Exchange filings and notices'],
+  [/\binsider\b/i, 'insider', 'Insider trades'],
+  [/\b(?:results?|earnings|quarterly|q[1-4]|profits?|revenue)\b/i, 'results', 'Quarterly results'],
+  [/\b(?:dividends?|bonus|split|record date|ex[- ]date|agm)\b/i, 'events', 'Dividends, splits and other events'],
+  [/\bdelivery\b/i, 'delivery', 'Delivery share'],
+  [/\b(?:share ?holding|promoters?|who owns|owner of|stake)\b/i, 'shareholding', 'Who owns it'],
+  [/\b52[- ]?(?:week|w|wk)\b|\b(?:year|yearly) (?:high|low)\b/i, 'wk52', '52-week high and low'],
+  [/\b(?:peers|competitors?|rivals?)\b/i, 'peers', 'Companies in the same business'],
+  [/\brsi\b/i, 'rsi', 'RSI'],
+  [/\bmacd\b/i, 'macd', 'MACD'],
+  [/\b(?:support|resistance|pivots?)\b/i, 'pivots', 'Support and resistance'],
+  [/\b(?:dcf|fair value|intrinsic|valuation|overvalued|undervalued)\b/i, 'dcf', 'What the price assumes'],
+  [/\b(?:returns?|cagr|past performance)\b/i, 'returns', 'Past returns'],
+  [/\b(?:chart|graph)\b/i, 'chart', 'Price chart'],
+  [/\b(?:how risky|risk|volatility|volatile)\b/i, 'var', 'How much it moves on a bad day'],
+];
+
+const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const DATE_RE = new RegExp(`\\b(\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?)(?:,?\\s+(20\\d\\d))?\\b`, 'i');
+
+/** "Is the market open on Monday", "next trading holiday", "market timings", "kal market band hai kya". */
+function marketOpenQuestion(t: string): string | null {
+  const exchange = /\b(?:markets?|nse|bse|exchange|trading|bazaa?r)\b/i.test(t);
+  const holiday = /\bholidays?\b|\bchutti\b/i.test(t) && !/\bbank\b/i.test(t);
+  const hours = /\b(?:timings?|trading hours|market hours|(?:what|which) time|kitne baje|when (?:does|do|will) .*\b(?:open|close))\b/i.test(t);
+  const open = /\b(?:open(?:ing)?|closed?|closes|shut|khul\w*|bandh?|chalu|trading day)\b/i.test(t);
+  if (!holiday && !(exchange && (open || hours))) return null;
+  if (/\b(?:ipos?|open interest|open position|price|highs?|lows?|gap|circuit|why|kyun?|options?)\b/i.test(t)) return null;
+  if (!exchange && !/\b(?:next|upcoming|today|tomorrow|kal|aaj|trading|list)\b/i.test(t) && !WEEKDAY.test(t) && !DATE_RE.test(t)) return null;
+  const date = DATE_RE.exec(t);
+  if (date) return date[2] ? `${date[1]} ${date[2]}` : date[1];
+  if (/\bday after tomorrow\b|\bparso\b/i.test(t)) return 'day after tomorrow';
+  if (/\btomorrow\b|\bkal\b/i.test(t)) return 'tomorrow';
+  const day = WEEKDAY.exec(t);
+  if (day) return day[1].toLowerCase();
+  if (holiday && !/\btoday\b|\baaj\b/i.test(t)) return /\bnext\b|\bupcoming\b/i.test(t) && !/\bholidays\b/i.test(t) ? 'next holiday' : 'holidays';
+  return hours ? 'hours' : 'today';
+}
+
+const one = (goal: string, title: string, command: string, caution?: string): Plan => ({ goal, steps: [{ title, command }], ...(caution ? { caution } : {}) });
+
+/** Two things people weigh up that are not two stocks. */
+function otherPair(t: string): Plan | null {
+  const pair = /\b(?:vs\.?|versus|or|and|better)\b/i.test(t);
+  const both = (a: RegExp, b: RegExp) => pair && a.test(t) && b.test(t);
+  if (both(/\bgold\b/i, /\bsilver\b/i)) return one('Gold or silver', 'Gold against silver over a year', '/goldsilver');
+  if (both(/\b(?:rupee|inr)\b/i, /\b(?:dollar|usd)\b/i)) return one('Rupee and dollar', 'The rupee against the dollar', '/fx');
+  if (both(/\bold\b.*\bregime\b|\bregime\b.*\bold\b/i, /\bnew\b/i)) return one('Old or new tax regime', 'Old and new tax regime side by side', `/regime80c${amountsIn(t)[0] ? ` ${amountsIn(t)[0]}` : ''}`);
+  if (both(/\bsip\b/i, /\blump\s?sum\b/i)) {
+    const years = yearsIn(t) ?? 10;
+    const amount = amountsIn(t)[0];
+    return one('SIP or lump sum', 'The same money at once and month by month', `/lumpsum ${amount || 1200000} ${percentIn(t) ?? 12}% ${years}y`, `${amount ? '' : '₹12 lakh is an example. '}${percentIn(t) ? '' : 'The 12% yearly return is an assumption, not a promise.'}`.trim());
+  }
+  if (both(/\bgold\b/i, /\b(?:nifty|stocks?|shares?|equity)\b/i)) return one('Gold against the Nifty 50', 'Their largest exchange-traded funds side by side', '/deepcompare GOLDBEES NIFTYBEES', 'Compared through the largest fund that tracks each.');
+  if (both(/\b(?:fds?|fixed deposits?|ppf)\b/i, /\b(?:sips?|mutual funds?|stocks?|shares?|nifty)\b/i)) return one('Fixed deposit or the market', 'What the same money grows to in each', `/fd${amountsIn(t)[0] ? ` ${amountsIn(t)[0]}` : ''}`);
+  if (both(/\bnifty\b/i, /\bsensex\b/i)) return one('Nifty and Sensex', 'Nifty 50, and what we hold on the Sensex', '/sensex');
+  return null;
+}
+
+/** Questions about the market, money and tax that a local command answers. */
+function everydayPlan(t: string, ontology: StockOntology, profile?: PersonalizationProfile): Plan | null {
+  const explain = /^(?:what(?:'s| is| are)|explain|define|meaning of|how (?:does|do))\b/i.test(t) && !/\b(?:today|now|prices?|rates?|current|latest|gainers|losers|aaj|this week)\b/i.test(t);
+  const amount = amountsIn(t)[0];
+  const rate = percentIn(t);
+  const years = yearsIn(t);
+
+  if (/\bplan\s+fire\b|\bfire\s+(?:for|with|on)\b|\b(?:can|could|when|want|how)\b.*\bretire\b|\bretirement (?:corpus|plan|planning)\b/i.test(t)) return firePlan(t, amount, profile);
+
+  if (/\b(?:emi|home loan|car loan|personal loan)\b/i.test(t) && (amount || /\bemi\b/i.test(t)) && !explain) {
+    const given = [amount ? '' : '₹50 lakh', rate ? '' : '8.5% interest', years ? '' : '20 years'].filter(Boolean);
+    return one('Loan EMI', 'Monthly payment and total interest', `/emi ${amount || 5000000} ${rate ?? 8.5}% ${years ?? 20}y`, given.length ? `${given.join(' and ')} ${given.length > 1 ? 'are examples' : given[0].endsWith('years') ? 'are an example' : 'is an example'}: type your own figures.` : undefined);
+  }
+  const monthly = /\bsips?\b/i.test(t) || /\b(?:invest|save|put)\b.*\b(?:per|a|every|each) month\b|\b(?:invest|save|put)\b.*\bmonthly\b/i.test(t);
+  if (monthly && amount && !/\b(?:stop(?:ped)?|missed)\b/i.test(t)) {
+    const assumed = [years ? '' : '10 years', rate ? '' : '12% a year'].filter(Boolean).join(' and ');
+    return one(`SIP of ${shortInr(amount)} a month`, 'What the SIP could grow to', `/sip ${amount} ${rate ?? 12} ${years ?? 10}`, assumed ? `Assumes ${assumed}. Returns are not guaranteed.` : 'Returns are not guaranteed.');
+  }
+  if (/\bsips?\b/i.test(t) && /\b(?:calculat\w*|best|good|plan|start|about)\b/i.test(t) && !/\b(?:my|stop\w*|missed)\b/i.test(t)) return one('SIP calculator', 'What a monthly SIP could grow to', '/sip', `An example: type your own, such as "sip of 5000 for 10 years".${/\bbest|good\b/i.test(t) ? ' We do not pick funds.' : ''}`);
+  if (amount && /\bwhere\b.*\b(?:invest|put|park|keep)\b/i.test(t)) return one(`Where ${shortInr(amount)} can wait`, 'What savings, deposits and liquid funds leave after tax', `/cashpark ${amount}`, 'Places to keep money for a while, compared after tax. We do not recommend any of them.');
+  if (/\blump\s?sum\b/i.test(t) && amount) return one('Lump sum', 'Invested at once and month by month', `/lumpsum ${amount} ${rate ?? 12}% ${years ?? 10}y`, rate && years ? undefined : `Assumes ${[years ? '' : '10 years', rate ? '' : '12% a year'].filter(Boolean).join(' and ')}. Returns are not guaranteed.`);
+  if (/\btax(?:es)?\b|\b(?:ltcg|stcg)\b/i.test(t) && !/\b(?:harvest\w*|sav(?:e|ing)|collection|cut|gst|budget)\b/i.test(t) && !explain) {
+    if (/\b(?:salary|income|earn|regime|ctc)\b/i.test(t)) return one('Income tax on a salary', 'Old and new tax regime side by side', `/regime80c${amount ? ` ${amount}` : ''}`);
+    const short = /\bstcg\b|\bshort[- ]term\b|\bintraday\b/i.test(t) ? ' stcg' : '';
+    if (amount || /\b(?:ltcg|stcg|shares?|stocks?|profit)\b/i.test(t)) return one('Tax on a share profit', 'What is left after tax and charges', `/tax ${amount || 200000}${short}`, amount ? undefined : '₹2 lakh is an example: type your own profit.');
+  }
+  if (explain || INTEREST_RATE_RE.test(t)) return null;
+
+  const cheap = /\b(?:under|below|less than|up\s?to|within)\s*(?:₹|rs\.?|inr)?\s*(\d{1,5})\b(?!\s*(?:%|pe\b|p\/e))/i.exec(t)?.[1];
+  if (/\b(?:stocks?|shares?)\b/i.test(t) && (cheap || /\bpenny\b/i.test(t))) return one(`Shares priced under ₹${cheap || 10}`, `The most traded shares priced under ₹${cheap || 10}`, `/under ${cheap || 10}`, /\bbest\b|\bgood\b|\btop\b/i.test(t) ? NO_PICKS : undefined);
+  if (/\b(?:p\/e|pe)\b/i.test(t) && /\bnifty\b/i.test(t)) return one('P/E of the index', 'What the index costs against its earnings', `/indexpe ${/\bbank\b/i.test(t) ? 'Nifty Bank' : 'Nifty 50'}`);
+
+  if (/\b(?:gainers?|losers?)\b|\bmost (?:up|down)\b|\b(?:stocks?|shares?) (?:that )?(?:rose|fell|gained|lost) (?:the )?most\b/i.test(t)) {
+    const group = /\bbank\s?nifty\b/i.test(t) ? ' bank' : /\bf&?o\b|\bfno\b/i.test(t) ? ' fno' : /\bnext\s?50\b/i.test(t) ? ' next50' : '';
+    return one('Top gainers and losers', 'Top gainers and losers', `/movers${group}`);
+  }
+  if (/\b52[- ]?(?:week|w|wk)\b|\b(?:yearly|one[- ]year) (?:high|low)s?\b/i.test(t)) {
+    if (/\bnear\b|\bclose to\b/i.test(t)) return /\blows?\b/i.test(t) ? one('Near 52-week lows', 'Stocks near their 52-week low', '/nearlows') : one('Near 52-week highs', 'Stocks near their 52-week high', '/newhighs');
+    return one('52-week highs and lows', 'Stocks at a new 52-week high or low', '/highs');
+  }
+  if (/\b(?:fiis?|diis?|fpis?|foreign investors?)\b/i.test(t)) return one('FII and DII money', 'What FIIs and DIIs bought and sold', '/fiidii');
+  if (/\bipos?\b|\bgmp\b/i.test(t) && !/\b(?:after|since) (?:the |its )?ipo\b/i.test(t)) {
+    const known = ontology.findInText(t).find((m) => m.entity.type === 'IPO')?.entity.shortName;
+    return one(known ? `IPO · ${known}` : 'IPOs', known ? `What NSE lists for ${known}` : 'IPOs open now, coming up and just listed', `/ipo${known ? ` ${known}` : ''}`);
+  }
+  if (/\bsensex\b/i.test(t)) return one('Sensex', 'Nifty 50, and what we hold on the Sensex', '/sensex');
+  if (/\b(?:predict\w*|forecast|tomorrow|next week|will)\b/i.test(t) && /\bnifty\b/i.test(t)) {
+    const index = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : 'NIFTY';
+    return {
+      goal: `${index === 'NIFTY' ? 'Nifty' : 'Bank Nifty'}: what option prices expect`,
+      steps: [
+        { title: 'The move option prices allow for, by expiry', command: `/expiries ${index}` },
+        { title: 'Where the market stands', command: '/pulse' },
+      ],
+      caution: 'Nobody can know tomorrow\'s close. This is what traders have paid for, not a forecast.',
+    };
+  }
+  if (/\b(?:usd|dollar|rupee|inr|euro|pound|yen|dirham|forex)\b/i.test(t) && /\b(?:rates?|today|now|prices?|inr|rupee|aaj|level)\b/i.test(t)) return one('Rupee exchange rates', 'The rupee against major currencies', '/fx');
+  if (/\b(?:gold|sona)\b/i.test(t) && /\b(?:prices?|rates?|today|now|bhav|aaj)\b/i.test(t)) return one('Gold price', 'Gold in rupees per 10 grams', '/gold');
+  if (/\b(?:silver|chandi|crude|oil|copper|natural gas|commodit(?:y|ies))\b/i.test(t) && /\b(?:prices?|rates?|today|now|bhav|aaj)\b/i.test(t) && !/\b(?:stocks?|shares?|impact|effect)\b/i.test(t)) return one('Commodity prices', 'Gold, silver, crude oil, gas and copper', '/commodities');
+  if (/\b(?:bitcoin|crypto|ethereum)\b/i.test(t) && /\b(?:prices?|rates?|today|now)\b/i.test(t)) return one('Crypto prices', 'Crypto prices', '/crypto');
+  if (/\b(?:inflation|cpi)\b/i.test(t) && !/\b(?:impact|effect|stocks?)\b/i.test(t)) return one('Inflation in India', 'Consumer inflation by year', '/inflation');
+  if (/\bgdp\b/i.test(t) && !/\b(?:impact|effect|stocks?)\b/i.test(t)) return one('India GDP growth', 'GDP growth by year', '/gdp');
+
+  const sector = THEMES.find(([re]) => re.test(t))?.[1] || ontology.findInText(t).find((m) => m.entity.type === 'SECTOR')?.entity.name;
+  if (sector && /\b(?:sectors?|stocks?|shares?|index|companies)\b/i.test(t) && !/\b(?:impact|effect|benefit|breakout|because|due to)\b/i.test(t) && !ADVICE_RE.test(t)) {
+    return one(`Sector · ${sector}`, `${sector}: the sector and its stocks`, `/sector ${sector}`, /\bbest\b|\btop\b/i.test(t) ? NO_PICKS : undefined);
+  }
+  if (/\bsectors?\b/i.test(t) && /\b(?:best|worst|top|performance|performing|today|which|wise|all|leading|strong\w*|weak\w*)\b/i.test(t) && !/\b(?:impact|effect|benefit|because|due to)\b/i.test(t)) return one('All sectors ranked', 'All NSE sectors ranked', '/sectorboard');
+  if (/\b(?:best|good|top|konsa|kaunsa|which)\b.*\b(?:stocks?|shares?)\b.*\b(?:buy|invest|kharid\w*|intraday|today|aaj|double)\b|\bmulti\s?baggers?\b|\b(?:sure\s?shot|intraday|stock|share|trading) tips?\b|\bguarantee\w*\b.*\b(?:returns?|profits?)\b/i.test(t)) {
+    return {
+      goal: 'We do not pick stocks: here is what moved',
+      steps: [
+        { title: 'Top gainers and losers', command: '/movers' },
+        { title: 'Stocks near their 52-week high', command: '/newhighs' },
+      ],
+      caution: NO_CALLS,
+    };
+  }
+
+  if (/\bgold\b/i.test(t) && /\b(?:good time|right time|should i (?:buy|invest))\b/i.test(t)) return one('Gold price', 'Gold in rupees per 10 grams', '/gold', 'Nobody can know the right day to buy.');
+  if (/^should i invest\b|\b(?:safe|good time|right time|sahi time)\b.*\b(?:to (?:buy|invest|enter)|(?:money|paisa)\b.*\b(?:shares?|stocks?|market))\b|\b(?:money|paisa)\b.*\bsafe\b/i.test(t)) return { ...marketPlan(), goal: 'Where the market stands', caution: 'Nobody can know the right day to buy, and shares can lose money. These are the facts from the last session.' };
+  if (MARKET_WORD.test(t) && (WHY_RE.test(t) || /\bkais[aei]\b/i.test(t) || (MOVE_RE.test(t) && /\b(?:today|aaj|now)\b/i.test(t)))) return marketPlan();
+  if (/^(?:bank\s*)?nifty(?:\s*(?:50|bank))?\b/i.test(t) && /\b(?:today|now|price|level|live|aaj|kitna|close)\b/i.test(t)) return one('Nifty 50 and Bank Nifty', 'Where the market stands', '/pulse');
+  return null;
+}
+
+/** "Fire for 50000 per month" is spending; "fire for 2 crore" is the corpus someone hopes to reach. */
+function firePlan(t: string, amount: number | undefined, profile?: PersonalizationProfile): Plan {
+  const corpus = amount && (/\bcorpus\b/i.test(t) || amount >= 1e7) && !/\b(?:per|a|every|each) month\b|\bmonthly\b/i.test(t) ? amount : null;
+  const yearly = /\b(?:per|a|every|each) (?:year|annum)\b|\byearly\b|\bannual(?:ly)?\b/i.test(t);
+  const saved = profile && isOwnFigure(profile, 'monthlyExpense') ? profile.monthlyExpense : 0;
+  const spend = corpus ? Math.round(corpus / 360) : amount ? Math.round(yearly ? amount / 12 : amount) : saved || 100_000;
+  return {
+    goal: corpus ? `Retiring on ${shortInr(corpus)}: about ${shortInr(spend)} a month` : `Retiring on ${shortInr(spend)} a month`,
+    steps: [
+      { title: 'FIRE corpus & withdrawal math', command: `/fire ${spend}` },
+      { title: 'Monte Carlo wealth fan', command: '/montecarlo' },
+      { title: 'Post-tax cash parking check', command: '/cashpark 1000000', optional: true },
+    ],
+    caution: corpus
+      ? `${shortInr(corpus)} supports about ${shortInr(spend)} a month at 30 times a year's spending.`
+      : amount
+        ? yearly
+          ? `${shortInr(amount)} a year is ${shortInr(spend)} a month.`
+          : undefined
+        : saved
+          ? `Uses the ${shortInr(spend)} monthly expense saved in your profile.`
+          : '₹1 lakh a month is an example: type your own, such as "fire for 60000 per month".',
+  };
+}
+
+function marketPlan(): Plan {
+  return {
+    goal: "What's Moving the Indian Market",
+    steps: [
+      { title: 'Market pulse, mood & breadth', command: '/pulse' },
+      { title: 'All NSE sectors ranked', command: '/sectorboard' },
+      { title: 'FII / DII / Pro F&O positioning', command: '/partoi' },
+      { title: 'Top Indian market headlines', command: '/news' },
+    ],
+  };
+}
+
+/** Kinds of company people ask for by a word that is not a sector's name, with the NSE index that follows them. */
+const THEMES: [RegExp, string][] = [
+  [/\brail(?:ways?)?\b/i, 'Nifty India Railways PSU'],
+  [/\b(?:ev|electric vehicles?)\b/i, 'Nifty EV & New Age Automotive'],
+  [/\b(?:psu|public sector) banks?\b/i, 'Nifty PSU Bank'],
+  [/\bpsus?\b/i, 'Nifty PSE'],
+  [/\bcements?\b/i, 'Nifty Cement'],
+  [/\bdefen[cs]e\b/i, 'Nifty India Defence'],
+  [/\b(?:sugar|ethanol)\b/i, 'Nifty Sugar & Ethanol'],
+  [/\b(?:solar|renewables?|green energy|wind energy|coal)\b/i, 'Nifty Energy'],
+  [/\bpower\b/i, 'Nifty Power'],
+  [/\bchemicals?\b/i, 'Nifty Chemicals'],
+  [/\btelecom\b/i, 'Nifty Telecommunications'],
+  [/\b(?:tourism|hotels?|travel)\b/i, 'Nifty India Tourism'],
+  [/\binsurance\b/i, 'Nifty Insurance'],
+  [/\bdividends?\b/i, 'Nifty Dividend Opportunities 50'],
+];
+const HELLO_RE = /^(?:hi+|hello|hey|namaste|namaskar|help|thanks?|thank you|what can you do|how (?:do|does) (?:this|it) work)(?:\s+(?:there|ji|bhai|sir|team))?[!.?\s]*$/i;
+
+/** Words in many questions and many command descriptions alike, so a match on one says nothing. */
+const COMMON = stemSet('best good top new old buy sell invest investing investor money price prices value today daily company companies nse bse one two per based live long term short need want know like use using between difference beginners guide interest rate ratio trading capital work stop loss');
+
+/** The commands whose help is about the specific words of a question. Common market words on their own match nothing. */
+export function matchingTools(text: string, commands: CommandMeta[], limit = 5): { c: CommandMeta; hits: number }[] {
+  const words = salientTerms(text.replace(/\bp\/e\b/gi, 'multiple')).filter((w) => w.length > 2 && !GENERIC.has(w) && !COMMON.has(w));
+  return commands
+    .map((c) => {
+      const has = stemSet(`${c.id} ${c.help.replace(/\bP\/E\b/g, 'multiple')}`);
+      return { c, hits: words.filter((w) => has.has(w)).length + (words.includes(c.id) ? 1 : 0) };
+    })
+    .filter((x) => x.hits > 0)
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, limit);
+}
+
+export function planQuery(text: string, ontology: StockOntology, profile?: PersonalizationProfile): Plan | null {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (t.startsWith('/') || t.split(' ').length > 24) return null;
+
+  if (HELLO_RE.test(t)) return one('What you can ask', 'Every command, by subject', '/help');
   if (DAY_RE.test(t)) {
     return {
       goal: 'Your Morning Market Desk Plan',
@@ -55,57 +317,56 @@ export function planQuery(text: string, ontology: StockOntology): Plan | null {
     };
   }
 
-  if (MARKET_RE.test(t)) {
-    return {
-      goal: "What's Moving the Indian Market",
-      steps: [
-        { title: 'Market pulse, mood & breadth', command: '/pulse' },
-        { title: 'All NSE sectors ranked', command: '/sectorboard' },
-        { title: 'FII / DII / Pro F&O positioning', command: '/partoi' },
-        { title: 'Top Indian market headlines', command: '/news' },
-      ],
-    };
+  const openOn = marketOpenQuestion(t);
+  if (openOn) return one('Is the market open', 'Market hours and holidays', `/marketopen ${openOn}`);
+  if (MARKET_RE.test(t)) return marketPlan();
+
+  const { stocks, unclear } = stocksInSentence(t, ontology);
+  const syms = [...new Set(stocks.map((s) => s.sym))];
+  const sym = syms[0];
+  const nameOf = (s: string) => ontology.resolveExact(s)?.shortName || s;
+  const why = WHY_RE.test(t) && MOVE_RE.test(t);
+  const whatIf = /\bwhat\s+if\b/i.test(t) || (/\b(?:if|agar)\b/i.test(t) && askedMove(t) !== null && MOVE_RE.test(t));
+
+  if (!why && !whatIf) {
+    const pair = comparedStocks(t, stocks, ontology);
+    if (pair && 'unclear' in pair) return one(`Which company is "${pair.unclear}"?`, 'Companies with that name', `/which ${pair.unclear}`);
+    if (pair && pair.syms.length > 2) return one(`Side by side: ${pair.syms.map(nameOf).join(', ')}`, 'Prices rebased to 100', `/compare ${pair.syms.slice(0, 4).join(' ')}`);
+    if (pair) {
+      const [a, b] = pair.syms;
+      return {
+        goal: `Head-to-Head Decision: ${nameOf(a)} (${a}) vs ${nameOf(b)} (${b})`,
+        steps: [
+          { title: 'Head-to-head dual radar, 3Y–5Y CAGR, risk & delivery', command: `/deepcompare ${a} ${b}` },
+          { title: 'Statistical pairs ratio & Z-score spread', command: `/pairs ${a} ${b}`, optional: true },
+          { title: `Quality 9-point F-Score · ${a}`, command: `/fscore ${a}`, optional: true },
+          { title: `Latest market news · ${a}`, command: `/news ${a}`, optional: true },
+        ],
+        caution: /long|investor|5y|valuation|better|buy/i.test(t) ? NO_CALLS : undefined,
+      };
+    }
+    const other = sym ? null : otherPair(t);
+    if (other) return other;
   }
 
-  const cm = COMPARE_RE.exec(t);
-  if (cm) {
-    const a = ontology.resolve(cm[1].trim());
-    const b = ontology.resolve(cm[2].trim());
-    const sa = a?.symbol || cm[1].trim().toUpperCase().split(' ')[0];
-    const sb = b?.symbol || cm[2].trim().toUpperCase().split(' ')[0];
-    if (sa && sb && sa !== sb && (a?.type === 'STOCK' || b?.type === 'STOCK' || /^[A-Z&-]{2,12}$/.test(sa))) {
-      const longTerm = /long|investor|5y|valuation/i.test(t);
+  const optionsAsked = /\b(?:option chain|pcr|put[- ]call ratio|max pain)\b/i.test(t) && !(/^(?:what is|explain|define)\b/i.test(t) && !sym && !/\bnifty\b/i.test(t));
+  if (DERIV_RE.test(t) || optionsAsked) {
+    const index = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : /\bfin\s*nifty\b/i.test(t) ? 'FINNIFTY' : 'NIFTY';
+    const on = sym || (unclear.length ? null : index);
+    if (on) {
       return {
-        goal: `Head-to-Head Decision: ${a?.shortName || sa} (${sa}) vs ${b?.shortName || sb} (${sb})`,
+        goal: `Derivatives & Option Chain · ${on}`,
         steps: [
-          { title: 'Head-to-head dual radar, 3Y–5Y CAGR, risk & delivery', command: `/deepcompare ${sa} ${sb}` },
-          { title: 'Statistical pairs ratio & Z-score spread', command: `/pairs ${sa} ${sb}`, optional: true },
-          { title: `Quality 9-point F-Score · ${sa}`, command: `/fscore ${sa}`, optional: true },
-          { title: `Latest market news · ${sa}`, command: `/news ${sa}`, optional: true },
+          { title: 'Option chain Call vs Put OI walls', command: `/optionchain ${on}` },
+          { title: 'Put-Call Ratio & Max Pain', command: `/pcr ${on}` },
+          ...(sym ? [] : [{ title: 'FII / DII / Pro F&O positioning', command: '/partoi' }]),
+          ...(DERIV_RE.test(t) ? [{ title: 'NSE F&O Ban list (95% MWPL)', command: '/foban', optional: true }] : []),
         ],
-        caution: longTerm ? NO_CALLS : undefined,
       };
     }
   }
 
-  const dm = DERIV_RE.exec(t);
-  if (dm) {
-    const sym = (dm[1] || 'NIFTY').toUpperCase();
-    return {
-      goal: `Derivatives Desk · ${sym}`,
-      steps: [
-        { title: 'Option chain Call vs Put OI walls', command: `/optionchain ${sym}` },
-        { title: 'Put-Call Ratio & Max Pain', command: `/pcr ${sym}` },
-        { title: 'Participant FII/DII/Pro OI bias', command: '/partoi' },
-        { title: 'NSE F&O Ban list (95% MWPL)', command: '/foban', optional: true },
-      ],
-    };
-  }
-
-  const tm = TECH_RE.exec(t);
-  if (tm) {
-    const e = ontology.resolve(tm[1]);
-    const sym = e?.symbol || tm[1].toUpperCase();
+  if (TECH_RE.test(t) && sym) {
     return {
       goal: `Technical Desk · ${sym}`,
       steps: [
@@ -119,8 +380,19 @@ export function planQuery(text: string, ontology: StockOntology): Plan | null {
 
   const ts = TEARSHEET_RE.exec(t);
   if (ts) {
-    const raw = ts[1].trim();
-    const ent: OntologySeed | undefined = ontology.resolve(raw);
+    if (sym) {
+      return {
+        goal: `Desk Tear-Sheet · ${nameOf(sym)} (${sym})`,
+        steps: [
+          { title: 'Live price, trend & technical setup', command: `/ta ${sym}` },
+          { title: '9-point Quality F-Score scorecard', command: `/fscore ${sym}` },
+          { title: '2-Stage DCF Valuation Football Field', command: `/dcf ${sym}`, optional: true },
+          { title: 'Latest news & exchange filings', command: `/news ${sym}`, optional: true },
+        ],
+        caution: NO_CALLS,
+      };
+    }
+    const ent: OntologySeed | undefined = ontology.resolveExact(ts[1]);
     if (ent?.type === 'INDEX') {
       return {
         goal: `Index Desk · ${ent.name}`,
@@ -141,32 +413,6 @@ export function planQuery(text: string, ontology: StockOntology): Plan | null {
         ],
       };
     }
-    if (ent?.type === 'STOCK' && ent.symbol) {
-      const sym = ent.symbol;
-      return {
-        goal: `Desk Tear-Sheet · ${ent.shortName} (${sym})`,
-        steps: [
-          { title: 'Live price, trend & technical setup', command: `/ta ${sym}` },
-          { title: '9-point Quality F-Score scorecard', command: `/fscore ${sym}` },
-          { title: '2-Stage DCF Valuation Football Field', command: `/dcf ${sym}`, optional: true },
-          { title: 'Latest news & exchange filings', command: `/news ${sym}`, optional: true },
-        ],
-        caution: NO_CALLS,
-      };
-    }
-  }
-
-  // Natural conditional & domain workflows (What-If, Option Chain, FII/DII OI, BSE Filings, Bulk Deals, FIRE, Screeners)
-  if (/\b(?:option chain|pcr|max pain)\b/i.test(t)) {
-    const sym = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : 'NIFTY';
-    return {
-      goal: `Derivatives & Option Chain · ${sym}`,
-      steps: [
-        { title: 'Option chain Call vs Put OI walls', command: `/optionchain ${sym}` },
-        { title: 'Put-Call Ratio & Max Pain', command: `/pcr ${sym}` },
-        { title: 'FII / DII / Pro F&O positioning', command: '/partoi' },
-      ],
-    };
   }
 
   if (/\b(?:fii|dii).*(?:oi|participant|derivatives|positioning)\b|\bparticipant oi\b/i.test(t)) {
@@ -180,54 +426,44 @@ export function planQuery(text: string, ontology: StockOntology): Plan | null {
     };
   }
 
-  if (/\b(?:bse.*filings?|corporate filings?|board meetings?|bulk.*deals?|block.*deals?)\b/i.test(t)) {
+  const filings = { title: 'Latest BSE corporate filings & notices', command: '/bse' };
+  const deals = { title: 'NSE & BSE bulk and block deals tape', command: '/tape deals' };
+  if (!sym && !unclear.length && /\b(?:bse.*filings?|corporate filings?|board meetings?|bulk.*deals?|block.*deals?)\b/i.test(t)) {
     return {
       goal: 'NSE & BSE Filings & Institutional Deals Wire',
       steps: [
-        { title: 'Latest BSE corporate filings & notices', command: '/bse' },
-        { title: 'NSE & BSE bulk and block deals tape', command: '/tape deals' },
+        ...(/\bdeals?\b/i.test(t) ? [deals, filings] : [filings, deals]),
         { title: 'High-delivery accumulation leaders', command: '/delivleaders', optional: true },
       ],
     };
   }
 
-  if (/\bwhat\s+if\b/i.test(t)) {
-    const ents = ontology.findInText(t).map((m) => m.entity).filter((e) => e.type === 'STOCK' && e.symbol);
-    const sym = ents[0]?.symbol || (/\bBSE\b/.test(t) ? 'BSE' : 'RELIANCE');
-    const pctM = /([+-]?\d+)\s*%/.exec(t);
-    const movePct = /\bdoubles?\b/i.test(t) ? 100 : /\bhalves?\b/i.test(t) ? -50 : pctM ? Number(pctM[1]) : 25;
-    return {
-      goal: `What-If Scenario · ${sym} (${movePct >= 0 ? '+' : ''}${movePct}%)`,
-      steps: [
-        { title: `Projected move curve (${movePct >= 0 ? '+' : ''}${movePct}%)`, command: `/move ${movePct} ${sym}` },
-        { title: `Current technical trend · ${sym}`, command: `/ta ${sym}` },
-        { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
-      ],
-      caution: NO_CALLS,
-    };
+  if (whatIf && (sym || MARKET_WORD.test(t) || askedMove(t) !== null) && !unclear.length) {
+    const move = askedMove(t);
+    if (sym && move !== null) {
+      const shown = `${move > 0 ? '+' : ''}${move}%`;
+      return {
+        goal: `What-If Scenario · ${sym} (${shown})`,
+        steps: [
+          { title: `Projected move curve (${shown})`, command: `/move ${move} ${sym}` },
+          { title: `Current technical trend · ${sym}`, command: `/ta ${sym}` },
+          { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
+        ],
+        caution: NO_CALLS,
+      };
+    }
+    if (sym && /\binvest|\bput\b|\bbought\b|\bbuy\b/i.test(t)) return one(`${nameOf(sym)}: how it has done so far`, 'Past returns', `/returns ${sym}`, 'Past returns say nothing certain about the next ones.');
+    return one(sym ? `What if ${nameOf(sym)} moves?` : 'What if the market moves?', 'Pick a move and a stock', `/whatif ${[move, sym].filter((x) => x != null).join(' ')}`.trim());
   }
 
   if (isAnomalyIntentQuery(t)) {
-    const ents = ontology.findInText(t).map((m) => m.entity).filter((e) => e.type === 'STOCK' && e.symbol);
-    let targetEnt = ents[0];
-    if (!targetEnt) {
-      const prepM = /\b(?:on|for|of|in)\s+@?([A-Za-z0-9&-]{2,20}(?:\s+[A-Za-z0-9&-]+){0,3})/i.exec(t);
-      if (prepM) {
-        const first = prepM[1].split(/\s/)[0].toUpperCase();
-        if (!['NSE', 'TODAY', 'MARKET', 'STOCKS', 'INDIA', 'NIFTY', 'SENSEX'].includes(first)) {
-          const r = ontology.resolveExact(stocksIn(prepM[1], { ontology }).symbols[0]);
-          if (r?.type === 'STOCK' && r.symbol) targetEnt = r;
-        }
-      }
-    }
-    const targetSym = targetEnt?.symbol;
-    if (targetSym && /\b(?:on|for|of|in|check|profile|scan)\b/i.test(t)) {
+    if (sym && /\b(?:on|for|of|in|check|profile|scan)\b/i.test(t)) {
       return {
-        goal: `652-Algo Anomaly Diagnostic · ${targetEnt.shortName} (${targetSym})`,
+        goal: `652-Algo Anomaly Diagnostic · ${nameOf(sym)} (${sym})`,
         steps: [
-          { title: `Run all 652 time-series & valuation algos on ${targetSym}`, command: `/anomalies ${targetSym}` },
-          { title: `Technical trend & Bollinger bands · ${targetSym}`, command: `/ta ${targetSym}` },
-          { title: `Historical VaR tail-risk · ${targetSym}`, command: `/var ${targetSym}`, optional: true },
+          { title: `Run all 652 time-series & valuation algos on ${sym}`, command: `/anomalies ${sym}` },
+          { title: `Technical trend & Bollinger bands · ${sym}`, command: `/ta ${sym}` },
+          { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
         ],
       };
     }
@@ -240,32 +476,76 @@ export function planQuery(text: string, ontology: StockOntology): Plan | null {
     };
   }
 
-  if (/\b(?:minervini|breakout stocks?|safe.*low\s*vol|low\s*volatility\s*stocks?)\b/i.test(t)) {
-    const isLowVol = /\bsafe|low\s*vol|choppy\b/i.test(t);
+  if (sym && why) return one(`Why ${nameOf(sym)} moved`, `Why ${nameOf(sym)} moved`, `/why ${sym}`);
+
+  if (!sym && /\b(?:risky|riskiest|high(?:est)?[- ]risk|(?:most|highly) volatile|high volatility)\b/i.test(t) && /\b(?:stocks?|shares?|(?:small|mid|large)\s?caps?)\b/i.test(t)) return one('The shares that swing the most', 'Most volatile of the leading shares', '/highbeta');
+  const isLowVol = /\b(?:safe(?:st)?|low(?:est)?[- ]risk|low\s*vol(?:atility)?|least volatile)\s+(?:(?!to\b|in\b)\S+\s+){0,2}(?:stocks?|shares?|(?:small|mid|large)\s?caps?)\b/i.test(t);
+  if (!sym && !unclear.length && (isLowVol || /\b(?:minervini|breakout stocks?)\b/i.test(t))) {
     return {
       goal: isLowVol ? 'Defensive Low-Volatility NSE & BSE Screen' : 'Minervini Stage-2 Breakout Screen',
       steps: [
-        { title: isLowVol ? 'Low-volatility defensive playbook' : 'Minervini Stage-2 trend leaders', command: isLowVol ? '/learn lowvol' : '/minervini' },
+        { title: isLowVol ? 'Shares that swing the least' : 'Minervini Stage-2 trend leaders', command: isLowVol ? '/lowvol' : '/minervini' },
+        ...(isLowVol ? [{ title: 'Low-volatility playbook', command: '/learn lowvol' }] : []),
         { title: 'Top 1Y Sharpe compounders', command: '/sharpe1y' },
         { title: 'NSE & BSE market breadth & mood', command: '/pulse', optional: true },
       ],
     };
   }
 
-  if (/\bplan\s+fire\b|\bfire\s+for\b/i.test(t)) {
-    const lakhM = /(\d+(?:\.\d+)?)\s*(?:lakh|lac|l)\b/i.exec(t);
-    const exp = lakhM ? Math.round(Number(lakhM[1]) * 100_000) : 100_000;
-    return {
-      goal: `India FIRE & Corpus Decision Plan (₹${(exp / 100_000).toFixed(1)}L/mo)`,
-      steps: [
-        { title: 'FIRE corpus & withdrawal math', command: `/fire ${exp}` },
-        { title: 'Monte Carlo wealth fan', command: '/montecarlo' },
-        { title: 'Post-tax cash parking check', command: '/cashpark 1000000', optional: true },
-      ],
-    };
+  if (sym) {
+    if (INTEREST_RATE_RE.test(t) || /\b(?:who is|ceo|chairman|founder|news|headlines?|latest on)\b/i.test(t) || syms.length > 1) return null;
+    const name = nameOf(sym);
+    if (ADVICE_RE.test(t)) {
+      return {
+        goal: `${name}: the facts, not a call`,
+        steps: [
+          { title: 'Price, trend and averages', command: `/ta ${sym}` },
+          { title: 'Quality checks, out of 9', command: `/fscore ${sym}` },
+          { title: 'How much it moves on a bad day', command: `/var ${sym}`, optional: true },
+        ],
+        caution: NO_CALLS,
+      };
+    }
+    for (const [re, id, title] of ABOUT_ONE) if (re.test(t)) return one(`${name} · ${title}`, title, `/${id} ${sym}`);
+    const rest = (t.slice(0, stocks[0].start) + t.slice(stocks[0].end)).replace(/\b(?:shares?|stocks?|ltd|limited|ka|ki|ke)\b|[?!.@\s]/gi, '');
+    if (PRICE_RE.test(t) || !rest) return one(`${name} price`, 'Last price', `/quote ${sym}`);
+    if (/\b(?:how(?:'s| is)?|kais[aei]|doing|performing|outlook)\b/i.test(t)) return one(name, 'Price, trend and averages', `/ta ${sym}`);
+    return null;
   }
 
+  if (unclear.length) return one(`Which company is "${unclear[0].typed}"?`, 'Companies with that name', `/which ${unclear[0].typed}`);
+  const everyday = everydayPlan(t, ontology, profile);
+  if (everyday) return everyday;
+  // "Integrated industries share price": a share was asked for by a name no listed company has.
+  const asked = /^(?:what(?:'s| is)\s+)?(?:the\s+)?(.{2,40}?)(?:'s)?\s+(?:shares?|stocks?)\s+(?:ka\s+|ki\s+)?(?:price|rate|bhav)\b/i.exec(t)?.[1];
+  if (asked && !/\bcaps?\b/i.test(asked) && asked.split(' ').some((w) => !QUESTION_WORDS.has(w.toLowerCase()) && !EVERYDAY_WORDS.has(w.toLowerCase()))) return one(`"${asked}"`, 'Companies with that name', `/which ${asked}`);
   return null;
+}
+
+/** The stocks a question sets side by side, or the side that could be several companies. Null when it is not a comparison of stocks. */
+function comparedStocks(t: string, stocks: { sym: string; start: number; end: number }[], ontology: StockOntology): { syms: string[] } | { unclear: string } | null {
+  const syms = [...new Set(stocks.map((s) => s.sym))];
+  const asked = /\b(?:vs\.?|versus|v\/s)(?=\s)|\b(?:compare|contrast|better|difference between|head[- ]to[- ]head)\b/i.test(t);
+  if (syms.length > 1) {
+    const beside = stocks.slice(1).some((s, i) => /^\s*(?:,|&|vs\.?|versus|v\/s|or|and|ya|aur|with|than|se)\s*$/i.test(t.slice(stocks[i].end, s.start)));
+    return asked || beside ? { syms } : null;
+  }
+  if (!asked) return null;
+  // One side was not recognised on its own ("idea vs airtel"): read each side again as the name of a share.
+  const sides = t
+    .replace(/^.*?\b(?:compare|contrast|which is better|difference between|head[- ]to[- ]head)\b(?:\s+(?:between|of))?\s*,?\s*/i, '')
+    .split(/\s+(?:vs\.?|versus|v\/s|or|and|with)\s+/i);
+  if (sides.length !== 2) return null;
+  const read = sides.map((s) => stocksInSentence(`${s.replace(/[?.!]+$/, '')} share price`, ontology));
+  if (read.every((r) => r.stocks.length === 1) && read[0].stocks[0].sym !== read[1].stocks[0].sym) return { syms: read.map((r) => r.stocks[0].sym) };
+  const which = read.find((r) => r.unclear.length)?.unclear[0].typed;
+  return which && read.some((r) => r.stocks.length || r.unclear.length) && read.every((r) => r.stocks.length || r.unclear.length) ? { unclear: which } : null;
+}
+
+/** A plan with one step is that step's own card, with the plan's note in front of its first line. */
+export function withPlanNote(plan: Plan, card: CardPayload): CardPayload {
+  if (!plan.caution || !card.card) return card;
+  return { ...card, card: { ...card.card, sub: [plan.caution, card.card.sub].filter(Boolean).join(' ') } };
 }
 
 function firstSentence(s: string): string {
