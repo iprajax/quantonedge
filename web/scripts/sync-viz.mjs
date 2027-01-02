@@ -37,6 +37,9 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
       'try { parent.postMessage({ __kpTicker: t, x: e.clientX, y: e.clientY }, "*"); } catch (err) {}',
     );
 
+    // The calendar counts events a day: with one or two on the busiest day the axis read 0, 1, 1, 2, 2.
+    html = html.replace('d3.axisLeft(y).ticks(3).tickFormat(d3.format("d"))', 'd3.axisLeft(y).tickValues(y.ticks(3).filter(Number.isInteger)).tickFormat(d3.format("d"))');
+
     // HyperLend Smoked-Sage / Ice-Mint (#DDF2EE) / Chartreuse-Lime (#E6FA94) Chart Overhaul
     // Applied cleanly to web/public/viz/viz.html only (Android assets stay 100% untouched).
     const hyperlendSkin = `

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { litertEngine } from '../ai/litertEngine';
 import { clearAiCache } from '../ai/responseCache';
 import { askDesk } from '../term/desks/askDesk';
+import { eventsDesk } from '../term/desks/events';
 import { amountsIn, askedMove, matchingTools, planQuery, withPlanNote } from '../term/planner';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import type { CatalogData, ChatTurn, LiveFeedsData, MarketPanelData } from '../types';
@@ -172,7 +173,7 @@ is the market open on monday => /marketopen monday
 is tomorrow a holiday => /marketopen tomorrow
 next trading holiday => /marketopen next holiday
 next holiday => /marketopen next holiday
-market holidays 2027 => /marketopen holidays
+market holidays 2027 => /marketopen holidays 2027
 kal market band hai kya => /marketopen tomorrow
 market timings => /marketopen hours
 market status => /marketopen today
@@ -570,7 +571,7 @@ describe('Answers from the files on the device', () => {
     const text = JSON.stringify(await askDesk('why', 'SBIN', own));
     expect(text).toContain('SBI raises deposit rates');
     expect(text).not.toContain('SBI Life names');
-    expect((await askDesk('deals', 'SBIN', own))?.card?.headline).toContain('No bulk or block deal in SBIN');
+    expect((await eventsDesk('deals', 'SBIN', own))?.card?.headline).toContain('No bulk or block deal in State Bank of India');
   });
 
   it('lists every company that shares a name, and says when there is none', async () => {

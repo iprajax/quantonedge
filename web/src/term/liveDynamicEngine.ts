@@ -1,7 +1,6 @@
 import type { CardBlock, CardPayload } from '../types';
 import type { RunContext } from './terminalEngine';
 import { betaVsIndex } from '../core/indexHistory';
-import { allDeals } from '../core/deals';
 import { formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../core/marketRefresher';
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
@@ -216,9 +215,6 @@ function buildMarketScreenerOrDeskCard(
   const { rose: adv, fell: dec, above50, has50, above200, has200, label: counted } = marketBreadth(ctx).leading;
   const nearHighs = withFigures(snaps, 'distHi52').filter((s) => s.distHi52 >= -5).length;
 
-  const isDealsCmd = /^(deals|bulktape|blocktape|dealnet|dealers|dealheat|dealsize|dealsankey|dealside|dealrepeat|dealvalue|dealflow|insidermap|insidernet|promoterbuys|pitmix)$/.test(id);
-  const isFilingsCmd = /^(corpactions|acts|actsmix|mna|fundraise|exits|orderwins|ratingacts|capitalacts|divcal|exdates|divyield|bonuses|splits|buybacks|rightsissues|payouts|boardmeets|boardcal|earnseason|resultswire|filingrush|circulars|annualreports|sebi|regmap|sebilanes|penalties|riskflags|asmmap|gsmlist|survmix|shorts|varmargin|bandchanges|circmix|newsacts|newsmap|buzz|tonemap|newsriver|newspulse|newswho|holidays|events|calendar|results)$/.test(id);
-
   const blocks: CardBlock[] = [
     {
       type: 'kpis',
@@ -231,50 +227,20 @@ function buildMarketScreenerOrDeskCard(
     },
   ];
 
-  if (isDealsCmd) {
-    const deals = allDeals(ctx.feeds).slice(0, 18);
+  const ranked: Snap[] = withFigures(snaps, 'r1d').sort((a, b) => Math.abs(b.r1d) - Math.abs(a.r1d));
+  const criterion = 'Largest moves of the day';
+  if (!ranked.length) blocks.push({ type: 'verdict', title: criterion, badge: '0 stocks', tone: 'blue', summary: `None of ${snaps.length} leading stocks passes at the close of ${asOf}.` });
+  else
     blocks.push({
       type: 'table',
-      title: `Live NSE Bulk & Block Deals (${ctx.feeds.deliveryDate || asOf} · ${deals.length} shown)`,
-      headers: ['Date', 'Symbol', 'Side', 'Value (Cr)', 'Price', 'Client'],
-      rows: deals.map((d) => ({
-        cells: [d.date, d.symbol, d.buy ? 'BUY' : 'SELL', `₹${d.valueCr.toFixed(1)} Cr`, fmtInr(d.price), shorten(d.client, 36)],
-        tones: ['', 'blue', d.buy ? 'up' : 'down', d.buy ? 'up' : 'down', '', ''],
-        action: `/quote ${d.symbol}`,
+      title: `${criterion} (${asOf})`,
+      headers: ['Symbol', 'Close', '1D %', '1M %', '1Y %', 'RSI-14', 'Deliv %'],
+      rows: ranked.slice(0, 15).map((s) => ({
+        cells: [s.sym, fmtInr(s.last), fmtPct(s.r1d), fmtPct(s.r1m), fmtPct(s.r1y), fixed(s.rsi14), fixed(s.deliveryPct, 1, '%')],
+        tones: ['blue', '', upDown(s.r1d), upDown(s.r1m), upDown(s.r1y), '', ''],
+        action: `/quote ${s.sym}`,
       })),
     });
-  } else if (isFilingsCmd) {
-    const q = arg.trim().toLowerCase();
-    const isNews = /^(newsacts|newsmap|buzz|tonemap|newsriver|newspulse|newswho)$/.test(id);
-    const pool = isNews ? ctx.feeds.news : ctx.feeds.filings;
-    const filtered = pool.filter((x) => !q || x.title.toLowerCase().includes(q) || x.source.toLowerCase().includes(q)).slice(0, 14);
-    blocks.push({
-      type: 'rows',
-      title: `Live ${isNews ? 'Indian Market Wire' : 'NSE & BSE Corporate Filings'} (${ctx.feeds.deliveryDate || asOf})`,
-      rows: (filtered.length ? filtered : pool.slice(0, 10)).map((it) => ({
-        title: it.title,
-        sub: `${it.source} · ${formatNewsTime(it.pubDate)}`,
-        badge: it.source,
-        badgeTone: 'blue',
-        action: it.link || '/news',
-      })),
-    });
-  } else {
-    const ranked: Snap[] = withFigures(snaps, 'r1d').sort((a, b) => Math.abs(b.r1d) - Math.abs(a.r1d));
-    const criterion = 'Largest moves of the day';
-    if (!ranked.length) blocks.push({ type: 'verdict', title: criterion, badge: '0 stocks', tone: 'blue', summary: `None of ${snaps.length} leading stocks passes at the close of ${asOf}.` });
-    else
-      blocks.push({
-        type: 'table',
-        title: `${criterion} (${asOf})`,
-        headers: ['Symbol', 'Close', '1D %', '1M %', '1Y %', 'RSI-14', 'Deliv %'],
-        rows: ranked.slice(0, 15).map((s) => ({
-          cells: [s.sym, fmtInr(s.last), fmtPct(s.r1d), fmtPct(s.r1m), fmtPct(s.r1y), fixed(s.rsi14), fixed(s.deliveryPct, 1, '%')],
-          tones: ['blue', '', upDown(s.r1d), upDown(s.r1m), upDown(s.r1y), '', ''],
-          action: `/quote ${s.sym}`,
-        })),
-      });
-  }
 
   return {
     card: {
@@ -311,11 +277,12 @@ export function buildFiiDiiCard(ctx: RunContext): CardPayload {
       pills,
     };
   }
-  const [date, { fii, dii }] = rows[0];
+  const [given, { fii, dii }] = rows[0];
+  const iso = new Date(`${given} 12:00 UTC`).toISOString().slice(0, 10);
+  const date = niceDate(iso);
   const cr = (n: number) => `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
   const verb = (n: number) => (n >= 0 ? 'bought' : 'sold');
   const line = `FIIs ${verb(fii[2])} a net ${cr(Math.abs(fii[2]))} and DIIs ${verb(dii[2])} a net ${cr(Math.abs(dii[2]))} on ${date}`;
-  const iso = new Date(`${date} 12:00 UTC`).toISOString().slice(0, 10);
   return {
     card: {
       kicker: `NSE Cash Market · FII & DII · ${date}`,
@@ -353,18 +320,17 @@ export function buildFiiDiiCard(ctx: RunContext): CardPayload {
           type: 'viz',
           viz: 'groupbars',
           height: 200,
-          data: { unit: '₹ Cr', xLabel: 'Investor group', series: ['Bought', 'Sold'], items: [{ label: 'FII/FPI', values: fii.slice(0, 2) }, { label: 'DII', values: dii.slice(0, 2) }] },
+          data: { unit: '₹ Cr', xLabel: 'Investor group', series: ['Sold', 'Bought'], items: [{ label: 'FII/FPI', values: [fii[1], fii[0]] }, { label: 'DII', values: [dii[1], dii[0]] }] },
           caption: `Shares bought and sold by each group on ${date}, ₹ crore.`,
         },
-        {
-          type: 'table',
-          title: 'Days recorded so far (NSE gives one day at a time)',
-          headers: ['Date', 'FII bought', 'FII sold', 'FII net', 'DII net'],
-          rows: rows.slice(0, 20).map(([d, x]) => ({
-            cells: [d, cr(x.fii[0]), cr(x.fii[1]), cr(x.fii[2]), cr(x.dii[2])],
-            tones: ['blue', '', '', x.fii[2] >= 0 ? 'up' : 'down', x.dii[2] >= 0 ? 'up' : 'down'],
-          })),
-        },
+        ...(rows.length > 1
+          ? [{
+              type: 'table' as const,
+              title: 'Net bought, ₹ crore, day by day',
+              headers: ['Date', 'FII', 'DII'],
+              rows: rows.slice(0, 20).map(([d, x]) => ({ cells: [d, cr(x.fii[2]), cr(x.dii[2])], tones: ['blue', x.fii[2] >= 0 ? 'up' : 'down', x.dii[2] >= 0 ? 'up' : 'down'] })),
+            }]
+          : []),
       ],
     },
     summary: `${line}.`,
