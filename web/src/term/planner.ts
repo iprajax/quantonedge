@@ -206,7 +206,7 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
     return one(`SIP of ${shortInr(amount)} a month`, 'What the SIP could grow to', `/sip ${amount} ${rate ?? 12} ${years ?? 10}`, assumed ? `Assumes ${assumed}. Returns are not guaranteed.` : 'Returns are not guaranteed.');
   }
   if (/\bsips?\b/i.test(t) && /\b(?:calculat\w*|best|good|plan|start|about)\b/i.test(t) && !/\b(?:my|stop\w*|missed)\b/i.test(t)) return one('SIP calculator', 'What a monthly SIP could grow to', '/sip', `An example: type your own, such as "sip of 5000 for 10 years".${/\bbest|good\b/i.test(t) ? ' We do not pick funds.' : ''}`);
-  if (amount && /\bwhere\b.*\b(?:invest|put|park|keep)\b/i.test(t)) return one(`Where ${shortInr(amount)} can wait`, 'What savings, deposits and liquid funds leave after tax', `/cashpark ${amount}`, 'Places to keep money for a while, compared after tax. We do not recommend any of them.');
+  if (amount && /\bwhere\b.*\b(?:invest|put|park|keep)\b/i.test(t)) return one(`Where ${shortInr(amount)} can wait`, 'What arbitrage funds, liquid funds and deposits leave after tax', `/cashpark ${amount}`, 'Places to keep money for a while, compared after tax. We do not recommend any of them.');
   if (/\blump\s?sum\b/i.test(t) && amount) return one('Lump sum', 'Invested at once and month by month', `/lumpsum ${amount} ${rate ?? 12}% ${years ?? 10}y`, rate && years ? undefined : `Assumes ${[years ? '' : '10 years', rate ? '' : '12% a year'].filter(Boolean).join(' and ')}. Returns are not guaranteed.`);
   if (/\btax(?:es)?\b|\b(?:ltcg|stcg)\b/i.test(t) && !/\b(?:harvest\w*|sav(?:e|ing)|collection|cut|gst|budget)\b/i.test(t) && !explain) {
     if (/\b(?:salary|income|earn|regime|ctc)\b/i.test(t)) return one('Income tax on a salary', 'Old and new tax regime side by side', `/regime80c${amount ? ` ${amount}` : ''}`);
@@ -240,9 +240,9 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
     };
   }
   if (/\b(?:usd|dollar|rupee|inr|euro|pound|yen|dirham|forex)\b/i.test(t) && /\b(?:rates?|today|now|prices?|inr|rupee|aaj|level)\b/i.test(t)) return one('Rupee exchange rates', 'The rupee against major currencies', '/fx');
-  if (/\b(?:gold|sona)\b/i.test(t) && /\b(?:prices?|rates?|today|now|bhav|aaj)\b/i.test(t)) return one('Gold price', 'Gold in rupees per 10 grams', '/gold');
-  if (/\b(?:silver|chandi|crude|oil|copper|natural gas|commodit(?:y|ies))\b/i.test(t) && /\b(?:prices?|rates?|today|now|bhav|aaj)\b/i.test(t) && !/\b(?:stocks?|shares?|impact|effect)\b/i.test(t)) return one('Commodity prices', 'Gold, silver, crude oil, gas and copper', '/commodities');
-  if (/\b(?:bitcoin|crypto|ethereum)\b/i.test(t) && /\b(?:prices?|rates?|today|now)\b/i.test(t)) return one('Crypto prices', 'Crypto prices', '/crypto');
+  if (/\b(?:gold|sona)\b/i.test(t) && /\b(?:prices?|rates?|today|now|bhav|aaj)\b/i.test(t)) return one('Gold price', 'Gold funds and bonds at the last close, and the price per 10 grams as last recorded', '/gold');
+  if (/\b(?:silver|chandi|crude|oil|copper|natural gas|commodit(?:y|ies))\b/i.test(t) && /\b(?:prices?|rates?|today|now|bhav|aaj)\b/i.test(t) && !/\b(?:stocks?|shares?|impact|effect)\b/i.test(t)) return one('Commodity prices', 'Gold and silver in rupees now, and world prices as last recorded', '/commodities');
+  if (/\b(?:bitcoin|crypto|ethereum)\b/i.test(t) && /\b(?:prices?|rates?|today|now)\b/i.test(t)) return one('Crypto prices', 'Bitcoin and ether as last recorded', '/crypto');
   if (/\b(?:inflation|cpi)\b/i.test(t) && !/\b(?:impact|effect|stocks?)\b/i.test(t)) return one('Inflation in India', 'Consumer inflation by year', '/inflation');
   if (/\bgdp\b/i.test(t) && !/\b(?:impact|effect|stocks?)\b/i.test(t)) return one('India GDP growth', 'GDP growth by year', '/gdp');
 
@@ -259,7 +259,7 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
     };
   }
 
-  if (/\bgold\b/i.test(t) && /\b(?:good time|right time|should i (?:buy|invest))\b/i.test(t)) return one('Gold price', 'Gold in rupees per 10 grams', '/gold', 'Nobody can know the right day to buy.');
+  if (/\bgold\b/i.test(t) && /\b(?:good time|right time|should i (?:buy|invest))\b/i.test(t)) return one('Gold price', 'Gold funds and bonds at the last close', '/gold', 'Nobody can know the right day to buy.');
   if (/^should i invest\b|\b(?:safe|good time|right time|sahi time)\b.*\b(?:to (?:buy|invest|enter)|(?:money|paisa)\b.*\b(?:shares?|stocks?|market))\b|\b(?:money|paisa)\b.*\bsafe\b/i.test(t)) return { ...marketPlan(), goal: 'Where the market stands', caution: 'Nobody can know the right day to buy, and shares can lose money. These are the facts from the last session.' };
   if (MARKET_WORD.test(t) && (WHY_RE.test(t) || /\bkais[aei]\b/i.test(t) || (MOVE_RE.test(t) && /\b(?:today|aaj|now)\b/i.test(t)))) return marketPlan();
   if (/^(?:bank\s*)?nifty(?:\s*(?:50|bank))?\b/i.test(t) && /\b(?:today|now|price|level|live|aaj|kitna|close)\b/i.test(t)) return one('Nifty 50 and Bank Nifty', 'Where the market stands', '/pulse');
@@ -277,7 +277,7 @@ function firePlan(t: string, amount: number | undefined, profile?: Personalizati
     steps: [
       { title: 'FIRE corpus & withdrawal math', command: `/fire ${spend}` },
       { title: 'Monte Carlo wealth fan', command: '/montecarlo' },
-      { title: 'Post-tax cash parking check', command: '/cashpark 1000000', optional: true },
+      { title: 'What a year of parked cash leaves after tax', command: '/cashpark 1000000', optional: true },
     ],
     caution: corpus
       ? `${shortInr(corpus)} supports about ${shortInr(spend)} a month at 30 times a year's spending.`
@@ -338,6 +338,47 @@ export function matchingTools(text: string, commands: CommandMeta[], limit = 5):
     .slice(0, limit);
 }
 
+const NO_FUNDS = 'Past returns say nothing certain about the next ones, and we do not pick funds.';
+const FUND_KIND = /\b(?:(?:large|mid|small|flexi|multi)[ -]?cap|elss|index|gold|silver|liquid|overnight|arbitrage)\b/i;
+const MONEY = '(?:(?:us |uae )?(?:dollars?|dirhams?)|usd|euros?|eur|pounds?|gbp|yen|jpy|aed|rupees?|inr)';
+const CONVERT_RE = new RegExp(`\\d[\\d,.]*\\s*(?:(?:k|lakhs?|crores?|thousand|million)\\s+)?${MONEY}\\s+(?:in|to|into)\\s+(?:indian\\s+)?${MONEY}\\b`, 'i');
+
+/** Plain questions about funds, ETFs, currencies, yields and yearly figures that one card answers. */
+function fundsAndMacroPlan(t: string, sym?: string): Plan | null {
+  if (/\b(?:impact|effect|affect\w*|why|news)\b/i.test(t)) return null;
+  const has = (re: RegExp) => re.test(t);
+  const without = (filler: RegExp) => t.replace(filler, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (has(/\bnavs?\b/i)) {
+    const name = without(/\b(?:what(?:'s| is)?|the|navs?|of|for|current|latest|today(?:'s)?|now|price|mutual|funds?|show|tell|me|ka|ki|kya|hai)\b/gi);
+    return one('Fund NAV', 'The latest NAV and how it has changed', name ? `/fund ${name}` : '/amfi');
+  }
+  if (has(/\bvix\b/i) && !has(/\b(?:us|cboe)\b/i)) return one('India VIX', 'The swing traders expect in the Nifty', '/vix');
+  if (has(/^(?:what (?:is|are|does)|explain|define|meaning of|how (?:does|do))\b/i) && !has(/\b(?:today|now|rate|price|india(?:'s)?|us)\b/i)) return null;
+  if (has(/\bban(?:ned)?\b/i) && has(/(?:\bf\s?&\s?o\b|\bfno\b|\bf and o\b|\bfutures\b|\bban list\b)/i)) return one('F&O ban', 'Stocks in the F&O ban', `/foban${sym ? ` ${sym}` : ''}`);
+  if (has(/\b(?:fiis?|diis?|fpis?|foreign investors?)\b/i) && has(/\b(?:futures?|longs?|short|positions?|open interest)\b/i) && !has(/\blong[- ]term\b/i)) return one('Who holds index futures', 'Who holds index futures', '/partoi');
+  if (has(/\b(?:sgbs?|sovereign gold bonds?)\b/i)) return one('Sovereign gold bonds', 'Gold bonds at the last close', '/sgb');
+  const ranks = has(/\b(?:best|top|good|which|highest|rank\w*|should i)\b/i);
+  if (!sym && has(/\betfs?\b/i) && !has(/\b(?:vs\.?|versus|or|better|difference|tax\w*|hold\w*)\b/i)) {
+    const kind = without(/\b(?:what|list|all|of|the|best|top|good|which|highest|should|i|buy|in|india|indian|show|me|prices?|rates?|today|now|etfs?|traded|most|on|nse)\b/gi);
+    return one('ETFs', 'ETFs by value traded', `/etfs${kind ? ` ${kind}` : ''}`, ranks ? NO_FUNDS : undefined);
+  }
+  if (ranks && has(/\bfunds?\b/i) && !has(/\b(?:hold\w*|own\w*|vs\.?|versus|tax\w*|hedge|sips?)\b/i)) {
+    const kind = FUND_KIND.exec(t)?.[0];
+    if (kind) return one(`Funds: ${kind.toLowerCase()}`, 'Funds of this kind by past return', `/mfrank ${kind.toLowerCase().replace('-', ' ')}`, NO_FUNDS);
+    if (has(/\bmutual\b/i)) return one('Mutual funds by kind', 'How many funds there are of each kind', '/mfcat', NO_FUNDS);
+  }
+  const convert = CONVERT_RE.exec(t)?.[0];
+  if (convert) return one('Rupee exchange rates', 'The amount at the latest rate', `/fx ${convert}`);
+  const other = /\b(euro|pound|yen|dirham)s?\b/i.exec(t)?.[1];
+  if (other && has(/\b(?:rates?|today|now|prices?|inr|rupee|aaj|level)\b/i)) return one('Rupee exchange rates', `The rupee against the ${other.toLowerCase()}`, `/fx ${other.toLowerCase()}`);
+  if (has(/\byield curve\b/i)) return one('Yields by length of loan', 'US government yields as last recorded', '/yieldcurve');
+  if (has(/\b(?:bonds?|treasury|g-?secs?|gilts?|10[- ]?year)\b.*\byields?\b|\byields?\b.*\b(?:bonds?|treasury)\b/i)) return one('Bond yields', 'Indian bond prices now, and US yields as last recorded', '/yields');
+  if (has(/\b(?:bitcoin|btc|ethereum|ether|crypto)\b/i) && has(/\b(?:up|down|doing|fall\w*|fell|ris\w+|rose|kitna|level)\b/i) && !has(/\b(?:tax\w*|stocks?|shares?)\b/i)) return one('Crypto prices', 'Bitcoin and ether as last recorded', '/crypto');
+  if (has(/\b(?:forex|foreign(?: exchange)?)\s+reserves?\b/i)) return one('Foreign reserves', "India's reserves by year", '/reserves');
+  if (has(/\b(?:trade|current account)\s+(?:deficit|balance|surplus)\b/i)) return one('Trade and current account', "India's balance by year", '/tradebal');
+  return null;
+}
+
 export function planQuery(text: string, ontology: StockOntology, profile?: PersonalizationProfile): Plan | null {
   const t = text.trim().replace(/\s+/g, ' ');
   if (t.startsWith('/') || t.split(' ').length > 24) return null;
@@ -348,7 +389,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       goal: 'Your Morning Market Desk Plan',
       steps: [
         { title: 'Take the market pulse & mood', command: '/pulse' },
-        { title: 'Institutional FII / DII / Pro F&O OI', command: '/partoi' },
+        { title: 'Who holds index futures', command: '/partoi' },
         { title: 'Stocks that stood out', command: '/tape' },
         { title: 'Stocks in a steady uptrend', command: '/minervini', optional: true },
       ],
@@ -388,21 +429,28 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   }
 
   const optionsAsked = /\b(?:option chain|pcr|put[- ]call ratio|max pain)\b/i.test(t) && !(/^(?:what is|explain|define)\b/i.test(t) && !sym && !/\bnifty\b/i.test(t));
-  if (DERIV_RE.test(t) || optionsAsked) {
-    const index = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : /\bfin\s*nifty\b/i.test(t) ? 'FINNIFTY' : 'NIFTY';
+  const expiryAsked = /\bexpir(?:y|ies)\b/i.test(t) && /\b(?:when|next|dates?|kab)\b/i.test(t) && !/\boption chain\b/i.test(t);
+  if (DERIV_RE.test(t) || optionsAsked || expiryAsked) {
+    const index = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : /\bfin\s*nifty\b/i.test(t) ? 'FINNIFTY' : /\bmid\s*cap\s*nifty\b/i.test(t) ? 'MIDCPNIFTY' : 'NIFTY';
     const on = sym || (unclear.length ? null : index);
     if (on) {
+      if (expiryAsked) return one('Expiry dates', 'Coming option expiries', `/expiries ${on}`);
+      if (/\bmax pain\b/i.test(t)) return one('Max pain', 'Where option buyers would be paid the least', `/maxpain ${on}`);
+      if (optionsAsked && !/\boption chain\b/i.test(t)) return one('Put-call ratio', 'Open puts for each open call', `/pcr ${on}`);
       return {
         goal: `Derivatives & Option Chain · ${on}`,
         steps: [
-          { title: 'Option chain Call vs Put OI walls', command: `/optionchain ${on}` },
-          { title: 'Put-Call Ratio & Max Pain', command: `/pcr ${on}` },
-          ...(sym ? [] : [{ title: 'FII / DII / Pro F&O positioning', command: '/partoi' }]),
-          ...(DERIV_RE.test(t) ? [{ title: 'NSE F&O Ban list (95% MWPL)', command: '/foban', optional: true }] : []),
+          { title: 'Open calls and puts at each strike', command: `/optionchain ${on}` },
+          { title: 'Put-call ratio by expiry', command: `/pcr ${on}` },
+          ...(sym ? [] : [{ title: 'Who holds index futures', command: '/partoi' }]),
+          ...(DERIV_RE.test(t) ? [{ title: 'Stocks in the F&O ban', command: '/foban', optional: true }] : []),
         ],
       };
     }
   }
+
+  const figures = fundsAndMacroPlan(t, sym);
+  if (figures) return figures;
 
   if (TECH_RE.test(t) && sym) {
     return {
@@ -437,7 +485,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
         steps: [
           { title: 'Market pulse & mood', command: '/pulse' },
           { title: 'All NSE sectors ranked', command: '/sectorboard' },
-          { title: 'FII / DII / Pro F&O OI', command: '/partoi' },
+          { title: 'Who holds index futures', command: '/partoi' },
         ],
       };
     }

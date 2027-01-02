@@ -30,12 +30,12 @@ const LIVE_SCREENERS = [
   { title: 'Short dips inside an uptrend', cmd: '/rsi2', badge: 'Dip', desc: 'Above the 200-day average after a hard fall of a day or two (2-day RSI below 10).' },
   { title: 'Best one-year return for the risk', cmd: '/sharpe1y', badge: 'Risk', desc: 'One-year return above cash, ranked against the size of the price swings (Sharpe ratio).' },
   { title: 'Rose with high delivery', cmd: '/delivleaders', badge: 'Delivery', desc: 'NSE companies that rose with at least 60% of the shares traded delivered.' },
-  { title: 'FII / DII / Pro F&O Participant OI', cmd: '/partoi', badge: 'Derivatives', desc: 'Net index & stock futures/options positioning across all 4 market participants.' },
+  { title: 'Who holds index futures', cmd: '/partoi', badge: 'Derivatives', desc: 'FIIs, DIIs, brokers and clients: which hold contracts that gain from a rise, and which from a fall.' },
   { title: 'What stood out', cmd: '/tape', badge: 'Day', desc: 'Big moves, heavy volume, high delivery, large deals and filings of the latest session, stock by stock.' },
   { title: 'BSE Corporate Filings & Notices', cmd: '/bse', badge: 'BSE', desc: 'Latest exchange disclosures, board meets, outcomes & corporate actions.' },
   { title: 'Bulk Deals Tape (NSE & BSE)', cmd: '/bulktape', badge: 'Deals', desc: 'Large institutional & HNI bulk prints across NSE and BSE cash segments.' },
   { title: 'Sector Rotation RRG (4 Quadrants)', cmd: '/rrg', badge: 'Rotation', desc: 'Leading, Weakening, Lagging & Improving NSE sector indices vs Nifty 50.' },
-  { title: 'Nifty & Bank Nifty Option Chain', cmd: '/optionchain NIFTY', badge: 'Options', desc: 'Call/Put OI walls, Max Pain strike & Put-Call Ratio snapshot.' },
+  { title: 'Nifty & Bank Nifty Option Chain', cmd: '/optionchain NIFTY', badge: 'Options', desc: 'Open calls and puts at the strikes around the price, for the nearest expiry.' },
 ];
 
 export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({

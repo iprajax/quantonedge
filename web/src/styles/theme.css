@@ -1754,7 +1754,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 @media (max-width: 560px) {
   .kp-card-top-row { flex-wrap: wrap; gap: 6px; }
   .kp-card-top-row .kp-kicker { min-width: 0; flex: 1 1 160px; }
-  .kp-card-top-row .kp-foot-group { flex-shrink: 0; margin-left: auto; }
+  .kp-card-top-row .kp-foot-group { flex-shrink: 0; max-width: 100%; margin-left: auto; }
   .kp-prov-bar {
     display: flex;
     width: 100%;
@@ -1764,7 +1764,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
     border-radius: 9px;
   }
   .kp-prov-mode { padding: 1.5px 6px; font-size: 9px; }
-  .kp-fresh-pill { padding: 2.5px 7px; font-size: 9.6px; white-space: normal; text-align: left; max-width: 100%; }
+  .kp-fresh-pill.tabular { padding: 2.5px 7px; font-size: 9.6px; white-space: normal; text-align: left; max-width: 100%; }
 }
 
 .kp-prov-row {

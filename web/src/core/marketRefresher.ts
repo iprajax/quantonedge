@@ -207,6 +207,8 @@ export function describeDataRecency(
   hoursOld: number;
   fresh: boolean;
   weekdaysBehind: number;
+  /** Dated after the last close, like an exchange rate published on a Saturday: no market closed on that day. */
+  afterClose?: boolean;
 } {
   if (isLive) {
     return {
@@ -259,6 +261,7 @@ export function describeDataRecency(
     hoursOld,
     fresh: f.fresh,
     weekdaysBehind: f.weekdaysBehind,
+    afterClose: clean > f.expectedLatest,
   };
 }
 

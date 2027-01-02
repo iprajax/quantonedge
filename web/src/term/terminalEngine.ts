@@ -18,7 +18,6 @@ import {
   formatNewsTime,
   latestTradingDayIst,
   measureDynamicFreshness,
-  outsideCallsAllowed,
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
@@ -28,6 +27,7 @@ import { withDayOf } from './desks/company';
 import { EVENT_COMMANDS } from './desks/events';
 import { istDay } from './desks/eventsData';
 import { comingUp } from './desks/eventsDates';
+import { PLACES_OWN_CHARTS } from './desks/funds';
 import { isLiveMarket } from './desks/market';
 import { SECTOR_COMMANDS } from './desks/sectorKit';
 import { isStockDesk } from './desks/stock';
@@ -36,9 +36,7 @@ import { IPO_COMMANDS } from './ipoDesk';
 import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
 import { SAVED_COMMANDS, buildSavedCard } from './savedCards';
-import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
-import { loadOptions } from '../core/optionsData';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
 import { coreSymbols, ensureSymbolHistory, getLoadedShardCount, type UniverseIndex } from '../core/universeLoader';
@@ -70,7 +68,6 @@ import {
 } from '../core/algoRouter';
 import { cleanCommandLabel, inr, level, num, pct, r2, shortInr, toneOf } from './format';
 import {
-  buildTag,
   coreSnaps,
   loadHistory,
   niceDate,
@@ -79,7 +76,6 @@ import {
   readInputs,
   readNumbers,
   seriesOf,
-  shorten,
   withFigures,
   type Known,
   type Snap,
@@ -123,7 +119,7 @@ function cardErr(message: string, fix?: string): CardPayload {
 const needsAmount = (example: string) => cardErr('This needs an amount above zero.', `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.`);
 
 /** Says which figures the visitor never gave. Empty when every one is their own. */
-function exampleNote(figures: (string | false)[], typing = ''): CardBlock[] {
+export function exampleNote(figures: (string | false)[], typing = ''): CardBlock[] {
   const made = figures.filter(Boolean);
   return made.length ? [{ type: 'note', text: `Examples, not your figures: ${made.join(', ')}. Save your own in Profile & Notes${typing && `, or ${typing}`}.` }] : [];
 }
@@ -335,27 +331,27 @@ function buildScreenerCard(
   };
 }
 
-/** Cards built whole from current data; an old recorded chart beside them would only contradict them. */
+/** Cards built whole from current data, where an old recorded chart would only contradict them, or which place their own recordings. */
 export function isLiveOnly(id: string): boolean {
-  return isStockDesk(id) || ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || EVENT_COMMANDS.has(id) || isLiveMarket(id);
+  return isStockDesk(id) || ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || PLACES_OWN_CHARTS.has(id) || EVENT_COMMANDS.has(id) || isLiveMarket(id);
 }
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
 async function withRecordedCharts(id: string, arg: string, card: CardPayload, ctx: RunContext): Promise<CardPayload> {
-  if (!card.card || NEEDS_HOLDINGS.has(id) || isLiveOnly(id) || (!arg && takesStock(id, ctx))) return card;
+  if (!card.card || card._liveSync || NEEDS_HOLDINGS.has(id) || isLiveOnly(id) || (!arg && takesStock(id, ctx))) return card;
   const drawn = new Set(card.card.blocks.map((b) => (b.type === 'viz' ? b.viz : '')));
   const recorded = (await recordedCharts(id, arg, ctx)).filter((b) => b.type === 'viz' && !drawn.has(b.viz));
   return recorded.length ? { ...card, card: { ...card.card, blocks: [...card.card.blocks, ...recorded] } } : card;
 }
 
 const FEED_COMMANDS = new Set([
-  'tape', 'partoi', 'delivery', 'delivleaders', 'delivdist', 'intradaychurn',
-  'bulk', 'block', 'bulktape', 'blocktape', 'foban', 'news', 'bse', 'radar',
+  'tape', 'delivery', 'delivleaders', 'delivdist', 'intradaychurn',
+  'bulk', 'block', 'bulktape', 'blocktape', 'news', 'bse', 'radar',
   'filings', 'web', 'fiidii', 'events', 'results',
 ]);
 
 const SCENARIO_COMMANDS = new Set([
-  'move', 'tax', 'fire', 'goal', 'regret', 'cashpark', 'margincheck', 'breakeven', 'fd', 'montecarlo',
+  'move', 'tax', 'fire', 'goal', 'regret', 'margincheck', 'breakeven', 'fd', 'montecarlo',
 ]);
 
 const ALGO_COMMANDS = new Set([
@@ -566,11 +562,9 @@ export function buildMarketAnomalyCard(
 function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunContext, ms: number): CardPayload {
   if (card.provenance) return card;
   const sources = card.sources || ['Local NSE & BSE Dataset'];
-  const srcJoined = sources.join(' ').toLowerCase();
 
-  const isLiveWeb =
-    Boolean(card._liveSync) ||
-    (srcJoined.includes('live') && (srcJoined.includes('mfapi') || srcJoined.includes('world bank') || srcJoined.includes('cors')));
+  // Only a card that really fetched something says so; a source's name is no proof of it.
+  const isLiveWeb = Boolean(card._liveSync);
   const isFeed = FEED_COMMANDS.has(id);
   const isKnowledge = id === 'screens' || id === 'learn';
   const isScenario = SCENARIO_COMMANDS.has(id);
@@ -582,7 +576,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   let originLabel = '3Y NSE & BSE Dataset';
   let pulledFrom = 'Local 3-Year NSE & BSE Panel (market_panel.json)';
   const ownDate = typeof card._dataDate === 'string' && card._dataDate ? card._dataDate : null;
-  let dataDate = ownDate || ctx.panel.asOf || '2026-12-11';
+  let dataDate = ownDate || ctx.panel.asOf;
   let freshInfo = describeDataFreshness(dataDate, nowMs);
   let freshness = freshInfo.label;
   let isLatest = freshInfo.fresh;
@@ -592,14 +586,14 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     originLabel = 'Live Web Fetch';
     pulledFrom = `Live Public API (${sources.join(', ')})`;
     const todayIso = new Date(nowMs + 330 * 60 * 1000).toISOString().slice(0, 10);
-    dataDate = `${todayIso} (Live)`;
+    dataDate = `${ownDate || todayIso} (Live)`;
     freshness = `Live fetch at ${answeredAtIst} IST`;
     isLatest = true;
   } else if (isKnowledge) {
     origin = 'dataset';
     originLabel = 'Strategy Knowledge Bank';
     pulledFrom = 'Local Strategy Knowledge Bank (500 Screener rules + 25 Playbook)';
-    dataDate = ctx.panel.asOf || '2026-12-11';
+    dataDate = ctx.panel.asOf;
     freshInfo = describeDataFreshness(dataDate, nowMs);
     freshness = `500 community screens + 25 Playbook rules · ${freshInfo.label}`;
     isLatest = freshInfo.fresh;
@@ -609,17 +603,17 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     pulledFrom = 'Local NSE & BSE Exchange Feeds (live_feeds.json)';
     const feedDate =
       ownDate ||
-      (id === 'partoi' ? ctx.feeds.participantDate : ctx.feeds.deliveryDate) ||
+      ctx.feeds.deliveryDate ||
       ctx.feeds.generatedAt?.slice(0, 10) ||
       ctx.panel.asOf;
-    dataDate = feedDate || '2026-12-11';
+    dataDate = feedDate;
     freshInfo = describeDataFreshness(dataDate, nowMs);
     freshness = `${freshInfo.label} · NSE & BSE EOD archives`;
     isLatest = freshInfo.fresh;
   } else if (isAlgo) {
     origin = 'dataset';
     originLabel = `${ALGO_LIBRARY.length}-Algo Anomaly Engine`;
-    dataDate = ctx.panel.asOf || '2026-12-16';
+    dataDate = ctx.panel.asOf;
     pulledFrom = `${ALGO_LIBRARY.length}-Algo Time-Series Engine + 3Y NSE Panel (${dataDate}) + Today Delivery Tape`;
     freshInfo = describeDataFreshness(dataDate, nowMs);
     freshness = `${ctx.panel.days} sessions (${ctx.panel.dates[0] || '2023-12-11'} → ${dataDate}) · ${freshInfo.label}`;
@@ -628,7 +622,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     origin = 'dataset';
     originLabel = 'Scenario Maths + 3Y Dataset';
     pulledFrom = 'On-Device Quant Engine + 3Y NSE & BSE Panel';
-    dataDate = ctx.panel.asOf || '2026-12-16';
+    dataDate = ctx.panel.asOf;
     freshInfo = describeDataFreshness(dataDate, nowMs);
     freshness = `Scenario modelled on ${dataDate} closes (${freshInfo.label})`;
     isLatest = freshInfo.fresh;
@@ -701,6 +695,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     computedAtMs: nowMs,
     pulledFrom,
     dataDate,
+    panelAsOf: ctx.panel.asOf,
     answeredAtIst,
     isLatest: stateView.isLatest,
     freshnessBadge,
@@ -742,7 +737,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
  * Commands that still show the card of another one (/scorecard the old /ta card) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['oishift']);
+const BORROWERS = new Set<string>([]);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
   return BORROWERS.has(id) ? { ...card, general: true } : card;
@@ -1207,110 +1202,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 9. /partoi, /foban, /delivery, /delivleaders, /delivdist, /intradaychurn, /bulktape, /blocktape, /tape ====================
-  if (id === 'partoi') {
-    const rows = ctx.feeds.participantOi;
-    if (!rows.length) return cardErr('Participant OI snapshot unavailable.');
-    const fii = rows.find((r) => r.type === 'FII');
-    const client = rows.find((r) => r.type === 'Client');
-    const fiiLong = fii?.futIdxLongPct ?? 50;
-    const stance = fiiLong >= 60 ? 'FIIs heavily long index futures' : fiiLong <= 35 ? 'FIIs heavily short index futures' : 'Balanced FII positioning';
-    return {
-      card: {
-        kicker: `F&O Participant OI · ${ctx.feeds.participantDate}`,
-        accent: fiiLong >= 50 ? 'green' : 'red',
-        headline: `FII ${fiiLong.toFixed(1)}% Long Index Fut`,
-        sub: `${stance} · Net ${fii?.futIdxNet?.toLocaleString('en-IN') ?? 0} contracts`,
-        tone: fiiLong >= 50 ? 'up' : 'down',
-        blocks: [
-          {
-            type: 'verdict',
-            title: 'Smart-Money Derivatives Bias',
-            badge: fiiLong >= 55 ? 'FII Bullish' : fiiLong <= 40 ? 'FII Bearish' : 'Neutral',
-            tone: fiiLong >= 55 ? 'up' : fiiLong <= 40 ? 'down' : 'warn',
-            summary: `${stance} (${fiiLong.toFixed(1)}% long) vs Retail/Client ${(client?.futIdxLongPct ?? 50).toFixed(1)}% long.`,
-            items: rows.map((r) => ({ label: r.type, detail: `${r.futIdxLongPct.toFixed(0)}% L (${r.futIdxNet >= 0 ? '+' : ''}${Math.round(r.futIdxNet / 1000)}K)`, tone: r.futIdxNet >= 0 ? 'up' : 'down' })),
-          },
-          {
-            type: 'viz',
-            viz: 'groupbars',
-            height: 200,
-            data: { unit: 'K cts', xLabel: 'Participant Desk', series: ['Index Long', 'Index Short'], items: rows.map((r) => ({ label: r.type, values: [r2(r.futIdxLong / 1000), r2(r.futIdxShort / 1000)] })) },
-            caption: 'Open index futures contracts (thousands): Ice-Mint = Long, Emerald = Short.',
-          },
-          {
-            type: 'table',
-            title: 'Participant Positioning Grid',
-            headers: ['Desk', 'Idx Fut Net', 'Stk Fut Net', 'Bias'],
-            rows: rows.map((r) => ({
-              cells: [r.type, `${r.futIdxNet >= 0 ? '+' : ''}${r.futIdxNet.toLocaleString('en-IN')}`, `${r.futStkNet >= 0 ? '+' : ''}${r.futStkNet.toLocaleString('en-IN')}`, `${r.futIdxLongPct.toFixed(0)}% L`],
-              tones: ['', r.futIdxNet >= 0 ? 'up' : 'down', r.futStkNet >= 0 ? 'up' : 'down', r.futIdxNet >= 0 ? 'up' : 'down'],
-              highlight: r.type === 'FII',
-            })),
-          },
-        ],
-      },
-      summary: `NSE F&O Participant OI (${ctx.feeds.participantDate}): FIIs ${fiiLong.toFixed(1)}% long index futures (net ${fii?.futIdxNet?.toLocaleString('en-IN')}), Clients ${(client?.futIdxLongPct ?? 50).toFixed(1)}% long.`,
-      sources: ['NSE Archives'],
-      pills: ['/foban', '/tape deals', '/delivleaders', '/pulse'],
-    };
-  }
-
-  if (id === 'foban') {
-    const syms = ctx.feeds.foBan.symbols;
-    return {
-      card: {
-        kicker: `NSE F&O Ban List · ${ctx.feeds.foBan.date || ctx.feeds.deliveryDate}`,
-        accent: syms.length ? 'saffron' : 'green',
-        headline: syms.length ? `${syms.length} stocks in F&O ban` : 'No stocks in F&O ban',
-        sub: syms.length ? 'Fresh F&O positions restricted until OI drops below 80% of MWPL.' : 'All F&O underlyings are below 95% MWPL.',
-        tone: syms.length ? 'warn' : 'up',
-        blocks: syms.length
-          ? [
-              { type: 'verdict', title: 'MWPL Ban Radar', badge: `${syms.length} banned`, tone: 'warn', summary: 'Only closing/reducing F&O positions permitted; cash segment trades normally.' },
-              { type: 'table', title: 'Banned Underlyings', headers: ['Stock', 'Rule', 'Status'], rows: syms.map((s) => ({ cells: [s, 'Reduce only', mine.has(s) ? 'Holding' : 'Ban'], tones: [mine.has(s) ? 'warn' : '', '', 'warn'], action: `/ta ${s}`, highlight: mine.has(s) })) },
-            ]
-          : [],
-      },
-      summary: syms.length ? `${syms.length} stocks in NSE F&O ban: ${syms.join(', ')}.` : 'Zero stocks in NSE F&O ban.',
-      sources: ['NSE Archives'],
-      pills: ['/partoi', '/delivery', '/tape'],
-      nothingToday: !syms.length,
-    };
-  }
-
-  if (id === 'bulktape' || id === 'blocktape') {
-    const deals = id === 'blocktape' ? ctx.feeds.blockDeals : ctx.feeds.bulkDeals;
-    const kind = id === 'blocktape' ? 'block' : 'bulk';
-    const bought = deals.filter((d) => d.buy).reduce((a, d) => a + d.valueCr, 0);
-    const sold = deals.filter((d) => !d.buy).reduce((a, d) => a + d.valueCr, 0);
-    return {
-      card: {
-        kicker: `NSE ${id === 'blocktape' ? 'Block' : 'Bulk'} Deals${deals[0] ? ` · ${deals[0].date}` : ''}`,
-        accent: 'blue',
-        headline: `${deals.length} ${kind} deals`,
-        sub: `Buying ₹${bought.toFixed(1)} Cr · Selling ₹${sold.toFixed(1)} Cr`,
-        blocks: [
-          { type: 'verdict', title: 'Institutional Deal Flow', badge: bought >= sold ? 'Net Buy' : 'Net Sell', tone: bought >= sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across NSE's ${kind} deals.` },
-          {
-            type: 'table',
-            title: 'Largest Disclosed Deals',
-            headers: ['Stock', 'Client', 'Value', 'Side'],
-            rows: deals.slice(0, 14).map((d) => ({
-              cells: [d.symbol, shorten(d.client, 28), `₹${d.valueCr.toFixed(1)} Cr`, d.buy ? 'Buy' : 'Sell'],
-              tones: [mine.has(d.symbol) ? 'warn' : '', '', '', d.buy ? 'up' : 'down'],
-              action: `/ta ${d.symbol}`,
-              highlight: mine.has(d.symbol),
-            })),
-          },
-        ],
-      },
-      summary: `${deals.length} NSE ${kind} deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
-      sources: ['NSE Archives'],
-      pills: ['/tape', '/delivleaders', '/partoi', '/bse'],
-    };
-  }
-
   // ==================== 11. /screen and /find ====================
   const screens: Record<string, Screen> = {
     screen: screen('Best-Tested Sharpe Strategy', 'up', ['sma200', 'sharpe'], { filter: (s) => s.last > s.sma200, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` }),
@@ -1384,38 +1275,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       summary: `₹${num(monthly)}/mo SIP for ${yrs}Y at ${rate}% grows to ${shortInr(fv)} (${shortInr(realFv)} in today's rupees).`,
       sources: ['On-Device Math'],
       pills: [`/montecarlo ${yrs} ${monthly}`, `/fire ${ctx.profile.monthlyExpense}`, '/tergap'],
-    };
-  }
-
-  if (id === 'cashpark') {
-    const amt = readAmounts(arg)[0] ?? 1000000;
-    if (amt <= 0) return needsAmount('/cashpark 10 lakh');
-    const slab = ctx.profile.taxSlab || 30;
-    const ownSlab = isOwnFigure(ctx.profile, 'taxSlab');
-    const effSlab = (slab / 100) * 1.04;
-    const arbLt = 7.2 * (1 - 0.125);
-    const arbSt = 7.2 * (1 - 0.2);
-    const liq = 7.0 * (1 - effSlab);
-    return {
-      card: {
-        kicker: `Cash Parking · ${ownSlab ? `Your ${slab}% Tax Slab` : `${slab}% Tax Slab (example)`}`,
-        accent: 'green',
-        headline: `Arbitrage nets ${arbLt.toFixed(2)}% vs FD ${liq.toFixed(2)}%`,
-        sub: `Saves ${inr(amt * (arbLt - liq) / 100)}/yr post-tax on ${shortInr(amt)}`,
-        tone: 'up',
-        blocks: [
-          { type: 'bars', title: `Post-Tax Annual Yield (% · ${slab}% slab)`, unit: '%', rows: [{ label: 'Arbitrage (>1Y LTCG)', value: r2(arbLt), sub: `${arbLt.toFixed(2)}%` }, { label: 'Arbitrage (<1Y STCG)', value: r2(arbSt), sub: `${arbSt.toFixed(2)}%` }, { label: 'Liquid Fund (Slab)', value: r2(liq), sub: `${liq.toFixed(2)}%` }, { label: 'Bank FD (Slab)', value: r2(liq), sub: `${liq.toFixed(2)}%` }] },
-          { type: 'table', title: 'Annual Post-Tax Income', headers: ['Instrument', 'Tax Rule', 'Net Yield', 'Annual ₹'], rows: [
-            { cells: ['Arbitrage (>1Y)', '12.5% LTCG', `${arbLt.toFixed(2)}%`, inr(amt * arbLt / 100)], tones: ['', '', 'up', 'up'], highlight: true },
-            { cells: ['Arbitrage (<1Y)', '20% STCG', `${arbSt.toFixed(2)}%`, inr(amt * arbSt / 100)], tones: ['', '', 'blue', ''] },
-            { cells: ['Liquid / Bank FD', `${(effSlab * 100).toFixed(1)}% Slab`, `${liq.toFixed(2)}%`, inr(amt * liq / 100)], tones: ['', '', 'warn', ''] },
-          ] },
-          ...exampleNote([!ownSlab && `the ${slab}% slab`]),
-        ],
-      },
-      summary: `In ${ownSlab ? 'your' : 'the'} ${slab}% slab on ${shortInr(amt)}, Arbitrage (>1Y) nets ${arbLt.toFixed(2)}% vs ${liq.toFixed(2)}% in Bank FD/Liquid funds.`,
-      sources: ['Indian Tax Rules'],
-      pills: ['/regime80c', '/glidepath', '/fire'],
     };
   }
 
@@ -1521,82 +1380,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       sources: [`NSE index dividend yields (${ctx.panel.asOf})`],
       pills: ['/divladder 1 lakh', '/fire', '/cashpark', '/swp 1 crore 80000 8%'],
     };
-  }
-
-  // ==================== 14. Live Direct Browser CORS-Open Feeds: World Bank (/gdp, /inflation) & MFAPI (/fund) ====================
-  if (id === 'gdp' || id === 'inflation') {
-    const liveData = id === 'gdp' ? ctx.feeds.worldBank.gdp : ctx.feeds.worldBank.cpi;
-    let rows = liveData;
-    if (!rows.length && outsideCallsAllowed()) {
-      try {
-        const ind = id === 'gdp' ? 'NY.GDP.MKTP.KD.ZG' : 'FP.CPI.TOTL.ZG';
-        const res = await fetch(`https://api.worldbank.org/v2/country/IND/indicator/${ind}?format=json&per_page=10`);
-        if (res.ok) {
-          const j = await res.json();
-          rows = (j[1] || []).filter((x: { value: number | null }) => x.value != null).map((x: { date: string; value: number }) => ({ year: x.date, value: r2(x.value) }));
-        }
-      } catch {
-        // fall through to pack card
-      }
-    }
-    if (rows.length) {
-      const sorted = [...rows].sort((a, b) => Number(a.year) - Number(b.year));
-      const latest = sorted[sorted.length - 1];
-      return {
-        card: {
-          kicker: `India ${id === 'gdp' ? 'Real GDP Growth' : 'CPI Inflation'} · World Bank Live`,
-          accent: id === 'gdp' ? 'green' : 'saffron',
-          headline: `${latest.value.toFixed(2)}% (${latest.year})`,
-          sub: 'Fetched directly from World Bank Open Data API (CORS open, zero backend)',
-          blocks: [
-            { type: 'viz', viz: 'yearbars', height: 195, data: { items: sorted.map((r) => ({ year: r.year, value: r.value })) }, caption: `Annual India ${id === 'gdp' ? 'GDP growth (%)' : 'CPI inflation (%)'}.` },
-            { type: 'table', title: 'Annual Series', headers: ['Year', id === 'gdp' ? 'GDP Growth' : 'CPI Inflation'], rows: [...sorted].reverse().map((r) => ({ cells: [r.year, `${r.value.toFixed(2)}%`], tones: ['', id === 'gdp' ? 'up' : r.value > 6 ? 'down' : 'blue'] })) },
-          ],
-        },
-        summary: `India ${id === 'gdp' ? 'GDP growth' : 'CPI inflation'} in ${latest.year}: ${latest.value.toFixed(2)}% (World Bank).`,
-        sources: ['World Bank Open Data'],
-        pills: [id === 'gdp' ? '/inflation' : '/gdp', '/pulse', '/yieldcurve'],
-      };
-    }
-  }
-
-  if (id === 'fund' && outsideCallsAllowed()) {
-    const code = (arg.match(/\d{5,7}/) || [])[0] || '119551';
-    try {
-      const res = await fetch(`https://api.mfapi.in/mf/${code}`);
-      if (res.ok) {
-        const j = await res.json();
-        const meta = j.meta || {};
-        const data = (j.data || []).slice(0, 260).reverse();
-        if (data.length >= 10) {
-          const navs = data.map((d: { nav: string }) => Number(d.nav));
-          const latest = navs[navs.length - 1];
-          const r1y = (latest / navs[0] - 1) * 100;
-          const pts = data.filter((_: unknown, i: number) => i % 3 === 0 || i === data.length - 1).map((d: { date: string; nav: string }) => {
-            const [dd, mm, yy] = d.date.split('-');
-            return { t: `${yy}-${mm}-${dd}`, c: Number(d.nav) };
-          });
-          return {
-            card: {
-              kicker: `Mutual Fund Live NAV · Scheme ${code}`,
-              accent: r1y >= 0 ? 'green' : 'red',
-              headline: `NAV ₹${latest.toFixed(2)} (${pct(r1y)} 1Y)`,
-              sub: `${meta.scheme_name || 'Mutual Fund'} · ${meta.fund_house || ''}`,
-              tone: toneOf(r1y),
-              blocks: [
-                { type: 'viz', viz: 'history', height: 200, data: { yLabel: 'NAV (₹)', points: pts }, caption: 'Live 1-year NAV history fetched directly from api.mfapi.in (zero backend).' },
-                { type: 'stats', items: [{ label: 'Latest NAV', value: `₹${latest.toFixed(2)}` }, { label: '1Y Return', value: pct(r1y) }, { label: 'Category', value: meta.scheme_category || '—' }, { label: 'As Of', value: data[data.length - 1].date }] },
-              ],
-            },
-            summary: `${meta.scheme_name || code} latest NAV ₹${latest.toFixed(2)} (${pct(r1y)} over 1Y, direct from MFAPI.in).`,
-            sources: ['MFAPI.in (Live Direct)'],
-            pills: ['/amfi', '/sip', '/cashpark'],
-          };
-        }
-      }
-    } catch {
-      // fall through to pack card
-    }
   }
 
   // ==================== 15. /alert, /remember, /memory, /forget, /compact, /clear & /sync ====================
@@ -2078,12 +1861,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // ==================== 16. Universal Live Dynamic Engine + Verified Visual Renderer Preservation ====================
-  if (OPTION_COMMANDS.has(id)) {
-    const meta = ctx.catalog.commands.find((c) => c.id === id);
-    const options = await loadOptions(buildTag(ctx));
-    const [title, ...rest] = (meta?.help || `/${id}`).split(':');
-    return { ...buildOptionsCard(id, arg, title.trim(), rest.join(':').trim(), ctx, options), _dataDate: options?.asOf };
-  }
   const liveDynamic = buildLiveDynamicCard(id, arg, ctx);
   if (liveDynamic) return liveDynamic;
 

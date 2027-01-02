@@ -53,8 +53,8 @@ export function toneOf(v: Maybe): 'up' | 'down' | '' {
 }
 
 const NICE_LABELS: Record<string, (arg: string) => string> = {
-  partoi: () => 'FII / DII / Pro F&O OI',
-  partvol: () => 'Participant F&O volume',
+  partoi: () => 'Who holds index futures',
+  partvol: () => 'F&O trading by group',
   foban: () => 'NSE F&O ban list',
   fiidii: () => 'FII & DII cash flows',
   tape: (a) => (a === 'deals' ? 'Bulk and block deals' : a === 'filings' ? 'Company filings' : a ? `What stood out · ${a}` : MARKET_LABELS.tape),
@@ -115,7 +115,7 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   yieldcurve: () => 'Yield curve',
   riskon: () => 'Risk-On / Risk-Off',
   fire: () => 'India FIRE plan',
-  cashpark: () => 'Cash parking post-tax',
+  cashpark: () => 'Parked cash after tax',
   margincheck: () => 'Margin survival curve',
   breakeven: () => 'Drawdown recovery math',
   sync: () => 'Sync local data',

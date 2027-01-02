@@ -88,6 +88,7 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
     computedAtMs,
     pulledFrom,
     dataDate,
+    panelAsOf: raw?.panelAsOf,
     answeredAtIst,
     isLatest: view.isLatest,
     freshnessBadge:
@@ -111,12 +112,12 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
  * App-wide sync verdict for a card: once any card (or the background loop) has checked for a newer
  * snapshot, no other card asks for a sync again until that check is older than SYNC_SETTLED_MS.
  */
-function useSettledSyncNote(dataDate: string, state: ProvenanceStateId): string | null {
+function useSettledSyncNote({ dataDate, panelAsOf = dataDate }: AnswerProvenance, state: ProvenanceStateId): string | null {
   const sync = React.useSyncExternalStore(subscribeSyncStatus, readSyncStatus, () => null);
   // A recorded filing does not change with a sync, so it never asks for one.
   if (state === 'OFFLINE_ARCHIVED_PACK') return 'Nothing newer on the website';
   if (!sync) return null;
-  if (sync.panelAsOf && sync.panelAsOf > dataDate) return `Newer data loaded (${sync.panelAsOf}) · re-run`;
+  if (sync.panelAsOf && sync.panelAsOf > panelAsOf) return `Newer data loaded (${sync.panelAsOf}) · re-run`;
   if (Date.now() - sync.checkedAt > SYNC_SETTLED_MS) return null;
   return `Checked ${formatCompactIst(sync.checkedAt)} · no newer close yet`;
 }
@@ -150,7 +151,7 @@ export const TopRightFreshnessLabel: React.FC<{
 }> = ({ provenance: rawProv, onRefreshClick }) => {
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
-  const settledNote = useSettledSyncNote(provenance.dataDate, view.state);
+  const settledNote = useSettledSyncNote(provenance, view.state);
   const title =
     `[${view.state}] ${view.modeDesc} | ` +
     `Data cutoff: ${provenance.dataDate} (${view.dataAgeText}) | ` +
@@ -193,7 +194,7 @@ export const OriginBadges: React.FC<{
 }> = ({ provenance: rawProv, onRefreshClick }) => {
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
-  const settledNote = useSettledSyncNote(provenance.dataDate, view.state);
+  const settledNote = useSettledSyncNote(provenance, view.state);
   const showSubtleSync =
     Boolean(onRefreshClick) &&
     !view.canSync &&
@@ -293,7 +294,7 @@ export const ExplainabilityPanel: React.FC<{
 }> = ({ provenance: rawProv, onRefreshClick }) => {
   const provenance = normalizeProvenance(rawProv);
   const view = viewFromProvenance(provenance);
-  const settledNote = useSettledSyncNote(provenance.dataDate, view.state);
+  const settledNote = useSettledSyncNote(provenance, view.state);
   const isOnline = view.connectivity === 'online';
 
   return (
