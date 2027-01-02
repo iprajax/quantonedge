@@ -177,7 +177,7 @@ export async function hiloCard(arg: string, ctx: RunContext): Promise<CardPayloa
   const list = (title: string, rows: Snap[], tone: string) =>
     rows.length ? [stockTable(title, ['Stock', 'Close', 'On the day', '1 year'], rows.slice(0, 6).map((s) => ({ cells: [s.sym, inr(s.last), pct(s.r1d, 2), pct(s.r1y)], tones: ['', '', toneOf(s.r1d), tone] })), ctx)] : [];
   const word = now == null ? '' : now >= 70 ? 'highs clearly lead' : now <= 30 ? 'lows clearly lead' : 'neither side clearly leads';
-  const headline = `${h.highs[last] ?? 0} at a new 52-week high, ${h.lows[last] ?? 0} at a new low`;
+  const headline = h.highs[last] || h.lows[last] ? `${h.highs[last] ?? 0} at a new 52-week high, ${h.lows[last] ?? 0} at a new low` : `None of ${h.stocks} ${noun} closed at a new 52-week high or low`;
   return {
     card: {
       kicker: `New highs and lows · ${day}`,
@@ -205,7 +205,7 @@ export async function hiloCard(arg: string, ctx: RunContext): Promise<CardPayloa
         { type: 'note', text: `Highs and lows are of closing prices. /highs counts the whole of NSE for the latest day; this card needs the day-by-day record, which covers the leading stocks. ${TODAYS_LIST}` },
       ],
     },
-    summary: `${headline} among ${h.stocks} ${noun} at the close of ${day}. High-Low Index (10-day): ${now == null ? '—' : num(now, 0)} of 100, so ${word}.${up.length ? ` Highs: ${up.slice(0, 4).map((s) => s.sym).join(', ')}.` : ''}${down.length ? ` Lows: ${down.slice(0, 4).map((s) => s.sym).join(', ')}.` : ''}`,
+    summary: `${headline}${h.highs[last] || h.lows[last] ? ` among ${h.stocks} ${noun}` : ''} at the close of ${day}. High-Low Index (10-day): ${now == null ? '—' : num(now, 0)} of 100, so ${word}.${up.length ? ` Highs: ${up.slice(0, 4).map((s) => s.sym).join(', ')}.` : ''}${down.length ? ` Lows: ${down.slice(0, 4).map((s) => s.sym).join(', ')}.` : ''}`,
     sources: ['NSE History'],
     pills: ['/highs', '/newhighs', '/nearlows', '/above200'],
   };
@@ -327,7 +327,7 @@ export async function thrustCard(arg: string, ctx: RunContext): Promise<CardPayl
           viz: 'oscillator',
           height: 200,
           data: { t: h.dates.slice(from), line: clean(line, from), name: 'Rising share, ten-day average', color: 'blue', min: 20, max: 80, digits: 0, suffix: '%', yLabel: '% of stocks that rose', xLabel: 'Session', zones: [{ from: 20, to: 40, color: 'red', label: 'Under 40%' }, { from: 61.5, to: 80, color: 'green', label: 'Over 61.5%' }], thresholds: [{ value: 50, label: 'Half' }] },
-          caption: `Exponential ten-day average of the share of ${noun} that rose, since ${niceDate(h.dates[from])}.`,
+          caption: `Ten-day average of the share of ${noun} that rose, with recent days counting more, since ${niceDate(h.dates[from])}.`,
         },
         {
           type: 'viz',
@@ -510,7 +510,7 @@ export async function dispersionCard(arg: string, ctx: RunContext): Promise<Card
     const start = ends[i];
     if (t - start < 5) return []; // a month that has barely begun has no spread worth showing
     const moves = closes.flatMap((c) => (c[start] && c[t] ? [(c[t]! / c[start]! - 1) * 100] : []));
-    return moves.length < 5 ? [] : [{ t, ...ridge(monthName(t), moves) }];
+    return moves.length < 5 ? [] : [{ t, n: moves.length, ...ridge(monthName(t), moves) }];
   });
   const year = months.slice(-12);
   const now = year[year.length - 1];
@@ -525,7 +525,7 @@ export async function dispersionCard(arg: string, ctx: RunContext): Promise<Card
       kicker: `How far apart stocks moved · ${day}`,
       accent: 'blue',
       headline,
-      sub: `${h.stocks} ${noun}; the middle one changed ${pct(now.median)}. ${wider === 0 ? `The widest spread of the last ${year.length} months` : wider === year.length - 1 ? `The narrowest spread of the last ${year.length} months` : `${wider} of the ${year.length - 1} months before had a wider spread`}`,
+      sub: `${now.n} ${noun}; the middle one changed ${pct(now.median)}. ${wider === 0 ? `The widest spread of the last ${year.length} months` : wider === year.length - 1 ? `The narrowest spread of the last ${year.length} months` : `${wider} of the ${year.length - 1} months before had a wider spread`}`,
       blocks: [
         ...w.notes,
         {
@@ -551,7 +551,7 @@ export async function dispersionCard(arg: string, ctx: RunContext): Promise<Card
         ...(now.t === last ? [] : [{ type: 'note' as const, text: `${monthName(last)} has had too few sessions to show yet.` }]),
       ],
     },
-    summary: `${headline}; the middle of ${h.stocks} ${noun} changed ${pct(now.median)} and ${level(now.rising, 0)} rose. Daily spread, averaged over 21 sessions to ${day}: ${num(slow[last])} points.`,
+    summary: `${headline}; the middle of ${now.n} ${noun} changed ${pct(now.median)} and ${level(now.rising, 0)} rose. Daily spread, averaged over 21 sessions to ${day}: ${num(slow[last])} points.`,
     sources: ['NSE History'],
     pills: ['/participation', '/volrank', '/highbeta', '/breadth'],
   };

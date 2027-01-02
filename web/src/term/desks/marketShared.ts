@@ -4,7 +4,7 @@ import { similarStocks, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, TableRow, UniverseStock } from '../../types';
 import { level, pct, r2, toneOf } from '../format';
 import { coreSnaps, indexFor, industries, membersOf, niceDate, tradedCompanies, type DataCtx } from '../kit';
-import { buildTag, type RunContext } from '../terminalEngine';
+import type { RunContext } from '../terminalEngine';
 import { crore, plainName } from './askDesk';
 
 export type Tone = 'up' | 'down' | 'warn' | 'blue';
@@ -40,7 +40,7 @@ export async function readScope(arg: string, ctx: RunContext): Promise<Scope> {
   const all: Scope = { kind: 'all', name: '', members: null, unknown: '' };
   if (!core || /^(?:all|nse|(?:whole )?market|everything)$/i.test(core)) return all;
   if (/^(?:f\s?&?\s?o|fno|futures?|options?|derivatives?)$/i.test(core)) {
-    const options = await loadOptions(buildTag(ctx));
+    const options = await loadOptions(ctx.feeds.builtAt || ctx.feeds.generatedAt || ctx.panel.asOf);
     if (options) return { ...all, kind: 'group', name: 'stocks with futures and options', members: new Set(Object.keys(options.chains)) };
   }
   const index = indexFor(core.replace(/([a-z])(\d)/gi, '$1 $2'), ctx);
@@ -66,6 +66,15 @@ export function unknownNote(scope: Scope, instead: string, ctx: RunContext): Car
   if (!scope.unknown) return [];
   const near = scope.unknown.length > 3 ? similarStocks(scope.unknown, ctx, 3).map((s) => s.sym) : [];
   return [{ type: 'note', text: `"${scope.unknown}" is not a stock, sector or index here, so ${instead}.${near.length ? ` Did you mean ${near.join(', ')}?` : ''}` }];
+}
+
+/** For the cards that are always about the whole market: names the stock, sector or words typed after them, and where to go for those. */
+export async function wholeMarketNote(arg: string, forOne: string, forGroup: string, ctx: RunContext): Promise<CardBlock[]> {
+  const scope = await readScope(arg.replace(/\b(?:now|latest|current|daily|weekly|week|markets?|nse|indian?)\b/gi, ' '), ctx);
+  if (scope.kind === 'all') return unknownNote(scope, 'the whole market is shown', ctx);
+  const one = scope.kind === 'stock';
+  const typed = `${!one && scope.name.startsWith('Nifty') ? 'the ' : ''}${scope.name}`;
+  return [{ type: 'note', text: `This card is about the whole market, not ${typed}. For ${typed}, type /${one ? forOne : scope.kind === 'nolist' ? 'index' : forGroup}${scope.name === 'stocks typed' ? '' : ` ${scope.name}`}.` }];
 }
 
 /** For an index such as the Nifty 500 whose member list is not among the data files. */

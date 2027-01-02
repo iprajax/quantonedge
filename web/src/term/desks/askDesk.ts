@@ -113,7 +113,9 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
     openNow && !later ? '' : `${sessionLabel}: ${sessionLine}.`,
     wantsNext ? '' : nextLine,
   ].filter(Boolean);
+  const understood = day !== null || wantsList || wantsNext || /^(?:(?:hours|now|open|closed?|is|it|the|markets?|nse|bse|trading|shut|status|timings?)\b[\s?]*)*$/i.test(arg.trim());
   const blocks: CardBlock[] = [
+    ...(understood ? [] : [{ type: 'note' as const, text: `"${arg.trim()}" is not a date, so this is about today. Every share and fund keeps the same hours.` }]),
     {
       type: 'kpis',
       items: [

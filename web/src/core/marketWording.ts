@@ -57,7 +57,7 @@ export const MARKET_WORDING: Record<string, Help> = {
   regime: { help: 'Is the market in an uptrend? Stocks above their 50 and 200-day averages, new highs and lows, and volatility' },
   mood: { help: 'Market mood from 0 (fear) to 100 (greed), with its six parts and the last six months' },
   pulse: { help: 'The market on one screen: indices, stocks that rose and fell, mood, sectors and the most traded stocks' },
-  breadth: { help: 'How many NSE stocks rose, fell and did not change in the latest session, next to the Nifty 50' },
+  breadth: { usage: '/breadth [sector or index]', help: 'How many NSE stocks rose, fell and did not change in the latest session, next to the Nifty 50' },
   preopen: { help: 'Why no opening-auction prices are shown here, and the biggest moves at the last close instead' },
   heatmap: { usage: '/heatmap NIFTY BANK', help: 'NSE, or one index or sector, as tiles: size is money traded, colour is the move on the day' },
   movers: { usage: '/movers fno', help: 'Top gainers and losers of the latest session: all of NSE, or an index, a sector or F&O stocks' },

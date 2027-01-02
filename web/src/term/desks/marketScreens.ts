@@ -554,11 +554,14 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
   const ok = results.filter((r) => r.v != null && r.t.ok(r.v)).length;
   const unknown = results.some((r) => r.v == null);
   const all = ok === results.length;
-  const headline = all ? `${sym} is on this list` : unknown ? `${sym} has too little price history for this screen` : `${sym} is not on this list${results.length > 1 ? `: ${ok} of ${results.length} tests passed` : ''}`;
+  const outside = screen.index != null && !membersOf(screen.index, ctx)?.includes(sym);
+  const listed = leading.filter((l) => !outside && (!screen.index || membersOf(screen.index, ctx)!.includes(l.sym)) && passes(l, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
+  const place = listed.findIndex((l) => l.sym === sym) + 1;
+  const headline = outside ? `${sym} is not in the ${screen.index}, so it cannot be on this list` : all ? (place ? `${sym} is ${screen.lead ? '' : 'on this list: '}number ${count(place)} of ${count(listed.length)}, ${screen.order}` : `${sym} passes, but this screen lists only the leading stocks`) : unknown ? `${sym} has too little price history for this screen` : `${sym} is not on this list${results.length > 1 ? `: ${ok} of ${results.length} tests passed` : ''}`;
   return {
     card: {
       kicker: `${sym} · ${screen.title}`,
-      accent: all ? ACCENT[screen.tone] : 'blue',
+      accent: all && !outside ? ACCENT[screen.tone] : 'blue',
       headline,
       sub: `${name} closed at ${inr(x.last)} on ${closeDay(ctx)} (${pct(x.r1d, 2)})${unknown ? `. Its ${shortHistory(x)}` : ''}`,
       blocks: [
@@ -593,20 +596,23 @@ export async function screenCard(id: string, arg: string, ctx: RunContext): Prom
     return stockAgainst(screen, scope.name, ctx, id, scope, leading);
   }
   const group = screen.index ? new Set(membersOf(screen.index, ctx) || []) : scope.members;
-  const pool = leading.filter((x) => (!group || group.has(x.sym)) && (!screen.index || !scope.members || scope.members.has(x.sym)));
-  const noun = screen.index || scope.members ? groupNoun(screen.index || scope.name) : 'leading stocks';
+  // Stocks named one by one are checked even when they are not among the leading ones.
+  const more = scope.name === 'stocks typed' && !screen.index ? [...scope.members!].filter((m) => !leading.some((x) => x.sym === m)) : [];
+  await Promise.all(more.map((m) => loadHistory(m, ctx)));
+  const pool = [...leading, ...rowsOf(more.flatMap((m) => snapOf(m, ctx) ?? []), ctx)].filter((x) => (!group || group.has(x.sym)) && (!screen.index || !scope.members || scope.members.has(x.sym)));
+  const noun = screen.index && scope.members ? `${groupNoun(scope.name)} that are in the ${screen.index}` : screen.index || scope.members ? groupNoun(screen.index || scope.name) : 'leading stocks';
   const checked = pool.filter((x) => known(x, screen.tests));
   const hits = checked.filter((x) => passes(x, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
   const shown = hits.slice(0, SHOWN);
   const mine = watched(ctx);
   const day = closeDay(ctx);
   const young = pool.length - checked.length;
-  const headline = !hits.length ? `None of ${count(checked.length)} ${noun} ${screen.finds}` : screen.lead ? screen.lead(hits[0]) : `${count(hits.length)} of ${count(checked.length)} ${noun} ${screen.finds}`;
+  const headline = !pool.length ? `There are no ${noun}` : !checked.length ? `Too little price history for the ${noun}` : !hits.length ? `None of ${scope.name === 'stocks typed' ? 'the' : count(checked.length)} ${noun} ${screen.finds}` : screen.lead ? screen.lead(hits[0]) : `${count(hits.length)} of ${count(checked.length)} ${noun} ${screen.finds}`;
   const picked = new Set((screen.index || screen.lead ? shown : hits).map((x) => x.sym));
   const typical = middle(checked.flatMap((x) => screen.spread.of(x) ?? []));
   const marks = [...screen.spread.marks.map((m) => ({ ...m, color: 'saffron' })), ...(screen.spread.marks.length > 1 ? [] : [{ x: typical, label: 'Middle stock' }])];
   const blocks: CardBlock[] = [
-    ...unknownNote(scope, 'every leading stock was checked', ctx),
+    ...unknownNote(scope, screen.index ? `the whole ${screen.index} was checked` : scope.members ? 'it was left out' : 'every leading stock was checked', ctx),
     ...(shown.length
       ? [
           stockTable(

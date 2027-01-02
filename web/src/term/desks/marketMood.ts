@@ -6,7 +6,8 @@ import { coreSnaps, isFund, marketBreadth, membersOf, niceDate, snapOf, tradedCo
 import { indexReturn } from '../../core/indexHistory';
 import type { RunContext } from '../terminalEngine';
 import { MOOD_PARTS, marketHistory, moodHistory, moodWord, regimeOf, type Mood } from './marketHistory';
-import { BIG_MOVE, bigMoves, closeDay, count, crore, plural } from './marketShared';
+import { BIG_MOVE, bigMoves, closeDay, count, crore, noListCard, plural, readScope, wholeMarketNote } from './marketShared';
+import { breadthInside } from './marketStocks';
 
 const NIFTY = 'Nifty 50';
 const size = (chg: number) => `${Math.abs(chg).toFixed(2)}%`;
@@ -153,7 +154,10 @@ function shortMood(ctx: RunContext): CardPayload {
 
 // ─── /breadth ───────────────────────────────────────────────────────────────
 
-export function breadthCard(ctx: RunContext): CardPayload {
+export async function breadthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
+  const scope = await readScope(arg, ctx);
+  if (scope.kind === 'nolist') return noListCard('breadth', scope.name, ctx);
+  if (scope.kind === 'group') return breadthInside(scope, 'moves', ctx);
   const { all, leading } = marketBreadth(ctx);
   const b = all || leading;
   const day = closeDay(ctx);
@@ -180,6 +184,7 @@ export function breadthCard(ctx: RunContext): CardPayload {
       sub: `Of ${count(b.total)} ${noun} on ${day}; ${count(b.unchanged)} did not change. ${niftyLine(ctx)}`,
       tone: b.rose >= b.fell ? 'up' : 'down',
       blocks: [
+        ...(await wholeMarketNote(arg, 'ta', 'breadth', ctx)),
         ...(market.hidden ? [{ type: 'note' as const, text: market.hidden }] : []),
         {
           type: 'viz',

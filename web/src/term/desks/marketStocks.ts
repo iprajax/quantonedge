@@ -6,7 +6,7 @@ import { inr, level, num, pct, r2, toneOf } from '../format';
 import { coreSnaps, correlationOf, indexSnap, industries, loadHistory, membersOf, niceDate, quoteOf, seriesOf, shortHistory, snapOf, withFigures, type Series, type Snap } from '../kit';
 import { mean, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, readScope, stockTable, unknownNote } from './marketShared';
+import { closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, readScope, stockTable, unknownNote, type Scope } from './marketShared';
 
 const shortName = (index: string) => index.replace(/^Nifty /, '').replace(/ Index$/, '');
 const are = (n: number) => `${n} ${n === 1 ? 'is' : 'are'}`;
@@ -14,20 +14,25 @@ const dayMonth = (iso: string) => niceDate(iso).replace(/ \d{4}$/, '');
 
 // ─── /breadthmap ────────────────────────────────────────────────────────────
 
-export async function breadthmapCard(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const scope = await readScope(arg, ctx);
-  if (scope.kind === 'nolist') return noListCard('breadthmap', scope.name, ctx);
-  const day = closeDay(ctx);
+/** Counts any list of stocks: how many rose and fell on the latest day, and the share above their averages. */
+function tallier(ctx: RunContext) {
   const snaps = new Map(coreSnaps(ctx).flatMap((s) => (s.r1d == null ? [] : [[s.sym, s]])));
-  const tally = (name: string, syms: string[]) => {
-    const list = syms.flatMap((s) => snaps.get(s) ?? []);
+  return (name: string, syms: Iterable<string>) => {
+    const list = [...syms].flatMap((s) => snaps.get(s) ?? []);
     const over = (k: 'sma50' | 'sma200') => {
       const has = list.filter((s) => s[k] != null);
       return has.length ? (has.filter((s) => s.last > s[k]!).length / has.length) * 100 : 0;
     };
     return { name, label: shortName(name), n: list.length, rose: list.filter((s) => s.r1d! > 0).length, fell: list.filter((s) => s.r1d! < 0).length, over50: over('sma50'), over200: over('sma200'), list };
   };
-  if (scope.kind === 'group') return sectorInside(scope.name, tally(scope.name, [...scope.members!]), ctx);
+}
+
+export async function breadthmapCard(arg: string, ctx: RunContext): Promise<CardPayload> {
+  const scope = await readScope(arg, ctx);
+  if (scope.kind === 'nolist') return noListCard('breadthmap', scope.name, ctx);
+  const day = closeDay(ctx);
+  const tally = tallier(ctx);
+  if (scope.kind === 'group') return breadthInside(scope, 'averages', ctx);
   const sectors = Object.entries(ctx.panel.sectorMembers)
     .filter(([name, syms]) => name.startsWith('Nifty') && (scope.kind !== 'stock' || syms.includes(scope.name)))
     .map(([name, syms]) => tally(name, syms))
@@ -55,14 +60,14 @@ export async function breadthmapCard(arg: string, ctx: RunContext): Promise<Card
   const last = sectors[sectors.length - 1];
   const own = scope.kind === 'stock' ? scope.name : '';
   const headline = own
-    ? `${own} is in ${sectors.length} NSE sector ${sectors.length === 1 ? 'index' : 'indices'}; ${strong.length} of them ${strong.length === 1 ? 'has' : 'have'} most stocks above the 50-day average`
+    ? `${own} is in ${sectors.length} NSE sector ${sectors.length === 1 ? 'index' : 'indices'}; ${sectors.length === 1 ? (strong.length ? 'most' : 'half or fewer') + ' of its stocks are' : `${strong.length} ${strong.length === 1 ? 'has' : 'have'} most stocks`} above the 50-day average`
     : `${strong.length} of ${sectors.length} sectors have most of their stocks above the 50-day average`;
   return {
     card: {
       kicker: `Breadth by sector · ${day}`,
       accent: strong.length * 2 >= sectors.length ? 'green' : 'red',
       headline,
-      sub: `Close of ${day}. Strongest: ${first.label}, ${level(first.over50, 0)}. Weakest: ${last.label}, ${level(last.over50, 0)}`,
+      sub: sectors.length === 1 ? `Close of ${day}. ${first.label}: ${level(first.over50, 0)} above the 50-day, ${level(first.over200, 0)} above the 200-day` : `Close of ${day}. Strongest: ${first.label}, ${level(first.over50, 0)}. Weakest: ${last.label}, ${level(last.over50, 0)}`,
       blocks: [
         ...unknownNote(scope, 'every sector is shown', ctx),
         {
@@ -102,27 +107,32 @@ export async function breadthmapCard(arg: string, ctx: RunContext): Promise<Card
   };
 }
 
-function sectorInside(name: string, s: { n: number; rose: number; fell: number; over50: number; over200: number; list: Snap[] }, ctx: RunContext): CardPayload {
+/** One sector, index or typed list from the inside. `first` is what the headline is about: the day's moves, or the averages. */
+export function breadthInside(scope: Scope, first: 'moves' | 'averages', ctx: RunContext): CardPayload {
+  const { name } = scope;
+  const s = tallier(ctx)(name, scope.members!);
   const day = closeDay(ctx);
   const gap = (x: Snap, k: 'sma50' | 'sma200') => (x[k] == null ? null : (x.last / x[k]! - 1) * 100);
   const list = [...s.list].sort((a, b) => (gap(b, 'sma50') ?? -999) - (gap(a, 'sma50') ?? -999));
   const shown = list.length > 20 ? [...list.slice(0, 10), ...list.slice(-10)] : list;
   const noun = groupNoun(name);
-  const headline = `${level(s.over50, 0)} of ${noun} are above their 50-day average, ${level(s.over200, 0)} above their 200-day`;
+  const averages = `${level(s.over50, 0)} of ${noun} are above their 50-day average, ${level(s.over200, 0)} above their 200-day`;
+  const headline = first === 'averages' ? averages : `${s.rose} of ${s.n} ${noun} rose, ${s.fell} fell`;
   return {
     card: {
       kicker: `Breadth inside ${name.startsWith('stocks') ? 'a group' : name} · ${day}`,
-      accent: s.over50 >= 50 ? 'green' : 'red',
+      accent: (first === 'averages' ? s.over50 >= 50 : s.rose >= s.fell) ? 'green' : 'red',
       headline,
-      sub: `${s.rose} rose and ${s.fell} fell on ${day}, of ${s.n} with price history here`,
+      sub: first === 'averages' ? `${s.rose} rose and ${s.fell} fell on ${day}, of ${s.n} with price history here` : `Close of ${day}. ${averages}`,
       blocks: [
+        ...unknownNote(scope, 'it was left out', ctx),
         { type: 'breadth', title: `On ${day}`, up: s.rose, down: s.fell, flat: s.n - s.rose - s.fell },
         stockTable(list.length > 20 ? `The 10 furthest above their 50-day average and the 10 furthest below, of ${list.length}` : 'Each stock against its averages', ['Stock', 'On the day', 'From 50-day', 'From 200-day'], shown.map((x) => ({ cells: [x.sym, pct(x.r1d, 2), pct(gap(x, 'sma50')), pct(gap(x, 'sma200'))], tones: ['', toneOf(x.r1d), toneOf(gap(x, 'sma50')), toneOf(gap(x, 'sma200'))] })), ctx),
       ],
     },
-    summary: `${headline} at the close of ${day}; ${s.rose} rose and ${s.fell} fell of ${s.n}.`,
+    summary: first === 'averages' ? `${headline} at the close of ${day}; ${s.rose} rose and ${s.fell} fell of ${s.n}.` : `${headline} on ${day}. ${averages}.`,
     sources: ['NSE History', 'NSE index lists'],
-    pills: ['/breadthmap', ...(membersOf(name, ctx) ? [`/heatmap ${name}`] : []), '/above200'],
+    pills: [first === 'averages' ? '/breadthmap' : '/breadth', ...(membersOf(name, ctx) ? [`/heatmap ${name}`] : []), '/above200'],
   };
 }
 
@@ -528,6 +538,7 @@ export async function correlationCard(arg: string, ctx: RunContext): Promise<Car
     chosen = `${one} and the most traded ${industry ? `stocks in ${industry[0]}` : 'Nifty 50 stocks'}`;
   }
   const indices = found.symbols.length ? found.indices.filter((n) => indexHistory(ctx.panel, n).close.length > 60) : [];
+  if (indices.length) chosen += ` and the ${indices.join(', ')}`;
   await Promise.all(wanted.map((s) => loadHistory(s, ctx)));
   const held = [
     ...wanted.map((sym) => ({ name: sym, s: seriesOf(ctx.panel, sym) })),
@@ -541,6 +552,16 @@ export async function correlationCard(arg: string, ctx: RunContext): Promise<Car
     ...(unknown ? [{ type: 'note' as const, text: `"${unknown}" is not a stock or index here, so it was left out.` }] : []),
     ...(found.symbols.length > MOST ? [{ type: 'note' as const, text: `Only the first ${MOST} stocks fit: ${found.symbols.slice(MOST).join(', ')} left out.` }] : []),
   ];
+  if (one && short.includes(one)) {
+    const s = snapOf(one, ctx);
+    return {
+      card: { kicker: `How stocks move together · ${day}`, accent: 'blue', headline: `Not enough price history for ${one}`, sub: `A correlation needs at least 62 sessions of closes; ${s ? shortHistory(s) || `${s.sessions} are held` : 'none are held'}`, blocks: [{ type: 'rows', rows: [{ title: `${one} price so far`, action: `/quote ${one}` }, { title: 'The most traded Nifty 50 stocks', action: '/correlation' }] }] },
+      summary: `A correlation needs at least 62 sessions of closes, and there are fewer for ${one}.`,
+      sources: ['NSE History'],
+      pills: [`/quote ${one}`, '/correlation'],
+      symbols: [one],
+    };
+  }
   if (known.length < 2) {
     return {
       card: { kicker: `How stocks move together · ${day}`, accent: 'blue', headline: 'At least two stocks with price history are needed', sub: 'Type them after the command, such as /correlation SBIN HDFCBANK RELIANCE', blocks: notes },

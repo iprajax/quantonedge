@@ -6,6 +6,7 @@ import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
 import { coreSnaps, loadHistory, niceDate, quoteOf, sectorSpread, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
+import { notTraded } from './marketMovers';
 import { closeDay, cornersChart, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, spreadChart, stockTable, unknownNote, watched, type Dot } from './marketShared';
 
 /** Money traded, in ₹ crore, below which a day's delivery says little: one buyer can be most of it. */
@@ -390,6 +391,7 @@ export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayloa
   const found = standouts(ctx, (s) => (one ? s === one : watch ? mine.has(s) : !scope.members || scope.members.has(s)));
   const deals = allDeals(ctx.feeds).filter((d) => (one ? d.symbol === one : watch ? mine.has(d.symbol) : !scope.members || scope.members.has(d.symbol)));
   const filings = (one ? companyFilings(ctx) : filingsOfDay(ctx)).filter((f) => (one ? filer(f.title) === one : watch ? mine.has(filer(f.title)) : !scope.members || scope.members.has(filer(f.title))));
+  if (one && !found.length && !deals.length && !filings.length && !sessionStocks(ctx).list.some((u) => u.sym === one)) return notTraded('tape', one, ctx);
   const where = one || (watch ? 'the stocks you watch' : scope.members ? groupNoun(scope.name) : '');
   const top = found.slice(0, 12);
   const many = found.filter((s) => s.kinds.length > 1);

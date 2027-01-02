@@ -28,6 +28,12 @@ def shard_key(sym: str) -> str:
     return ch if "A" <= ch <= "Z" else "0"
 
 
+def change(close: float, prev: float) -> float:
+    """The move in %. One too small for two decimals keeps four, so that a stock which fell by a tick is not counted as unchanged."""
+    move = (close / prev - 1) * 100
+    return round(move, 2) or round(move, 4)
+
+
 def year_range(dates: list[str], first: int, closes: list[float]) -> tuple[float, float]:
     """(highest, lowest) close since the last session on or before the same date a year earlier; (0, 0) when the history starts later."""
     a_year_ago = f"{int(dates[-1][:4]) - 1}{dates[-1][4:]}"
@@ -120,7 +126,7 @@ def load_bse(dates: list[str]) -> tuple[str, list[dict], int]:
             if r.get("FININSTRMTP") != "STK" or group == RIGHTS or (latest and group in BONDS) or not sym or not close or sym in seen or isin in seen:
                 continue
             rows.append({"sym": sym, "bseCode": r.get("FININSTRMID", ""), "isin": isin, "name": r.get("FININSTRMNM") or sym, "close": round(close, 2),
-                         "chg": 0.0 if latest or not prev else round((close / prev - 1) * 100, 2),
+                         "chg": 0.0 if latest or not prev else change(close, prev),
                          "vol": 0 if latest else int(nse.number(r.get("TTLTRADGVOL")) or 0),
                          "valCr": 0.0 if latest else round((nse.number(r.get("TTLTRFVAL")) or 0) / 1e7, 2)})
         if rows:
@@ -175,7 +181,7 @@ def build(shards: list[dict], day: dict[str, nse.Day], names: dict[str, str], is
         prev = d["c"][-2] if len(d["c"]) > 1 else d["c"][-1]
         t = day.get(sym)
         sector = sectors.get(sym, "") if sectors else was[9] if was else ""
-        rows.append([sym, name, "NSE+BSE" if bse_code else "NSE", bse_code, round(d["c"][-1], 2), round((d["c"][-1] / prev - 1) * 100, 2), t.qty if t else 0,
+        rows.append([sym, name, "NSE+BSE" if bse_code else "NSE", bse_code, round(d["c"][-1], 2), change(d["c"][-1], prev), t.qty if t else 0,
                      t.valCr if t else 0.0, t.deliv if t else 0.0, sector, shard_key(sym), int(isins.get(sym, "").startswith("INF")), *year_range(dates, d["o"], d["c"])])
     nse_count = len(rows)
     taken, listed = {r[0] for r in rows}, {isins[r[0]] for r in rows if r[0] in isins} | {r[3] for r in rows if r[3]}

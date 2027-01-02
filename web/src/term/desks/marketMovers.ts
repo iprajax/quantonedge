@@ -1,7 +1,7 @@
 /** The latest session over the whole of NSE: what rose, fell, traded most, and closed at a high, a low or a likely price limit. */
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, industries, marketBreadth, niceDate, quoteOf, type Snap } from '../kit';
+import { coreSnaps, industries, isFund, marketBreadth, niceDate, quoteOf, type Snap } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { bigMoveBlocks, closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
 
@@ -13,9 +13,9 @@ const big = (v: number) => crore(v >= 1000 ? Math.round(v) : v);
 const shares = (v: number) => (v >= 1e7 ? `${num(v / 1e7)} Cr` : v >= 1e5 ? `${num(v / 1e5)} lakh` : count(v));
 
 /** One stock asked for: a stock that did not trade on NSE in the latest session has nothing to rank. */
-function notTraded(id: string, sym: string, ctx: RunContext): CardPayload {
+export function notTraded(id: string, sym: string, ctx: RunContext): CardPayload {
   const q = quoteOf(sym, ctx);
-  const why = !q ? 'The website holds no price for it' : q.exchange === 'BSE' ? 'It trades only on BSE, and this covers NSE' : `It did not trade on NSE on ${closeDay(ctx)}, or is a fund`;
+  const why = !q ? 'The website holds no price for it' : q.exchange === 'BSE' ? 'It trades only on BSE, and this covers NSE' : isFund(sym, ctx) ? 'It is a fund, and this lists companies only' : `It did not trade on NSE on ${closeDay(ctx)}`;
   return {
     card: {
       kicker: `${sym} · ${closeDay(ctx)}`,
@@ -91,7 +91,9 @@ function moverRank(sym: string, all: UniverseStock[], whole: boolean, ctx: RunCo
   const better = all.filter((x) => x.chg > u.chg).length;
   const industry = industries(ctx).find(([, syms]) => syms.includes(sym));
   const peers = industry ? all.filter((x) => industry[1].includes(x.sym)).sort((a, b) => b.chg - a.chg) : [];
-  const headline = `${sym} ${u.chg === 0 ? 'did not change' : `${u.chg > 0 ? 'rose' : 'fell'} ${num(Math.abs(u.chg))}%`}; ${level((better / all.length) * 100, 0)} of stocks did better`;
+  const share = Math.round((better / all.length) * 100);
+  const moved = u.chg === 0 ? 'did not change' : `${u.chg > 0 ? 'rose' : 'fell'} ${Math.abs(u.chg) < 0.005 ? 'by less than 0.01' : num(Math.abs(u.chg))}%`;
+  const headline = `${sym} ${moved}; ${better === 0 ? 'no stock did better' : share < 1 ? `only ${plural(better, 'stock')} did better` : share > 99 ? `only ${plural(all.length - better - 1, 'stock')} did no better` : `${share}% of stocks did better`}`;
   return {
     card: {
       kicker: `${sym} among the day's movers · ${day}`,
@@ -363,7 +365,8 @@ export async function highsCard(arg: string, ctx: RunContext, oneStock: (arg: st
   const noun = scope.members ? groupNoun(scope.name) : nseNoun(whole);
   const highs = aged.filter((x) => x.high && !x.low).map((x) => x.u).sort(byValue);
   const lows = aged.filter((x) => x.low && !x.high).map((x) => x.u).sort(byValue);
-  const headline = `${highs.length} closed at a new 52-week high, ${lows.length} at a new low`;
+  const none = highs.length + lows.length === 0;
+  const headline = none ? `None of ${count(aged.length)} ${noun} closed at a new 52-week high or low` : `${highs.length} closed at a new 52-week high, ${lows.length} at a new low`;
   const moved = [...highs, ...lows].filter((u) => scope.members || u.valCr >= FLOOR).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)).slice(0, 12).sort((a, b) => b.chg - a.chg);
   const isHigh = new Set(highs.map((u) => u.sym));
   const list = (title: string, stocks: UniverseStock[]) =>
@@ -373,7 +376,7 @@ export async function highsCard(arg: string, ctx: RunContext, oneStock: (arg: st
       kicker: `New 52-week highs and lows · ${day}`,
       accent: highs.length >= lows.length ? 'green' : 'red',
       headline,
-      sub: `Of ${count(aged.length)} ${noun} that traded on ${day} and have a year of prices. ${highs.length === lows.length ? 'The two sides are even' : highs.length > lows.length ? 'Highs lead' : 'Lows lead'}`,
+      sub: none ? `Close of ${day}. For how near one of them is, type /wk52 and its name` : `Of ${count(aged.length)} ${noun} that traded on ${day} and have a year of prices. ${highs.length === lows.length ? 'The two sides are even' : highs.length > lows.length ? 'Highs lead' : 'Lows lead'}`,
       tone: highs.length >= lows.length ? 'up' : 'down',
       blocks: [
         ...unknownNote(scope, 'the whole of NSE is shown', ctx),
