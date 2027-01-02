@@ -133,7 +133,7 @@ function straddle(q: Chain): Answer {
   const wide = Array.from({ length: 41 }, (_, i) => s.strike + (i / 20 - 1) * 2.2 * s.cost);
   const costs = q.e.strikes.flatMap((x) => (x[3] != null && x[6] != null ? [[x[0], r2(x[3] + x[6])]] : []));
   return {
-    headline: `${q.name} ${plain(s.strike)} straddle costs ${rupees(s.cost)}, a move of ±${share.toFixed(2)}% by ${shortDate(q.e.expiry)}`,
+    headline: `${q.name} ${plain(s.strike)} straddle to ${shortDate(q.e.expiry)} costs ${rupees(s.cost)}, ${share.toFixed(2)}% of the price`,
     sub: `A straddle is one call and one put at the same strike. It pays only if ${q.name} ends outside ${plain(r2(low))} to ${plain(r2(high))}.`,
     usesStrike: true,
     blocks: [
@@ -148,9 +148,9 @@ function straddle(q: Chain): Answer {
       },
       chart('payoff', 210, { spot: q.spot, spotLabel: 'Close', xLabel: `${q.name} at expiry`, yLabel: `Gain or loss per ${perShare(q)} (₹)`, breakevens: [r2(low), r2(high)], points: wide.map((x) => [r2(x), r2(Math.abs(x - s.strike) - s.cost)]) }, `What buying both at the closing prices would gain or lose, by where ${q.name} ends on ${shortDate(q.e.expiry)}. The dots are the two break-even levels.`),
       chart('curve', 220, { xLabel: 'Strike', yLabel: 'Call + put (₹)', yFmt: 'price', series: [{ name: 'Straddle', color: 'blue', points: costs }], markers: [{ x: q.spot, label: 'Close' }] }, 'The price of the call plus the put at every strike where both traded. It is lowest near the price.'),
-      byExpiry(q, 'The straddle nearest the price, by expiry', ['Strike', 'Cost', 'Move'], (e) => {
+      byExpiry(q, 'The straddle nearest the price, by expiry', ['Strike', 'Cost', 'Of the price'], (e) => {
         const x = straddleOf(e, q.spot);
-        return x ? [plain(x.strike), rupees(x.cost), `±${((x.cost / q.spot) * 100).toFixed(2)}%`] : ['—', '—', '—'];
+        return x ? [plain(x.strike), rupees(x.cost), `${((x.cost / q.spot) * 100).toFixed(2)}%`] : ['—', '—', '—'];
       }),
     ],
   };
@@ -364,18 +364,18 @@ function stayedWithin(close: number[], sessions: number, move: number): { share:
 
 async function expectedMove(q: Chain, ctx: RunContext): Promise<Answer> {
   if (q.code === q.history) await loadHistory(q.code, ctx);
-  const s = straddleOf(q.e, q.spot);
-  if (!s) return untraded(q);
+  const expected = impliedMove(q.e, q.spot);
+  if (expected == null) return untraded(q);
   const held = subjectOf(q.history, ctx)?.series;
   const close = held?.close ?? [];
   const points = q.expiries.flatMap((e) => {
-    const x = straddleOf(e, q.spot);
-    if (!x) return [];
+    const move = impliedMove(e, q.spot);
+    if (move == null) return [];
     const sessions = sessionsBetween(q.asOf, e.expiry, ctx);
-    const move = (x.cost / q.spot) * 100;
-    return [{ e, x, sessions, move, past: stayedWithin(close, sessions, move) }];
+    return [{ e, points: (move * q.spot) / 100, sessions, move, past: stayedWithin(close, sessions, move) }];
   });
   const now = points.find((p) => p.e === q.e)!;
+  const size = plain(now.points < 100 ? r2(now.points) : Math.round(now.points));
   const far = Math.max(...points.map((p) => p.sessions));
   const history = Array.from({ length: Math.min(far + 2, 60) }, (_, i) => i + 1).flatMap((n) => {
     const past = stayedWithin(close, n, 0);
@@ -384,10 +384,10 @@ async function expectedMove(q: Chain, ctx: RunContext): Promise<Answer> {
   return {
     headline: `Option prices allow for ±${now.move.toFixed(2)}% in ${q.name} by ${shortDate(q.e.expiry)}`,
     sub: now.past
-      ? `About ±${plain(r2(s.cost))} ${q.code === q.history ? 'rupees' : 'points'}. Over ${plural(now.sessions, 'session')} it has stayed inside that ${level(now.past.share, 0)} of the time since ${niceDate(held!.dates[0])}.`
-      : `About ±${plain(r2(s.cost))}. No price history is held to compare it with.`,
+      ? `About ±${size} ${q.code === q.history ? 'rupees' : 'points'}. Over ${plural(now.sessions, 'session')} it has stayed inside that ${level(now.past.share, 0)} of the time since ${niceDate(held!.dates[0])}.`
+      : `About ±${size}. No price history is held to compare it with.`,
     blocks: [
-      chart('termcurve', 260, { unit: '', digits: q.spot < 2000 ? 1 : 0, name: 'Strike used', band: 'Call + put break-even levels', yLabel: `${q.name} level`, xLabel: 'Expiry', start: { value: q.spot, label: `Close ${plain(q.spot)}` }, ...(points.length === 1 ? { shape: 'range' } : {}), points: points.map((p) => ({ days: daysBetween(q.asOf, p.e.expiry), label: shortDate(p.e.expiry), value: p.x.strike, low: r2(p.x.strike - p.x.cost), high: r2(p.x.strike + p.x.cost), note: `±${p.move.toFixed(2)}%` })) }, `The range each expiry's options pay for: the strike nearest the price, plus and minus the cost of its call and put.`),
+      chart('termcurve', 260, { unit: '', digits: q.spot < 2000 ? 1 : 0, name: 'Close', band: 'Range the options allow for', yLabel: `${q.name} level`, xLabel: 'Expiry', start: { value: q.spot, label: `Close ${plain(q.spot)}` }, ...(points.length === 1 ? { shape: 'range' } : {}), points: points.map((p) => ({ days: daysBetween(q.asOf, p.e.expiry), label: shortDate(p.e.expiry), value: q.spot, low: r2(q.spot - p.points), high: r2(q.spot + p.points), note: `±${p.move.toFixed(2)}%` })) }, `The last close, plus and minus the move each expiry's options allow for. It is worked out from the call and put nearest the price.`),
       ...(history.length > 1
         ? [chart('curve', 220, { xLabel: 'Sessions ahead', yLabel: 'Move either way (%)', yFmt: 'pct', series: [{ name: 'Options allow for', color: 'blue', points: points.map((p) => [p.sessions, r2(p.move)]) }, { name: 'Usual move in the past', color: 'saffron', points: history }] }, `The move option prices allow for, against the average move of ${q.name} over as many sessions since ${niceDate(held!.dates[0])}.`)]
         : []),

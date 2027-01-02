@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECORDED } from '../term/recorded';
 import { planQuery } from '../term/planner';
+import { impliedMove } from '../term/desks/fundsShared';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import type { CardBlock, CardPayload, CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
 import type { OptionsData } from './optionsData';
@@ -426,5 +427,20 @@ describe('the badge on a card', () => {
     expect(badge('2027-01-01')).toContain('Market Close: 1 Jan');
     expect(badge('2027-01-02')).toBe('Data of 2 Jan');
     expect(badge('2025-12-31')).toContain('31 Dec 2025');
+  });
+});
+
+describe('the move options allow for', () => {
+  const expiry = (strike: number, call: number, put: number) => ({ strikes: [[strike, 0, 0, call, 0, 0, put]] }) as unknown as Parameters<typeof impliedMove>[0];
+
+  it('is the cost of the call and the put when their strike is the price', () => {
+    expect(impliedMove(expiry(100, 4, 4), 100)).toBeCloseTo(8, 4);
+  });
+  it('leaves out what the straddle costs only because its strike is off the price', () => {
+    // LLOYDSME on 1 Jan 2027: closed at 1,453.1, and 1,500 is the nearest strike where both traded.
+    expect(impliedMove(expiry(1500, 42.35, 77.65), 1453.1)).toBeCloseTo(7.84, 2);
+  });
+  it('is not given when the straddle costs no more than that distance', () => {
+    expect(impliedMove(expiry(120, 0.5, 19), 100)).toBeNull();
   });
 });

@@ -418,7 +418,7 @@ async function vix(ctx: RunContext): Promise<CardPayload> {
   const options = 'none' in q ? [] : q.expiries.flatMap((e) => {
     const s = smileOf(q, e);
     const x = straddleOf(e, q.spot);
-    return s && x ? [{ e, atm: s.atm, move: impliedMove(e, q.spot)!, points: x.cost, sessions: sessionsBetween(q.asOf, e.expiry, ctx) }] : [];
+    return s && x && impliedMove(e, q.spot) != null ? [{ e, atm: s.atm, move: impliedMove(e, q.spot)!, points: (impliedMove(e, q.spot)! * q.spot) / 100, sessions: sessionsBetween(q.asOf, e.expiry, ctx) }] : [];
   });
   const near = options[0];
   const headline = `India VIX closed at ${num(now)} on ${niceDate(date)}, ${pct(day)} on the day`;

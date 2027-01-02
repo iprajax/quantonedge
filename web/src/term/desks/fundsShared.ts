@@ -168,10 +168,30 @@ export function straddleOf(e: OptionExpiry, near: number): { strike: number; cal
   return { strike, call: call!, put: put!, cost: call! + put! };
 }
 
-/** The straddle as a share of the price: how far, in %, the options allow for by the expiry. */
+/** Share of a normal spread that lies below z (Abramowitz and Stegun 26.2.17). */
+function below(z: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const tail = (Math.exp((-z * z) / 2) / Math.sqrt(2 * Math.PI)) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z > 0 ? 1 - tail : tail;
+}
+
+/**
+ * How far, in %, the options allow for by the expiry: what a call plus a put exactly at the price would cost, as a share of the price.
+ * The strike nearest the price where both traded can be some way off, and its straddle then costs more for that reason alone. So this
+ * finds the spread of closes around today's price that makes that straddle worth what it cost. Null when it cost no more than the distance.
+ */
 export const impliedMove = (e: OptionExpiry, spot: number): number | null => {
   const s = straddleOf(e, spot);
-  return s && (s.cost / spot) * 100;
+  const off = s ? Math.abs(s.strike - spot) : 0;
+  if (!s || s.cost <= off) return null;
+  const costs = (spread: number) => 2 * spread * (Math.exp(-((off / spread) ** 2) / 2) / Math.sqrt(2 * Math.PI)) + off * (2 * below(off / spread) - 1);
+  let [lo, hi] = [0, s.cost * 2];
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (costs(mid) < s.cost) lo = mid;
+    else hi = mid;
+  }
+  return ((hi * Math.sqrt(2 / Math.PI)) / spot) * 100;
 };
 
 export const price = (q: Pick<Chain, 'history' | 'code'>, v: number) => `${q.history === q.code ? '₹' : ''}${num(v)}`;
