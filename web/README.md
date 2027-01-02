@@ -16,9 +16,8 @@ A market desk for Indian stocks that runs in a browser tab. The page is static f
 
 ## What it does not have
 
-- Company accounts: sales, profit, balance sheets, and the P/E of single companies.
-- Shareholding, and the dividend records and insider trades of most companies.
-- Each day's open, high and low. The site holds closes, and for the leading stocks also volume and traded value.
+- Shareholding, insider trades by company and earnings-call transcripts.
+- Older results of most companies: the quarters to June and September 2026 are there for nearly all, earlier ones only for some.
 - Prices from during the day, overseas index levels of today and today's bond yields.
 
 A command that needs one of these says what is missing and shows what the site's own data can tell. Nothing is estimated in its place.

@@ -4,18 +4,19 @@ Where the figures on [prajax.com/quantonedge](https://prajax.com/quantonedge/) c
 
 ## Where the prices come from
 
-Two scripts in `scripts/kp/` write the price files. Both read only official daily files, and neither runs in the browser.
+Three scripts in `scripts/kp/` write the price files. They read only official daily files, and none runs in the browser.
 
 | Script | Does | Runs |
 |---|---|---|
 | `build-web-data.py` | Adds each missing session, changed stock codes, listings, splits and the day's feeds to the stored files | The GitHub job `web-data.yml`, at the times below |
 | `build-universe-3y.py` | Builds the whole price history again from the original files. About 2,300 downloads; `QOE_NSE_FILES=<folder>` keeps them for the next run | By hand, when the history itself has to be corrected |
+| `build-details-3y.py` | Builds the candles, index days, dividends and price-band counts again from the files kept in that folder | By hand, after the one above |
 
 | Source (`nsearchives.nseindia.com` unless given) | Gives |
 |---|---|
-| `products/content/sec_bhavdata_full_DDMMYYYY.csv` | Every NSE stock's close, previous close, volume, value and delivery |
-| `content/indices/ind_close_all_DDMMYYYY.csv` | Index closes, P/E, P/B and dividend yield |
-| `archives/equities/bhavcopy/pr/PRDDMMYY.zip` | Corporate actions, board meetings, announcements, and each company's shares and face value |
+| `products/content/sec_bhavdata_full_DDMMYYYY.csv` | Every NSE stock's open, high, low, close, previous close, volume, value, number of trades and delivery |
+| `content/indices/ind_close_all_DDMMYYYY.csv` | Each index's open, high, low, close, P/E, P/B and dividend yield |
+| `archives/equities/bhavcopy/pr/PRDDMMYY.zip` | Dividends and other corporate actions, board meetings, announcements, stocks that touched a price band, and each company's shares and face value |
 | `nseindia.com/api/corporates-corporateActions` | Splits, bonuses, demergers, rights and dividends |
 | `content/equities/symbolchange.csv`, `namechange.csv` | Old codes and names, so a renamed stock keeps its history |
 | `content/equities/EQUITY_L.csv`, `eq_etfseclist.csv`, `emerge/corporates/content/SME_EQUITY_L.csv` | Names and ISINs of companies, funds and SME companies |
@@ -31,7 +32,29 @@ What the prices are and are not:
 - **A day is stored whole or not at all.** The job waits for the next run while NSE's price file is shorter than 90% of the last one, while the index file has not arrived, or while the records that would explain a jump in a price (a split, a bonus) are missing. Each run also reads the newest stored day again and corrects it if NSE has changed its file.
 - If a source does not answer, the data job keeps what is stored, names the source under `missing` in `live_feeds.json` and tries again at the next run. The full rebuild stops and writes nothing.
 
-What the site does not hold: company accounts and quarterly results, shareholding, the P/E of single companies, each day's open, high and low, prices from during the day, overseas index levels and bond yields of today.
+What the site does not hold: shareholding, insider trades by company, earnings-call transcripts, prices from during the day, overseas index levels and bond yields of today.
+
+### Company results and NSE's daily lists
+
+These files are loaded only when a card needs them. `daily_details.py` and `company_accounts.py` write them and describe every column.
+
+| File under `data/` | Holds | NSE source |
+|---|---|---|
+| `candles/<year>/<letter + 0-3>.json` | Every stock's daily open, high, low, close, trades, delivery share and price-band touches since December 2023 | The daily price file and bundle above |
+| `index_days/<index>.json` | 169 indices: open, high, low, close, P/E, P/B, dividend yield | The daily index file above |
+| `company/<letter + 0-3>.json` | Results by quarter: income, costs, profit, and the balance sheet where one was filed | `api/integrated-filing-results` and the filings (XBRL) it links to |
+| `payouts.json`, `meetings.json` | Dividends since December 2023, and board meetings ahead | The daily bundle above |
+| `stock_facts.json` | P/E, price band, number of shares | `peDetail/PE_DDMMYY.csv`, `sec_list.csv`, `eq_band_changes_DDMMYYYY.csv`, the daily bundle |
+| | Shares bought with borrowed money, short sales, margins | `mrg_trading_DDMMYY.zip`, `shortselling_DDMMYYYY.csv`, `C_VAR1_DDMMYYYY_6.DAT` |
+| | Open futures and options against the limit; by session in `limit_days.json` | `combineoi_DDMMYYYY.zip` |
+| | Surveillance stages (ASM, GSM, ESM) | `api/reportASM`, `reportGSM`, `reportESM` |
+| `market_days.json` | By session: trades, stocks at a price band, margin lending | The files above |
+| `pe_months.json` | Each stock's P/E at the end of a month, February 2024 to March 2025 and from January 2027 | The daily bundle, then `PE_DDMMYY.csv` |
+| `preopen.json` | The 9:00 to 9:08 opening auction | `api/market-data-pre-open` |
+
+- **Results are as filed.** Each figure keeps the number of its filing. Figures that contradict the rest of the filing, such as rupees typed as lakhs, are left out and marked, never corrected. Consolidated results are used when a company files them, and every card says which it shows.
+- **Coverage.** The quarters to June and September 2026 are there for nearly all companies, March 2026 for more than half, earlier ones for a few. New results join with the next run of the job after they are filed.
+- **NSE is asked slowly**: one request a second, at most 150 filings a run, and nothing more in that run once it refuses. What is stored then stays under its own date.
 
 ### When the files are rebuilt
 

@@ -13,6 +13,8 @@ export interface MarketFacts {
   /** Net cash-market buying, ₹ crore. */
   flows?: { date: string; fii: number; dii: number };
   fiiFutures?: { date: string; longPct: number; net: number };
+  /** BSE Ltd's last reported quarter (202609), with its owners' profit in ₹ crore, and how many companies' results are held. */
+  results?: { symbol: string; quarter: number; profitCr: number; companies: number };
   /** `date` is the session the ban applies to. */
   foBan?: { date: string; symbols: string[] };
   ipo?: Pick<IpoFeed, 'asOf' | 'pricesAsOf' | 'books' | 'stats'>;

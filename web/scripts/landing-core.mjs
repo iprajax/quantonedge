@@ -41,6 +41,10 @@ function marketFacts(feeds, universe) {
   const futures = feeds?.participantOi?.find((x) => x.type === 'FII');
   if (futures) facts.fiiFutures = { date: feeds.participantDate, longPct: futures.futIdxLongPct, net: futures.futIdxNet };
   if (isoDate(feeds?.foBan?.date)) facts.foBan = { date: isoDate(feeds.foBan.date), symbols: feeds.foBan.symbols || [] };
+  const results = readJson('company/B2.json');
+  const quarter = results?.companies.BSE?.at(-1);
+  const figure = (name) => quarter?.[results.fields.indexOf(name)];
+  if (figure('ownersProfit')) facts.results = { symbol: 'BSE', quarter: figure('end'), profitCr: figure('ownersProfit'), companies: readJson('company/index.json').companies };
   const ipo = feeds?.ipo;
   if (ipo?.stats) {
     const listed = new Set((ipo.listed || []).map((x) => x.symbol));

@@ -61,9 +61,9 @@ QuantOnEdge in the browser is a page of static files. There is no backend: price
 
 Plain questions work too: "Which IPOs are open?" opens the IPO card, and a question with several parts becomes a short plan.
 
-**Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with volume and traded value for about 520 leading stocks, and the latest close of more than 6,000 NSE and BSE listings. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
+**Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with each day's open, high, low, volume, number of trades and delivery share, and the latest close of more than 6,000 NSE and BSE listings. Quarterly results of about 2,400 companies as they filed them with NSE, dividends since December 2023, and NSE's daily lists: P/E, price bands, surveillance stages, margins, short sales and the limits on futures and options. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
 
-**What it does not have.** Company accounts (sales, profit, balance sheets), shareholding, each day's open, high and low, and prices from during the day. A command that needs one of these says so and shows what the closes can tell.
+**What it does not have.** Shareholding, insider trades by company, earnings-call transcripts and prices from during the day. Results cover the quarters to June and September 2026 for nearly all companies and earlier ones for some, so a comparison with a year ago is not possible for every company yet. A command that lacks something says so.
 
 **Refresh.** A timer starts the data job four times around each trading day: 7:15 pm, 9:15 pm, 12:15 am and 10:15 am IST ([how it works](web/DATA_SOURCES.md#when-the-files-are-rebuilt)).
 

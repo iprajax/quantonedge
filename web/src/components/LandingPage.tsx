@@ -81,6 +81,9 @@ interface Figure {
 
 type HeroModeId = 'price' | 'ipo' | 'anomalies' | 'duel' | 'dcf' | 'partoi';
 
+/** 202609 -> 'Sept 2026' */
+const quarterName = (end: number) => new Date(Date.UTC(Math.floor(end / 100), (end % 100) - 1)).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 const HERO_MODES: { id: HeroModeId; label: string; title: string; cmd?: string }[] = [
   { id: 'price', label: 'Price', title: 'Closing prices' },
   { id: 'ipo', label: 'IPO Desk', title: 'IPO demand and recent results', cmd: '/ipo' },
@@ -414,7 +417,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       { l: 'Closing prices of', v: pricesOf },
     ],
     duel: [oneYear('RELIANCE'), oneYear('HDFCBANK'), { l: 'Closing prices of', v: pricesOf }],
-    dcf: [oneYear('BSE'), { l: 'Company accounts', v: 'Not held' }, { l: 'Closing prices of', v: pricesOf }],
+    dcf: [oneYear('BSE'), { l: facts?.results ? `Profit, quarter to ${quarterName(facts.results.quarter)}` : 'Company results', v: facts?.results ? `₹${Math.round(facts.results.profitCr).toLocaleString('en-IN')} crore` : '—' }, { l: 'Closing prices of', v: pricesOf }],
     partoi: [
       { l: 'FII index futures, long', v: facts?.fiiFutures ? `${facts.fiiFutures.longPct}%` : '—' },
       { l: 'FII net contracts', v: facts?.fiiFutures ? formatIndian(facts.fiiFutures.net) : '—' },
@@ -641,8 +644,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="kp-limits">
-            QuantOnEdge works with one closing price per trading day. It has no prices from during the day, no daily open, high or low, and no company accounts such as sales, profit or
-            shareholding. A card that needs one of these says so.
+            QuantOnEdge works with figures published after each trading day: daily prices, dividends and the quarterly results companies file with NSE. It has no prices from during the
+            day, no shareholding and no insider trades by company. A card that needs one of these says so.
           </p>
 
           <div className="kp-mobile-only" style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
