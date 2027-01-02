@@ -430,7 +430,7 @@ async function detectorCard(algo: AlgoSpec, others: AlgoSpec[], matching: number
     if (hits.length > 8) blocks.push({ type: 'note', text: `Also: ${hits.slice(8, 40).map((h) => h.sym).join(', ')}${hits.length > 40 ? ` and ${hits.length - 40} more` : ''}.` });
   }
   if (algo.chanceCheck && !group) {
-    const luck = passesByChance(algo, views.filter((v) => v.close.length >= algo.needs), algoCtx);
+    const luck = await passesByChance(algo, views.filter((v) => v.close.length >= algo.needs), algoCtx);
     const shown = luck >= 10 ? Math.round(luck).toString() : luck.toFixed(1).replace(/\.0$/, '');
     blocks.push({
       type: 'note',

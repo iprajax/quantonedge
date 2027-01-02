@@ -458,10 +458,13 @@ function buildAlgoLibrary(): AlgoSpec[] {
   const BAND = 2;
   /** Bollinger band of the last w closes: average, and the distance of the last close from it in standard deviations. */
   const band = (close: readonly number[], end: number, w: number) => {
-    const seg = close.slice(end - w, end);
-    const mid = meanArr(seg);
-    const sd = Math.sqrt(meanArr(seg.map((c) => (c - mid) ** 2)));
-    return { width: (2 * BAND * sd) / mid, z: sd > 0 ? (seg[w - 1] - mid) / sd : 0 };
+    let sum = 0;
+    for (let i = end - w; i < end; i++) sum += close[i];
+    const mid = sum / w;
+    let squares = 0;
+    for (let i = end - w; i < end; i++) squares += (close[i] - mid) ** 2;
+    const sd = Math.sqrt(squares / w);
+    return { width: (2 * BAND * sd) / mid, z: sd > 0 ? (close[end - 1] - mid) / sd : 0 };
   };
   for (const w of [10, 20, 30, 50]) {
     add({
@@ -1628,7 +1631,7 @@ function buildAlgoLibrary(): AlgoSpec[] {
     }
   }
 
-  const monthDay = (d: string) => Number(d.slice(8, 10));
+  const monthDay = perDate((d) => Number(d.slice(8, 10)));
   const calendar: { id: string; name: string; rule: string; has: (date: string, last: string) => boolean }[] = [
     { id: 'cur_month', name: 'This calendar month', rule: 'dates in the same month of the year as the last session', has: (d, last) => d.slice(5, 7) === last.slice(5, 7) },
     { id: 'tom', name: 'The turn of the month', rule: 'the 28th to the 3rd', has: (d) => monthDay(d) >= 28 || monthDay(d) <= 3 },

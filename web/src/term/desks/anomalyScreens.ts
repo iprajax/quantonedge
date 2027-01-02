@@ -1,6 +1,7 @@
 import { findScreens, loadKnowledgeBank, type KnowledgeScreen } from '../../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES, strategyNamed, type PlaybookEntry } from '../../core/playbook';
 import { stocksIn } from '../../core/stockLookup';
+import { breathe } from '../../core/signalRecord';
 import { PRICE_RULES, RULE_BY_ID, YEAR_LIMITS, matchesOn, ruleData, ruleYear, yearSpan, type PriceRule, type RuleData, type RuleMatch, type RuleYear } from '../../core/strategyRules';
 import type { CardBlock, CardPayload } from '../../types';
 import { pct, r2, toneOf } from '../format';
@@ -203,10 +204,14 @@ function stockInRulesCard(sym: string, ctx: RunContext): CardPayload {
 
 const COLOURS = ['blue', 'green', 'pink'];
 
-export function strategiesCard(arg: string, ctx: RunContext): CardPayload {
+export async function strategiesCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   if (arg.trim()) return screenCard(arg, ctx);
   const data: RuleData = dataFor(ctx);
-  const all = PRICE_RULES.map((rule) => ({ rule, name: entryOf(rule.id).name, today: Math.min(rule.hold, matchesOn(rule, data).length), year: ruleYear(rule, data) }));
+  const all: { rule: PriceRule; name: string; today: number; year: RuleYear | null }[] = [];
+  for (const rule of PRICE_RULES) {
+    all.push({ rule, name: entryOf(rule.id).name, today: Math.min(rule.hold, matchesOn(rule, data).length), year: ruleYear(rule, data) });
+    await breathe();
+  }
   const tested = all.flatMap((r) => (r.year ? [{ ...r, year: r.year, total: gain(r.year.rule) }] : [])).sort((a, b) => b.total - a.total);
   const day = niceDate(ctx.panel.asOf);
   const others = PLAYBOOK_ENTRIES.filter((e) => !RULE_BY_ID.has(e.id));

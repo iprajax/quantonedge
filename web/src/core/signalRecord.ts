@@ -33,13 +33,20 @@ export interface SignalRecord {
 /** Each round looks at every stock once in this many sessions, a few days later than the round before. */
 const STRIDE = 20;
 const ROUND_STARTS = Array.from({ length: STRIDE }, (_, i) => (i * 7) % STRIDE);
-/** Rounds stop at this many signals, or after reading this many closes: a second or two on a phone. */
+/** Rounds stop at this many signals, or before reading more than this many closes: a second or two on a phone. */
 const ENOUGH_SIGNALS = 400;
-const CLOSES_READ = 1e7;
+const CLOSES_READ = 6e6;
 
 /** Lets the page draw and answer taps between slices of work. */
 const SLICE_MS = 40;
-const breathe = () => new Promise<void>((resolve) => setTimeout(resolve));
+export const breathe = () => new Promise<void>((resolve) => setTimeout(resolve));
+/** Call it between steps of a long piece of work: it breathes when a slice is over. */
+function slices(): () => Promise<void> | void {
+  let from = performance.now();
+  return () => {
+    if (performance.now() - from > SLICE_MS) return breathe().then(() => void (from = performance.now()));
+  };
+}
 
 /** Stocks whose prices make a jump that is not a gain or a loss are left out of anything measured over time. */
 export function withoutJumps(views: Iterable<SeriesView>, panel: MarketPanelData): SeriesView[] {
@@ -62,16 +69,13 @@ export async function signalRecord(algo: AlgoSpec, views: SeriesView[], ctx: Alg
   const all: number[] = [];
   const month: number[] = [];
   let [from, to, read] = ['', '', 0];
-  let slice = performance.now();
+  const pause = slices();
 
   let rounds = 0;
-  while (rounds < STRIDE && signals.length < ENOUGH_SIGNALS && read < CLOSES_READ) {
+  while (rounds < STRIDE && signals.length < ENOUGH_SIGNALS && read + read / Math.max(1, rounds) <= CLOSES_READ) {
     const shift = ROUND_STARTS[rounds++];
     for (const [i, sv] of views.entries()) {
-      if (performance.now() - slice > SLICE_MS) {
-        await breathe();
-        slice = performance.now();
-      }
+      await pause();
       // Each stock starts a day later than the one before, so every date is covered.
       for (let n = start + ((i + shift) % STRIDE); n + SESSIONS_AFTER <= sv.close.length; n += STRIDE) {
         const end = n - 1 + SESSIONS_AFTER;
@@ -131,12 +135,16 @@ export function shuffled(sv: SeriesView, random: () => number): SeriesView {
   };
 }
 
-const ROUNDS = 5;
+const ROUNDS = 3;
 
 /** How many of these stocks pass on average when each one's days are put in random order: what luck alone gives. */
-export function passesByChance(algo: AlgoSpec, views: SeriesView[], ctx: AlgoContext): number {
+export async function passesByChance(algo: AlgoSpec, views: SeriesView[], ctx: AlgoContext): Promise<number> {
   const random = seeded(7);
+  const pause = slices();
   let passed = 0;
-  for (const sv of views) for (let r = 0; r < ROUNDS; r++) if (algo.evaluate(shuffled(sv, random), ctx).triggered) passed++;
+  for (const sv of views) {
+    await pause();
+    for (let r = 0; r < ROUNDS; r++) if (algo.evaluate(shuffled(sv, random), ctx).triggered) passed++;
+  }
   return passed / ROUNDS;
 }

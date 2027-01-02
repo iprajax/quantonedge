@@ -242,7 +242,7 @@ export function ruleYear(rule: PriceRule, data: RuleData): RuleYear | null {
 
 /** What a one-year result leaves out, for every card that shows one. */
 export const YEAR_LIMITS =
-  'Brokerage, taxes and dividends are left out. The test uses today\'s list of leading stocks, and stocks that did badly enough to drop off it are missing, so it looks better than it was. One year says little about the next.';
+  'Brokerage, taxes and dividends are left out, and each stock is taken at the same closing price that chose it. The test uses today\'s list of leading stocks, and stocks that did badly enough to drop off it are missing, so it looks better than it was. One year says little about the next.';
 
 /** "31 Dec 2025 to 1 Jan 2027" */
 export const yearSpan = (y: RuleYear) => `${niceDate(y.from)} to ${niceDate(y.to)}`;
