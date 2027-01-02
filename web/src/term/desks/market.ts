@@ -1,7 +1,9 @@
 import type { CardPayload } from '../../types';
 import type { RunContext } from '../terminalEngine';
+import { isMarketScreen, screenCard } from './marketScreens';
 
-/** Answers the commands this desk has rebuilt. Null hands the command on to the older code. */
-export async function marketDesk(_id: string, _arg: string, _ctx: RunContext): Promise<CardPayload | null> {
+/** Market mood, movers, breadth and stock screens. Null for any other command. */
+export async function marketDesk(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {
+  if (isMarketScreen(id)) return screenCard(id, arg, ctx);
   return null;
 }

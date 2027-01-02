@@ -60,6 +60,7 @@ export function parseUniverseData(raw: UniverseData): UniverseIndex {
   const byBseCode = new Map<string, UniverseStock>();
   const namesMap: Record<string, string> = {};
   const fundAt = (raw.fields || []).indexOf('fund');
+  const highAt = (raw.fields || []).indexOf('hi52');
 
   for (const r of raw.rows || []) {
     const sym = String(r[0] || '').toUpperCase();
@@ -77,6 +78,7 @@ export function parseUniverseData(raw: UniverseData): UniverseIndex {
       sector: String(r[9] || ''),
       shard: String(r[10] || shardKeyFor(sym)),
       ...(fundAt >= 0 ? { fund: Boolean(Number(r[fundAt])) } : {}),
+      ...(highAt >= 0 && Number(r[highAt]) > 0 ? { hi52: Number(r[highAt]), lo52: Number(r[highAt + 1]) } : {}),
     };
     list.push(item);
     bySymbol.set(sym, item);

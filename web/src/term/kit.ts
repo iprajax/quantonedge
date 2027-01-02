@@ -2,7 +2,7 @@
  * The one place for figures that more than one card shows. A figure that needs more history than the stock has is null,
  * never a stand-in, so cards print "—" (format.ts does that) or the change since the stock listed.
  */
-import type { LiveFeedsData, MarketPanelData } from '../types';
+import type { BarRow, CardBlock, LiveFeedsData, MarketPanelData, UniverseStock } from '../types';
 import { indexHistory } from '../core/indexHistory';
 import { niceDate, seriesOf, type Series } from '../core/stockHistory';
 import { indexIn } from '../core/stockLookup';
@@ -506,4 +506,50 @@ export function shorten(text: string, max = 90): string {
 /** What a command does, from the first sentence of its help text. */
 export function helpTitle(help: string): string {
   return shorten(help.split(/\s—\s|\.(?=\s|$)|:\s/)[0].replace(/\s*\([^)]*\)/g, '').trim());
+}
+
+// ─── Groups of stocks ───────────────────────────────────────────────────────
+
+/** Every company that traded on NSE in the latest session, from the full directory and without funds. Empty until it has loaded. */
+export function tradedCompanies(ctx: DataCtx): UniverseStock[] {
+  return (ctx.universe?.list || []).filter((u) => u.ex !== 'BSE' && u.vol > 0 && !isFund(u.sym, ctx));
+}
+
+/** The stocks of an index or sector, from NSE's own lists. Null when the site has no list for it. */
+export function membersOf(name: string, ctx: Pick<DataCtx, 'panel'>): string[] | null {
+  return ctx.panel.indexMembers?.[name] || ctx.panel.sectorMembers[name] || null;
+}
+
+/** NSE's 20 industry groups. Each leading stock is in one of them, unlike the sector indices, which overlap. */
+export function industries(ctx: Pick<DataCtx, 'panel'>): [string, string[]][] {
+  return Object.entries(ctx.panel.sectorMembers).filter(([name]) => !name.startsWith('Nifty'));
+}
+
+/**
+ * Where the stocks a screen found sit by industry: the share of each industry's leading stocks that is among them, highest first,
+ * and a line naming the large industries with none. `tone` colours the bars. Empty for fewer than five stocks, which make no pattern.
+ */
+export function sectorSpread(found: readonly string[], ctx: DataCtx, tone: 'up' | 'down' = 'up', max = 6): CardBlock[] {
+  const hit = new Set(found);
+  const leading = new Set(coreSnaps(ctx).map((s) => s.sym));
+  const groups = industries(ctx)
+    .map(([name, syms]) => {
+      const held = syms.filter((s) => leading.has(s));
+      return { name, all: held.length, n: held.filter((s) => hit.has(s)).length };
+    })
+    .filter((g) => g.all >= 5);
+  const counted = groups.reduce((a, g) => a + g.n, 0);
+  if (counted < 5) return [];
+  const rows = groups
+    .filter((g) => g.n > 1)
+    .sort((a, b) => b.n / b.all - a.n / a.all || b.n - a.n)
+    .slice(0, max)
+    .map((g): BarRow => ({ label: g.name, value: (tone === 'down' ? -1 : 1) * (g.n / g.all) * 100, text: `${g.n} of ${g.all}` }));
+  // With few matches most sectors have none, which says nothing.
+  const none = counted < 40 ? [] : groups.filter((g) => g.n === 0 && g.all >= 10).map((g) => g.name);
+  if (!rows.length) return [];
+  return [
+    { type: 'bars', title: 'Sectors with the largest share of their leading stocks on this list', rows },
+    ...(none.length ? [{ type: 'note' as const, text: `None from ${none.join(', ')}.` }] : []),
+  ];
 }

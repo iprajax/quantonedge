@@ -22,9 +22,9 @@ const addDays = (iso: string, n: number) => new Date(utc(iso).getTime() + n * DA
 const weekday = (iso: string) => utc(iso).getUTCDay();
 const longDate = (iso: string, year = false) =>
   new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' as const } : {}), timeZone: 'UTC' }).format(utc(iso)).replace(/,/g, '');
-const crore = (v: number) => `₹${num(v)} Cr`;
+export const crore = (v: number) => `₹${num(v)} Cr`;
 const moved = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not move' : `${chg > 0 ? 'rose' : 'fell'} ${Math.abs(chg).toFixed(2)}%`);
-const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
+export const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
 const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
 
 // ─── Is the market open ─────────────────────────────────────────────────────

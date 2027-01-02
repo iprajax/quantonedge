@@ -360,7 +360,7 @@ interface CorporateAction {
 }
 
 /** Names the data build on screen, so files from a second build on the same day replace those of the first. */
-function buildTag(ctx: RunContext): string {
+export function buildTag(ctx: RunContext): string {
   return ctx.feeds.builtAt || ctx.feeds.generatedAt || ctx.panel.asOf;
 }
 
