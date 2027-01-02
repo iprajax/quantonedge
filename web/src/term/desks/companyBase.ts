@@ -16,6 +16,8 @@ export interface Asked {
 
 export const note = (text: string): CardBlock => ({ type: 'note', text });
 export const signed = (v: number, digits = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
+/** Rounded as the tables print it, so a chart never shows a figure one digit away from the one beside it. */
+export const asShown = (v: number, digits = 1) => Number(v.toFixed(digits));
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 export const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 

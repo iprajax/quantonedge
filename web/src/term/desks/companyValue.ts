@@ -49,7 +49,7 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
     typed.rate != null && typed.rate !== rate ? `A return of ${percent(typed.rate)} is outside what this sum can use (${FINAL_GROWTH + 2}% to 30%), so ${percent(rate)} is used.` : '',
   ].filter(Boolean);
   const assumed = [typed.growth == null && `${percent(growth)} growth`, typed.rate == null && `${percent(rate)} a year wanted`].filter((x): x is string => Boolean(x));
-  const cases = ([['Lower', growth - 4], [typed.growth == null ? 'Middle' : 'Your case', growth], ['Higher', growth + 4]] as const).map(([label, g]) => ({ label, g, times: worthOf(g, rate) }));
+  const cases = [growth - 4, growth, growth + 4].map((g) => ({ g, times: worthOf(g, rate) }));
   const times = cases[1].times;
   const countsOn = (pe: number) => {
     const g = impliedGrowth(1, pe, rate / 100, FINAL_GROWTH / 100);
@@ -69,9 +69,9 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
   const made = assumed.length ? ` Assumed, not known: ${listed(assumed)}.` : '';
   const how = `/dcf ${sym} 10% 12% eps 50 means 10% growth, 12% a year wanted and ₹50 earned a share.`;
   const footballRows = [
-    { label: 'Growth ±4', low: r2(level * cases[0].times), mid: r2(level * times), high: r2(level * cases[2].times), color: 'blue', note: 'Four points less or more growth' },
-    { label: 'Return ±1', low: r2(level * worthOf(growth, rate + 1)), mid: r2(level * times), high: r2(level * worthOf(growth, Math.max(FINAL_GROWTH + 1, rate - 1))), color: 'green', note: 'A point more or less a year wanted' },
-    ...(eps && past && past.sessions >= MIN_CLOSES ? [{ label: past.hi52 == null ? `Since ${niceDate(past.since)}` : 'Past year', low: r2(past.lo), mid: r2((past.lo + past.hi) / 2), high: r2(past.hi), color: 'violet', note: 'Lowest and highest close' }] : []),
+    { label: 'Growth ±4', low: r2(level * cases[0].times), high: r2(level * cases[2].times), color: 'blue', note: 'Four points less or more growth' },
+    { label: 'Return ±2', low: r2(level * worthOf(growth, rate + 2)), high: r2(level * worthOf(growth, Math.max(FINAL_GROWTH + 1, rate - 2))), color: 'green', note: 'Two points more or less a year wanted' },
+    ...(eps && past && past.sessions >= MIN_CLOSES ? [{ label: past.hi52 == null ? `Since ${niceDate(past.since)}` : 'Past year', low: r2(past.lo), high: r2(past.hi), color: 'violet', note: 'Lowest and highest close' }] : []),
   ];
   return {
     card: {
@@ -88,23 +88,23 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
           tone: assumed.length || !eps ? 'warn' : 'blue',
           summary: eps
             ? `${inr(p.last)} is ${num(p.last / eps, 1)} times ${inr(eps)}.${made} Change any of them: ${how}${limited.length ? ` ${limited.join(' ')}` : ''}`
-            : `Company accounts are not on the website. Its results give its earnings per share for the past 12 months. Type them for a worth in rupees: ${how}${made}${sector ? ` For scale, the ${sector.name} trades at ${num(sector.pe, 1)} times earnings, which counts on ${countsOn(sector.pe)}.` : ''}${limited.length ? ` ${limited.join(' ')}` : ''}`,
+            : `Company accounts are not on the website. Take its earnings per share for the past 12 months from its results and type them: ${how}${made}${limited.length ? ` ${limited.join(' ')}` : ''}`,
         },
         {
           type: 'table',
           title: `If you want ${percent(rate)} a year`,
-          headers: eps ? ['Case', 'Growth, 5 years', 'A share is worth', 'Against the price'] : ['Case', 'Growth, 5 years', 'Worth, times earnings', `Earnings needed at ${inr(p.last)}`],
-          rows: cases.map((c, i) => ({ cells: [c.label, percent(c.g), eps ? inr(eps * c.times) : c.times.toFixed(1), eps ? pct(((eps * c.times) / p.last - 1) * 100) : inr(p.last / c.times)], highlight: i === 1 })),
+          headers: eps ? ['Growth', 'Worth', 'Against the price'] : ['Growth', 'Times earnings', 'Must earn'],
+          rows: cases.map((c, i) => ({ cells: [percent(c.g), eps ? inr(eps * c.times) : c.times.toFixed(1), eps ? pct(((eps * c.times) / p.last - 1) * 100) : inr(p.last / c.times)], highlight: i === 1 })),
         },
         {
           type: 'viz', viz: 'curve', height: 225,
-          data: { xLabel: 'Growth for five years (% a year)', yLabel: eps ? 'Worth of a share (₹)' : 'Worth, times earnings', yFmt: eps ? 'price' : 'num', series: [{ name: 'Worth', color: 'blue', points: points.map((g) => [g, r2(level * worthOf(g, rate))]) }, ...(line ? [{ name: line.name, color: 'saffron', points: points.map((g) => [g, r2(line.value)]) }] : [])], markers: [{ x: growth, label: percent(growth) }] },
-          caption: eps || line ? `Where the lines cross is the growth the ${eps ? 'price' : line!.name} counts on.` : 'More growth, more worth.',
+          data: { xLabel: 'Growth for five years (% a year)', yLabel: eps ? 'Worth of a share (₹)' : 'Worth, times earnings', yFmt: eps ? 'price' : 'num', series: [{ name: 'Worth', color: 'blue', points: points.map((g) => [g, r2(level * worthOf(g, rate))]) }, ...(line ? [{ name: line.name, color: 'saffron', points: points.map((g) => [g, r2(line.value)]) }] : [])], markers: [{ x: growth, label: typed.growth == null ? 'Assumed' : 'Yours' }] },
+          caption: eps || line ? `Where the lines cross is the growth the ${eps ? 'price' : line!.name} counts on: ${countsOn(eps ? p.last / eps : sector.pe).replace('earnings ', '')}.` : 'More growth, more worth.',
         },
         {
           type: 'viz', viz: 'football', height: 75 + footballRows.length * 32,
-          data: { unit, ...(line ? { current: r2(line.value), currentLabel: eps ? `Price ${inr(p.last)}` : `${line.name} ${num(line.value, 1)}` } : {}), rows: footballRows },
-          caption: eps ? `How far the worth shifts with each figure${footballRows.length > 2 ? ', beside the closes it has really had' : ''}.` : 'How many times its earnings a share is worth, and how far that shifts with each figure.',
+          data: { unit: '', ...(line ? { current: r2(line.value), currentLabel: eps ? `Price ${inr(p.last)}` : `${line.name} ${num(line.value, 1)}` } : {}), rows: footballRows },
+          caption: eps ? `How far the worth of a share, in ₹, shifts with each figure${footballRows.length > 2 ? ', beside the closes it has really had' : ''}.` : 'How many times its earnings a share is worth, and how far that shifts with each figure.',
         },
         note(`The sum: earnings grow at your rate for five years, ease to ${FINAL_GROWTH}% by year ten and stay there, and each year’s amount is cut by the yearly return you want. All earnings count as cash for shareholders, which flatters a company that must reinvest. It tests assumptions and is not a target price.`),
       ],
@@ -165,7 +165,7 @@ export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
       sub,
       tone: 'blue',
       blocks: [
-        ...(path.beta.length > 8 ? [{ type: 'viz' as const, viz: 'oscillator', height: 205, data: { t: path.dates, line: path.beta.map(r2), name: `Beta of ${sym}`, color: 'blue', min: r2(Math.min(0.8, lo - 0.1)), max: r2(Math.max(1.2, hi + 0.1)), digits: 2, yLabel: 'Beta, year before', xLabel: 'Date', thresholds: [{ value: 1, label: 'Same as Nifty' }] }, caption: `Each point uses the year before it. It ranged from ${lo.toFixed(2)} to ${hi.toFixed(2)}.` }] : []),
+        ...(path.beta.length > 8 ? [{ type: 'viz' as const, viz: 'oscillator', height: 205, data: { t: path.dates, line: path.beta.map(r2), name: `Beta of ${sym}`, color: 'blue', min: r2(Math.min(0.8, lo - 0.1)), max: r2(Math.max(1.2, hi + 0.1)), digits: 2, yLabel: 'Beta, year before', xLabel: 'Date', thresholds: [{ value: 1, label: '' }] }, caption: `Each point uses the year before it. The dashed line at 1 is a stock that moves like the Nifty 50. It ranged from ${lo.toFixed(2)} to ${hi.toFixed(2)}.` }] : []),
         {
           type: 'table',
           title: 'How it adds up',
@@ -173,7 +173,7 @@ export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
           rows: [
             { cells: ['Return on cash', percent(free), typed.free == null ? 'Assumed' : 'You typed it'] },
             { cells: ['Extra return asked of shares', percent(premium), typed.premium == null ? 'Assumed' : 'You typed it'] },
-            { cells: ['Beta', beta.toFixed(2), `Daily closes, ${path.used} sessions`] },
+            { cells: ['Its beta', beta.toFixed(2), `Daily closes, ${path.used} sessions`] },
             { cells: ['Cost of equity', `${equity.toFixed(1)}%`, `${percent(free)} + ${beta.toFixed(2)} × ${percent(premium)}`], highlight: blended == null },
             ...(blended == null ? [] : [{ cells: ['Debt', `${percent(debt!)} at ${percent(typed.debtCost!)}`, 'You typed it'] }, { cells: ['WACC', `${blended.toFixed(1)}%`, 'The two, weighted'], highlight: true }]),
           ],
@@ -241,7 +241,7 @@ export function ddmCard({ id, sym, arg, ctx }: Asked): CardPayload {
       sub: `${now.toFixed(2)}% is the dividend today, the rest is its growth. Close of ${niceDate(p.date)}`,
       tone: 'blue',
       blocks: [
-        { type: 'table', title: 'With other growth rates', headers: ['Dividend grows', 'Return a year', 'Price for a 12% return'], rows: [growth - 4, growth - 2, growth, growth + 2, growth + 4].map((g) => ({ cells: [`${percent(g)} a year`, `${implied(g).toFixed(1)}%`, g < 12 ? inr((d * (1 + g / 100)) / (0.12 - g / 100)) : '—'], highlight: g === growth })) },
+        { type: 'table', title: 'With other growth rates', headers: ['Growth', 'Return', 'Price for a 12% return'], rows: [growth - 4, growth - 2, growth, growth + 2, growth + 4].map((g) => ({ cells: [`${percent(g)} a year`, `${implied(g).toFixed(1)}%`, g < 12 ? inr((d * (1 + g / 100)) / (0.12 - g / 100)) : '—'], highlight: g === growth })) },
         { type: 'table', title: 'Dividend as a share of price', headers: ['', 'Yield', 'On'], rows: [{ cells: [sym, `${now.toFixed(2)}%`, niceDate(p.date)], highlight: true }, ...yieldRows] },
         note(`Your figure: ₹${num(d)} a share each year.${typed.growth == null ? ` Growth of ${percent(growth)} is assumed: type your own, for example /ddm ${sym} ₹${num(d, 0)} 8%.` : typed.growth !== growth ? ` Growth is limited to between −20% and 20%.` : ''} The sum (Gordon) is next year’s dividend ÷ price + growth. It suits steady payers only.`),
       ],
@@ -263,7 +263,7 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
   const what = isYield ? 'earnings yield' : 'P/E';
   const rest = listed(of.map((m) => `${m.name} ${show(m.pe)}`));
   const rows = of.map((m) => ({ cells: [m.name, show(m.pe), eps && eps > 0 ? inr(eps * m.pe) : '—', niceDate(m.date)] }));
-  const head = ['', isYield ? 'Earnings yield' : 'P/E', `${sym} at that level`, 'On'];
+  const head = ['', isYield ? 'Yield' : 'P/E', `${sym} at that level`, 'On'];
   const base = { sources: ['NSE closing prices', 'NSE index P/E'], symbols: [sym], _dataDate: p.date };
   if (!(eps && eps > 0)) {
     const headline = `The earnings of ${sym} are not on the website, so its ${what} is not either`;
@@ -297,7 +297,7 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
       tone: 'blue',
       blocks: [
         { type: 'table', title: isYield ? 'Earnings as a share of price' : 'Price for each rupee of earnings', headers: head, rows: [{ cells: [sym, show(own), inr(p.last), niceDate(p.date)], highlight: true }, ...rows] },
-        ...(of.length ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + (of.length + 1) * 26, data: { unit: isYield ? '%' : 'x', digits: isYield ? 2 : 1, xLabel: isYield ? 'Earnings yield' : 'P/E', yLabel: '', items: [{ label: sym, value: r2(isYield ? 100 / own : own), tone: 'up' }, ...of.map((m) => ({ label: m.name, value: r2(isYield ? 100 / m.pe : m.pe), tone: 'flat' }))] }, caption: isYield ? 'What each pays for ₹100 of price.' : 'How many rupees are paid for one rupee of yearly earnings.' }] : []),
+        ...(of.length ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + (of.length + 1) * 26, data: { unit: isYield ? '' : 'x', digits: isYield ? 2 : 1, xLabel: isYield ? 'Earnings yield (%)' : 'P/E', yLabel: 'Stock or index', legend: [sym, '', 'Index'], items: [{ label: sym, value: r2(isYield ? 100 / own : own), tone: 'up' }, ...of.map((m) => ({ label: m.name, value: r2(isYield ? 100 / m.pe : m.pe), tone: 'flat' }))] }, caption: isYield ? 'What each earns in a year for ₹100 of price.' : 'How many rupees are paid for one rupee of yearly earnings.' }] : []),
         note(`The third column is the price ${sym} would have at each ${what}. It is a comparison, not a target: a sector’s P/E is pulled by its largest stocks, and a stock can deserve more or less. Only the latest index P/E is held here, not its history.`),
       ],
     },

@@ -8,7 +8,7 @@ import { cutPeriod, loadHistory, niceDate, olderPrice, quoteOf, sectorOf, series
 import { maxDrawdown, mean, sma, spanReturn, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { crore, dealRow, dealsOf, nameOf } from './askDesk';
-import { count, historyOf, listed, note, type Asked } from './companyBase';
+import { asShown, count, historyOf, listed, note, type Asked } from './companyBase';
 import { filingWords, wireAbout } from './companyWire';
 
 const SIZE_LISTS: [string, string][] = [
@@ -106,7 +106,7 @@ export function snapshotCard({ sym, ctx }: Asked): CardPayload {
       sub: `${s.stale ? olderPrice(s, ctx).note : `${pct(s.r1d, 2)} on ${niceDate(s.date)}.`} Lowest ${inr(s.lo)}, highest ${inr(s.hi)}`,
       tone: toneOf(s.r1d) || 'blue',
       blocks: [
-        { type: 'gauge', title: `Place in the range ${span}`, value: Math.round(place), label: `${Math.round(place)}%`, sub: `${inr(s.last)}, ${Math.abs((s.last / s.hi - 1) * 100).toFixed(1)}% below the high`, left: `Low ${inr(s.lo)}`, right: `High ${inr(s.hi)}` },
+        { type: 'gauge', title: `Place in the range ${span}`, value: Math.round(place), label: place < 20 ? 'near the low' : place < 40 ? 'in the lower part' : place <= 60 ? 'around the middle' : place <= 80 ? 'in the upper part' : 'near the high', sub: `${inr(s.last)}, ${Math.abs((s.last / s.hi - 1) * 100).toFixed(1)}% below the high`, left: 'Low', right: 'High' },
         { type: 'kpis', items: [avg('50-day average', s.sma50), avg('200-day average', s.sma200), { label: 'Traded', value: s.turnoverCr == null ? '—' : crore(s.turnoverCr), sub: s.volRatio == null ? undefined : `${s.volRatio.toFixed(1)} times its usual volume` }, { label: 'Taken to delivery', value: level(s.deliveryPct), sub: s.deliveryPct == null ? 'Not published for it' : 'bought to keep, not resold the same day' }] },
         {
           type: 'table',
@@ -139,7 +139,7 @@ export function membershipsCard({ sym, ctx }: Asked): CardPayload {
   const industry = industryOf(sym, ctx);
   const day = ctx.panel.indices['Nifty 50']?.date || ctx.panel.asOf;
   const headline = mine.length ? `${sym} is in ${mine.length} of the ${lists.length} NSE index lists held here` : `${sym} is in none of the ${lists.length} NSE index lists held here`;
-  const bars = [...mine.filter((l) => l.year != null).map((l) => ({ label: l.name, value: r2(l.year!) })), ...(own != null ? [{ label: sym, value: r2(own), tone: 'flat', note: 'The stock itself' }] : [])].sort((a, b) => b.value - a.value);
+  const bars = [...mine.filter((l) => l.year != null).map((l) => ({ label: l.name, value: asShown(l.year!) })), ...(own != null ? [{ label: sym, value: asShown(own), tone: 'flat', note: 'The stock itself' }] : [])].sort((a, b) => b.value - a.value);
   return {
     card: {
       kicker: `Index memberships · ${sym}`,
@@ -149,9 +149,9 @@ export function membershipsCard({ sym, ctx }: Asked): CardPayload {
       tone: 'blue',
       blocks: [
         ...(mine.length
-          ? [{ type: 'table' as const, title: `Lists with ${sym}, and how each index did to ${niceDate(day)}`, headers: ['Index', 'Kind', 'Stocks', 'Day', '1 year'], rows: mine.map((l) => ({ cells: [l.name, l.family, String(l.members.length), pct(l.day, 2), pct(l.year)], tones: ['', '', '', toneOf(l.day), toneOf(l.year)], action: l.family === 'Dividend' || l.family === 'Size' ? `/chart ${l.name}` : `/peers ${l.name}` })) }]
+          ? [{ type: 'table' as const, title: `Lists with ${sym}, and how each index did to ${niceDate(day)}`, headers: ['Index', 'Stocks', 'Day', '1 year'], rows: mine.map((l) => ({ cells: [l.name, String(l.members.length), pct(l.day, 2), pct(l.year)], tones: ['', '', toneOf(l.day), toneOf(l.year)], action: l.family === 'Dividend' || l.family === 'Size' ? `/chart ${l.name}` : `/peers ${l.name}` })) }]
           : []),
-        ...(bars.length > 1 ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + bars.length * 24, data: { unit: '%', digits: 1, xLabel: 'Return over one year', yLabel: 'Index', items: bars }, caption: `One-year return of each index${own != null ? `, and of ${sym}` : ''}.` }] : []),
+        ...(bars.length > 1 ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + bars.length * 24, data: { unit: '%', digits: 1, xLabel: 'Return over one year', yLabel: 'Index', legend: ['Up', 'Down', sym], items: bars }, caption: `One-year return of each index${own != null ? `, and of ${sym}` : ''}.` }] : []),
         note(`NSE has many more indices. Member lists are held here for ${lists.length}: five by size and dividend, the rest by sector. Joining or leaving an index makes the funds that copy it buy or sell.`),
       ],
     },
@@ -165,11 +165,12 @@ export function membershipsCard({ sym, ctx }: Asked): CardPayload {
 
 // ─── One page ───────────────────────────────────────────────────────────────
 
-export function mindmapCard({ sym, ctx }: Asked): CardPayload {
+export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const held = historyOf(sym, 'A map of its price, risk and peers', ctx);
   if ('card' in held) return held.card;
   const s = held.snap;
   const sector = sectorOf(sym, ctx);
+  await loadSector(sector, ctx);
   const size = sizeOf(sym, ctx);
   const industry = industryOf(sym, ctx);
   const { filings, news } = wireAbout(sym, ctx);
@@ -206,6 +207,9 @@ export function mindmapCard({ sym, ctx }: Asked): CardPayload {
     _dataDate: s.date,
   };
 }
+
+/** The closes of every stock of a sector, without which its members outside the leading stocks would be missing. */
+const loadSector = (sector: Sector | null, ctx: RunContext) => Promise.all((sector?.members || []).map((m) => loadHistory(m, ctx)));
 
 /** The stocks of a sector with prices held, most traded first. The stock asked about is always among them. */
 export function peersOf(sym: string, sector: Sector | null, ctx: RunContext): Snap[] {
@@ -249,7 +253,7 @@ export function scorecardCard({ sym, ctx }: Asked): CardPayload {
       sub: `Each out of 100, from prices and delivery only. Close ${subject.price(s.last)}${s.stale ? ` ${olderPrice(s, ctx).mark}` : ''}`,
       tone: 'blue',
       blocks: [
-        ...(scored.length > 2 ? [{ type: 'viz' as const, viz: 'radar', height: 290, data: { max: 100, ringLabel: 'Score (0–100)', axes: scored.map((b) => ({ label: b.short, score: b.score, value: b.show(b.v), band: band(b) })) }, caption: 'Further out is a higher return, a steadier price, smaller falls, a stronger trend and more shares bought to keep.' }] : []),
+        ...(scored.length > 2 ? [{ type: 'viz' as const, viz: 'radar', height: 290, data: { max: 100, ringLabel: 'Score (0–100)', axes: scored.map((b) => ({ label: b.short, score: b.score, band: `${b.show(b.v)}, where ${band(b)}` })) }, caption: 'Further out is a higher return, a steadier price, smaller falls, a stronger trend and more shares bought to keep.' }] : []),
         { type: 'table', title: 'How each score is made', headers: ['Measure', 'Now', 'Band', 'Score'], rows: wanted.map((b) => { const hit = scored.find((x) => x.label === b.label); return { cells: [b.label, hit ? b.show(hit.v) : '—', band(b), hit ? String(hit.score) : 'None'], tones: ['', '', '', hit ? (hit.score >= 60 ? 'up' : hit.score < 40 ? 'down' : 'blue') : ''] }; }) },
         note(`The bands are the same for every stock, so two scorecards can be compared.${missing.length ? ` No score for ${listed(missing)}${s.r1y == null ? `: ${shortHistory(s)}` : ''}.` : ''} They describe the past year. They say nothing about the company’s profits or about what comes next.`),
       ],
@@ -270,17 +274,17 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
   const young = shortHistory(s);
   const above = (a: number | null, b: number | null) => (a == null || b == null ? null : (a / b - 1) * 100);
   // `over` is how far past its line the figure is, in percentage points: that is what the chart draws.
-  const check = (label: string, over: number | null, show: string, passes = over != null && over >= 0) => ({ label, over, passes, show: over == null ? young || 'Not enough history' : show });
+  const check = (label: string, short: string, over: number | null, show: string, passes = over != null && over >= 0) => ({ label, short, over, passes, show: over == null ? young || 'Not enough history' : show });
   const checks = [
-    check('3-year return of 10% a year', s.cagr3y == null ? null : s.cagr3y - 10, `${pct(s.cagr3y)} a year`),
-    check('1-year return above zero', s.r1y, pct(s.r1y), (s.r1y ?? 0) > 0),
-    check('Price above its 200-day average', above(s.last, s.sma200), `${inr(s.last)} against ${inr(s.sma200)}`),
-    check('Price above its 50-day average', above(s.last, s.sma50), `${inr(s.last)} against ${inr(s.sma50)}`),
-    check('50-day average above the 200-day', above(s.sma50, s.sma200), `${inr(s.sma50)} against ${inr(s.sma200)}`),
-    check('Within 20% of its year’s high', s.distHi52 == null ? null : s.distHi52 + 20, `${pct(s.distHi52)} from ${inr(s.hi52)}`),
-    check('Yearly volatility under 32%', s.volAnn == null ? null : 32 - s.volAnn, level(s.volAnn), (s.volAnn ?? 99) < 32),
-    check('Deepest fall in a year under 35%', s.maxDd == null ? null : 35 + s.maxDd, pct(s.maxDd), (s.maxDd ?? -99) > -35),
-    { ...check('At least 45% taken to delivery', s.deliveryPct == null ? null : s.deliveryPct - 45, level(s.deliveryPct)), ...(s.deliveryPct == null ? { show: 'Not published for it' } : {}) },
+    check('3-year return of 10% a year', '3-year return', s.cagr3y == null ? null : s.cagr3y - 10, `${pct(s.cagr3y)} a year`),
+    check('1-year return above zero', '1-year return', s.r1y, pct(s.r1y), (s.r1y ?? 0) > 0),
+    check('Price above its 200-day average', '200-day average', above(s.last, s.sma200), `${inr(s.last)} against ${inr(s.sma200)}`),
+    check('Price above its 50-day average', '50-day average', above(s.last, s.sma50), `${inr(s.last)} against ${inr(s.sma50)}`),
+    check('50-day average above the 200-day', '50 over 200-day', above(s.sma50, s.sma200), `${inr(s.sma50)} against ${inr(s.sma200)}`),
+    check('Within 20% of its year’s high', 'Year’s high', s.distHi52 == null ? null : s.distHi52 + 20, `${pct(s.distHi52)} from ${inr(s.hi52)}`),
+    check('Yearly volatility under 32%', 'Volatility', s.volAnn == null ? null : 32 - s.volAnn, level(s.volAnn), (s.volAnn ?? 99) < 32),
+    check('Deepest fall in a year under 35%', 'Deepest fall', s.maxDd == null ? null : 35 + s.maxDd, pct(s.maxDd), (s.maxDd ?? -99) > -35),
+    { ...check('At least 45% taken to delivery', 'Delivery', s.deliveryPct == null ? null : s.deliveryPct - 45, level(s.deliveryPct)), ...(s.deliveryPct == null ? { show: 'Not published for it' } : {}) },
   ];
   const judged = checks.filter((c) => c.over != null);
   const passed = judged.filter((c) => c.passes).length;
@@ -306,7 +310,7 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
           summary: `${missed.length ? `${missed.slice(0, 4).join('; ').replace(/^./, (c) => c.toUpperCase())}${missed.length > 4 ? `; and ${missed.length - 4} more` : ''}.` : 'Every check that could be judged is passed.'}${left ? ` ${count(left, 'check')} could not be judged and ${left === 1 ? 'is' : 'are'} left out of the count.` : ''}`,
         },
         { type: 'table', title: 'Every check', headers: ['Check', sym, 'Result'], rows: checks.map((c) => ({ cells: [c.label, c.show, c.over == null ? 'Not judged' : c.passes ? 'Pass' : 'Miss'], tones: ['', '', c.over == null ? '' : c.passes ? 'up' : 'down'] })) },
-        { type: 'viz', viz: 'divbars', height: 60 + judged.length * 24, data: { unit: '%', digits: 1, xLabel: 'Percentage points past the line', yLabel: 'Check', items: judged.map((c) => ({ label: c.label.replace(/^(?:At least |Within )/, '').replace(/^./, (x) => x.toUpperCase()), value: r2(c.over!), tone: c.passes ? 'up' : 'down', note: c.show })) }, caption: 'How far each figure is past the line it is checked against. To the right passes.' },
+        { type: 'viz', viz: 'divbars', height: 60 + judged.length * 24, data: { unit: '%', digits: 1, xLabel: 'Percentage points past the line', yLabel: 'Check', legend: ['Pass', 'Miss'], items: judged.map((c) => ({ label: c.short, value: asShown(c.over!), tone: c.passes ? 'up' : 'down', note: c.show })) }, caption: 'How far each figure is past the line it is checked against. To the right passes.' },
         note('This is not Piotroski’s F-score, which needs company accounts. The lines are fixed and the same for every stock. Passing says the price has been firm and steady, not that the business is sound or the share is cheap.'),
       ],
     },
@@ -321,10 +325,10 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
 // ─── Traits among peers ─────────────────────────────────────────────────────
 
 const TRAITS: { label: string; short: string; words: string; higher: boolean; of: (s: Series) => number | null; show: (v: number) => string }[] = [
-  { label: '1-year return', short: 'Return', words: 'one-year return', higher: true, of: (s) => spanReturn(s.dates, s.close, '1Y'), show: (v) => pct(v) },
-  { label: '3-month return', short: '3 months', words: 'three-month return', higher: true, of: (s) => spanReturn(s.dates, s.close, '3M'), show: (v) => pct(v) },
+  { label: '1-year return', short: '1 year', words: 'one-year return', higher: true, of: (s) => spanReturn(s.dates, s.close, '1Y'), show: (v) => pct(v) },
+  { label: '3-month return', short: '3 mths', words: 'three-month return', higher: true, of: (s) => spanReturn(s.dates, s.close, '3M'), show: (v) => pct(v) },
   { label: 'Yearly volatility', short: 'Steady', words: 'steadiness', higher: false, of: (s) => volatilityOf(s.dates, s.close), show: (v) => level(v) },
-  { label: 'Deepest fall in a year', short: 'Small falls', words: 'keeping falls small', higher: true, of: (s) => { const at = spanStart(s.dates, '1Y'); return at == null ? null : maxDrawdown(s.close.slice(at)); }, show: (v) => pct(v) },
+  { label: 'Deepest fall in a year', short: 'Falls', words: 'keeping falls small', higher: true, of: (s) => { const at = spanStart(s.dates, '1Y'); return at == null ? null : maxDrawdown(s.close.slice(at)); }, show: (v) => pct(v) },
   { label: 'Against its 200-day average', short: 'Trend', words: 'trend', higher: true, of: (s) => { const avg = sma(s.close, 200); return avg == null ? null : (s.close[s.close.length - 1] / avg - 1) * 100; }, show: (v) => pct(v) },
   { label: 'Traded a day (20-day mean)', short: 'Traded', words: 'money traded', higher: true, of: (s) => (s.valCr.length < 20 ? null : mean(s.valCr.slice(-20))), show: (v) => crore(v) },
 ];
@@ -341,7 +345,7 @@ export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
   if ('card' in held) return held.card;
   const sector = sectorOf(sym, ctx);
   if (!sector) return noSector(sym, ctx);
-  await Promise.all(sector.members.map((m) => loadHistory(m, ctx)));
+  await loadSector(sector, ctx);
   const all = sector.members.flatMap((m) => seriesOf(ctx.panel, m) ? [{ sym: m, s: seriesOf(ctx.panel, m)! }] : []);
   const now = held.snap.date;
   const then = yearBefore(now);
@@ -358,7 +362,7 @@ export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const [best, worst] = [ranked[0], ranked[ranked.length - 1]];
   const both = ranked.filter((t) => t.then);
   const moved = [...both].sort((a, b) => Math.abs(b.now!.score - b.then!.score) - Math.abs(a.now!.score - a.then!.score))[0];
-  const place = (x: { score: number } | null) => (x ? `${x.score}` : '—');
+  const place = (x: { score: number } | null) => (x ? `${x.score}%` : '—');
   const share = (score: number) => (score === 100 ? 'all' : score === 0 ? 'none' : `${score}%`);
   const headline = `${sym} is ahead of ${share(best.now!.score)} of its peers on ${best.words}, and of ${share(worst.now!.score)} on ${worst.words}`;
   return {
@@ -372,8 +376,8 @@ export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
         both.length > 1
           ? { type: 'viz', viz: 'groupbars', height: 225, data: { unit: '', yLabel: '% of peers behind it', xLabel: 'Trait', series: [niceDate(now), niceDate(then)], items: both.map((t) => ({ label: t.short, values: [t.now!.score, t.then!.score] })) }, caption: 'Taller is further ahead of its peers on that trait.' }
           : note(`There is not enough history to rank it a year ago: ${shortHistory(held.snap) || `prices here start ${niceDate(held.snap.since)}`}.`),
-        { type: 'table', title: 'The figures behind it', headers: ['Trait', 'Now', '% behind it', 'A year ago', '% behind it'], rows: traits.map((t) => ({ cells: [t.label, t.now ? t.show(t.now.own) : '—', place(t.now), t.then ? t.show(t.then.own) : '—', place(t.then)], tones: ['', '', t.now ? (t.now.score >= 60 ? 'up' : t.now.score < 40 ? 'down' : '') : '', '', ''] })) },
-        note('For volatility, a lower figure is ahead. The sector list is today’s, also for the year-ago ranks. Traits of the business itself, such as margins or debt, are not on the website.'),
+        { type: 'table', title: 'The figures behind it', headers: ['Trait', 'Now', 'Ahead of', 'A year ago'], rows: traits.map((t) => ({ cells: [t.label, t.now ? t.show(t.now.own) : '—', place(t.now), place(t.then)], tones: ['', '', t.now ? (t.now.score >= 60 ? 'up' : t.now.score < 40 ? 'down' : '') : '', ''] })) },
+        note('Ahead of means the share of its peers that do worse on that trait. For volatility, a lower figure is ahead. The sector list is today’s, also for the year-ago ranks. Traits of the business itself, such as margins or debt, are not on the website.'),
       ],
     },
     summary: `${headline}, among ${sector.members.length} ${sector.list} stocks to ${niceDate(now)}. ${best.label}: ${best.show(best.now!.own)}. ${worst.label}: ${worst.show(worst.now!.own)}.`,
@@ -425,8 +429,8 @@ export async function storylineCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const changes = ((await shareChangesOf(sym, ctx)) || []).filter((c) => c.exDate > dates[cut.start]);
   const said = (text: string) => text.toLowerCase().replace(/^./, (c) => c.toUpperCase());
   const events = [
-    ...rises.map((d) => ({ t: d.t, what: 'One of its three best days', label: 'Best day', color: 'green', move: d.move })),
-    ...falls.map((d) => ({ t: d.t, what: 'One of its three worst days', label: 'Worst day', color: 'red', move: d.move })),
+    ...rises.map((d) => ({ t: d.t, what: 'Big rise', label: 'Best day', color: 'green', move: d.move })),
+    ...falls.map((d) => ({ t: d.t, what: 'Big fall', label: 'Worst day', color: 'red', move: d.move })),
     ...changes.map((c) => ({ t: c.exDate, what: `${said(c.text)} (the prices here are adjusted for it)`, label: said(c.text), color: 'violet', move: days.find((d) => d.t === c.exDate)?.move ?? null })),
   ].sort((a, b) => (a.t < b.t ? -1 : 1));
   const from = close[cut.start];
@@ -447,7 +451,7 @@ export async function storylineCard({ sym, ctx }: Asked): Promise<CardPayload> {
         { type: 'viz', viz: 'annotline', height: 270, data: { t: year.dates, v: year.close.map(r2), unit: '₹', yLabel: 'Close (₹)', events: events.map((e, i) => ({ t: e.t, n: i + 1, label: e.label, text: e.what, color: e.color, ...(e.move == null ? {} : { move: r2(e.move) }) })), rug: [], hi: at(s.hi), lo: at(s.lo) }, caption: 'The numbers match the table below.' },
         { type: 'table', title: 'The days that mattered', headers: ['', 'Day', 'What', sym, 'Nifty 50'], rows: events.map((e, i) => ({ cells: [String(i + 1), niceDate(e.t), e.what, pct(e.move), pct(niftyOn(e.t))], tones: ['', '', '', toneOf(e.move), toneOf(niftyOn(e.t))] })) },
         ...wireRows(sym, ctx, 3),
-        note(`Picked by the size of the day’s move. A year of filings is not on the website, so what happened on those days is not known here.${s.r1y == null ? ` Its ${shortHistory(s)}.` : ''}`),
+        note(`Its three best and three worst days, by the size of the move. A year of filings is not on the website, so what happened on those days is not known here.${s.r1y == null ? ` Its ${shortHistory(s)}.` : ''}`),
       ],
     },
     summary: `${headline}. Its best day was ${pct(best.move)} on ${niceDate(best.t)} and its worst ${pct(worst.move)} on ${niceDate(worst.t)}.`,
@@ -485,12 +489,13 @@ function justListed(ipo: IpoListing, ctx: RunContext): CardPayload | null {
   };
 }
 
-export function vintageCard({ sym, ctx }: Asked): CardPayload {
+export async function vintageCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const held = historyOf(sym, 'Its return since its first price', ctx);
   const ipo = ctx.feeds.ipo?.listed.find((x) => x.symbol === sym);
   if ('card' in held) return (ipo && justListed(ipo, ctx)) || held.card;
   const { snap: s, subject } = held;
   const sector = sectorOf(sym, ctx);
+  await loadSector(sector, ctx);
   const start = ctx.panel.dates[0];
   const years = (x: Snap) => (Date.parse(x.date) - Date.parse(x.since)) / (365.25 * 86_400_000);
   const yearly = (x: Snap) => (x.sinceReturn == null || years(x) < 1 ? null : ((1 + x.sinceReturn / 100) ** (1 / years(x)) - 1) * 100);

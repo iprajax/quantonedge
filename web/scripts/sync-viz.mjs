@@ -374,6 +374,9 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
   } else if (entry.name === 'r_duel.js') {
     // The label under the lowest spoke sits one pixel past the edge of the chart, so the circle is drawn 10 px smaller.
     fs.writeFileSync(dstFile, fs.readFileSync(srcFile, 'utf8').replace('(h - topPad) / 2 - 36', '(h - topPad) / 2 - 46'));
+  } else if (entry.name === 'r_football.js') {
+    // The low and the high are written inside the bar only when both fit there without touching.
+    fs.writeFileSync(dstFile, fs.readFileSync(srcFile, 'utf8').replace('if (bw > 48)', 'if (bw > 14 + 5.6 * (fmt(+r.low) + fmt(+r.high)).length)'));
   } else {
     fs.copyFileSync(srcFile, dstFile);
   }

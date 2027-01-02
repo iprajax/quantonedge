@@ -42,9 +42,12 @@ export function clearRecordedCache(): void {
   cache.clear();
 }
 
+/** The recording of this command for exactly this argument, if one is on the website. */
+export const recordedFile = (id: string, arg: string, ctx: Pick<RunContext, 'packIndex'>) => ctx.packIndex[id]?.find((f) => subjectKey(f.replace(/\.json$/, '').slice(id.length)) === subjectKey(arg));
+
 /** The recorded charts of this command for exactly this argument, each captioned with its subject and date. Usually none. */
 export async function recordedCharts(id: string, arg: string, ctx: Pick<RunContext, 'packIndex'>): Promise<CardBlock[]> {
-  const file = ctx.packIndex[id]?.find((f) => subjectKey(f.replace(/\.json$/, '').slice(id.length)) === subjectKey(arg));
+  const file = recordedFile(id, arg, ctx);
   if (!file) return [];
   const known = cache.get(file);
   if (known) return known;
@@ -81,7 +84,7 @@ function figuresUpTo(pack: CardPayload): string | null {
 
 /** The whole recorded card of a command for exactly this argument, with the last day its figures are about. Its charts are captioned with that day. Null when there is none. */
 export async function recordedCard(id: string, arg: string, ctx: Pick<RunContext, 'packIndex'>): Promise<{ pack: CardPayload; upTo: string } | null> {
-  const file = ctx.packIndex[id]?.find((f) => subjectKey(f.replace(/\.json$/, '').slice(id.length)) === subjectKey(arg));
+  const file = recordedFile(id, arg, ctx);
   const res = file ? await fetch(`./data/packs/${file}`).catch(() => null) : null;
   const pack = res?.ok ? ((await res.json()) as CardPayload) : null;
   const upTo = pack && (figuresUpTo(pack) ?? recordedOn(pack));

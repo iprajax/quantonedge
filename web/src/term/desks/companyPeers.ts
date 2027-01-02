@@ -7,7 +7,7 @@ import { correlationOf, cutPeriod, indexFor, loadHistory, niceDate, olderPrice, 
 import { maxDrawdown, mean, stdev } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { crore, moved } from './askDesk';
-import { count, historyOf, listed, note, signed } from './companyBase';
+import { asShown, count, historyOf, listed, note, signed } from './companyBase';
 import { BANDS, examplePeer, noSector, onBand, peersOf, shown } from './companyFacts';
 
 const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
@@ -58,7 +58,7 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
           headers: ['Stock', 'Close', 'Day', '1 month', '1 year', 'Traded'],
           rows: rows.map((s) => ({ cells: [s.sym, `${inr(s.last)}${s.stale ? ` ${olderPrice(s, ctx).mark}` : ''}`, pct(s.r1d, 2), pct(s.r1m), pct(s.r1y), s.turnoverCr == null ? '—' : crore(s.turnoverCr)], tones: ['', '', toneOf(s.r1d), toneOf(s.r1m), toneOf(s.r1y), ''], highlight: s.sym === sym, action: `/quote ${s.sym}` })),
         },
-        ...(byYear.length > 1 ? [{ type: 'viz' as const, viz: 'percentbars', height: 34 + byYear.length * 22, data: { label: 'Return over one year', items: byYear.map((s) => ({ label: s.sym === sym ? `★ ${s.sym}` : s.sym, value: r2(s.r1y!) })) }, caption: 'The same stocks by what they did in a year.' }] : []),
+        ...(byYear.length > 1 ? [{ type: 'viz' as const, viz: 'percentbars', height: 34 + byYear.length * 22, data: { label: 'Return over one year', items: byYear.map((s) => ({ label: s.sym === sym ? `★ ${s.sym}` : s.sym, value: asShown(s.r1y!) })) }, caption: 'The same stocks by what they did in a year.' }] : []),
         note(`${sector.list.startsWith('Nifty ') ? `The stocks are NSE’s list for the ${sector.list} index` : `The stocks are those NSE puts in the ${sector.list} industry, among the leading companies`}. A dash in the year column means less than a year of prices.`),
       ],
     },
@@ -112,13 +112,13 @@ export async function peersmapCard(sym: string, ctx: RunContext): Promise<CardPa
           height: 300,
           data: {
             xLabel: 'Yearly volatility (%)', yLabel: 'One-year return (%)', xUnit: '%', yUnit: '%', xMid: r2(midX), yMid: r2(midY),
-            quads: ['Steady, did better', 'Swings more, did better', 'Steady, did worse', 'Swings more, did worse'],
+            quads: ['Calm, better', 'Bumpy, better', 'Calm, worse', 'Bumpy, worse'],
             // The chart names the first points only, so the stock asked about comes first.
             points: [own, ...shown(all, sym, 30).filter((s) => s.sym !== sym && full.includes(s as typeof own))].map((s) => ({ label: s.sym, x: r2(s.volAnn!), y: r2(s.r1y!), size: s.sym === sym ? 9 : 5, color: s.sym === sym ? 'saffron' : 'blue' })),
           },
           caption: 'Higher is a better year. Further right is a bumpier one. The lines are the middle of the group.',
         },
-        { type: 'table', title: `${sector.list}, best year first${full.length > rows.length ? ` (${rows.length} of ${full.length} shown)` : ''}`, headers: ['Stock', '1 year', 'Volatility', 'Deepest fall'], rows: rows.map((s) => ({ cells: [s.sym, pct(s.r1y), level(s.volAnn), pct(s.maxDd)], tones: ['', toneOf(s.r1y), '', ''], highlight: s.sym === sym, action: `/peersmap ${s.sym}` })) },
+        { type: 'table', title: `${sector.list}, best year first${full.length > rows.length ? ` (${rows.length} of ${full.length} shown)` : ''}`, headers: ['Stock', '1 year', 'Volatility'], rows: rows.map((s) => ({ cells: [s.sym, pct(s.r1y), level(s.volAnn)], tones: ['', toneOf(s.r1y), ''], highlight: s.sym === sym, action: `/peersmap ${s.sym}` })) },
         ...(young.length ? [note(`Left out, with less than a year of prices: ${listed(young)}.`)] : []),
       ],
     },
@@ -220,7 +220,7 @@ export async function compareCard(arg: string, ctx: RunContext): Promise<CardPay
       tone: toneOf(best.change) || 'blue',
       blocks: [
         rebasedChart(sides, dates, closes),
-        { type: 'table', title: `${niceDate(dates[0])} to ${niceDate(last)}, ${count(dates.length, 'shared session')}`, headers: ['', 'From', 'To', 'Return', 'Volatility', 'Deepest fall'], rows: rows.map((r) => ({ cells: [r.s.code, r.s.price(r.from), r.s.price(r.to), pct(r.change), level(r.vol), pct(r.fall)], tones: ['', '', '', toneOf(r.change), '', ''], action: r.s.isIndex ? `/chart ${r.s.code}` : `/quote ${r.s.code}` })) },
+        { type: 'table', title: `${niceDate(dates[0])} to ${niceDate(last)}, ${count(dates.length, 'shared session')}`, headers: ['', 'Return', 'Volatility', 'Deepest fall', 'From', 'To'], rows: rows.map((r) => ({ cells: [r.s.code, pct(r.change), level(r.vol), pct(r.fall), r.s.price(r.from), r.s.price(r.to)], tones: ['', toneOf(r.change), '', '', '', ''], action: r.s.isIndex ? `/chart ${r.s.code}` : `/quote ${r.s.code}` })) },
         note([
           (cut.note || (period.key === 'MAX' && period.asked)) && `You asked for ${period.asked}. ${shared.dates[0] > ctx.panel.dates[0] ? `The prices of all ${sides.length} go back together only to ${niceDate(shared.dates[0])}` : `Prices here start on ${niceDate(shared.dates[0])}`}, so that is what is used.`,
           period.unknown.length ? `"${period.unknown.join(' ')}" is not a period here: use 1w, 1m, 3m, 6m, ytd, 1y, 2y, 3y or max.` : '',
@@ -292,9 +292,9 @@ export async function deepcompareCard(arg: string, ctx: RunContext): Promise<Car
       blocks: [
         {
           type: 'table',
-          title: `Side by side, to ${niceDate(dates[dates.length - 1])}`,
-          headers: ['Measure', A.code, B.code, 'Better'],
-          rows: [{ cells: ['Last close', priced(A), priced(B), ''] }, ...rows.map((r) => ({ cells: [r.label, r.show(r.x), r.show(r.y), r.better || '—'], tones: ['', '', '', r.better === A.code ? 'blue' : r.better === B.code ? 'warn' : ''] }))],
+          title: `Side by side, to ${niceDate(dates[dates.length - 1])}. ✓ marks the better one`,
+          headers: ['Measure', A.code, B.code],
+          rows: [{ cells: ['Last close', priced(A), priced(B)] }, ...rows.map((r) => ({ cells: [r.label, `${r.show(r.x)}${r.better === A.code ? '\u00a0✓' : ''}`, `${r.show(r.y)}${r.better === B.code ? '\u00a0✓' : ''}`] }))],
         },
         ...(axes.length >= 3 ? [{ type: 'viz' as const, viz: 'duel', height: 265, data: { a: A.code, b: B.code, colorA: 'blue', colorB: 'saffron', axes }, caption: 'Further out is better. Each spoke runs from 0 to 100 on a band that is the same for every stock.' }] : []),
         rebasedChart([A, B], dates, closes),
@@ -375,7 +375,7 @@ export async function pairsCard(arg: string, ctx: RunContext): Promise<CardPaylo
           title: 'The figures',
           headers: ['Figure', 'Value', 'What it is'],
           rows: [
-            { cells: [`${A.code} ÷ ${B.code} now`, sig(now), `${A.price(A.snap.last)} ÷ ${B.price(B.snap.last)}`] },
+            { cells: ['Ratio now', sig(now), `${A.price(A.snap.last)} ÷ ${B.price(B.snap.last)}`] },
             { cells: ['Usual ratio', sig(usual), `Mean of the last ${recent.length} shared sessions`] },
             { cells: ['Usual spread', sig(spread), 'One standard deviation around it'] },
             { cells: ['Z-score', signed(z), 'Distance from usual, in spreads'], tones: ['', wide ? 'warn' : '', ''], highlight: true },

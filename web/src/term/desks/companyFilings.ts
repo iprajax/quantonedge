@@ -4,7 +4,7 @@ import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr } from '../format';
 import { niceDate, quoteOf, sectorOf, shareChangesOf } from '../kit';
 import { missingDataFor, notOnWebBlock } from '../notOnWeb';
-import { recordedCard, recordedCharts } from '../recorded';
+import { recordedCard, recordedCharts, recordedFile } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { dealRow, dealsOf, nameOf } from './askDesk';
 import { count, listed, note, worksFor, type Asked } from './companyBase';
@@ -89,6 +89,7 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
       ],
     },
     summary: `${headline}.${lead ? ` Latest: ${lead.replace(/\.$/, '')}.` : ''}${gap ? ` ${gap}.` : ''}`,
+    _dataDate: ctx.panel.asOf,
     sources: ['NSE and BSE filings', ...(withNews ? ['News headlines'] : []), ...(deals.length ? ['NSE bulk and block deals'] : [])],
     symbols: [sym],
     pills: [`/news ${sym}`, `/why ${sym}`, `/storyline ${sym}`, `/quote ${sym}`],
@@ -102,7 +103,7 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
 const ACCOUNTS: Record<string, string> = {
   flow: 'its income, costs and profit by quarter', qoq: 'each quarter against the one before', yoy: 'each quarter against the same one a year earlier', salesgrowth: 'how fast its sales grow',
   margintrend: 'its profit margins by quarter', epstrend: 'its earnings per share by quarter', profitbridge: 'the steps from sales to profit', costmix: 'where each ₹100 of sales goes', earnvs: 'their results side by side',
-  shareholding: 'who owns it', holdtrend: 'who owned it quarter by quarter', holdmix: 'who owns it today', fiishift: 'how foreign and Indian funds moved', promotershift: 'how the founders’ stake changed',
+  shareholding: 'who owns it', holdtrend: 'who owned it quarter by quarter', holdmix: 'its owners by kind', fiishift: 'how foreign and Indian funds moved', promotershift: 'how the founders’ stake changed',
   publicfloat: 'how many shares the public holds', holdvs: 'who owns each of them',
   divhistory: 'the dividends it paid', divgrowth: 'how its dividend grew',
   concall: 'its earnings calls', insider: 'what its insiders bought and sold', insiderlanes: 'what its insiders bought and sold',
@@ -119,6 +120,7 @@ const GROUPS: { ids: RegExp; missing: string; near: (f: Filing) => boolean }[] =
 function recordingCard(who: string, arg: string, { pack, upTo }: { pack: CardPayload; upTo: string }, near: CardRow[], group: string, rows: CardRow[]): CardPayload {
   const { headline = '', sub = '', blocks } = pack.card!;
   const day = niceDate(upTo);
+  const basis = /\b(standalone|consolidated)\b/i.exec(`${pack.summary} ${JSON.stringify(blocks)}`)?.[1].toLowerCase();
   return {
     card: {
       kicker: `${group} · ${who} · to ${day}`,
@@ -127,21 +129,23 @@ function recordingCard(who: string, arg: string, { pack, upTo }: { pack: CardPay
       sub: sub.replace(/^./, (c) => c.toUpperCase()),
       tone: 'blue',
       blocks: [
-        { type: 'verdict', title: 'A recording, not a live figure', badge: `To ${day}`, tone: 'warn', summary: `These figures come from its filings up to ${day}. Anything filed since is not on the website.` },
+        { type: 'verdict', title: 'A recording, not a live figure', badge: `To ${day}`, tone: 'warn', summary: `These figures come from its filings up to ${day}. Anything filed since is not on the website.${basis ? ` They are its ${basis} figures: ${basis === 'consolidated' ? 'with' : 'without'} the companies it owns.` : ''}` },
         ...(near.length ? [{ type: 'rows' as const, title: 'Newer, in the latest exchange feed', rows: near }] : []),
         ...blocks,
         { type: 'rows', title: 'Newer figures, and today’s price', rows },
       ],
     },
     summary: `${pack.summary || `${who}: ${headline}`} Figures up to ${day}; nothing newer is on the website.`,
-    sources: [`Company filings with NSE, recorded (${day})`],
+    sources: ['Company filings, archived'],
+    _dataDate: upTo,
     symbols: who.split(' and '),
     pills: [...(who.includes(' and ') ? [`/deepcompare ${arg}`] : []), ...rows.filter((r) => r.action!.startsWith('/')).slice(0, 4).map((r) => r.action!)],
   };
 }
 
 export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promise<CardPayload> {
-  const group = GROUPS.find((g) => g.ids.test(id))!;
+  const groupOf = (of: string) => GROUPS.find((g) => g.ids.test(of))!;
+  const group = groupOf(id);
   const near = both.flatMap((code) => wireAbout(code, ctx).filings.filter(group.near).map((f) => filingRow(f, code, ctx)));
   const who = listed(both);
   const insider = id.startsWith('insider');
@@ -154,14 +158,18 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
   const recorded = await recordedCard(id, both.join(' '), ctx);
   if (recorded) return recordingCard(who, both.join(' '), recorded, near, group.missing, works);
 
+  // Another command of the same kind may hold a recording for this company.
+  const older = both.length > 1 ? [] : Object.keys(ACCOUNTS).filter((other) => groupOf(other) === group && recordedFile(other, sym, ctx));
   const pool = ctx.feeds.filings.filter((f) => f.kind === 'Insider Trade');
-  const headline = `${group.missing} of ${who} are not on the website`;
+  const headline = older.length ? `${group.missing} of ${who} are here only as an older recording` : `${group.missing} of ${who} are not on the website`;
   const price = priced(sym, ctx);
   const sub = near.length
     ? `Latest on this in the exchange feed: ${near[0].title}`
-    : insider
-      ? `The feed has ${count(pool.length, 'disclosure')}, filed ${spanOf(pool)}, and none is about it`
-      : `The NSE website has them.${price && both.length === 1 ? ` Here: ${sym} closed at ${price}` : ' Here there are prices, not accounts'}`;
+    : older.length
+      ? `See ${listed(older.map((o) => `/${o} ${sym}`))}. Newer ones are on the NSE website`
+      : insider
+        ? `The feed has ${count(pool.length, 'disclosure')}, filed ${spanOf(pool)}, and none is about it`
+        : `The NSE website has them.${price && both.length === 1 ? ` Here: ${sym} closed at ${price}` : ' Here there are prices, not accounts'}`;
   return {
     card: {
       kicker: `${group.missing} · ${who}`,
@@ -173,15 +181,16 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
         {
           ...(notOnWebBlock(id, who) as Extract<CardBlock, { type: 'verdict' }>),
           title: 'What is missing',
-          summary: `/${id} shows ${ACCOUNTS[id]}. That needs ${missingDataFor(id)}, which the website does not have for ${who}. ${insider && near.length ? 'The feed says only that a disclosure was filed: open the document for who traded and how much.' : 'Nothing is estimated in their place.'}`,
+          summary: `/${id} shows ${ACCOUNTS[id]}. ${older.length ? `The website does not have that view for ${who}, only the recording below.` : `That needs ${missingDataFor(id)}, which the website does not have for ${who}.`} ${insider && near.length ? 'The feed says only that a disclosure was filed: open the document for who traded and how much.' : 'Nothing is estimated in their place.'}`,
         },
         ...(near.length ? [{ type: 'rows' as const, title: 'In the latest exchange feed', rows: near }] : []),
-        { type: 'rows', title: 'What does work', rows: works },
+        { type: 'rows', title: 'What does work', rows: [...older.map((o) => ({ title: `Recorded: ${ACCOUNTS[o]}`, sub: `/${o} ${sym}, with the date its figures go up to`, badge: 'Recording', badgeTone: 'warn', action: `/${o} ${sym}` })), ...works] },
       ],
     },
     summary: `${headline}. ${sub}.`,
+    _dataDate: ctx.panel.asOf,
     sources: ['NSE and BSE filings'],
     symbols: both,
-    pills: [...(both.length > 1 ? [`/deepcompare ${both.join(' ')}`] : []), ...worksFor(sym, ctx).slice(0, 4).map((r) => r.action!)],
+    pills: [...older.slice(0, 2).map((o) => `/${o} ${sym}`), ...(both.length > 1 ? [`/deepcompare ${both.join(' ')}`] : []), ...worksFor(sym, ctx).slice(0, 4).map((r) => r.action!)],
   };
 }

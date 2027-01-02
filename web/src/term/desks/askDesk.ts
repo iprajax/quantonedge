@@ -6,7 +6,7 @@ import { allDeals } from '../../core/deals';
 import { indexHistory } from '../../core/indexHistory';
 import { formatIsoDate, formatNewsTime, getMarketSessionPhase, toIstParts } from '../../core/marketRefresher';
 import { stocksInSentence } from '../../core/sentenceStocks';
-import { stocksIn } from '../../core/stockLookup';
+import { indexIn, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, KpiItem, UniverseStock } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
 import { daySplit, indexDayMove, isFund, loadHistory, niceDate, quoteOf, sectorOf, seriesOf, type DaySplit } from '../kit';
@@ -253,7 +253,7 @@ function whyCard(sym: string, ctx: RunContext): CardPayload {
             viz: 'netbars',
             height: parts.sector ? 176 : 146,
             data: {
-              unit: '%', horizontal: true, signed: true, xLabel: 'Percentage points',
+              unit: '%', horizontal: true, signed: true, yLabel: 'Part of the move', xLabel: 'Percentage points',
               items: [
                 { label: 'Market', value: r2(parts.marketPart), note: 'Nifty 50' },
                 ...(parts.sector ? [{ label: 'Sector', value: r2(parts.sectorPart), note: parts.sector.name }] : []),
@@ -493,7 +493,13 @@ export async function askDesk(id: string, arg: string, ctx: RunContext, nowMs = 
   if (id === 'which') return arg.trim() ? whichCard(arg.trim(), ctx) : { error: 'Type part of a company name, for example /which Tata.', fix: 'It lists the companies with that name.' };
   if (id !== 'why' && id !== 'deals') return null;
   const sym = stocksIn(arg, ctx).symbols[0];
-  if (!sym) return id === 'why' ? { error: 'Name one stock, for example /why SBIN.', fix: 'For the whole market, type /pulse.' } : null;
+  if (!sym && id === 'why') {
+    const index = indexIn(arg, ctx.panel);
+    return index
+      ? { error: `/why is about one stock, and ${index} is an index.`, fix: `For what moved it, type ${index === 'Nifty 50' ? '/pulse' : `/peers ${index}`}. For a stock, type /why SBIN.` }
+      : { error: 'Name one stock, for example /why SBIN.', fix: 'For the whole market, type /pulse.' };
+  }
+  if (!sym) return null;
   if (id === 'deals') return dealsCard(sym, ctx);
   await loadHistory(sym, ctx);
   return whyCard(sym, ctx);
