@@ -41,8 +41,8 @@ export function companyOnlyCard(id: string, index: string, help: string, ctx: Da
   };
 }
 
-/** For a stock with no price history here, or only a few days of it: its latest price, and why there is nothing more. */
-export function priceOnlyCard(sym: string, ctx: DataCtx): CardPayload {
+/** For a stock with no price history here, or only a few days of it: its latest price, and why there is nothing more. `asked` names what was. */
+export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayload {
   const q = quoteOf(sym, ctx);
   const held = seriesOf(ctx.panel, sym);
   const close = q?.close ?? held?.close[held.close.length - 1];
@@ -69,7 +69,7 @@ export function priceOnlyCard(sym: string, ctx: DataCtx): CardPayload {
           title: 'Only the latest price is available',
           badge: 'No price history',
           tone: 'warn',
-          summary: `${why} Returns, averages, RSI, volatility and charts need more, so none are shown.`,
+          summary: asked ? `${why} Without more, ${asked} cannot be shown.` : `${why} Returns, averages, RSI, volatility and charts need more, so none are shown.`,
         },
         {
           type: 'stats',

@@ -3,6 +3,7 @@
  * never a stand-in, so cards print "—" (format.ts does that) or the change since the stock listed.
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
+import { fetchCachedJson } from '../core/dataCache';
 import { indexHistory } from '../core/indexHistory';
 import { niceDate, seriesOf, type Series } from '../core/stockHistory';
 import { indexIn } from '../core/stockLookup';
@@ -126,7 +127,7 @@ function figures(sym: string, s: Series, panel: MarketPanelData, fund: boolean, 
   const r3y = back('3Y');
   const sinceReturn = n > 1 ? (last / close[0] - 1) * 100 : null;
   const daily = dailyReturns(year);
-  const downside = Math.sqrt(mean(daily.map((r) => Math.min(0, r) ** 2)) * 252) * 100;
+  const downside = Math.sqrt(mean(daily.map((r) => Math.min(0, r - CASH_RATE / 100 / 252) ** 2)) * 252) * 100;
   const recent = close.slice(-20);
   const spread = stdev(recent);
   const usual = n > 20 ? mean(vol.slice(-21, -1)) : 0;
@@ -506,4 +507,28 @@ export function shorten(text: string, max = 90): string {
 /** What a command does, from the first sentence of its help text. */
 export function helpTitle(help: string): string {
   return shorten(help.split(/\s—\s|\.(?=\s|$)|:\s/)[0].replace(/\s*\([^)]*\)/g, '').trim());
+}
+
+// ─── Splits, bonuses and demergers ──────────────────────────────────────────
+
+export interface CorporateAction {
+  symbol: string;
+  exDate: string;
+  ratio: number;
+  kind: 'split' | 'demerger';
+  text: string;
+}
+
+/** Names the data build on screen, so files from a second build on the same day replace those of the first. */
+export function buildTag(ctx: DataCtx): string {
+  return ctx.feeds?.builtAt || ctx.feeds?.generatedAt || ctx.panel.asOf;
+}
+
+/** The splits, bonuses and demergers the price history was adjusted for. Null if the list cannot be loaded. */
+export async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAction[] } | null> {
+  try {
+    return await fetchCachedJson<{ applied: CorporateAction[] }>('./data/corporate_actions.json', tag);
+  } catch {
+    return null;
+  }
 }
