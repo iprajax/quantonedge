@@ -1,7 +1,8 @@
 import type { CardBlock, CardPayload, LiveFeedsData, MarketPanelData } from '../types';
 import type { RunContext } from './terminalEngine';
 import { betaVsIndex, indexHistory, indexReturn } from '../core/indexHistory';
-import { describeDataFreshness, formatIstTimestamp, measureDynamicFreshness } from '../core/marketRefresher';
+import { allDeals } from '../core/deals';
+import { describeDataFreshness, formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../core/marketRefresher';
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
@@ -241,7 +242,7 @@ function priceChart(panel: MarketPanelData, sym: string): CardBlock | null {
     viz: 'multiline',
     height: 225,
     data: { t: at.slice(from).map((i) => panel.dates[i]), yLabel: 'Price (₹)', xLabel: `Sessions ending ${panel.asOf}`, series: lines },
-    caption: `${sym} daily closes, adjusted for splits and bonuses, to ${panel.asOf}.`,
+    caption: `${sym} daily closes, adjusted for splits, bonuses and consolidations, to ${panel.asOf}.`,
   };
 }
 
@@ -373,15 +374,15 @@ function buildStockLiveCard(
         .filter((n) => n.title.toLowerCase().includes(symLow) || (nameLow.length > 3 && n.title.toLowerCase().includes(nameLow)))
         .slice(0, 6);
       const combined = [
-        ...relFilings.map((f) => ({ title: f.title, sub: `${f.kind} · ${f.pubDate}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
-        ...relNews.map((n) => ({ title: n.title, sub: `${n.source} · ${n.pubDate}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
+        ...relFilings.map((f) => ({ title: f.title, sub: `${f.kind} · ${formatNewsTime(f.pubDate)}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
+        ...relNews.map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
       ];
       blocks.push({
         type: 'rows',
         title: combined.length ? `Live Exchange Filings & Wire for ${sym} (${asOf})` : `Latest NSE & BSE Exchange Wire (${asOf})`,
         rows: (combined.length ? combined : ctx.feeds.filings.slice(0, 8).map((f) => ({
           title: f.title,
-          sub: `${f.kind} · ${f.pubDate}`,
+          sub: `${f.kind} · ${formatNewsTime(f.pubDate)}`,
           badge: f.source,
           badgeTone: 'blue' as const,
           action: f.link || '/bse',
@@ -496,7 +497,7 @@ function buildMarketScreenerOrDeskCard(
       })),
     });
   } else if (isDealsCmd) {
-    const deals = [...ctx.feeds.bulkDeals, ...ctx.feeds.blockDeals].slice(0, 18);
+    const deals = allDeals(ctx.feeds).slice(0, 18);
     blocks.push({
       type: 'table',
       title: `Live NSE Bulk & Block Deals (${ctx.feeds.deliveryDate || asOf} · ${deals.length} shown)`,
@@ -517,7 +518,7 @@ function buildMarketScreenerOrDeskCard(
       title: `Live ${isNews ? 'Indian Market Wire' : 'NSE & BSE Corporate Filings'} (${ctx.feeds.deliveryDate || asOf})`,
       rows: (filtered.length ? filtered : pool.slice(0, 10)).map((it) => ({
         title: it.title,
-        sub: `${it.source} · ${it.pubDate}`,
+        sub: `${it.source} · ${formatNewsTime(it.pubDate)}`,
         badge: it.source,
         badgeTone: 'blue',
         action: it.link || '/news',
