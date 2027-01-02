@@ -1,6 +1,6 @@
 import type { CardBlock, CardPayload, PriceAlert } from '../types';
-import { YEAR_SESSIONS, checkAlert, type AlertHit, type AlertState } from '../core/priceAlerts';
-import { hasHistory, sayDate } from '../core/stockHistory';
+import { checkAlert, type AlertHit, type AlertState } from '../core/priceAlerts';
+import { hasHistory, niceDate } from '../core/stockHistory';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
 import { MAX_ALERTS, MAX_NOTES } from '../core/storage';
 import { ensureSymbolHistory } from '../core/universeLoader';
@@ -22,14 +22,14 @@ export function alertCondition(a: PriceAlert): string {
 const alertText = (a: PriceAlert) => `${a.symbol} ${a.op} ${a.value}`;
 
 export function sayHit(a: PriceAlert, hit: AlertHit): string {
-  return a.op === 'moves' ? `${pct(hit.move ?? 0)} on ${sayDate(hit.date)}` : `${inr(hit.close)} at the ${sayDate(hit.date)} close`;
+  return a.op === 'moves' ? `${pct(hit.move ?? 0)} on ${niceDate(hit.date)}` : `${inr(hit.close)} at the ${niceDate(hit.date)} close`;
 }
 
 /** Reached or not, and on which day. */
 export function alertStatus(a: PriceAlert, s: AlertState): { text: string; tone: 'up' | 'blue' | 'warn' | '' } {
   if (!s.last) return { text: 'Cannot be checked: the data has no close for it', tone: 'warn' };
   if (s.first) return { text: `${s.metWhenSaved ? 'Reached again' : 'Reached'}: ${sayHit(a, s.first)}`, tone: 'up' };
-  const day = sayDate(s.last.date);
+  const day = niceDate(s.last.date);
   if (a.op === 'moves' && s.metWhenSaved) return { text: `Already met when saved (${sayHit(a, s.last)}), not since`, tone: 'blue' };
   if (s.metWhenSaved) return s.metNow ? { text: `Already met when saved, and at the ${day} close`, tone: 'up' } : { text: `Met when saved, but not at the ${day} close`, tone: 'blue' };
   return { text: `Not reached up to the ${day} close`, tone: '' };
@@ -37,7 +37,7 @@ export function alertStatus(a: PriceAlert, s: AlertState): { text: string; tone:
 
 function inTheLastYear(s: AlertState): string {
   if (!s.year) return 'Less than a year of prices';
-  return s.year.last ? `Met at ${s.year.count} of the last ${YEAR_SESSIONS} closes, last on ${sayDate(s.year.last.date)}` : `Not met at any of the last ${YEAR_SESSIONS} closes`;
+  return s.year.last ? `Met at ${s.year.count} of the last ${s.year.of} closes, last on ${niceDate(s.year.last.date)}` : `Not met at any of the last ${s.year.of} closes`;
 }
 
 const levelGap = (s: AlertState) => (s.distance === null ? '—' : `${Math.abs(s.distance).toFixed(1)}% ${s.distance < 0 ? 'below' : 'above'}`);
@@ -76,7 +76,7 @@ function alertList(ctx: RunContext, headline?: string): CardPayload {
     summary: ctx.alerts.length
       ? states.map(({ a, s }) => `${a.symbol} ${alertCondition(a)}: ${alertStatus(a, s).text}.`).join(' ')
       : 'No price alerts are saved.',
-    sources: [`Daily closes to ${sayDate(ctx.panel.asOf)}`],
+    sources: [`Daily closes to ${niceDate(ctx.panel.asOf)}`],
     pills: ctx.alerts.length ? [] : ['/alert SBIN above 1200', '/alert SBIN moves 5'],
   };
 }
@@ -136,16 +136,16 @@ async function alertCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         {
           type: 'kpis',
           items: [
-            { label: 'Last close', value: state.last ? inr(state.last.close) : '—', change: state.last?.move, sub: state.last ? sayDate(state.last.date) : undefined },
+            { label: 'Last close', value: state.last ? inr(state.last.close) : '—', change: state.last?.move, sub: state.last ? niceDate(state.last.date) : undefined },
             ...(op === 'moves' ? [] : [{ label: 'Your level is', value: levelGap(state), sub: 'the last close' }]),
-            { label: 'In the past year', value: state.year ? `${state.year.count} of ${YEAR_SESSIONS} closes` : '—', sub: state.year ? (state.year.last ? `last on ${sayDate(state.year.last.date)}` : 'not reached') : 'less than a year of prices' },
+            { label: 'In the past year', value: state.year ? `${state.year.count} of ${state.year.of} closes` : '—', sub: state.year ? (state.year.last ? `last on ${niceDate(state.year.last.date)}` : 'not reached') : 'less than a year of prices' },
           ],
         },
         { type: 'note', text: ALERT_PROMISE },
       ],
     },
     summary: `${twin ? 'Already saved' : 'Saved'}: ${symbol} ${alertCondition(alert)}. ${status.text}.`,
-    sources: [`Daily closes to ${sayDate(state.last?.date ?? ctx.panel.asOf)}`],
+    sources: [`Daily closes to ${niceDate(state.last?.date ?? ctx.panel.asOf)}`],
     symbols: [symbol],
     pills: ['/alert', `/alert remove ${alertText(alert)}`],
   };

@@ -1,7 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { stockGlance } from '../core/stockGlance';
-import { sayDate } from '../core/stockHistory';
+import { niceDate } from '../core/stockHistory';
 import type { UniverseIndex } from '../core/universeLoader';
 import { inr, pct, toneOf } from '../term/format';
 import type { LiveFeedsData, MarketPanelData } from '../types';
@@ -23,9 +23,9 @@ export const WatchRows: React.FC<WatchRowsProps> = ({ symbols, panel, universe, 
   return (
     <div className="kp-rows-list kp-watch-rows">
       {symbols.map((sym) => {
-        const g = panel && stockGlance(sym, panel, universe, feeds);
+        const g = panel && stockGlance(sym, { panel, universe, feeds });
         const facts = g && [
-          g.date !== panel.asOf && `${sayDate(g.date)} close`,
+          g.traded ? g.date !== panel.asOf && `${niceDate(g.date)} close` : `Not traded on ${niceDate(g.date)}`,
           g.belowHigh !== null && (g.belowHigh < 0.05 ? "at the year's highest close" : `${g.belowHigh.toFixed(1)}% below the year's highest close`),
           g.delivery !== null && `${g.delivery.toFixed(1)}% delivered`,
         ];

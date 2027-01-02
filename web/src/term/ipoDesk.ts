@@ -1,16 +1,13 @@
 import type { CardBlock, CardPayload, IpoBook, IpoListing } from '../types';
 import { ipoPipeline } from '../core/ipoBooks';
 import { formatNewsTime } from '../core/marketRefresher';
+import { niceDate } from '../core/stockHistory';
 import type { RunContext } from './terminalEngine';
 
 export const IPO_COMMANDS = new Set(['ipo', 'gmp', 'ipopipe', 'ipodemand', 'iposize', 'ipocal', 'listings', 'ipogains', 'ipoyear', 'ipovintage', 'smeipo']);
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
-const day = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`;
-};
 const times = (n: number | undefined) => (n == null ? '—' : `${n.toFixed(2)}×`);
 const band = (b: IpoBook) => (b.low && b.high ? `₹${b.low}–₹${b.high}` : 'Band not out');
 const lotCost = (b: IpoBook) => (b.lot && b.high ? b.lot * b.high : null);
@@ -68,7 +65,7 @@ function gainsByMonth(listed: IpoListing[], pricesAsOf: string): CardBlock {
       yLabel: 'Listed in',
       legend: ['Above issue', 'Below issue'],
       items: [...by.entries()].sort().map(([m, xs]) => ({
-        label: day(`${m}-01`).slice(2),
+        label: niceDate(`${m}-01`).slice(2),
         value: Math.round(median(xs.map((x) => x.gain)) * 10) / 10,
         note: `${xs.length} listings, ${xs.filter((x) => x.gain > 0).length} above issue`,
       })),
@@ -90,7 +87,7 @@ function gainsDots(listed: IpoListing[], pricesAsOf: string): CardBlock {
         tone: mid >= 0 ? 'up' : 'down',
         mark: mid,
         note: `${xs.length} listings`,
-        dots: xs.map((x) => ({ v: x.gain, tone: x.gain >= 0 ? 'up' : 'down', label: x.symbol, note: `${inr(x.issue)} → ${inr(x.last)} · listed ${day(x.listed)}` })),
+        dots: xs.map((x) => ({ v: x.gain, tone: x.gain >= 0 ? 'up' : 'down', label: x.symbol, note: `${inr(x.issue)} → ${inr(x.last)} · listed ${niceDate(x.listed)}` })),
       },
     ];
   });
@@ -122,7 +119,7 @@ function listingsTable(title: string, rows: IpoListing[]): CardBlock {
     title,
     headers: ['IPO', 'Listed', 'Issue', 'First close', 'Now'],
     rows: rows.map((x) => ({
-      cells: [`${x.name.replace(/ Limited$/i, '')} (${x.symbol})`, day(x.listed), inr(x.issue), `${inr(x.firstClose)} (${pct(x.firstGain)})`, `${inr(x.last)} (${pct(x.gain)})`],
+      cells: [`${x.name.replace(/ Limited$/i, '')} (${x.symbol})`, niceDate(x.listed), inr(x.issue), `${inr(x.firstClose)} (${pct(x.firstGain)})`, `${inr(x.last)} (${pct(x.gain)})`],
       tones: ['blue', '', '', x.firstGain >= 0 ? 'up' : 'down', x.gain >= 0 ? 'up' : 'down'],
       action: `/quote ${x.symbol}`,
     })),
@@ -167,14 +164,14 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
         kicker: `${x.symbol} · Listed IPO · ${ipo.pricesAsOf}`,
         accent: x.gain >= 0 ? 'green' : 'red',
         headline: `${x.name} · ${pct(x.gain)} from issue price`,
-        sub: `${x.board} · listed on ${day(x.listed)}. Bidding is over; it now trades like any other stock.`,
+        sub: `${x.board} · listed on ${niceDate(x.listed)}. Bidding is over; it now trades like any other stock.`,
         tone: x.gain >= 0 ? 'up' : 'down',
         blocks: [
           {
             type: 'kpis',
             items: [
               { label: 'Issue price', value: inr(x.issue), sub: x.board },
-              { label: 'First close', value: inr(x.firstClose), change: x.firstGain, sub: day(x.listed) },
+              { label: 'First close', value: inr(x.firstClose), change: x.firstGain, sub: niceDate(x.listed) },
               { label: `Close (${ipo.pricesAsOf})`, value: inr(x.last), change: x.gain, sub: 'From issue price' },
             ],
           },
@@ -183,7 +180,7 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
         ],
       },
       symbols: [x.symbol],
-      summary: `${x.name} listed on ${day(x.listed)} at an issue price of ${inr(x.issue)}. It closed at ${inr(x.last)} on ${ipo.pricesAsOf}, ${pct(x.gain)} from issue.`,
+      summary: `${x.name} listed on ${niceDate(x.listed)} at an issue price of ${inr(x.issue)}. It closed at ${inr(x.last)} on ${ipo.pricesAsOf}, ${pct(x.gain)} from issue.`,
       sources,
       pills: [`/quote ${x.symbol}`, '/ipo', '/ipogains', '/listings'],
     };
@@ -191,7 +188,7 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
 
   if (found.book) {
     const b = found.book;
-    const phase = open.includes(b) ? `Open until ${day(b.end)}` : upcoming.includes(b) ? `Opens ${day(b.start)}` : `Closed ${day(b.end)}, waiting to list`;
+    const phase = open.includes(b) ? `Open until ${niceDate(b.end)}` : upcoming.includes(b) ? `Opens ${niceDate(b.start)}` : `Closed ${niceDate(b.end)}, waiting to list`;
     const cost = lotCost(b);
     const first = ipo.stats[b.board]?.medianFirstDay;
     const chart = demandChart([b], ipo.asOf);
@@ -215,7 +212,7 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
               { label: '1-lot cost', value: cost ? inr(cost) : '—', sub: b.lot ? `${b.lot} shares at ₹${b.high}` : 'Lot not out' },
               { label: 'Total demand', value: times(b.demand?.total), sub: b.demand?.total != null ? `QIB ${times(b.demand.qib)} · NII ${times(b.demand.nii)}` : 'Not published' },
               { label: 'Retail demand', value: times(b.demand?.retail), sub: odds(b) != null ? `Rough odds of a lot: ${odds(b)}%` : 'Not published' },
-              { label: 'Bidding', value: day(b.end), sub: phase },
+              { label: 'Bidding', value: niceDate(b.end), sub: phase },
             ],
           },
           ...(chart ? [chart] : []),
@@ -255,7 +252,7 @@ export function buildIpoCard(id: string, arg: string, ctx: RunContext, nowMs: nu
           title: 'IPOs in play (tap a row for lot cost and demand)',
           headers: ['Issue', 'Status', 'Bidding', '1-lot cost', 'Demand'],
           rows: books.map(({ b, s }) => ({
-            cells: [`${b.name.replace(/ Limited$/i, '')} (${band(b)})`, s, `${day(b.start).replace(/ \d{4}$/, '')} – ${day(b.end)}`, lotCost(b) ? inr(lotCost(b)!) : '—', times(b.demand?.total)],
+            cells: [`${b.name.replace(/ Limited$/i, '')} (${band(b)})`, s, `${niceDate(b.start).replace(/ \d{4}$/, '')} – ${niceDate(b.end)}`, lotCost(b) ? inr(lotCost(b)!) : '—', times(b.demand?.total)],
             tones: ['blue', s === 'Open' ? 'up' : '', '', '', (b.demand?.total || 0) >= 1 ? 'up' : ''],
             action: `/ipo ${b.symbol}`,
             highlight: s === 'Open',

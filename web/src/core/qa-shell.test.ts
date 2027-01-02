@@ -9,11 +9,12 @@ import { resolveRuntimeMode } from '../state/runtimeMode';
 import { commandChoice, commandList, isCommand, suggestCommands } from '../term/commandList';
 import { buildContextPills } from '../term/contextPills';
 import { ALERT_PROMISE, alertStatus } from '../term/savedCards';
+import { spanStart } from '../term/quantMath';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { DEFAULT_PROFILE } from './personalization';
-import { YEAR_SESSIONS, checkAlert } from './priceAlerts';
+import { checkAlert } from './priceAlerts';
 import { stockGlance, sinceThen } from './stockGlance';
-import { MIN_CLOSES, closesOf, hasHistory, sayDate } from './stockHistory';
+import { MIN_CLOSES, hasHistory, niceDate, seriesOf } from './stockHistory';
 import { StockOntology } from './stockOntology';
 import { parseUniverseData } from './universeLoader';
 
@@ -221,7 +222,7 @@ describe('stocks without a price history', () => {
   it('knows them from the shipped files', () => {
     expect(hasHistory(bseOnly, panel, universe)).toBe(false);
     expect(hasHistory('SBIN', panel, universe)).toBe(true);
-    expect(closesOf('SBIN', panel).closes.length).toBeGreaterThanOrEqual(MIN_CLOSES);
+    expect(seriesOf(panel, 'SBIN')!.close.length).toBeGreaterThanOrEqual(MIN_CLOSES);
     const later = universe.list.find((u) => u.ex !== 'BSE' && !panel.stocks[u.sym])!.sym;
     expect(hasHistory(later, panel, universe)).toBeNull();
   });
@@ -255,7 +256,7 @@ describe('price alerts', () => {
     expect(s.first).toMatchObject({ date: '2026-12-28', close: 111 });
     expect(s.news.map((h) => h.date)).toEqual(['2026-12-28', '2026-12-31']);
     expect(s.metWhenSaved).toBe(false);
-    expect(alertStatus(alert(), s).text).toContain(sayDate('2026-12-28'));
+    expect(alertStatus(alert(), s).text).toContain(niceDate('2026-12-28'));
   });
 
   it('reports a close once, and a newer one again', () => {
@@ -291,10 +292,10 @@ describe('price alerts', () => {
   });
 
   it('gives the distance to the level and how often the past year met it', () => {
-    const { dates, closes } = closesOf('SBIN', panel);
+    const { dates, close: closes } = seriesOf(panel, 'SBIN')!;
     const level = Math.round(closes.at(-1)! * 1.05);
     const s = checkAlert(alert({ symbol: 'SBIN', value: level, createdAt: Date.now(), saved: { date: dates.at(-1)!, close: closes.at(-1)! } }), panel);
-    const year = closes.slice(-YEAR_SESSIONS);
+    const year = closes.slice(spanStart(dates, '1Y')!);
     expect(s.distance).toBeCloseTo((level / closes.at(-1)! - 1) * 100, 6);
     expect(s.year?.count).toBe(year.filter((c) => c > level).length);
   });
@@ -302,12 +303,12 @@ describe('price alerts', () => {
 
 describe('the watchlist line and the change since an old answer', () => {
   it('matches the data file', () => {
-    const { dates, closes } = closesOf('SBIN', panel);
-    const g = stockGlance('SBIN', panel, universe)!;
+    const { dates, close: closes } = seriesOf(panel, 'SBIN')!;
+    const g = stockGlance('SBIN', { panel, universe })!;
     expect(g.date).toBe(dates.at(-1));
     expect(g.close).toBe(closes.at(-1));
     expect(g.move).toBeCloseTo((closes.at(-1)! / closes.at(-2)! - 1) * 100, 6);
-    expect(g.belowHigh).toBeCloseTo((1 - closes.at(-1)! / Math.max(...closes.slice(-252))) * 100, 6);
+    expect(g.belowHigh).toBeCloseTo((1 - closes.at(-1)! / Math.max(...closes.slice(spanStart(dates, '1Y')!))) * 100, 6);
     expect(sinceThen('SBIN', dates.at(-11)!, panel)).toMatchObject({ from: closes.at(-11), to: closes.at(-1), toDate: dates.at(-1) });
     expect(sinceThen('SBIN', dates.at(-1)!, panel)).toBeNull();
   });
@@ -315,7 +316,7 @@ describe('the watchlist line and the change since an old answer', () => {
   it('leaves the year out for a stock without a year of closes', () => {
     const short = { ...fixture([]), dates: panel.dates.slice(-30) };
     short.stocks = { ABC: { ...short.stocks.ABC, close: Array<number>(30).fill(10) } };
-    expect(stockGlance('ABC', short)?.belowHigh).toBeNull();
+    expect(stockGlance('ABC', { panel: short })?.belowHigh).toBeNull();
   });
 });
 

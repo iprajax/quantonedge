@@ -48,7 +48,8 @@ import { AdSlot } from './AdSlot';
 import { track } from '../core/telemetry';
 import { ALGO_COUNT } from '../core/algoCount';
 import { ipoPipeline } from '../core/ipoBooks';
-import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, dayText, type LandingCore, type PriceWindow } from '../core/landingData';
+import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, type LandingCore, type PriceWindow } from '../core/landingData';
+import { niceDate } from '../core/stockHistory';
 import { stockCountText } from '../core/stockCount';
 
 interface LandingPageProps {
@@ -376,7 +377,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const commandCount = catalog?.commands.length ?? core?.counts?.commands;
   const scanStocks = core?.counts?.scanStocks;
   const facts = core?.facts;
-  const pricesOf = panel ? dayText(panel.asOf) : '—';
+  const pricesOf = panel ? niceDate(panel.asOf) : '—';
   const ipoMain = facts?.ipo?.stats.Mainboard;
   const ipoSme = facts?.ipo?.stats.SME;
   const ipoNow = facts?.ipo && ipoPipeline({ ipo: { ...facts.ipo, listed: [] } } as unknown as LiveFeedsData);
@@ -393,7 +394,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       { l: `${activeStock} close`, v: lastClose ? `₹${formatIndian(lastClose.c, 2)}` : '—' },
       { l: 'Nifty 50', v: nifty ? nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : '—' },
       {
-        l: price ? `Since ${dayText(price.points[0].t)}` : `${priceWindow} return`,
+        l: price ? `Since ${niceDate(price.points[0].t)}` : `${priceWindow} return`,
         v: price ? pct(price.returnPct) : '—',
         tone: price ? (price.returnPct < 0 ? 'tone-down' : 'tone-up') : '',
       },
@@ -413,7 +414,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     partoi: [
       { l: 'FII index futures, long', v: facts?.fiiFutures ? `${facts.fiiFutures.longPct}%` : '—' },
       { l: 'FII net contracts', v: facts?.fiiFutures ? formatIndian(facts.fiiFutures.net) : '—' },
-      { l: 'Positions of', v: facts?.fiiFutures ? dayText(facts.fiiFutures.date) : '—' },
+      { l: 'Positions of', v: facts?.fiiFutures ? niceDate(facts.fiiFutures.date) : '—' },
     ],
   };
 
@@ -447,19 +448,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             onRun={onLaunchTerminal}
             facts={[
               {
-                label: `FII index futures · ${dayText(facts.fiiFutures.date)}`,
+                label: `FII index futures · ${niceDate(facts.fiiFutures.date)}`,
                 value: `${facts.fiiFutures.longPct}% long`,
                 note: `net ${formatIndian(facts.fiiFutures.net)} contracts`,
                 cmd: '/partoi',
               },
               {
-                label: `F&O ban list · for ${dayText(facts.foBan.date)}`,
+                label: `F&O ban list · for ${niceDate(facts.foBan.date)}`,
                 value: facts.foBan.symbols.length ? facts.foBan.symbols.slice(0, 2).join(', ') : 'No stock',
                 note: facts.foBan.symbols.length > 2 ? `and ${facts.foBan.symbols.length - 2} more` : 'no new F&O positions while on it',
                 cmd: '/foban',
               },
               {
-                label: `NSE IPOs · list of ${dayText(facts.ipo!.asOf)}`,
+                label: `NSE IPOs · list of ${niceDate(facts.ipo!.asOf)}`,
                 value: ipoNow.open.length ? `${ipoNow.open.length} open for bids` : 'None open for bids',
                 note: `${ipoNow.upcoming.length} coming up · ${ipoNow.awaiting.length} waiting to list`,
                 cmd: '/ipo',
@@ -560,7 +561,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   )}
                   <div style={{ fontSize: 11, color: 'var(--kp-text-3)' }}>
                     {ipoShown.length > 0 && `× is times subscribed${ipoNow.open.length ? ' so far' : '; bidding has closed'}. `}
-                    Last 180 days of listings, prices of {dayText(facts.ipo.pricesAsOf)}
+                    Last 180 days of listings, prices of {niceDate(facts.ipo.pricesAsOf)}
                     {ipoMain && ipoSme && `: median ${pct(ipoMain.medianNow)} main board, ${pct(ipoSme.medianNow)} SME`}.
                   </div>
                 </div>
@@ -762,7 +763,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       theme={theme}
                       chromeless
                       defer
-                      caption={`Daily closes, ${dayText(price.points[0].t)} to ${pricesOf}. High and Low are the highest and lowest close, not the day's trading range.`}
+                      caption={`Daily closes, ${niceDate(price.points[0].t)} to ${pricesOf}. High and Low are the highest and lowest close, not the day's trading range.`}
                       onTickerClick={(sym, anchor, strict) => onTickerClick(sym, anchor, strict)}
                     />
                   ) : (
@@ -818,7 +819,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <>
                     <div className="kp-well-label">
                       <span>Shares</span>
-                      <span className="tabular">{lastClose ? `Close ₹${formatIndian(lastClose.c, 2)} · ${dayText(lastClose.t)}` : '—'}</span>
+                      <span className="tabular">{lastClose ? `Close ₹${formatIndian(lastClose.c, 2)} · ${niceDate(lastClose.t)}` : '—'}</span>
                     </div>
                     <div className="kp-well-box">
                       <NumberInput

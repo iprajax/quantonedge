@@ -13,7 +13,8 @@ import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { ALGO_COUNT } from './algoCount';
 import { ALGO_FAMILIES } from './algoLibrary';
 import { selectAlgosForQuery } from './algoRouter';
-import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, croreText, dayText, type LandingCore } from './landingData';
+import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, croreText, withWeekday, type LandingCore } from './landingData';
+import { niceDate } from './stockHistory';
 import { DEFAULT_PROFILE } from './personalization';
 import { STOCK_COUNT_FLOOR } from './stockCount';
 import { StockOntology } from './stockOntology';
@@ -113,14 +114,14 @@ describe('landing page claims', () => {
     expect(JSON.stringify(card)).toContain(`${ALGO_FAMILY_COUNT} quant families`);
 
     const page = textOf(landing(withCore));
-    expect(page).toContain(`runs ${MARKET_SCAN_DETECTORS} of them over ${core.counts!.scanStocks} NSE stocks on closing prices of ${dayText(core.asOf)}`);
+    expect(page).toContain(`runs ${MARKET_SCAN_DETECTORS} of them over ${core.counts!.scanStocks} NSE stocks on closing prices of ${niceDate(core.asOf)}`);
     expect(page).not.toMatch(/live anomaly|652 scan|zero backend|0 cloud|0 bytes|by physics|Qwen/i);
   });
 
   it('shows the last close and the IPO results with their date', () => {
     const page = textOf(landing(withCore));
     const nifty = panel.indices['Nifty 50'];
-    expect(page).toContain(`At the close of ${dayText(panel.asOf, true)}`);
+    expect(page).toContain(`At the close of ${withWeekday(panel.asOf)}`);
     expect(page).toContain(nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 2 }));
     expect(page).toContain(croreText(core.facts!.flows!.fii));
     const main = feeds.ipo!.stats.Mainboard!;

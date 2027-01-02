@@ -4,10 +4,11 @@
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
 import { indexHistory } from '../core/indexHistory';
+import { niceDate, seriesOf, type Series } from '../core/stockHistory';
 import { indexIn } from '../core/stockLookup';
 import { coreSymbols, ensureSymbolHistory, type UniverseIndex } from '../core/universeLoader';
 import { inr, num, pct } from './format';
-import { annualizedVol, cagr, correlation, dailyReturns, maxDrawdown, mean, rsi, sma, spanReturn, spanStart, stdev, tradedLength } from './quantMath';
+import { annualizedVol, cagr, correlation, dailyReturns, maxDrawdown, mean, rsi, sma, spanReturn, spanStart, stdev } from './quantMath';
 
 /** What the figures are worked out from. Every RunContext is one. */
 export interface DataCtx {
@@ -18,33 +19,7 @@ export interface DataCtx {
 
 // ─── History ────────────────────────────────────────────────────────────────
 
-export interface Series {
-  name: string;
-  dates: string[];
-  close: number[];
-  vol: number[];
-  valCr: number[];
-}
-
-/**
- * A stock's closes with their dates, oldest first. Ends at the last session it traded in: where a stock stops trading, the
- * files repeat its last close with no volume, and those repeats are not closes.
- */
-export function seriesOf(panel: MarketPanelData, sym: string): Series | null {
-  const s = panel.stocks[sym.toUpperCase()];
-  if (!s) return null;
-  const out: Series = { name: s.name || panel.names[sym] || sym, dates: [], close: [], vol: [], valCr: [] };
-  const end = tradedLength(s.vol);
-  for (let i = 0; i < end; i++) {
-    const c = s.close[i];
-    if (c == null || !(c > 0)) continue;
-    out.dates.push(panel.dates[i]);
-    out.close.push(c);
-    out.vol.push(s.vol[i] || 0);
-    out.valCr.push(s.valCr[i] || 0);
-  }
-  return out.close.length ? out : null;
-}
+export { niceDate, seriesOf, type Series };
 
 /** Loads the 3-year history of a stock outside the leading ones. False when none is held (BSE-only and just-listed stocks). */
 export function loadHistory(sym: string, ctx: DataCtx): Promise<boolean> {
@@ -508,14 +483,6 @@ export function correlationOf(a: Series, b: Series): number | null {
 }
 
 // ─── Words ──────────────────────────────────────────────────────────────────
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** "2026-12-07" as "7 Dec 2026". */
-export function niceDate(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${d} ${MONTHS[m - 1]} ${y}`;
-}
 
 const LOOSE_END = /(?:[\s,;:·(–—-]+|\s(?:and|or|a|an|the|by|as|of|with|against|over|to|in|on|for|from|at|vs|than|its|is|above|below|under))$/i;
 

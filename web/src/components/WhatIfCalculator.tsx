@@ -18,7 +18,8 @@ import {
   type QuipTone,
   type TaxKind,
 } from '../core/whatIfMath';
-import { closesOver, dayText } from '../core/landingData';
+import { closesOver } from '../core/landingData';
+import { niceDate } from '../core/stockHistory';
 import { NumberInput } from './NumberInput';
 import { useDialog } from './useDialog';
 import { VizFrame } from './VizFrame';
@@ -141,7 +142,7 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({ panel, loadE
         </div>
         {latest && yearAgo ? (
           <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-            {symbol} closed at ₹{formatIndian(latest.c, 2)} on {dayText(latest.t)} and ₹{formatIndian(yearAgo.c, 2)} on {dayText(yearAgo.t)}. The boxes start from
+            {symbol} closed at ₹{formatIndian(latest.c, 2)} on {niceDate(latest.t)} and ₹{formatIndian(yearAgo.c, 2)} on {niceDate(yearAgo.t)}. The boxes start from
             these two; type your own prices to change them.
           </div>
         ) : (

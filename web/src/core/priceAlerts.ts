@@ -1,10 +1,9 @@
 import type { MarketPanelData, PriceAlert } from '../types';
 import { toIstParts } from './marketRefresher';
-import { closesOf } from './stockHistory';
+import { quoteOf } from '../term/kit';
+import { spanStart } from '../term/quantMath';
+import { seriesOf } from './stockHistory';
 import type { UniverseIndex } from './universeLoader';
-
-/** Trading sessions in a year, used for "in the last year" and for the 52-week high. */
-export const YEAR_SESSIONS = 252;
 
 export interface AlertHit {
   date: string;
@@ -25,8 +24,8 @@ export interface AlertState {
   news: AlertHit[];
   /** How far the last close is from the level, in % of the close. Null for alerts on a day's move. */
   distance: number | null;
-  /** The last close in the past year that met it, and how many did; null without a year of prices. */
-  year: { count: number; last: AlertHit | null } | null;
+  /** How many of the closes in the past year met it, and the last that did; null without a year of prices. */
+  year: { count: number; of: number; last: AlertHit | null } | null;
   /** The level in today's prices. It differs from the one typed when a split or bonus has rescaled past prices. */
   level: number;
 }
@@ -41,12 +40,12 @@ function closeBefore(alert: PriceAlert): string {
 }
 
 function pricesFor(alert: PriceAlert, panel: MarketPanelData, universe?: UniverseIndex | null): AlertHit[] {
-  const { dates, closes } = closesOf(alert.symbol, panel);
-  if (closes.length) return closes.map((close, i) => ({ date: dates[i], close, move: i ? (close / closes[i - 1] - 1) * 100 : null }));
+  const s = seriesOf(panel, alert.symbol);
+  if (s) return s.close.map((close, i) => ({ date: s.dates[i], close, move: i ? (close / s.close[i - 1] - 1) * 100 : null }));
   // Listed on BSE alone: one price, the latest, next to the one noted when the alert was saved.
-  const u = universe?.bySymbol.get(alert.symbol);
-  if (!u?.close || !universe) return [];
-  const last = { date: u.ex === 'BSE' ? universe.bseDate : universe.asOf, close: u.close, move: u.chg };
+  const q = quoteOf(alert.symbol, { panel, universe });
+  if (!q) return [];
+  const last = { date: q.date, close: q.close, move: q.traded ? q.chg : null };
   return alert.saved && alert.saved.date < last.date ? [{ ...alert.saved, move: null }, last] : [last];
 }
 
@@ -66,7 +65,9 @@ export function checkAlert(alert: PriceAlert, panel: MarketPanelData, universe?:
   // A price that stays past its level is news once; a big move is news each day it happens.
   const hits = days.filter((d, i) => i >= since && met(d) && (alert.op === 'moves' || i === 0 || !met(days[i - 1])));
   const last = days.at(-1) ?? null;
-  const year = days.length >= YEAR_SESSIONS ? days.slice(-YEAR_SESSIONS).filter(met) : null;
+  const yearAt = spanStart(days.map((d) => d.date), '1Y');
+  const year = yearAt == null ? null : days.slice(yearAt);
+  const metInYear = year?.filter(met);
   return {
     last,
     metNow: Boolean(last && met(last)),
@@ -74,7 +75,7 @@ export function checkAlert(alert: PriceAlert, panel: MarketPanelData, universe?:
     first: hits[0] ?? null,
     news: hits.filter((d) => d.date > (alert.seen ?? '')),
     distance: last && alert.op !== 'moves' ? (level / last.close - 1) * 100 : null,
-    year: year && { count: year.length, last: year.at(-1) ?? null },
+    year: year && metInYear ? { count: metInYear.length, of: year.length, last: metInYear.at(-1) ?? null } : null,
     level,
   };
 }

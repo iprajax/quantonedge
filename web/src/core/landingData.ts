@@ -1,5 +1,6 @@
 import { spanStart } from '../term/quantMath';
 import type { IndexEntry, IpoFeed, MarketPanelData } from '../types';
+import { niceDate } from './stockHistory';
 
 /** The market scan (/anomalies) picks this many detectors; naming a stock runs the whole library. Checked by qa-landing.test.ts. */
 export const MARKET_SCAN_DETECTORS = 10;
@@ -49,13 +50,9 @@ export function closesOver(dates: readonly string[], closes: readonly (number | 
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "1 Jan 2027", or "Fri 1 Jan 2027" with the weekday. */
-export function dayText(iso: string, weekday = false): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${weekday ? `${DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ` : ''}${d} ${MONTHS[m - 1]} ${y}`;
-}
+/** "Fri 1 Jan 2027" */
+export const withWeekday = (iso: string) => `${DAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]} ${niceDate(iso)}`;
 
 /** "−₹684 Cr", as the /fiidii card writes it. */
 export function croreText(v: number): string {

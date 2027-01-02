@@ -86,7 +86,7 @@ import {
 } from './core/personalization';
 import { LocalStore, MAX_NOTES, MAX_PINS, MAX_WATCH, PROFILE_KEY, pinnedThenNewest } from './core/storage';
 import { checkAlert } from './core/priceAlerts';
-import { hasHistory, sayDate } from './core/stockHistory';
+import { hasHistory, niceDate } from './core/stockHistory';
 import { MODEL_TIP_OFF_COMMAND, MODEL_TIP_TO, MODEL_TIP_USE_COMMAND, modelTipBlock, shouldSkipSummary, shouldSuggestModel, WEB_SUMMARY_CAP_MS } from './core/modelTip';
 import { initGlobalTelemetry, setTelemetryContext, track, trackPageView } from './core/telemetry';
 import { dropOldCaches, fetchCachedJson } from './core/dataCache';
@@ -3935,7 +3935,7 @@ export const App: React.FC = () => {
                   {menuOpen.desk ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   Market &amp; IPO Desk
                 </span>
-                <span className="mono" style={{ fontSize: 9.5 }}>{panel ? sayDate(panel.asOf, false) : '…'}</span>
+                <span className="mono" style={{ fontSize: 9.5 }}>{panel ? niceDate(panel.asOf, false) : '…'}</span>
               </button>
               {menuOpen.desk && (
                 <div className="kp-submenu">
@@ -3943,7 +3943,7 @@ export const App: React.FC = () => {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       <Activity size={14} className="tone-up" /> NSE &amp; BSE Pulse
                     </span>
-                    <span className="kp-badge up" style={{ fontSize: 9.5 }}>{panel ? `${sayDate(panel.asOf, false)} close` : '…'}</span>
+                    <span className="kp-badge up" style={{ fontSize: 9.5 }}>{panel ? `${niceDate(panel.asOf, false)} close` : '…'}</span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); sendQuery('/ipo'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -4045,7 +4045,7 @@ export const App: React.FC = () => {
                       <Database size={14} className="tone-up" /> 1-Tap Market Data
                     </span>
                     <span className={`kp-badge ${panel ? 'up' : 'blue'}`} style={{ fontSize: 9.5, whiteSpace: 'nowrap' }}>
-                      {panel ? sayDate(panel.asOf, false) : 'Sync'}
+                      {panel ? niceDate(panel.asOf, false) : 'Sync'}
                     </span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setSetupHubTab('artifacts'); }}>
@@ -4248,7 +4248,7 @@ export const App: React.FC = () => {
               }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Database size={13} className="tone-up" /> Data ({panel ? sayDate(panel.asOf, false) : '…'})
+                <Database size={13} className="tone-up" /> Data ({panel ? niceDate(panel.asOf, false) : '…'})
               </span>
             </button>
             <button
@@ -4516,7 +4516,7 @@ export const App: React.FC = () => {
                 watch={
                   watchlist.length > 0 && (
                     <div>
-                      <div className="kp-block-title">Your watchlist{panel && ` at the ${sayDate(panel.asOf)} close`}</div>
+                      <div className="kp-block-title">Your watchlist{panel && ` at the ${niceDate(panel.asOf)} close`}</div>
                       <div className="kp-watch-strip">
                         <WatchRows symbols={watchlist.slice(0, 10)} panel={sharedRunCtx && panel} universe={universe} feeds={feeds} onOpen={openTickerWheel} />
                       </div>

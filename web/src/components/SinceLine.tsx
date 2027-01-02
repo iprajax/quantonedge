@@ -1,7 +1,7 @@
 import React from 'react';
 import { History } from 'lucide-react';
 import { sinceThen } from '../core/stockGlance';
-import { sayDate } from '../core/stockHistory';
+import { niceDate } from '../core/stockHistory';
 import type { UniverseIndex } from '../core/universeLoader';
 import { inr, pct } from '../term/format';
 import type { CardPayload, MarketPanelData } from '../types';
@@ -37,7 +37,7 @@ export const SinceLine: React.FC<SinceLineProps> = ({ card, command = '', dataDa
           const longAgo = Date.parse(m.toDate) - Date.parse(m.fromDate) > 300 * 86_400_000;
           return (
             <div key={m.symbol}>
-              {symbols.length > 1 ? `${m.symbol} since` : 'Since'} {sayDate(m.fromDate, longAgo)}: {inr(m.from)} to {inr(m.to)} ({pct((m.to / m.from - 1) * 100)}) at the {sayDate(m.toDate)} close
+              {symbols.length > 1 ? `${m.symbol} since` : 'Since'} {niceDate(m.fromDate, longAgo)}: {inr(m.from)} to {inr(m.to)} ({pct((m.to / m.from - 1) * 100)}) at the {niceDate(m.toDate)} close
             </div>
           );
         })}

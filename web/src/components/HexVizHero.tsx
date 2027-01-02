@@ -23,7 +23,8 @@ import { useDialog } from './useDialog';
 import { track } from '../core/telemetry';
 import { stockCountText } from '../core/stockCount';
 import { ALGO_COUNT } from '../core/algoCount';
-import { croreText, dayText, type LandingCore } from '../core/landingData';
+import { croreText, withWeekday, type LandingCore } from '../core/landingData';
+import { niceDate } from '../core/stockHistory';
 
 interface HexVizHeroProps {
   /** The catalogue's charts, once it has loaded. */
@@ -701,7 +702,7 @@ const HeroFacts: React.FC<{
   const main = ipo?.stats.Mainboard;
   const facts: Fact[] = [];
   // The heading carries the date of the prices; a figure of another day names its own.
-  const dated = (note: string, date: string) => [note, date !== source.asOf && dayText(date)].filter(Boolean).join(' · ');
+  const dated = (note: string, date: string) => [note, date !== source.asOf && niceDate(date)].filter(Boolean).join(' · ');
   for (const t of INDEX_TILES) {
     const idx = source.indices[t.key];
     if (!idx) continue;
@@ -725,7 +726,7 @@ const HeroFacts: React.FC<{
 
   return (
     <div className="kp-facts-wrap">
-      <div className="kp-facts-head">At the close of {dayText(source.asOf, true)}</div>
+      <div className="kp-facts-head">At the close of {withWeekday(source.asOf)}</div>
       <FactTiles facts={facts} onRun={onRun} />
     </div>
   );
