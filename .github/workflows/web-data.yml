@@ -3,20 +3,27 @@ name: Refresh Web Static Market Snapshot
 on:
   workflow_dispatch:
   schedule:
-    # Weekdays 13:30 UTC (7:00 PM IST, after NSE EOD bhavcopy & delivery archives publish)
-    - cron: '30 13 * * 1-5'
-    # And 15:30 UTC (9:00 PM IST): some indices and, on some days, the price file itself arrive after 7 PM
-    - cron: '30 15 * * 1-5'
+    # NSE publishes the day's prices around 7 PM IST (13:30 UTC), some indices later. GitHub has been starting these runs 6 to 10
+    # hours late, so the new prices are usually on the site by the next morning.
+    - cron: '43 13 * * 1-5'
+    # Every day, because NSE also opens on some weekends (the Budget, Diwali, recovery drills).
+    - cron: '17 16 * * *'
 
 permissions:
   contents: write
   id-token: write # short-lived Google login for the upload step; no key is stored
+
+# One run at a time, each starting from the newest commit: two runs would change the same files.
+concurrency:
+  group: web-data
 
 jobs:
   refresh-web-data:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -24,31 +31,43 @@ jobs:
           python-version: '3.12'
 
       - name: Refresh zero-backend market_panel.json & live_feeds.json snapshots
+        id: build
         env:
           # Free data.gov.in key (Settings → Secrets → Actions). Without it the government series are left as they are.
           DATA_GOV_IN_KEY: ${{ secrets.DATA_GOV_IN_KEY }}
         run: python3 scripts/kp/build-web-data.py
 
       - name: Rebuild the landing page's first-paint prices
+        id: landing
         run: node web/scripts/landing-core.mjs
 
       - name: Commit updated static snapshots if changed
         run: |
-          if ! git diff --quiet web/public/data/; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add web/public/data/live_feeds.json web/public/data/gov_series.json web/public/data/market_panel.json web/public/data/universe_latest.json web/public/data/landing_core.json web/public/data/corporate_actions.json web/public/data/options.json web/public/data/data_version.json web/public/data/history/
-            git commit -m "chore(web): refresh EOD NSE/BSE full universe, shards & live feeds"
-            git push
-          fi
+          git add web/public/data
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(web): refresh EOD NSE/BSE full universe, shards & live feeds"
+          for wait in 0 10 30 60; do
+            sleep $wait
+            git push && exit 0
+            # Someone pushed while this ran. If they changed the data files too, theirs stay in the repository and the next run
+            # builds on them; the abort puts this run's files back for the upload.
+            git pull --rebase || { git rebase --abort; break; }
+          done
+          echo "::error::The data files were built but could not be pushed. They are still uploaded below."
+          exit 1
 
+      # The two steps below need the build, not the push: a lost race must not keep the day's prices off the site.
       # This account can write only under gs://prajax.com/quantonedge/data/, and only for runs on main in this repository.
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.landing.outcome == 'success' }}
         with:
           workload_identity_provider: projects/737606648426/locations/global/workloadIdentityPools/github/providers/quantonedge
           service_account: quantonedge-data-upload@prajax.iam.gserviceaccount.com
 
       - name: Upload the data files to prajax.com
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.landing.outcome == 'success' }}
         run: >-
           node web/scripts/publish-gcs.mjs web/public/data --bucket prajax.com --path /quantonedge/data
           --only market_panel.json,live_feeds.json,gov_series.json,universe_latest.json,landing_core.json,corporate_actions.json,options.json,data_version.json,history --go
