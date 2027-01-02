@@ -124,6 +124,7 @@ import {
 } from './core/acePlaybook';
 import { buildContextPills, pillLabel } from './term/contextPills';
 import { trendingTopics } from './term/trending';
+import { toWebCatalog } from './core/webCatalog';
 import { REMOVED_PORTFOLIO_CMDS } from './term/format';
 import {
   MODEL_PRESETS,
@@ -535,7 +536,7 @@ export const App: React.FC = () => {
         ]);
       })
       .then(([cat, pan, fds, idx, univRaw]) => {
-        setCatalog(cat);
+        setCatalog(toWebCatalog(cat));
         setPanel(pan);
         panelRef.current = pan;
         setTradingHolidays(fds.holidays?.map((h) => h.date));
@@ -2915,7 +2916,7 @@ export const App: React.FC = () => {
               playbookHits.length || topMatches.length
                 ? `Found ${playbookHits.length + topMatches.length} instant matches — or enable local AI`
                 : 'You are in Instant Desk Mode (No AI Model)',
-            sub: `Commands, ${ALGO_COUNT} anomaly scans, 500 screens & 1,012 charts work right now with 0 MB download. Enable ${defaultSpec.shortName} locally to get full conversational answers to "${shortTitle(text, 46)}".`,
+            sub: `Commands, ${ALGO_COUNT} anomaly scans, 500 screens & ${catalog.counts.visuals.toLocaleString('en-IN')} charts and tables work right now with 0 MB download. Enable ${defaultSpec.shortName} locally to get full conversational answers to "${shortTitle(text, 46)}".`,
             tone: 'blue',
             blocks: [
               {
@@ -2924,9 +2925,9 @@ export const App: React.FC = () => {
                 badge: runtimeMode.shortBadge,
                 tone: 'blue',
                 summary:
-                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & 429 tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and we will automatically answer your question locally — zero cloud uploads.`,
+                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & ${catalog.commands.length} tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and we will automatically answer your question locally — zero cloud uploads.`,
                 items: [
-                  { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, 1,012 charts`, tone: 'up' },
+                  { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, ${catalog.counts.visuals.toLocaleString('en-IN')} charts and tables`, tone: 'up' },
                   { label: 'Needs Local AI', detail: 'Open-ended finance tutoring, prose answers & AI-picked anomaly scans', tone: 'violet' },
                 ],
               },
@@ -3202,7 +3203,7 @@ export const App: React.FC = () => {
       const extraAlgos = [
         { id: 'anomalies', help: `Run ${ALGO_COUNT}-algo live NSE anomaly scan or full ${ALGO_COUNT}-algo stock profile`, groupTitle: `${ALGO_COUNT}-Algo Lab` },
         { id: 'algos', help: `Browse all ${ALGO_COUNT} executable time-series & valuation anomaly families`, groupTitle: `${ALGO_COUNT}-Algo Lab` },
-        { id: 'runalgo', help: 'Execute any specific algorithm ID across 520 NSE stocks (e.g. /runalgo cusum)', groupTitle: `${ALGO_COUNT}-Algo Lab` },
+        { id: 'runalgo', help: 'Execute any specific algorithm ID across the leading NSE stocks (e.g. /runalgo cusum)', groupTitle: `${ALGO_COUNT}-Algo Lab` },
         { id: 'ipo', help: 'NSE IPO Valuation, QIB vs Retail Demand, Allotment Odds & Recent Listing Results', groupTitle: 'IPO Desk' },
         { id: 'gmp', help: 'Grey-market implied listing premium, valuation payoff & Mainboard vs SME reality check', groupTitle: 'IPO Desk' },
         { id: 'ace', help: 'Inspect your browser-local ACE Playbook (Generator → Reflector → Curator) & tool-rewiring rules', groupTitle: 'ACE Memory' },
@@ -4049,18 +4050,18 @@ export const App: React.FC = () => {
                   {menuOpen.explore ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   Explore &amp; Tools
                 </span>
-                <span className="mono" style={{ fontSize: 9.5, opacity: 0.75 }}>1,012</span>
+                <span className="mono" style={{ fontSize: 9.5, opacity: 0.75 }}>{catalog?.counts.visuals.toLocaleString('en-IN')}</span>
               </button>
               {menuOpen.explore && (
                 <div className="kp-submenu">
                   <button type="button" className="kp-side-link" onClick={() => openOverview('gallery')}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Layers size={14} /> 1,012 Visual Gallery
+                      <Layers size={14} /> Chart Gallery
                     </span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setPaletteOpen(true); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Command size={14} /> 429 Commands
+                      <Command size={14} /> {catalog?.commands.length} Commands
                     </span>
                     <span className="mono" style={{ fontSize: 10, color: 'var(--kp-text-3)' }}>⌘K</span>
                   </button>

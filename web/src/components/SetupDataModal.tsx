@@ -18,7 +18,7 @@ import type { CatalogData, LiveFeedsData, MarketPanelData, MemoryBullet } from '
 import { MODEL_PRESETS, MODEL_PRESET_LIST, type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
 import { loadKnowledgeBank } from '../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES } from '../core/playbook';
-import { ALL_SHARDS, cacheAllHistoryShards, getCachedShardCount, type UniverseIndex } from '../core/universeLoader';
+import { ALL_SHARDS, cacheAllHistoryShards, coreSymbols, getCachedShardCount, type UniverseIndex } from '../core/universeLoader';
 import {
   REFRESH_TASKS,
   describeDataFreshness,
@@ -255,7 +255,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       id: 'market',
       icon: <Database size={16} className="tone-up" />,
       title: `Core 3-Year NSE & BSE Panel + ${stockCountText(universe?.total)} Ticker Directory`,
-      size: `${Object.keys(panel?.stocks || {}).length || 520} liquid equities × ${panel?.days ?? 743}d · ${Object.keys(panel?.indices || {}).length || 169} indices · ${freshness.label}`,
+      size: `${panel ? coreSymbols(panel).length : 520} liquid equities × ${panel?.days ?? 743}d · ${Object.keys(panel?.indices || {}).length || 169} indices · ${freshness.label}`,
       why: 'Powers live charts, 652 anomaly detectors, stock compares, DCF valuation & IPO analysis with 0 MB AI download',
       ready: marketReady,
       badge: marketReady ? `✓ ${panel?.asOf || 'Ready'}` : 'Loading…',
@@ -546,7 +546,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                   <span className="kp-badge up">Ready · {panel?.days ?? 740}d</span>
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--kp-text-2)' }}>
-                  Adjusted daily closes &amp; volumes across <strong>{Object.keys(panel?.stocks || {}).length || 97}</strong> liquid NSE &amp; BSE stocks (including BSE, MCX, RELIANCE, HDFCBANK, TCS, ICICIBANK, SBIN), <strong>{Object.keys(panel?.indices || {}).length || 169}</strong> official indices, delivery %, FII/DII OI, bulk/block deals &amp; BSE filings ({dateRange}).
+                  Adjusted daily closes &amp; volumes across <strong>{panel ? coreSymbols(panel).length : 520}</strong> liquid NSE &amp; BSE stocks (including BSE, MCX, RELIANCE, HDFCBANK, TCS, ICICIBANK, SBIN), <strong>{Object.keys(panel?.indices || {}).length || 169}</strong> official indices, delivery %, FII/DII OI, bulk/block deals &amp; BSE filings ({dateRange}).
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                   Needed by: <span className="mono">/pulse  /bse  /tape  /minervini  /deepcompare  /dcf  /partoi</span>
@@ -608,11 +608,11 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
                 <div className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div className="kp-verdict-head">
-                    <div className="kp-verdict-title">1,012 Visual Artifacts</div>
-                    <span className="kp-badge up">{catalog?.counts.chartTypes ?? 119} D3</span>
+                    <div className="kp-verdict-title">{catalog?.counts.visuals.toLocaleString('en-IN')} charts and tables</div>
+                    <span className="kp-badge up">{catalog?.counts.chartTypes} styles</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--kp-text-2)' }}>
-                    26 institutional families &amp; 429 verified commands bundled offline.
+                    In {catalog?.counts.families} groups, drawn by {catalog?.counts.commands} commands that run in this browser.
                   </div>
                   <button
                     type="button"

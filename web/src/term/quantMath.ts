@@ -4,6 +4,13 @@ export function cleanCloses(arr: (number | null)[]): number[] {
   return arr.filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
 }
 
+/** How many sessions count: where a stock stops trading, the files repeat its last close with no volume. */
+export function tradedLength(vol: readonly (number | null)[]): number {
+  let end = vol.length;
+  while (end > 0 && !(vol[end - 1]! > 0)) end--;
+  return end || vol.length;
+}
+
 export function dailyReturns(closes: number[]): number[] {
   const out: number[] = [];
   for (let i = 1; i < closes.length; i++) {
@@ -49,9 +56,36 @@ export function maxDrawdown(closes: number[]): number {
   return dd.length ? Math.min(...dd) : 0;
 }
 
-export function sma(closes: number[], n: number): number {
-  const slice = closes.slice(-Math.min(n, closes.length));
-  return mean(slice);
+/** The average of the last n closes, or null when there are fewer than n. */
+export function sma(closes: number[], n: number): number | null {
+  return closes.length >= n ? mean(closes.slice(-n)) : null;
+}
+
+/** Short look-backs, counted in trading sessions. A year or more goes by the calendar: see spanStart. */
+export const SESSIONS_BACK = { '1D': 1, '1W': 5, '1M': 21, '3M': 63, '6M': 126 } as const;
+export type Span = keyof typeof SESSIONS_BACK | '1Y' | '2Y' | '3Y' | '5Y';
+
+/**
+ * Position of the close a span is measured from, or null when the history does not go back that far. "1Y" starts at the
+ * last close on or before the same date a year earlier: the number of sessions in a year changes from year to year.
+ */
+export function spanStart(dates: string[], span: Span): number | null {
+  const last = dates.length - 1;
+  if (last < 0) return null;
+  if (span in SESSIONS_BACK) {
+    const at = last - SESSIONS_BACK[span as keyof typeof SESSIONS_BACK];
+    return at >= 0 ? at : null;
+  }
+  const from = `${Number(dates[last].slice(0, 4)) - parseInt(span, 10)}${dates[last].slice(4)}`;
+  let at = last;
+  while (at >= 0 && dates[at] > from) at--;
+  return at >= 0 ? at : null;
+}
+
+/** % change over a span, or null when the history is shorter than that. */
+export function spanReturn(dates: string[], closes: number[], span: Span): number | null {
+  const at = spanStart(dates, span);
+  return at == null || !(closes[at] > 0) ? null : (closes[closes.length - 1] / closes[at] - 1) * 100;
 }
 
 export function smaSeries(closes: number[], n: number): (number | null)[] {
@@ -95,6 +129,11 @@ export function rsiSeries(closes: number[], len = 14): (number | null)[] {
     out[i] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
   }
   return out;
+}
+
+/** The latest RSI, by Wilder's smoothing over every close given. Null when there are too few. */
+export function rsi(closes: number[], len = 14): number | null {
+  return rsiSeries(closes, len)[closes.length - 1] ?? null;
 }
 
 export function correlation(a: number[], b: number[]): number {

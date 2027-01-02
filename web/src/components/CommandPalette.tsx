@@ -36,7 +36,7 @@ const EXTRA_ALGO_COMMANDS: CommandMeta[] = [
   {
     id: 'runalgo',
     usage: '/runalgo <algo_id|keyword> [stock]',
-    help: `Execute any specific algorithm out of ${ALGO_COUNT} across 520 NSE stocks`,
+    help: `Execute any specific algorithm out of ${ALGO_COUNT} across the leading NSE stocks`,
     group: 'ALGO_LAB',
     groupTitle: `${ALGO_COUNT}-Algo Lab`,
     needsWeb: false,
@@ -183,7 +183,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
             <div>
               <div className="kp-modal-title">Terminal Command & Visual Explorer</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-                {catalog.counts.commands} commands · {catalog.counts.visuals} real-data visuals · {catalog.counts.chartTypes} offline D3 chart types
+                {catalog.counts.commands} commands · {catalog.counts.visuals.toLocaleString('en-IN')} charts and tables · {catalog.counts.chartTypes} interactive chart types
               </div>
             </div>
           </div>

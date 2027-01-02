@@ -37,31 +37,31 @@ interface HexVizHeroProps {
 }
 
 /** Built-in zero-network 24-visual Hero seed so the Obsidian Hexagon Constellation glows at 0ms before Stage-2 catalog.json hydrates! */
-const HERO_INSTANT_VISUALS: VisualSpec[] = [
-  { id: 'h1', num: 1, name: 'NSE & BSE Capsule Candles', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'candles', cmd: 'ta', command: '/ta BSE', whenToUse: 'Price action & trend', decision: 'Spot trend and breakouts', d3: true },
-  { id: 'h2', num: 72, name: 'NSE IPO Pipeline & Bid Window', family: 'VALUATION', familyShort: 'IPOs', renderer: 'ipo', cmd: 'ipo', command: '/ipo', whenToUse: 'Open NSE IPOs & odds', decision: 'Weigh QIB demand & allotment odds', d3: true },
-  { id: 'h3', num: 118, name: '652-Algo Anomaly Quadrant', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'quadrant', cmd: 'anomalies', command: '/anomalies', whenToUse: 'Live NSE anomaly confluence', decision: 'Catch stealth accumulation & regime breaks', d3: true },
+export const HERO_INSTANT_VISUALS: VisualSpec[] = [
+  { id: 'h1', num: 1, name: 'NSE & BSE Capsule Candles', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'candles', cmd: 'chart', command: '/chart BSE 3m', whenToUse: 'Price action & trend', decision: 'Spot trend and breakouts', d3: true },
+  { id: 'h2', num: 72, name: 'IPO Demand by Investor Type', family: 'VALUATION', familyShort: 'IPOs', renderer: 'subscribe', cmd: 'ipodemand', command: '/ipodemand', whenToUse: 'Times subscribed by each investor group', decision: 'See which group wants the issue', d3: true },
+  { id: 'h3', num: 118, name: '652-Algo Anomaly Scatter', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'scatter', cmd: 'anomalies', command: '/anomalies', whenToUse: 'Live NSE anomaly confluence', decision: 'Catch stealth accumulation & regime breaks', d3: true },
   { id: 'h4', num: 7, name: 'Head-to-Head 6-Pillar Duel Radar', family: 'COMPARE', familyShort: 'Compare', renderer: 'duel', cmd: 'deepcompare', command: '/deepcompare RELIANCE HDFCBANK', whenToUse: 'Compare two NSE leaders', decision: 'See risk-adjusted edge across 6 pillars', d3: true },
   { id: 'h5', num: 44, name: 'Reverse-DCF Valuation Football Field', family: 'VALUATION', familyShort: 'Valuation', renderer: 'football', cmd: 'dcf', command: '/dcf BSE', whenToUse: 'Intrinsic fair-value band', decision: 'Check margin of safety before buying', d3: true },
   { id: 'h6', num: 215, name: 'NSE Market Breadth Treemap', family: 'SECTORS', familyShort: 'Sectors', renderer: 'treemap', cmd: 'pulse', command: '/pulse', whenToUse: 'Sector breadth & gainers', decision: 'Read leadership across Nifty sectors', d3: true },
-  { id: 'h7', num: 164, name: 'FII / DII / Pro OI Butterfly', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'butterfly', cmd: 'partoi', command: '/partoi', whenToUse: 'Institutional F&O positioning', decision: 'Track smart-money futures & options tilt', d3: true },
+  { id: 'h7', num: 164, name: 'FII / DII / Pro Futures & Options', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'flowbars', cmd: 'partoi', command: '/partoi', whenToUse: 'Institutional F&O positioning', decision: 'Track smart-money futures & options tilt', d3: true },
   { id: 'h8', num: 91, name: 'Historical VaR Tail-Risk Histogram', family: 'RISK', familyShort: 'Risk', renderer: 'histogram', cmd: 'var', command: '/var BSE', whenToUse: '95% / 99% downside shock', decision: 'Size position against tail losses', d3: true },
-  { id: 'h9', num: 129, name: 'Category IPO Subscription Bars', family: 'VALUATION', familyShort: 'IPOs', renderer: 'subscribe', cmd: 'ipo', command: '/ipo', whenToUse: 'QIB vs NII vs Retail bid', decision: 'Verify institutional conviction', d3: true },
+  { id: 'h9', num: 129, name: 'IPO Gains Since Issue', family: 'VALUATION', familyShort: 'IPOs', renderer: 'dotplot', cmd: 'ipogains', command: '/ipogains', whenToUse: 'Latest close against issue price', decision: 'See which new listings held their price', d3: true },
   { id: 'h10', num: 170, name: 'Deal Flow Sankey', family: 'FLOWS', familyShort: 'Flows', renderer: 'sankey', cmd: 'dealsankey', command: '/dealsankey', whenToUse: 'Bulk & block deals', decision: 'See who bought from whom', d3: true },
-  { id: 'h11', num: 63, name: 'Market Mood & Breadth Gauge', family: 'SECTORS', familyShort: 'Sectors', renderer: 'gauge', cmd: 'pulse', command: '/pulse', whenToUse: 'Advance/decline sentiment', decision: 'Gauge overheated vs fearful tapes', d3: true },
-  { id: 'h12', num: 188, name: 'Return vs Volatility Scatter', family: 'COMPARE', familyShort: 'Compare', renderer: 'scatter', cmd: 'compare', command: '/compare RELIANCE HDFCBANK', whenToUse: 'Risk-reward scatter map', decision: 'Pick higher Sharpe per unit of risk', d3: true },
-  { id: 'h13', num: 241, name: 'Sector Rotation Sunburst', family: 'SECTORS', familyShort: 'Sectors', renderer: 'sunburst', cmd: 'sectorboard', command: '/sectorboard', whenToUse: 'Nested sector leadership', decision: 'Spot rotating Indian market themes', d3: true },
-  { id: 'h14', num: 84, name: '52-Week Range & Pivot Dotrange', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'dotrange', cmd: 'quote', command: '/quote BSE', whenToUse: 'Support & 52W range', decision: 'See distance from 52W highs & lows', d3: true },
-  { id: 'h15', num: 152, name: 'Delivery % Conviction Lollipop', family: 'FLOWS', familyShort: 'Flows', renderer: 'lollipop', cmd: 'delivery', command: '/delivery BSE', whenToUse: 'NSE delivery surge', decision: 'Separate delivery accumulation from intraday noise', d3: true },
+  { id: 'h11', num: 63, name: 'Stocks Up and Down Today', family: 'SECTORS', familyShort: 'Sectors', renderer: 'donut', cmd: 'breadth', command: '/breadth', whenToUse: 'How many NSE stocks rose and fell', decision: 'See whether the move was broad or narrow', d3: true },
+  { id: 'h12', num: 188, name: 'Index Return vs Volatility', family: 'COMPARE', familyShort: 'Compare', renderer: 'scatter', cmd: 'indexrisk', command: '/indexrisk', whenToUse: 'Return against risk for NSE indices', decision: 'Compare reward for the risk taken', d3: true },
+  { id: 'h13', num: 241, name: 'Sector Rotation', family: 'SECTORS', familyShort: 'Sectors', renderer: 'rrg', cmd: 'rrg', command: '/rrg', whenToUse: 'Sector strength against the Nifty 50', decision: 'Spot which sectors are gaining or losing strength', d3: true },
+  { id: 'h14', num: 84, name: 'Index P/E Against Its Range', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'dotrange', cmd: 'indexval', command: '/indexval', whenToUse: 'Where each index P/E sits in its range', decision: 'See which indices are priced high or low for themselves', d3: true },
+  { id: 'h15', num: 152, name: 'Delivery % vs Day Move', family: 'FLOWS', familyShort: 'Flows', renderer: 'quadrant', cmd: 'delivery', command: '/delivery', whenToUse: 'NSE delivery surge', decision: 'Separate delivery accumulation from intraday noise', d3: true },
   { id: 'h16', num: 308, name: 'Post-Tax Waterfall', family: 'VALUATION', familyShort: 'Valuation', renderer: 'waterfall', cmd: 'tax', command: '/tax 400000', whenToUse: 'LTCG / STCG in-hand impact', decision: 'Know true net returns after Indian tax', d3: true },
-  { id: 'h17', num: 175, name: 'Option Chain OI Wall Surface', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'surface', cmd: 'optionchain', command: '/optionchain NIFTY', whenToUse: 'Call/Put OI & Max Pain', decision: 'Map expiry resistance & support walls', d3: true },
+  { id: 'h17', num: 175, name: 'Option Volatility Surface', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'surface', cmd: 'ivterm', command: '/ivterm NIFTY', whenToUse: 'Implied volatility by strike and expiry', decision: 'See where options cost most', d3: true },
   { id: 'h18', num: 266, name: '3Y Rebased Growth Multiline', family: 'COMPARE', familyShort: 'Compare', renderer: 'multiline', cmd: 'deepcompare', command: '/deepcompare RELIANCE HDFCBANK', whenToUse: '₹100 growth curve', decision: 'Track multi-year compounding lead', d3: true },
   { id: 'h19', num: 879, name: 'Asset Correlation Heatgrid', family: 'RISK', familyShort: 'Risk', renderer: 'heatgrid', cmd: 'assetcorr', command: '/assetcorr', whenToUse: 'Nifty, gold, crude & dollar', decision: 'Spot redundant bets vs diversifiers', d3: true },
-  { id: 'h20', num: 147, name: 'Minervini Stage-2 Breakout Bar', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'breadthbar', cmd: 'minervini', command: '/minervini', whenToUse: 'Trend template screen', decision: 'Find high-momentum Stage-2 leaders', d3: true },
+  { id: 'h20', num: 147, name: 'Minervini Stage-2 Quadrant', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'quadrant', cmd: 'minervini', command: '/minervini', whenToUse: 'Trend template screen', decision: 'Find high-momentum Stage-2 leaders', d3: true },
   { id: 'h21', num: 229, name: 'Underwater Drawdown Curve', family: 'RISK', familyShort: 'Risk', renderer: 'underwater', cmd: 'drawdown', command: '/drawdown BSE', whenToUse: 'Peak-to-trough depth', decision: 'Stress-test historical pain tolerance', d3: true },
-  { id: 'h22', num: 294, name: 'Volatility Regime Band', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'regimeband', cmd: 'ta', command: '/ta RELIANCE', whenToUse: 'Bollinger & ATR regime', decision: 'Spot volatility squeeze before breakouts', d3: true },
-  { id: 'h23', num: 199, name: 'India VIX Stress Thermo', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'thermo', cmd: 'vix', command: '/vix', whenToUse: 'Implied volatility check', decision: 'Adjust sizing in high-VIX regimes', d3: true },
-  { id: 'h24', num: 331, name: 'IPO Listing Pipeline Funnel', family: 'VALUATION', familyShort: 'IPOs', renderer: 'funnel', cmd: 'ipopipe', command: '/ipopipe', whenToUse: 'Open vs listed IPO stages', decision: 'Read primary market cycle health', d3: true },
+  { id: 'h22', num: 294, name: 'India VIX Calm and Stormy Spells', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'regimeband', cmd: 'voldays', command: '/voldays', whenToUse: 'India VIX over three years', decision: 'See how long calm and stormy spells last', d3: true },
+  { id: 'h23', num: 199, name: 'India VIX Distribution', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'histogram', cmd: 'vix', command: '/vix', whenToUse: 'Implied volatility check', decision: 'Adjust sizing in high-VIX regimes', d3: true },
+  { id: 'h24', num: 331, name: 'Dividend and Split Dates', family: 'VALUATION', familyShort: 'IPOs', renderer: 'gantt', cmd: 'exdates', command: '/exdates', whenToUse: 'Upcoming ex-dates on a time line', decision: 'See which stocks turn ex-dividend, and when', d3: true },
 ].map((x) => ({ ...x, scope: 'MARKET' as const, keywords: [] as string[] }));
 
 interface HexCell {
@@ -94,7 +94,7 @@ type MiniChartKind =
   | 'network';
 
 const HERO_FAMILIES = [
-  { id: 'ALL', label: 'All 1,012' },
+  { id: 'ALL', label: 'All' },
   { id: 'SCREENER', label: 'Screeners' },
   { id: 'TECHNICAL', label: 'Technical' },
   { id: 'QUANT_RISK', label: 'Quant Risk' },
@@ -1051,7 +1051,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
         lockedRef.current = null;
         setHoverTip(null);
       }}
-      aria-label="Interactive 1,012-visual obsidian glass constellation"
+      aria-label="Interactive constellation of charts"
     >
       {/* Top Floating Smoked-Glass Pill Bar */}
       <header className="kp-hex-topbar">
@@ -1063,7 +1063,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
 
         <nav className="kp-hl-links" aria-label="Primary navigation">
           <button type="button" className="kp-hl-link active" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-            <Sparkles size={13} /> 1,012 Visuals
+            <Sparkles size={13} /> Charts
           </button>
           <button type="button" className="kp-hl-link" onClick={() => document.getElementById('kp-workstation-sec')?.scrollIntoView({ behavior: 'smooth' })}>
             Workstation
@@ -1084,7 +1084,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             type="button"
             className="kp-icon-btn kp-tablet-up"
             onClick={onOpenPalette}
-            title="Search all 1,012 visuals & 429 commands (⌘K)"
+            title="Search all charts and commands (⌘K)"
             aria-label="Search commands and visuals"
           >
             <Search size={15} />
@@ -1183,7 +1183,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
           <div className="kp-d3-micro-tip" style={{ left: hoverTip.x, top: hoverTip.y }} aria-live="polite">
             <div className="kp-d3-micro-title">{hoverTip.visual.name}</div>
             <div className="kp-d3-micro-sub mono">
-              #{hoverTip.visual.num} · {hoverTip.visual.renderer.replace('block:', '').toUpperCase()} · {hoverTip.visual.command}
+              {hoverTip.visual.renderer.replace('block:', '').toUpperCase()} · {hoverTip.visual.command}
             </div>
           </div>
         )}
@@ -1210,7 +1210,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             className="kp-try-chip"
             style={{ padding: '5px 11px', fontSize: 11.5 }}
             onClick={() => setShuffleSeed((s) => s + 1)}
-            title="Shuffle 1,012 visuals across the constellation"
+            title="Shuffle the charts"
           >
             <Shuffle size={11} /> Shuffle
           </button>
@@ -1224,7 +1224,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             <div className="kp-modal-head">
               <div>
                 <div className="kp-kicker" style={{ marginBottom: 4 }}>
-                  <span className="kp-dot blue" /> Visual #{inspectVisual.num} of 1,012 · {inspectVisual.familyShort} ·{' '}
+                  <span className="kp-dot blue" /> {inspectVisual.familyShort} ·{' '}
                   {inspectVisual.renderer.replace('block:', '').toUpperCase()}
                 </div>
                 <div className="kp-modal-title">{inspectVisual.name}</div>

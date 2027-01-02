@@ -4,10 +4,11 @@
  *   1. On-Edge LLM tool-selection (Qwen3.5 0.8B / Gemma 4 / any loaded model picks algos dynamically via JSON)
  *   2. Deterministic Regime-Aware BM25 Triage (instant, zero-latency non-static anomaly detection)
  *   3. Full 552-Algo Single-Stock Diagnostic Profiler (<25ms per stock)
- *   4. Market-Wide Multi-Algo Confluence Scanner across all 520+ core NSE stocks (<60ms)
+ *   4. Market-Wide Multi-Algo Confluence Scanner across the leading NSE stocks (<60ms)
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
-import type { UniverseIndex } from './universeLoader';
+import { isFund, marketBreadth } from '../term/kit';
+import { coreSymbols, type UniverseIndex } from './universeLoader';
 import {
   ALGO_BY_ID,
   ALGO_FAMILIES,
@@ -142,7 +143,7 @@ let cachedAlgoCtxKey = '';
 let cachedAlgoCtx: AlgoContext | null = null;
 
 function panelCacheKey(panel: MarketPanelData, feeds: LiveFeedsData | null): string {
-  return `${panel.asOf}|${Object.keys(panel.stocks).length}|${feeds?.deliveryDate || ''}|${feeds?.delivery?.length || 0}`;
+  return `${panel.asOf}|${coreSymbols(panel).length}|${feeds?.deliveryDate || ''}|${feeds?.delivery?.length || 0}`;
 }
 
 export function clearAlgoCaches(): void {
@@ -193,7 +194,9 @@ export function getPanelSeriesViews(
   const sectorMap = getSectorLookup(panel, universe);
 
   const out = new Map<string, SeriesView>();
-  for (const [sym, st] of Object.entries(panel.stocks || {})) {
+  for (const sym of coreSymbols(panel)) {
+    if (isFund(sym, { panel, feeds, universe })) continue;
+    const st = panel.stocks[sym];
     const sv = buildSeriesView(
       sym,
       st.name || panel.names?.[sym] || sym,
@@ -223,7 +226,6 @@ export function getSingleSeriesView(
   const existing = views.get(clean);
   if (existing) return existing;
 
-  // If newly hydrated from an A-Z shard after cache creation, build directly and insert into cache
   const st = panel.stocks?.[clean];
   if (!st) return null;
   let delivPct: number | undefined;
@@ -234,9 +236,8 @@ export function getSingleSeriesView(
     if (uHit && uHit.delivPct > 0) delivPct = uHit.delivPct;
   }
   const sector = getSectorLookup(panel, universe).get(clean) || universe?.bySymbol.get(clean)?.sector || 'NSE Equity';
-  const sv = buildSeriesView(clean, st.name || panel.names?.[clean] || clean, panel.dates, st.close, st.vol, st.valCr, delivPct, sector);
-  if (sv) views.set(clean, sv);
-  return sv;
+  // A stock opened on its own stays out of the cached map, which is the market-wide scan's.
+  return buildSeriesView(clean, st.name || panel.names?.[clean] || clean, panel.dates, st.close, st.vol, st.valCr, delivPct, sector);
 }
 
 /**
@@ -267,7 +268,7 @@ export function buildAlgoContext(panel: MarketPanelData, feeds: LiveFeedsData | 
       'POWERGRID', 'ONGC', 'JSWSTEEL', 'ADANIPORTS', 'ASIANPAINT', 'COALINDIA', 'WIPRO', 'TECHM', 'CIPLA', 'DRREDDY',
     ].filter((s) => panel.stocks[s]?.close?.length === nDates);
 
-    const fallbackSyms = liquidSyms.length >= 10 ? liquidSyms : Object.keys(panel.stocks).slice(0, 30);
+    const fallbackSyms = liquidSyms.length >= 10 ? liquidSyms : coreSymbols(panel).slice(0, 30);
     for (let i = 1; i < nDates; i++) {
       let sum = 0;
       let cnt = 0;
@@ -314,13 +315,10 @@ export function detectMarketRegime(
   universe?: UniverseIndex | null,
 ): MarketRegimeSnapshot {
   const views = getPanelSeriesViews(panel, feeds, universe);
-  let adv = 0;
-  let dec = 0;
+  const { rose: adv, fell: dec } = marketBreadth({ panel, feeds, universe }).leading;
   let delivSum = 0;
   let delivCnt = 0;
   for (const sv of views.values()) {
-    if (sv.dayChgPct > 0.05) adv++;
-    else if (sv.dayChgPct < -0.05) dec++;
     if (sv.delivPct && sv.delivPct > 0) {
       delivSum += sv.delivPct;
       delivCnt++;
@@ -747,7 +745,7 @@ export function parseLlmAlgoSelection(
 }
 
 // ---------------------------------------------------------------------------
-// Live Market-Wide Multi-Algo Confluence Scanner (520+ stocks in <60ms)
+// Live Market-Wide Multi-Algo Confluence Scanner (leading stocks in <60ms)
 // ---------------------------------------------------------------------------
 export function runMarketAnomalyScan(
   algoIds: string[],
@@ -1007,7 +1005,7 @@ export function runStockFullAnomalyProfile(
 }
 
 // ---------------------------------------------------------------------------
-// Single Algorithm Execution (across all 520 stocks or 1 specific stock)
+// Single Algorithm Execution (across the leading stocks or 1 specific stock)
 // ---------------------------------------------------------------------------
 export function runSingleAlgoScan(
   algoId: string,

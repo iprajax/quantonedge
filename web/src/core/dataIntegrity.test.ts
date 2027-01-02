@@ -15,12 +15,13 @@ import { StockOntology } from './stockOntology';
 import { STOCK_COUNT_FLOOR } from './stockCount';
 import { labelStock, stocksIn } from './stockLookup';
 import { parseUniverseData } from './universeLoader';
+import { toWebCatalog } from './webCatalog';
 
 const dataDir = path.resolve(__dirname, '../../public/data');
 const read = <T>(f: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, f), 'utf8')) as T;
 const panel = read<MarketPanelData>('market_panel.json');
 const feeds = read<LiveFeedsData>('live_feeds.json');
-const catalog = read<CatalogData>('catalog.json');
+const catalog = toWebCatalog(read<CatalogData>('catalog.json'));
 const options = read<OptionsData>('options.json');
 const actions = read<{ applied: { symbol: string; exDate: string; ratio: number; kind: string }[] }>('corporate_actions.json');
 const packIndex = read<Record<string, string[]>>('pack_index.json');
@@ -81,12 +82,13 @@ describe('beta and index returns', () => {
   });
 
   it('uses one year for a one-year return', async () => {
+    // From the close on the same date a year earlier, or the last one before it, as return tables in the press do.
     const { dates, close } = indexHistory(panel, 'Nifty 50');
-    const days = (Date.parse(dates[dates.length - 1]) - Date.parse(dates[dates.length - 251])) / 86400000;
-    expect(days).toBeGreaterThan(355);
-    expect(days).toBeLessThan(380);
-    const oneYear = (close[close.length - 1] / close[close.length - 251] - 1) * 100;
-    expect(indexReturn(panel, 'Nifty 50', 250)).toBeCloseTo(oneYear, 8);
+    const last = dates[dates.length - 1];
+    const aYearAgo = `${Number(last.slice(0, 4)) - 1}${last.slice(4)}`;
+    const base = dates.filter((d) => d <= aYearAgo).length - 1;
+    const oneYear = (close[close.length - 1] / close[base] - 1) * 100;
+    expect(indexReturn(panel, 'Nifty 50', '1Y')).toBeCloseTo(oneYear, 8);
     expect(text(await run('/niftyrot'))).toContain(`"y":${Math.round(oneYear * 100) / 100}`);
   });
 });
@@ -162,15 +164,17 @@ describe('opening the right company', () => {
   });
 
   it('opens that company, or says none matches', async () => {
-    expect((await open('/ta sagar defence')).card?.kicker).toContain('SDE');
+    expect((await open('/ta sagar defence')).card?.headline).toContain('SDE');
     expect((await open('/stockbeta Tata Steel')).card?.headline).toContain('TATASTEEL');
     expect((await open('/monthheat NIFTY')).card?.headline).toContain('Nifty 50');
     for (const cmd of ['/stockbeta', '/quote', '/dcf', '/events', '/shareholding', '/move 10', '/deepcompare SBIN']) expect((await open(`${cmd} notacompany`)).error, cmd).toContain('notacompany');
   });
 
   it('does not pass off other companies as the answer for a new listing', async () => {
-    expect((await open('/anomalies ZZNEW')).error).toContain('ZZNEW has too little price history');
-    expect((await open('/deepcompare ZZNEW BSE')).error).toContain('ZZNEW has too little price history');
+    expect((await open('/anomalies ZZNEW')).summary).toMatch(/ZZNEW.*No price history/);
+    const compared = await open('/deepcompare ZZNEW BSE');
+    expect(compared.summary).toMatch(/ZZNEW.*No price history/);
+    expect(text(compared)).not.toContain('BSE Limited');
     expect((await open('/news ZZNEW')).card?.headline).toMatch(/^Nothing about Zephyrline Testing/);
   });
 

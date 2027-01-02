@@ -157,7 +157,7 @@ export function trackPageView(view: 'landing' | 'gallery' | 'terminal', pageTitl
     (view === 'terminal'
       ? 'QuantOnEdge · Live Finance Terminal'
       : view === 'gallery'
-        ? 'QuantOnEdge · 1,012 Visual Explorer'
+        ? 'QuantOnEdge · Chart Explorer'
         : 'QuantOnEdge · Private Finance AI');
 
   track('page_view', {

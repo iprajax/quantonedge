@@ -14,8 +14,8 @@ describe('engines load on demand', () => {
   });
 
   it('nothing on the first screen imports the engines directly', () => {
-    // These are loaded on demand themselves, or are the engines.
-    const allowed = /(term\/(engineLoader|terminalEngine|liveDynamicEngine)|core\/algo(Router|Library|Math)|components\/AlgoLabModal)\.tsx?$/;
+    // These are loaded on demand themselves, are the engines, or (drawnBy) are run only by a script and the tests.
+    const allowed = /(term\/(engineLoader|terminalEngine|liveDynamicEngine)|core\/(algo(Router|Library|Math)|drawnBy)|components\/AlgoLabModal)\.tsx?$/;
     const offenders = files(SRC)
       .filter((f) => !allowed.test(f))
       .filter((f) => /^import (?!type)[^;]*from '[^']*(terminalEngine|algoRouter|algoLibrary)'/m.test(readFileSync(f, 'utf8')));

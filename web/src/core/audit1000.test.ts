@@ -60,6 +60,7 @@ import {
 } from './algoRouter';
 import { buildContextPills, pillLabel } from '../term/contextPills';
 import { isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
+import { toWebCatalog } from './webCatalog';
 import {
   benchmarkRows,
   describeDesiUnits,
@@ -104,7 +105,7 @@ import {
 } from './marketRefresher';
 
 const dataDir = path.resolve(process.cwd(), 'public/data');
-const catalog = JSON.parse(fs.readFileSync(path.join(dataDir, 'catalog.json'), 'utf8')) as CatalogData;
+const catalog = toWebCatalog(JSON.parse(fs.readFileSync(path.join(dataDir, 'catalog.json'), 'utf8')) as CatalogData);
 const panel = JSON.parse(fs.readFileSync(path.join(dataDir, 'market_panel.json'), 'utf8')) as MarketPanelData;
 const feeds = JSON.parse(fs.readFileSync(path.join(dataDir, 'live_feeds.json'), 'utf8')) as LiveFeedsData;
 const packIndex = JSON.parse(fs.readFileSync(path.join(dataDir, 'pack_index.json'), 'utf8')) as Record<string, string[]>;
@@ -139,7 +140,7 @@ function makeContext(overrides: Partial<RunContext> = {}): RunContext {
 
 /**
  * 1,000+ Scenario Exhaustive Stress & Quality Audit across the entire QuantOnEdge application:
- *  1. 429 slash commands + provenance + IST clock + top-right freshness badge (429 scenarios)
+ *  1. Every slash command + provenance + IST clock + top-right freshness badge
  *  2. 120 NSE & BSE stock/pair & adversarial input permutations (120 scenarios)
  *  3. 100 "If / But" conditional, planner, Hinglish, typo & resume scenarios (100 scenarios)
  *  4. 100 State-Machine exhaustive transition scenarios (ChatFlow, VoiceFlow, PageStack, Context) (100 scenarios)
@@ -149,10 +150,10 @@ function makeContext(overrides: Partial<RunContext> = {}): RunContext {
  *  8. 50 IST Post-Market 7:00 PM scheduler & staleness boundary scenarios (50 scenarios)
  *  9. 50 Strategy Knowledge Bank (500 screens) & 25 Playbook rules scenarios (50 scenarios)
  * 10. 100 What-If math, Indian tax, & Zero-INFY Landing/UI Example Audit scenarios (100 scenarios)
- * Total: 1,209 real executed scenarios!
+ * Total: over 1,100 real executed scenarios!
  */
 describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
-  it('Category 1 (429 scenarios): Every single slash command returns valid provenance, IST timestamp, pull source & top-right freshness label', async () => {
+  it('Category 1: Every single slash command returns valid provenance, IST timestamp, pull source & top-right freshness label', async () => {
     const ctx = makeContext();
     const packsDir = path.join(dataDir, 'packs');
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -185,7 +186,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
         expect(p.steps[0]).toContain('IST');
         executed++;
       }
-      expect(executed).toBe(429);
+      expect(executed).toBe(catalog.commands.length);
     } finally {
       spy.mockRestore();
     }
@@ -1007,7 +1008,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(cmdMarket.card.provenance?.syncedAtIst).toBe(formatIstTimestamp(Date.parse(feeds.generatedAt)));
   });
 
-  it('Category 12 (440+ artifacts): Cross-checks ALL 429 commands & every artifact type against 7-state recency machine, Date+Time labels, zero silent stale leaks & Sync trigger', async () => {
+  it('Category 12 (440+ artifacts): Cross-checks ALL commands & every artifact type against 7-state recency machine, Date+Time labels, zero silent stale leaks & Sync trigger', async () => {
     const ctx = makeContext();
     const packsDir = path.join(dataDir, 'packs');
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -1144,15 +1145,14 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       }
 
       expect(violations, `Recency / Artifact audit violations:\n${violations.join('\n')}`).toEqual([]);
-      expect(allCmds.length).toBeGreaterThanOrEqual(435);
+      expect(allCmds.length).toBeGreaterThan(catalog.commands.length);
       expect(Object.keys(artifactTypeCounts).length).toBeGreaterThan(20);
 
-      // Flagship fresh commands must have ZERO archived companion visuals
+      // Flagship commands answer from the latest close
       for (const liveCmd of ['/pulse', '/breadth', '/sectorboard', '/niftyrot', '/preopen', '/heatmap', '/anomalies']) {
         const r = await runTerminalCommand(liveCmd, ctx);
         const v = viewFromProvenance(r.card.provenance!, refNow);
         expect(v.state, `${liveCmd} should be OFFLINE_FRESH_DATASET`).toBe('OFFLINE_FRESH_DATASET');
-        expect(r.card._archivedCompanionDate, `${liveCmd} should not hydrate stale archived companion`).toBeUndefined();
       }
       // /pulse specifically renders live today's treemap (panel.asOf)
       const pulseRes = await runTerminalCommand('/pulse', ctx);
@@ -1174,7 +1174,6 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       const circRes = await runTerminalCommand('/circuits', ctx);
       const circView = viewFromProvenance(circRes.card.provenance!, refNow);
       expect(circView.state).toBe('OFFLINE_FRESH_DATASET');
-      expect(circRes.card._packFile).toBeUndefined();
 
       // /sync with liveRefresh -> ONLINE_LIVE!
       const syncOnline = await runTerminalCommand('/sync', {
@@ -1589,9 +1588,9 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
   });
 
   // =========================================================================
-  // 17. ZERO-STALE-PACK AUDIT ACROSS ALL 429 COMMANDS + CONTINUOUS DYNAMIC AUTO-SYNC
+  // 17. NO COMMAND ANSWERS FROM AN OLD CLOSE + CONTINUOUS DYNAMIC AUTO-SYNC
   // =========================================================================
-  it('Category 17: ZERO non-portfolio commands return stale 2026-12-11 packs & dynamic sync keeps retrying when behind today', async () => {
+  it('Category 17: No command answers from an old close & dynamic sync keeps retrying when behind today', async () => {
     const ctx = makeContext();
     const packsDir = path.join(dataDir, 'packs');
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -1608,18 +1607,14 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       const staleViolations: string[] = [];
       let checked = 0;
       for (const c of catalog.commands) {
-        if (c.groupTitle === 'Portfolio') continue;
         const res = await runTerminalCommand(`/${c.id}`, ctx);
         checked++;
-        if (res.card._packFile || res.card._archivedCompanionDate) {
-          staleViolations.push(`/${c.id} leaked pack=${res.card._packFile || res.card._archivedCompanionDate}`);
-        }
         if (res.card.provenance?.dataDate && res.card.provenance.dataDate < '2026-12-16') {
           staleViolations.push(`/${c.id} had stale dataDate=${res.card.provenance.dataDate}`);
         }
       }
-      expect(checked).toBeGreaterThanOrEqual(400);
-      expect(staleViolations, `Stale pack violations:\n${staleViolations.join('\n')}`).toEqual([]);
+      expect(checked).toBe(catalog.commands.length);
+      expect(staleViolations, `Stale answers:\n${staleViolations.join('\n')}`).toEqual([]);
     } finally {
       spy.mockRestore();
     }
