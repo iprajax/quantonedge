@@ -25,7 +25,7 @@ Three scripts in `scripts/kp/` write the price files. They read only official da
 | `content/equities/mrg_trading_DDMMYY.zip` | Shares held with money lent by brokers, by stock and in all |
 | `archives/nsccl/mwpl/combineoi_DDMMYYYY.zip` | Open futures and options of each stock against its limit, from 1 January 2027 |
 | `archives/nsccl/var/C_VAR1_DDMMYYYY_6.DAT` | The margin NSE Clearing asks for each stock |
-| `content/equities/shortSelling/shortselling_DDMMYYYY.csv` | Shares sold short, as brokers reported them |
+| `archives/equities/shortSelling/shortselling_DDMMYYYY.csv` | Shares sold short, as brokers reported them |
 | `nseindia.com/api/reportASM`, `reportGSM`, `reportESM` | Stocks under additional, graded and enhanced surveillance, with their stage |
 | `nseindia.com/api/market-data-pre-open` | The opening auction of 9:00 to 9:08 am |
 | `portal.amfiindia.com/spages/NAVAll.txt` | Fund values, and the full names of exchange-traded funds |

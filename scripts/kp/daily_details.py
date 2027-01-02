@@ -481,6 +481,7 @@ class Queue:
 
     def __init__(self, pause: float = 1.0):
         self.pause, self.refused, self.failed = pause, False, []
+        self.log: list[str] = []
 
     def get(self, name: str, url: str) -> bytes:
         """The file, or nothing. A source that gave no answer is added to `failed`; one that is not published yet is not."""
@@ -492,6 +493,7 @@ class Queue:
             if status == 404:
                 return b""
             self.refused = status in (403, 429)
+            self.log.append(f"{name}: {status or 'dropped'} {url.rsplit('/', 1)[-1]}")
         if name not in self.failed:
             self.failed.append(name)
         return b""
@@ -529,7 +531,8 @@ def update_lists(panel: dict, today: datetime.date, changes: nse.CodeChanges, fa
         put_limit_day(limits, iso, current(rows, iso))
     iso, raw = dated("var", "archives/nsccl/var/C_VAR1_%d%m%Y_6.DAT")
     if raw and (rows := parse_var(nse.text_of(raw))):
-        put_facts(facts, "var", iso, current(rows, iso))
+        # The file also names thousands of codes that no longer trade.
+        put_facts(facts, "var", iso, {s: r for s, r in current(rows, iso).items() if s in facts.get("stocks", {})})
 
     raw = ask.get("band", f"{nse.ARCHIVE}/content/equities/sec_list.csv")
     if raw and (rows := parse_bands(nse.text_of(raw))):
@@ -544,7 +547,7 @@ def update_lists(panel: dict, today: datetime.date, changes: nse.CodeChanges, fa
     for day in asked:
         if facts.get("shortRead", "") >= day.isoformat():
             break
-        raw = ask.get("short", f"{nse.ARCHIVE}/content/equities/shortSelling/shortselling_{day:%d%m%Y}.csv")
+        raw = ask.get("short", f"{nse.ARCHIVE}/archives/equities/shortSelling/shortselling_{day:%d%m%Y}.csv")
         iso, rows = parse_short(nse.text_of(raw)) if raw else ("", {})
         if iso:
             put_facts(facts, "short", iso, current(rows, iso))
@@ -631,4 +634,4 @@ def update(missing: list[str], panel: dict, shards: list[dict], ledger: dict, ch
         write_if_changed(PREOPEN, preopen)
     for path, data in ((MARKET_DAYS, market), (PAYOUTS, payouts), (FACTS_PATH, facts), (LIMIT_DAYS, limits), (PE_MONTHS, pe), (MEETINGS, meetings), (DAY_RANGES, day_ranges(panel, shards))):
         write_if_changed(path, data)
-    print(f"Session details: {len(todo)} session(s) read, lists dated {facts.get('dates', {})}, no answer from: {', '.join(ask.failed) or 'none'}")
+    print(f"Session details: {len(todo)} session(s) read, lists dated {facts.get('dates', {})}, no answer from: {', '.join(ask.failed) or 'none'}{f" ({'; '.join(ask.log)})" if ask.log else ''}")

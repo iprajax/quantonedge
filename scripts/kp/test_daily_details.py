@@ -148,6 +148,7 @@ class DailyRun(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
         self.files, self.asked, self.waits, self.refuse_after = {}, [], [], None
+        self.urls = []
         nse.price_text.cache_clear()
         nse.daily_zip.cache_clear()
         nse.share_capital.cache_clear()
@@ -180,6 +181,7 @@ class DailyRun(unittest.TestCase):
     def get(self, url: str, waits: tuple = ()) -> tuple[int, bytes]:
         listed = not any(k in url for k in ("sec_bhavdata", "/PR", "ind_close"))
         if listed:
+            self.urls.append(url)
             self.asked.append(url.rsplit("/", 1)[-1])
             if self.refuse_after is not None and len(self.asked) > self.refuse_after:
                 return 403, b""
@@ -213,6 +215,7 @@ class DailyRun(unittest.TestCase):
     def test_one_request_at_a_time_and_none_after_a_refusal(self):
         self.run_job("2027-01-02")
         self.assertEqual(set(self.waits), {1.0})
+        self.assertTrue(all(d.nse.ARCHIVE + "/archives/equities/shortSelling/" in u for u in self.urls if "shortselling" in u) and any("shortselling" in u for u in self.urls))
         self.assertEqual(len(self.waits), len(self.asked))
         self.refuse_after = 2
         missing = self.run_job("2027-01-02")
