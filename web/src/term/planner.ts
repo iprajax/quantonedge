@@ -5,6 +5,7 @@ import { isOwnFigure } from '../core/personalization';
 import { stocksInSentence } from '../core/sentenceStocks';
 import type { StockOntology } from '../core/stockOntology';
 import { GENERIC, INTEREST_RATE_RE, salientTerms, stemSet } from '../core/webIntent';
+import { eventQuestion } from './eventQuestions';
 import { shortInr } from './format';
 
 export interface PlanStep {
@@ -118,7 +119,7 @@ function marketOpenQuestion(t: string): string | null {
   if (/\btomorrow\b|\bkal\b/i.test(t)) return 'tomorrow';
   const day = WEEKDAY.exec(t);
   if (day) return day[1].toLowerCase();
-  if (holiday && !/\btoday\b|\baaj\b/i.test(t)) return /\bnext\b|\bupcoming\b/i.test(t) && !/\bholidays\b/i.test(t) ? 'next holiday' : 'holidays';
+  if (holiday && !/\btoday\b|\baaj\b/i.test(t)) return /\bnext\b|\bupcoming\b/i.test(t) && !/\bholidays\b/i.test(t) ? 'next holiday' : ['holidays', new RegExp(`\\b${MONTH}\\b`, 'i').exec(t)?.[0], /\b20\d\d\b/.exec(t)?.[0]].filter(Boolean).join(' ').toLowerCase();
   return hours ? 'hours' : 'today';
 }
 
@@ -426,6 +427,12 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       ],
     };
   }
+
+  // "IRCTC ex dividend date": "ex" is no part of the name.
+  const exDate = t.replace(/\bex[- ]?(?=dividend|date|bonus|split)/gi, '');
+  const clear = exDate === t ? { stocks, unclear } : stocksInSentence(exDate, ontology);
+  const event = why || whatIf || clear.unclear.length || syms.length > 1 ? null : eventQuestion(t, clear.stocks[0]?.sym);
+  if (event) return one(event.title, event.title, event.command);
 
   const filings = { title: 'Latest BSE corporate filings & notices', command: '/bse' };
   const deals = { title: 'NSE & BSE bulk and block deals tape', command: '/tape deals' };
