@@ -50,26 +50,23 @@ function marketFacts(feeds, universe) {
 }
 
 /**
- * How many charts and commands the website offers, by the same rule the app uses (src/core/webCatalog.ts).
- * The data refresh cannot compile that file; neither the rule nor catalog.json changes there, so the counts of the last build stay.
+ * How many charts, commands, strategies and screens the website offers, from the lists the app itself uses.
+ * The data refresh cannot compile those files; nothing that is counted changes there, so the counts of the last build stay.
  */
-async function catalogCounts(previous) {
-  const catalog = readJson('catalog.json');
-  const rule = path.resolve(webDir, 'src/core/webCatalog.ts');
-  let web = catalog;
-  if (fs.existsSync(rule)) {
-    const esbuild = await import('esbuild').catch(() => null);
-    if (!esbuild) return previous;
-    const out = await esbuild.build({ entryPoints: [rule], bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'error' });
-    const { toWebCatalog } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].contents).toString('base64')}`);
-    web = toWebCatalog(catalog);
-  }
-  return { visuals: web.visuals.length, commands: web.commands.length };
+async function libraryCounts(previous) {
+  const esbuild = await import('esbuild').catch(() => null);
+  if (!esbuild) return previous;
+  const contents = "export { toWebCatalog } from './webCatalog'; export { PLAYBOOK_ENTRIES } from './playbook';";
+  const out = await esbuild.build({ stdin: { contents, resolveDir: path.resolve(webDir, 'src/core') }, bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'error' });
+  const { toWebCatalog, PLAYBOOK_ENTRIES } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].contents).toString('base64')}`);
+  const web = toWebCatalog(readJson('catalog.json'));
+  return { visuals: web.visuals.length, commands: web.commands.length, strategies: PLAYBOOK_ENTRIES.length, screens: readJson('knowledge_bank.json').screens.length };
 }
 
 const panel = readJson('market_panel.json');
 if (panel) {
   const previous = readJson('landing_core.json');
+  const version = readJson('data_version.json');
   const universe = readJson('universe_latest.json');
   const isFund = universe?.fields.indexOf('fund') ?? -1;
   const funds = new Set(isFund < 0 ? [] : universe.rows.filter((r) => r[isFund]).map((r) => r[0]));
@@ -93,6 +90,8 @@ if (panel) {
   const core = {
     asOf: panel.asOf,
     panelBuiltAt: panel.panelBuiltAt,
+    generatedAt: version?.generatedAt,
+    holidays: version?.holidays,
     days: panel.days || panel.dates.length,
     universeCount: panel.universeCount,
     dates: panel.dates.slice(from),
@@ -101,7 +100,7 @@ if (panel) {
     names,
     facts: marketFacts(readJson('live_feeds.json'), universe),
     counts: {
-      ...(await catalogCounts(previous?.counts)),
+      ...(await libraryCounts(previous?.counts)),
       // The market scan reads every leading stock with at least 30 closes, and no funds (getPanelSeriesViews in src/core/algoRouter.ts).
       scanStocks: Object.entries(panel.stocks).filter(([sym, s]) => !funds.has(sym) && s.close.filter((c) => c > 0).length >= 30).length,
     },

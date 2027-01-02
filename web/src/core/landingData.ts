@@ -23,12 +23,16 @@ export interface LandingCore {
   asOf: string;
   /** The version of the price files to load, as in market_panel.json. */
   panelBuiltAt?: string;
+  /** When the data build that wrote these files ran (data_version.json). */
+  generatedAt?: string;
+  /** NSE holidays from `asOf` on, so that a closed market is not taken for late data. */
+  holidays?: string[];
   universeCount?: number;
   dates: string[];
   indices: Record<string, IndexEntry>;
   stocks: MarketPanelData['stocks'];
   facts?: MarketFacts;
-  counts?: { visuals?: number; commands?: number; scanStocks?: number };
+  counts?: { visuals?: number; commands?: number; strategies?: number; screens?: number; scanStocks?: number };
 }
 
 export type PriceWindow = '1M' | '3M' | '6M' | '1Y';

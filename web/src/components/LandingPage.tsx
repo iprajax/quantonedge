@@ -12,6 +12,7 @@ import {
   Flame,
   Layers,
   Lock,
+  Mic,
   Radar,
   Scale,
   Search,
@@ -29,7 +30,7 @@ import type {
 } from '../types';
 import { runTerminalCommand, type RunContext } from '../term/engineLoader';
 import { pct } from '../term/format';
-import type { LlmStatus } from '../ai/litertEngine';
+import { MODEL_PRESET_LIST, type LlmStatus } from '../ai/litertEngine';
 import {
   formatIndian,
   formatInrCompact,
@@ -55,6 +56,8 @@ interface LandingPageProps {
   catalog: CatalogData | null;
   core: LandingCore | null;
   panel: MarketPanelData | null;
+  /** When the data build ran (`generatedAt` of data_version.json). */
+  builtAt?: string;
   /** Set when the data could not be downloaded; `onRequestFullData` tries again. */
   loadError: string | null;
   runCtx: RunContext | null;
@@ -83,7 +86,7 @@ const HERO_MODES: { id: HeroModeId; label: string; title: string; cmd?: string }
   { id: 'ipo', label: 'IPO Desk', title: 'IPO demand and recent results', cmd: '/ipo' },
   { id: 'anomalies', label: 'Anomalies', title: 'Market anomaly scan', cmd: '/anomalies' },
   { id: 'duel', label: 'Duel', title: 'RELIANCE vs HDFCBANK', cmd: '/deepcompare RELIANCE HDFCBANK' },
-  { id: 'dcf', label: 'DCF', title: 'What the price of BSE Ltd assumes', cmd: '/dcf BSE' },
+  { id: 'dcf', label: 'DCF', title: 'What BSE Ltd has to earn', cmd: '/dcf BSE' },
   { id: 'partoi', label: 'FII OI', title: 'Who holds index futures', cmd: '/partoi' },
 ];
 
@@ -98,12 +101,14 @@ const ASK_PRESETS = [
   { label: 'Run DCF + VaR together', cmd: 'rewire with /dcf BSE and /var BSE' },
 ];
 
-const DESKS = [
+const AI_MODELS = MODEL_PRESET_LIST.length;
+
+const desksOf = (counts: LandingCore['counts']) => [
   {
     title: 'IPO demand & allotment odds',
     icon: Briefcase,
     tone: 'blue',
-    desc: 'IPOs on NSE now: bids from large funds (QIB) and small investors, the cost of one lot, rough allotment odds, and how the last 180 days of listings stand against issue price.',
+    desc: 'Mainboard and SME issues from NSE\'s own lists: bids from institutions (QIB) and small investors, the smallest application in rupees, rough allotment odds, and how the last 180 days of listings stand against issue price.',
     actions: [
       { label: 'Open IPO Desk', cmd: '/ipo' },
       { label: 'Recent listings', cmd: '/ipogains' },
@@ -113,57 +118,57 @@ const DESKS = [
     title: `${ALGO_COUNT} anomaly detectors`,
     icon: Radar,
     tone: 'up',
-    desc: `Looks for unusual price, volume and delivery patterns in daily closing data. The market scan runs a standard set of ${MARKET_SCAN_DETECTORS}; naming one stock runs all ${ALGO_COUNT} on it, and naming one detector shows how often it was right before.`,
+    desc: `Each is one rule that looks for unusual price, volume or delivery in daily closing data. The market scan runs a standard set of ${MARKET_SCAN_DETECTORS}, a scan of one stock runs all ${ALGO_COUNT}, and each detector\'s own card shows how often it was right before.`,
     actions: [
       { label: 'Scan the market', cmd: '/anomalies' },
       { label: 'List of detectors', cmd: '/algos catalog' },
     ],
   },
   {
-    title: 'A chat memory you can edit (ACE)',
+    title: 'An editable chat memory (ACE)',
     icon: Brain,
     tone: 'violet',
-    desc: 'Rate an answer up or down and the chat keeps a short rule about it in this browser. You can read, change or delete every rule, and ask for several tools in one message.',
+    desc: 'A like or dislike on an answer adds or changes a short written rule, kept in this browser. Every rule can be read, edited or deleted, and one message can run several commands together.',
     actions: [
       { label: 'See the rules', cmd: '/ace' },
       { label: 'Run two tools together', cmd: 'rewire with /dcf BSE and /var BSE' },
     ],
   },
   {
-    title: 'Saved data & AI on your device',
+    title: 'Saved data & on-device AI',
     icon: Cpu,
     tone: 'blue',
-    desc: 'Save the market data once for faster visits. Add an AI chat model only if you want one: the default is chosen for your device, and it runs there.',
+    desc: `The market data is kept in the browser for faster visits and replaced when the site has newer files. The AI chat model is optional: there are ${AI_MODELS}, the suggested one suits the device, and it runs there.`,
     actions: [
       { label: 'Mode & Setup', cmd: '/mode' },
       { label: 'Check for newer data', cmd: '/sync' },
     ],
   },
   {
-    title: 'Learn investing & 500 screens',
+    title: 'Strategies & stock screens',
     icon: BookOpen,
     tone: 'up',
-    desc: '25 well-known methods explained step by step, such as Magic Formula, Coffee Can and Minervini, and 500 stock screens you can search.',
+    desc: `${counts?.strategies ?? 'Well-known'} ways of choosing stocks explained, such as Magic Formula, Coffee Can and Graham, with why each has worked and when it fails, and a searchable list of ${counts?.screens ?? ''} public screens from Screener.in. Most screens need company accounts, which the site does not hold, so they are for reading.`,
     actions: [
-      { label: 'Learn methods', cmd: '/learn' },
-      { label: '500 screens', cmd: '/screens' },
+      { label: 'Strategies explained', cmd: '/learn' },
+      { label: 'Search the screens', cmd: '/screens' },
     ],
   },
   {
     title: 'Flows, deals & filings',
     icon: Flame,
     tone: 'warn',
-    desc: 'What foreign and Indian funds hold in futures and options, bulk and block deals, delivery share, the F&O ban list, BSE notices and NSE company filings.',
+    desc: 'What foreign and Indian funds hold in futures and options and what they bought and sold in shares, bulk and block deals, delivery share, the F&O ban list, BSE notices and NSE company filings.',
     actions: [
       { label: 'FII / DII positions', cmd: '/partoi' },
       { label: 'Filings', cmd: '/bse' },
     ],
   },
   {
-    title: 'Compare & question a price',
+    title: 'Comparison & valuation',
     icon: Scale,
     tone: 'blue',
-    desc: 'Two stocks side by side on six measures, the growth a share price assumes (an illustration with estimated earnings), and a 9-point checklist of price trend, risk and delivery.',
+    desc: 'Two stocks side by side on return, risk and delivery, the earnings a share price needs at an assumed rate of growth, and nine checks of price trend, risk and delivery.',
     actions: [
       { label: 'RELIANCE vs HDFCBANK', cmd: '/deepcompare RELIANCE HDFCBANK' },
       { label: 'DCF · BSE', cmd: '/dcf BSE' },
@@ -173,7 +178,7 @@ const DESKS = [
     title: 'Options, risk & tax',
     icon: BarChart3,
     tone: 'violet',
-    desc: 'Call and put open interest by strike, put-call ratio and max pain, how far a stock has fallen in a single day, tax on a sale, and the years to a savings goal.',
+    desc: 'Open calls and puts by strike, put-call ratio and max pain at the last close, how much a stock loses on a bad day, tax on a sale, and the years to a savings goal.',
     actions: [
       { label: 'Option Chain', cmd: '/optionchain NIFTY' },
       { label: 'Risk · BSE', cmd: '/var BSE' },
@@ -192,6 +197,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   catalog,
   core,
   panel,
+  builtAt,
   loadError,
   runCtx,
   theme,
@@ -374,6 +380,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const commandCount = catalog?.commands.length ?? core?.counts?.commands;
   const scanStocks = core?.counts?.scanStocks;
   const facts = core?.facts;
+  const desks = desksOf(core?.counts);
   const pricesOf = panel ? niceDate(panel.asOf) : '—';
   const ipoMain = facts?.ipo?.stats.Mainboard;
   const ipoSme = facts?.ipo?.stats.SME;
@@ -407,7 +414,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       { l: 'Closing prices of', v: pricesOf },
     ],
     duel: [oneYear('RELIANCE'), oneYear('HDFCBANK'), { l: 'Closing prices of', v: pricesOf }],
-    dcf: [oneYear('BSE'), { l: 'Earnings', v: 'Estimated' }, { l: 'Closing prices of', v: pricesOf }],
+    dcf: [oneYear('BSE'), { l: 'Company accounts', v: 'Not held' }, { l: 'Closing prices of', v: pricesOf }],
     partoi: [
       { l: 'FII index futures, long', v: facts?.fiiFutures ? `${facts.fiiFutures.longPct}%` : '—' },
       { l: 'FII net contracts', v: facts?.fiiFutures ? formatIndian(facts.fiiFutures.net) : '—' },
@@ -427,8 +434,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         visuals={visuals}
         core={core}
         panel={panel}
+        builtAt={builtAt}
         loadError={loadError}
         chartCount={chartCount}
+        deskCount={desks.length}
         runCtx={runCtx}
         theme={theme}
         onRequestFullData={onRequestFullData}
@@ -510,7 +519,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="kp-sec-head" style={{ marginBottom: 14 }}>
             <span className="kp-sec-kicker">Start here</span>
             <h2 className="kp-sec-title" style={{ fontSize: 'clamp(19px, 2.5vw, 28px)' }}>
-              IPO results, {ALGO_COUNT} pattern detectors, a memory you can edit &amp; data you can save.
+              IPO results, {ALGO_COUNT} pattern detectors, an editable chat memory &amp; market data saved in the browser.
             </h2>
           </div>
 
@@ -563,7 +572,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                 </div>
               ) : (
-                <p>{DESKS[0].desc}</p>
+                <p>{desks[0].desc}</p>
               )}
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ipo', action: 'open_ipo' }); onLaunchTerminal('/ipo'); }}>
@@ -581,8 +590,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
               <h3>{ALGO_COUNT} anomaly detectors</h3>
               <p>
-                {ALGO_FAMILY_COUNT} families of checks for unusual price, volume and delivery. The market scan runs {MARKET_SCAN_DETECTORS} of them over{' '}
-                {scanStocks ? `${scanStocks.toLocaleString('en-IN')} NSE stocks` : 'the larger NSE stocks'} on closing prices{panel ? ` of ${pricesOf}` : ''}. Name one stock to run all {ALGO_COUNT} on it.
+                Rules in {ALGO_FAMILY_COUNT} families that look for unusual price, volume and delivery. The market scan runs {MARKET_SCAN_DETECTORS} of them over{' '}
+                {scanStocks ? `${scanStocks.toLocaleString('en-IN')} NSE stocks` : 'the larger NSE stocks'} on closing prices{panel ? ` of ${pricesOf}` : ''}; a scan of one stock runs all {ALGO_COUNT}.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'anomalies', action: 'scan_market' }); onLaunchTerminal('/anomalies'); }}>
@@ -598,9 +607,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="kp-desk-icon violet">
                 <Brain size={18} />
               </div>
-              <h3>A chat memory you can edit</h3>
+              <h3>An editable chat memory</h3>
               <p>
-                The chat learns from your thumbs up and thumbs down. What it learns is kept as plain rules in this browser, and you can edit or delete any of them.
+                A thumbs up or thumbs down on an answer adds or changes a short written rule that the chat follows. The rules stay in this browser, and each can be edited or deleted.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ace', action: 'inspect_ace' }); onLaunchTerminal('/ace'); }}>
@@ -616,20 +625,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="kp-desk-icon warn">
                 <Database size={18} />
               </div>
-              <h3>Saved data &amp; AI on your device</h3>
+              <h3>Saved data &amp; on-device AI</h3>
               <p>
-                Prices, flows and IPO data download once per trading day, then open from your browser. An AI chat model is an extra: pick from 11, or use the site without one.
+                Prices, flows and IPO data are kept in the browser and downloaded again only when the site has newer files. The {AI_MODELS} AI chat models are optional; every command works without one.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'setup', action: 'data_1tap' }); onOpenSetup('setup'); }}>
                   Save the data <ArrowRight size={11} />
                 </button>
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'setup', action: 'ai_models' }); onOpenSetup('artifacts'); }}>
-                  11 AI Models <ArrowRight size={11} />
+                  {AI_MODELS} AI Models <ArrowRight size={11} />
                 </button>
               </div>
             </article>
           </div>
+
+          <p className="kp-limits">
+            QuantOnEdge works with one closing price per trading day. It has no prices from during the day, no daily open, high or low, and no company accounts such as sales, profit or
+            shareholding. A card that needs one of these says so.
+          </p>
 
           <div className="kp-mobile-only" style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="kp-try-chip" onClick={() => setMobileTab('desk')}>
@@ -639,7 +653,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Browse {chartCount ? `${chartCount.toLocaleString('en-IN')} ` : ''}charts <ArrowRight size={11} />
             </button>
             <button type="button" className="kp-try-chip" onClick={() => setShowMoreDesks((v) => !v)}>
-              {showMoreDesks ? 'Hide extra desks' : `More desks (${DESKS.length})`}
+              {showMoreDesks ? 'Hide extra desks' : `More desks (${desks.length})`}
             </button>
           </div>
         </section>
@@ -673,7 +687,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <Database size={12} /> Save data
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onOpenSetup('artifacts')}>
-                <Cpu size={12} /> {llmStatus.state === 'ready' ? 'AI loaded' : '11 AI Models'}
+                <Cpu size={12} /> {llmStatus.state === 'ready' ? 'AI loaded' : `${AI_MODELS} AI Models`}
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onLaunchTerminal()}>
                 <Terminal size={12} /> Terminal <ArrowRight size={11} />
@@ -963,11 +977,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section id="kp-desks-sec" className={`kp-sec ${!(mobileTab === 'features' && showMoreDesks) ? 'kp-mob-hidden' : ''}`}>
           <div className="kp-sec-head">
             <span className="kp-sec-kicker">All desks</span>
-            <h2 className="kp-sec-title">Research stocks, follow IPOs &amp; learn investing in one browser tab.</h2>
+            <h2 className="kp-sec-title">Stock research, IPOs &amp; strategies explained, in one browser tab.</h2>
           </div>
 
           <div className="kp-bento">
-            {DESKS.map((desk) => {
+            {desks.map((desk) => {
               const Icon = desk.icon;
               return (
                 <article key={desk.title} className="kp-desk-card kp-glass">
@@ -993,7 +1007,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section id="kp-gallery-sec" ref={gallerySecRef} className={`kp-sec ${mobileTab !== 'visuals' ? 'kp-mob-hidden' : ''}`}>
           <div className="kp-sec-head">
             <span className="kp-sec-kicker">Chart library</span>
-            <h2 className="kp-sec-title">Find a chart, see it drawn from the latest data.</h2>
+            <h2 className="kp-sec-title">Every chart and table, beside the command that draws it.</h2>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
@@ -1170,24 +1184,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="kp-glass" style={{ borderRadius: 20, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <span className="kp-sec-kicker">Privacy</span>
               <h2 className="kp-sec-title" style={{ fontSize: 'clamp(20px, 2.5vw, 26px)' }}>
-                Your chats, notes and watchlist stay in this browser.
+                Chats, notes and the watchlist stay in this browser.
               </h2>
               <div className="kp-kv-list">
                 <div className="kp-kv-row">
                   <span style={{ flexShrink: 0 }}><ShieldCheck size={13} className="tone-up" style={{ verticalAlign: -2, marginRight: 6 }} />Account</span>
-                  <strong>None · we run no server that stores your data</strong>
+                  <strong>None · QuantOnEdge has no server that stores visitors&rsquo; data</strong>
                 </div>
                 <div className="kp-kv-row">
                   <span style={{ flexShrink: 0 }}><Cpu size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />AI chat model</span>
-                  <strong>Runs on your device, only if you load one</strong>
+                  <strong>Runs on the device, only after it is loaded there</strong>
                 </div>
                 <div className="kp-kv-row">
                   <span style={{ flexShrink: 0 }}><Search size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Web search</span>
                   <strong>Sends cleaned search words · /web off stops it</strong>
                 </div>
                 <div className="kp-kv-row">
+                  <span style={{ flexShrink: 0 }}><Mic size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Microphone</span>
+                  <strong>Off until tapped · heard by the browser&rsquo;s own speech service</strong>
+                </div>
+                <div className="kp-kv-row">
                   <span style={{ flexShrink: 0 }}><Activity size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Usage counts</span>
-                  <strong>Anonymous, by Google Analytics · not your questions</strong>
+                  <strong>By Google Analytics · never the question or the stock</strong>
                 </div>
                 <div className="kp-kv-row">
                   <span style={{ flexShrink: 0 }}><Zap size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Ads</span>
@@ -1199,7 +1217,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="kp-glass" style={{ borderRadius: 20, padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <span className="kp-sec-kicker">What a web search sends</span>
               <div style={{ fontSize: 13, color: 'var(--kp-text-2)' }}>
-                Rupee amounts, phone numbers and emails are taken out in your browser first. Try it:
+                Rupee amounts, phone numbers, PAN and email addresses are taken out in the browser first. Any text typed here shows what is left:
               </div>
               <input
                 value={samplePii}

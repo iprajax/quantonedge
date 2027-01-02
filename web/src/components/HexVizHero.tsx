@@ -19,11 +19,12 @@ import { runTerminalCommand, type RunContext } from '../term/engineLoader';
 import { pct, toneOf } from '../term/format';
 import { NativeBlocks } from './NativeBlocks';
 import { BrandLogo } from './BrandLogo';
+import { DataTimeLine } from './DataTimeLine';
 import { useDialog } from './useDialog';
 import { track } from '../core/telemetry';
 import { stockCountText } from '../core/stockCount';
 import { ALGO_COUNT } from '../core/algoCount';
-import { croreText, withWeekday, type LandingCore } from '../core/landingData';
+import { croreText, type LandingCore } from '../core/landingData';
 import { niceDate } from '../core/stockHistory';
 
 interface HexVizHeroProps {
@@ -32,8 +33,11 @@ interface HexVizHeroProps {
   core: LandingCore | null;
   /** Used for the index closes when the small landing file did not load. */
   panel: MarketPanelData | null;
+  /** When the data build ran. */
+  builtAt?: string;
   loadError: string | null;
   chartCount?: number;
+  deskCount: number;
   runCtx: RunContext | null;
   theme: 'dark' | 'light';
   onRequestFullData?: () => void;
@@ -679,10 +683,11 @@ const INDEX_TILES = [
 const HeroFacts: React.FC<{
   core: LandingCore | null;
   panel: MarketPanelData | null;
+  builtAt?: string;
   loadError: string | null;
   onRetry?: () => void;
   onRun: (cmd: string) => void;
-}> = ({ core, panel, loadError, onRetry, onRun }) => {
+}> = ({ core, panel, builtAt, loadError, onRetry, onRun }) => {
   const source = core || panel;
   if (!source) {
     return (
@@ -726,7 +731,7 @@ const HeroFacts: React.FC<{
 
   return (
     <div className="kp-facts-wrap">
-      <div className="kp-facts-head">At the close of {withWeekday(source.asOf)}</div>
+      <DataTimeLine asOf={source.asOf} builtAt={builtAt} />
       <FactTiles facts={facts} onRun={onRun} />
     </div>
   );
@@ -841,8 +846,10 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
   visuals,
   core,
   panel,
+  builtAt,
   loadError,
   chartCount,
+  deskCount,
   runCtx,
   theme,
   onRequestFullData,
@@ -1251,7 +1258,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             Workstation
           </button>
           <button type="button" className="kp-hl-link" onClick={() => document.getElementById('kp-desks-sec')?.scrollIntoView({ behavior: 'smooth' })}>
-            8 Desks
+            {deskCount} Desks
           </button>
           <button type="button" className="kp-hl-link" onClick={() => document.getElementById('kp-gallery-sec')?.scrollIntoView({ behavior: 'smooth' })}>
             {chartCount ? `${chartCount.toLocaleString('en-IN')} Charts` : 'Charts'}
@@ -1296,7 +1303,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
         <div className="kp-hex-editorial">
           <div className="kp-hex-pill-badge tabular">
             <span className="kp-dot up" />
-            <span>Runs in your browser · No sign-up</span>
+            <span>Runs in the browser · No sign-up</span>
           </div>
 
           <h1 className="kp-hex-h1">
@@ -1306,8 +1313,8 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
           </h1>
 
           <p className="kp-hex-lead">
-            Look up {stockCountText(core?.universeCount ?? panel?.universeCount)} NSE and BSE stocks, follow IPOs with demand and rough allotment odds, and check any NSE stock with
-            enough price history against {ALGO_COUNT} pattern detectors. Add an AI chat model if you want one; it runs on your own device.
+            QuantOnEdge covers {stockCountText(core?.universeCount ?? panel?.universeCount)} NSE and BSE stocks and exchange-traded funds, shows IPO demand with rough allotment odds, and checks any
+            NSE stock with enough price history against {ALGO_COUNT} pattern detectors. Its AI chat model is optional and runs on the visitor&rsquo;s own device.
           </p>
 
           <div className="kp-hex-ctas">
@@ -1330,7 +1337,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             </button>
           </div>
 
-          <HeroFacts core={core} panel={panel} loadError={loadError} onRetry={onRequestFullData} onRun={onLaunchTerminal} />
+          <HeroFacts core={core} panel={panel} builtAt={builtAt} loadError={loadError} onRetry={onRequestFullData} onRun={onLaunchTerminal} />
         </div>
       </div>
 

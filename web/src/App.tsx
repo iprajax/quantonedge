@@ -605,8 +605,10 @@ export const App: React.FC = () => {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((core) => {
-        if (core) setLandingCore(core);
-        else coreRef.current = null; // the next try asks again
+        if (core) {
+          setTradingHolidays(core.holidays);
+          setLandingCore(core);
+        } else coreRef.current = null; // the next try asks again
         return core;
       });
     return coreRef.current;
@@ -3217,6 +3219,7 @@ export const App: React.FC = () => {
   }, [threads, chatSearch]);
 
   const greeting = useMemo(() => greetingForProfile(profile), [profile]);
+  const feedsBuiltAt = feeds?.builtAt || feeds?.generatedAt;
   const starters = useMemo(() => personalizedStarters(profile).slice(0, 4), [profile]);
   const pages = useMemo(() => {
     const stack = pagesOf(activeThread?.turns ?? []);
@@ -3714,6 +3717,7 @@ export const App: React.FC = () => {
           catalog={catalog}
           core={landingCore}
           panel={panel}
+          builtAt={landingCore?.generatedAt ?? feedsBuiltAt}
           loadError={bootError}
           runCtx={sharedRunCtx}
           theme={effectiveTheme}
@@ -4289,12 +4293,12 @@ export const App: React.FC = () => {
               type="button"
               className="kp-clock-pill kp-desktop-only tabular"
               onClick={() => setSetupHubTab('schedule')}
-              title={`Current IST clock: ${nowIstLabel} IST · Panel last updated: ${panel?.asOf || '—'} · Click to run IST refresh`}
+              title={`Current IST clock: ${nowIstLabel} IST · Closing prices of ${panel ? niceDate(panel.asOf) : '—'} · Click to look for newer data`}
             >
               <span className={`kp-dot ${describeDataFreshness(panel?.asOf).fresh ? 'up' : 'warn'}`} />
               <span>{nowIstLabel} IST</span>
               {panel?.asOf && !describeDataFreshness(panel.asOf).fresh && (
-                <span className="tone-warn">· Last updated {panel.asOf}</span>
+                <span className="tone-warn">· Prices of {niceDate(panel.asOf)}</span>
               )}
             </button>
             <div className="kp-seg-nav kp-tablet-up">
@@ -4372,6 +4376,8 @@ export const App: React.FC = () => {
             {!activeThread || activeThread.turns.length === 0 ? (
               <InChatOnboarding
                 greetingTitle={greeting.title}
+                dataAsOf={panel?.asOf}
+                dataBuiltAt={feedsBuiltAt ?? landingCore?.generatedAt}
                 runtime={runtimeMode}
                 recommendedPreset={gpuProbe ? defaultPresetFor(gpuProbe) : DEFAULT_MODEL_PRESET}
                 watch={

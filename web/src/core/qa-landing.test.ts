@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CatalogData, LiveFeedsData, MarketPanelData } from '../types';
 import { MODEL_PRESET_LIST } from '../ai/litertEngine';
+import { DataTimeLine } from '../components/DataTimeLine';
 import { FIRST_VISUALS, HERO_FAMILIES, visualsForTab } from '../components/HexVizHero';
 import { LandingPage } from '../components/LandingPage';
 import { WhatIfCalculator } from '../components/WhatIfCalculator';
@@ -13,7 +14,10 @@ import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import { ALGO_COUNT } from './algoCount';
 import { ALGO_FAMILIES, ALGO_LIBRARY } from './algoLibrary';
 import { selectAlgosForQuery } from './algoRouter';
+import { dataTime } from './dataTime';
 import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, croreText, withWeekday, type LandingCore } from './landingData';
+import { setTradingHolidays } from './marketRefresher';
+import { PLAYBOOK_ENTRIES } from './playbook';
 import { niceDate } from './stockHistory';
 import { DEFAULT_PROFILE } from './personalization';
 import { STOCK_COUNT_FLOOR } from './stockCount';
@@ -73,7 +77,7 @@ const landing = (props: object) =>
     }),
   );
 const textOf = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const withCore = { core, panel: core as unknown as MarketPanelData };
+const withCore = { core, panel: core as unknown as MarketPanelData, builtAt: core.generatedAt };
 
 describe('landing data file', () => {
   it('carries the figures of the source files with their dates', () => {
@@ -101,7 +105,68 @@ describe('landing data file', () => {
   });
 
   it('counts charts and commands by the rule the app uses', () => {
-    expect(core.counts).toMatchObject({ visuals: catalog.visuals.length, commands: catalog.commands.length });
+    expect(core.counts).toMatchObject({
+      visuals: catalog.visuals.length,
+      commands: catalog.commands.length,
+      strategies: PLAYBOOK_ENTRIES.length,
+      screens: data<{ screens: unknown[] }>('knowledge_bank.json').screens.length,
+    });
+  });
+});
+
+describe('when the data is from', () => {
+  const at = (text: string) => Date.parse(text);
+  // Friday's prices, built on Saturday morning. 26 January is a holiday.
+  const friday = '2027-01-01';
+  const built = '2027-01-02T05:20:18.888773+00:00';
+  setTradingHolidays(['2027-01-26']);
+
+  it('copies the time of the data build and the holidays into the landing file', () => {
+    const version = data<{ generatedAt: string; holidays: string[] }>('data_version.json');
+    expect(core.generatedAt).toBe(version.generatedAt);
+    expect(core.holidays).toEqual(version.holidays);
+  });
+
+  it('states the day of the prices and the build time in Indian time', () => {
+    expect(dataTime(friday, built, at('2027-01-03T09:00:00+05:30'))).toEqual({
+      prices: 'Closing prices of Fri 1 Jan 2027',
+      late: null,
+      updated: 'data updated 2 Jan 2027, 10:50 am IST',
+    });
+    // Evening in UTC is already the next day in India.
+    expect(dataTime(friday, '2027-01-01T18:45:00Z', at('2027-01-02T09:00:00+05:30')).updated).toBe('data updated 2 Jan 2027, 12:15 am IST');
+    expect(dataTime(friday, '2027-01-01T06:30:00Z', at('2027-01-02T09:00:00+05:30')).updated).toBe('data updated 1 Jan 2027, 12:00 pm IST');
+    expect(dataTime(friday, undefined, at('2027-01-03T09:00:00+05:30')).updated).toBeNull();
+  });
+
+  it('says so when a later trading day has closed, and not over a weekend or a holiday', () => {
+    const late = (asOf: string, now: string) => dataTime(asOf, built, at(now)).late;
+    expect(late(friday, '2027-01-04T18:30:00+05:30')).toBeNull();
+    expect(late(friday, '2027-01-04T20:00:00+05:30')).toBe('older than the last trading day, Mon 4 Jan 2027');
+    expect(late(friday, '2027-01-09T12:00:00+05:30')).toBe('older than the last trading day, Fri 8 Jan 2027');
+    expect(late('2027-01-25', '2027-01-27T12:00:00+05:30')).toBeNull();
+    expect(late('2027-01-25', '2027-01-28T12:00:00+05:30')).toBe('older than the last trading day, Wed 27 Jan 2027');
+  });
+
+  it('shows the same line on the landing page and the empty chat, from the data and not from the clock', () => {
+    const { prices, updated } = dataTime(core.asOf, core.generatedAt);
+    const page = textOf(landing(withCore));
+    expect(page).toContain(prices);
+    expect(page).toContain(`· ${updated}`);
+    vi.useFakeTimers();
+    try {
+      const line = (now: string) => {
+        vi.setSystemTime(at(now));
+        return textOf(renderToStaticMarkup(createElement(DataTimeLine, { asOf: friday, builtAt: built }))).trim();
+      };
+      const text = 'Closing prices of Fri 1 Jan 2027 · data updated 2 Jan 2027, 10:50 am IST';
+      expect(line('2027-01-02T12:00:00+05:30')).toBe(text);
+      expect(line('2027-01-04T10:00:00+05:30')).toBe(text);
+      expect(line('2027-01-05T10:00:00+05:30')).toMatch(/2027 ?, older than the last trading day, Mon 4 Jan 2027 · data updated 2 Jan 2027, 10:50 am IST$/);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(read('src/components/InChatOnboarding.tsx')).toContain('<DataTimeLine asOf={dataAsOf}');
   });
 });
 
@@ -117,12 +182,13 @@ describe('landing page claims', () => {
     const page = textOf(landing(withCore));
     expect(page).toContain(`runs ${MARKET_SCAN_DETECTORS} of them over ${core.counts!.scanStocks} NSE stocks on closing prices of ${niceDate(core.asOf)}`);
     expect(page).not.toMatch(/live anomaly|652 scan|zero backend|0 cloud|0 bytes|by physics|Qwen/i);
+    expect(page).not.toMatch(/\b(we|our|us|D3)\b|improved|INFY|Infosys/i);
   });
 
   it('shows the last close and the IPO results with their date', () => {
     const page = textOf(landing(withCore));
     const nifty = panel.indices['Nifty 50'];
-    expect(page).toContain(`At the close of ${withWeekday(panel.asOf)}`);
+    expect(page).toContain(`Closing prices of ${withWeekday(panel.asOf)}`);
     expect(page).toContain(nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 2 }));
     expect(page).toContain(croreText(core.facts!.flows!.fii));
     const main = feeds.ipo!.stats.Mainboard!;

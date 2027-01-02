@@ -19,9 +19,12 @@ import type { IndexEntry } from '../types';
 import { CPU_MODEL_PRESET, MODEL_PRESETS, type ModelPresetId } from '../ai/litertEngine';
 import type { RuntimeModeSnapshot } from '../state/runtimeMode';
 import { stockCountText } from '../core/stockCount';
+import { DataTimeLine } from './DataTimeLine';
 
 interface InChatOnboardingProps {
   greetingTitle: string;
+  dataAsOf?: string;
+  dataBuiltAt?: string;
   runtime: RuntimeModeSnapshot;
   /** What suits this device best. The person's own choice may differ and is the one that is selected. */
   recommendedPreset: ModelPresetId;
@@ -65,6 +68,8 @@ const CURATED_PRESETS: { id: ModelPresetId; tag: string; pitch: string }[] = [
 
 export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
   greetingTitle,
+  dataAsOf,
+  dataBuiltAt,
   runtime,
   recommendedPreset,
   cachedMap,
@@ -137,6 +142,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
             )}
           </span>
         )}
+        {dataAsOf && <DataTimeLine asOf={dataAsOf} builtAt={dataBuiltAt} />}
       </div>
 
       {/* Greeting + Clear Private Finance AI Framing */}

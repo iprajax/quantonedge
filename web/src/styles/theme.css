@@ -575,6 +575,18 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .kp-facts-wrap { width: 100%; padding-top: 12px; border-top: 1px solid var(--kp-hairline); }
 .kp-facts-wrap.loading { min-height: 181px; } /* the height of the filled grid, so the page does not jump */
 .kp-facts-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--kp-text-2); }
+.kp-limits { margin: 12px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--kp-text-2); }
+.kp-data-time { display: flex; align-items: baseline; gap: 8px; font-size: 12px; line-height: 1.5; font-weight: 600; color: var(--kp-text-2); }
+.kp-data-time i { font-style: normal; }
+.kp-data-time .late > i { display: none; }
+.kp-data-time .late > span { display: block; }
+@media (max-width: 480px) {
+  .kp-data-time > div > i { display: none; }
+  .kp-data-time > div > span { display: block; }
+}
+.kp-data-time .kp-dot { flex-shrink: 0; }
+.kp-data-time .kp-dot.warn { background: var(--kp-warn); }
+.kp-facts-wrap .kp-data-time { margin-bottom: 8px; }
 .kp-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
