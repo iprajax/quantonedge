@@ -230,7 +230,7 @@ export async function volrankCard(arg: string, ctx: RunContext): Promise<CardPay
   const top = list.slice(0, 8);
   const bottom = list.slice(-4).reverse();
   const busiest = [...list].sort((a, b) => b.turnover - a.turnover).slice(0, 40);
-  const headline = `${wild.length} of ${list.length} ${noun} are swinging more than usual for them`;
+  const headline = `${wild.length ? `${wild.length} of` : 'None of the'} ${list.length} ${noun} ${wild.length === 1 ? 'is' : 'are'} swinging more than usual`;
   const row = (s: Stormy) => ({ cells: [s.sym, level(s.now), level(s.usual), `${Math.round(s.rank)} of 100`], tones: ['', '', '', s.rank >= 75 ? 'warn' : s.rank < 25 ? 'blue' : ''] });
   return {
     card: {

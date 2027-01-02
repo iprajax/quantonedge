@@ -506,6 +506,9 @@ export function correlationOf(a: Series, b: Series): number | null {
 
 /** A whole number in Indian digits: 1,94,188. */
 export const count = (n: number) => Math.round(n).toLocaleString('en-IN');
+/** Tiles on a map of stocks. With more, a phone has no room for their names. */
+export const MAP_TILES = 20;
+
 export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 /** "20, 50 and 200" */
 export const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);

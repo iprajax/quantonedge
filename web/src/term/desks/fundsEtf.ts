@@ -153,6 +153,10 @@ function yearOf(e: Etf, ctx: RunContext): number | null {
   return name ? indexSnap(name, ctx)?.r1y ?? null : null;
 }
 
+const MAPPED = 10;
+/** An index name short enough for a tile on a phone: "Nifty Smallcap 250" is "Small 250". */
+const onTile = (name: string) => name.replace(/^(?:Nifty|BSE) (?=[A-Z])/, '').replace(/\b(Small|Mid|Micro)cap\b/, '$1').replace(/^Nasdaq 100$/, 'Nasdaq').replace(/^Overnight cash$/, 'Cash');
+
 function etfMap(arg: string, ctx: RunContext): CardPayload {
   const typed = arg.trim();
   const list = pickEtfs(typed, ctx);
@@ -173,7 +177,7 @@ function etfMap(arg: string, ctx: RunContext): CardPayload {
       sub: kinds.length > 1 ? `Then ${kinds.slice(1, 4).map((x) => `${inText(x.k)} ${crore(x.cr)}`).join(', ')}.` : `${plural(rows.length, 'different index', 'different indices')} or metals are followed.`,
       tone: '',
       blocks: [
-        ...(rows.length > 2 ? [chart('treemap', 270, { items: rows.slice(0, 12).map((r) => ({ label: r.label.replace(/^Nifty (?=[A-Z])/, ''), value: r2(r.cr), change: r2(r.chg) })) }, `Tile size: value traded, drawn on a compressed scale so small ones can be seen. Colour: the day's price change of the most traded ETF on it.${rows.length > 12 ? ` These are the 12 most traded; the other ${count(rows.length - 12)} came to ${crore(rows.slice(12).reduce((a, r) => a + r.cr, 0))} together.` : ''}`)] : []),
+        ...(rows.length > 2 ? [chart('treemap', 270, { items: rows.slice(0, MAPPED).map((r) => ({ label: onTile(r.label), value: r2(r.cr), change: r2(r.chg) })) }, `Tile size: value traded, drawn on a compressed scale so small ones can be seen. Colour: the day's price change of the most traded ETF on it.${rows.length > MAPPED ? ` These are the ${MAPPED} most traded; the other ${count(rows.length - MAPPED)} came to ${crore(rows.slice(MAPPED).reduce((a, r) => a + r.cr, 0))} together.` : ''}`)] : []),
         ...(years.length > 1 ? [chart('rankbars', 64 + 20 * years.length, { unit: '%', digits: 1, yLabel: 'Follows', xLabel: 'Change over one year (%)', items: years.map((r) => ({ label: r.label, value: r4(r.year!), note: `Most traded ETF on it: ${r.lead}` })) }, 'One-year change of the index itself, or of GOLDBEES and SILVERBEES for the metals. Dividends are not counted.')] : []),
         { type: 'table', title: rows.length > 15 ? `What they follow: 15 most traded of ${rows.length}` : 'What they follow', headers: ['Follows', 'ETFs', '₹ Cr', 'Day', '1 year'], rows: rows.slice(0, 15).map((r) => ({ cells: [r.label, count(r.n), num(r.cr), pct(r.chg, 2), pct(r.year)], tones: ['', '', '', toneOf(r.chg), toneOf(r.year)], action: `/etfs ${r.label === 'Overnight cash' ? 'cash' : r.label}` })) },
         note('A dash under "1 year" means a year of that index is not held here, mostly BSE and overseas ones.'),

@@ -1,7 +1,7 @@
 /** The latest session over the whole of NSE: what rose, fell, traded most, and closed at a high, a low or a likely price limit. */
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, industries, isFund, marketBreadth, niceDate, plural, quoteOf, readPeriod, type PeriodKey, type Snap } from '../kit';
+import { coreSnaps, count, crore, industries, isFund, MAP_TILES, marketBreadth, niceDate, plural, quoteOf, readPeriod, type PeriodKey, type Snap } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { bigMoveBlocks, closeDay, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
 import { loadMembers, memberChange, memberFigures } from './sectorKit';
@@ -348,7 +348,7 @@ export async function heatmapCard(arg: string, ctx: RunContext): Promise<CardPay
   const noun = scope.members ? groupNoun(scope.name) : nseNoun(whole);
   if (!list.length) return nothingHere('heatmap', noun, ctx);
   const mine = watched(ctx);
-  const tiles = list.slice(0, scope.members ? 50 : 30);
+  const tiles = list.slice(0, MAP_TILES);
   const up = list.filter((u) => u.chg > 0);
   const down = list.filter((u) => u.chg < 0);
   const idx = scope.members ? ctx.panel.indices[scope.name] : ctx.panel.indices['Nifty 50'];

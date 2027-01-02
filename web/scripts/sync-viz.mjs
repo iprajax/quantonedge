@@ -18,7 +18,13 @@ fs.mkdirSync(dstViz, { recursive: true });
 // and lime cells, so each number takes the colour that reads on its own cell. The build stops when the app's line is no longer there.
 const WEB_EDITS = {
   // A scale that starts at zero counts something, so its top carries no plus sign.
-  'r_scatter.js': ['c.r === c.c ? C.dim : "#fff"', 'c.r === c.c ? C.dim : inkOn(colour(c.v))', '.text((hi > 0 ? "+" : "") + f(hi))', '.text((lo < 0 && hi > 0 ? "+" : "") + f(hi))'],
+  'r_scatter.js': ['c.r === c.c ? C.dim : "#fff"', 'c.r === c.c ? C.dim : inkOn(colour(c.v))', '.text((hi > 0 ? "+" : "") + f(hi))', '.text((lo < 0 && hi > 0 ? "+" : "") + f(hi))',
+    // The name of a level line stands where the fewest bubbles are, and the names of bubbles keep clear of it.
+    '.attr("x", v ? Math.min(p + 4, W() - M.r - r.label.length * 5.6) : W() - M.r - 2).attr("y", v ? top + 2 : p - 4).attr("text-anchor", v ? "start" : "end").text(r.label); });',
+    '.attr("x", v ? Math.min(p + 4, W() - M.r - r.label.length * 5.6) : clear(r, p)[0]).attr("y", v ? top + 2 : clear(r, p)[1]).attr("text-anchor", "start").text(r.label); });',
+    '  refs.forEach(r => { const v = r.axis === "x", p = v ? x(r.value) : y(r.value);',
+    '  const taken = [], clear = (r, p) => { const w = r.label.length * 6.2, [far, near] = [W() - M.r - 2 - w, M.l + 4], over = ([a, b]) => pts.filter(q => x(q.x) > a - 10 && x(q.x) < a + w + 10 && y(q.y) > b - 19 && y(q.y) < b + 9).length, spot = d3.least([[far, p - 4], [near, p - 4], [far, p + 12], [near, p + 12]], over); taken.push([spot[0] - 2, spot[1] - 11, spot[0] + w + 2, spot[1] + 3, null]); return spot; };\n  refs.forEach(r => { const v = r.axis === "x", p = v ? x(r.value) : y(r.value);',
+    'y(p.y) + r, p]; }), hit =', 'y(p.y) + r, p]; }).concat(taken), hit ='],
   'r_corrgrid.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
   // The second pair leaves room for the words at both ends of its colour scale.
   'r_matrix.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))', 'W() - 150', 'W() - 170'],
@@ -41,8 +47,11 @@ const WEB_EDITS = {
   'r_football.js': ['if (bw > 48)', 'if (bw > 14 + 5.6 * (fmt(+r.low) + fmt(+r.high)).length)'],
   // A name that is too long for its tile is written smaller, and only then cut, with a mark that it was. Fewer than four letters say nothing.
   'r_treemap.js': [
+    // Tiles wider than they are tall have room for a name on one line.
+    'd3.treemap().size([W(), h - lh]).paddingInner(2).round(true)(root);',
+    'const wide = 1.7; d3.treemap().size([W() / wide, h - lh]).paddingInner(1.5)(root); root.each(n => { n.x0 = Math.round(n.x0 * wide); n.x1 = Math.round(n.x1 * wide); n.y0 = Math.round(n.y0); n.y1 = Math.round(n.y1); });',
     '.text(n => { const w = n.x1 - n.x0, hh = n.y1 - n.y0, t = (n.data.mine ? "★" : "") + n.data.label; return hh > 17 && w > 30 ? t.slice(0, Math.max(2, Math.floor((w - 8) / 6.4))) : ""; });',
-    '.each(function (n) { const w = n.x1 - n.x0 - 8, t = (n.data.mine ? "★" : "") + n.data.label, px = Math.max(8, Math.min(10.5, w / t.length / .63)), fit = Math.floor(w / (px * .63)); d3.select(this).style("font-size", px + "px").text(n.y1 - n.y0 <= 17 ? "" : t.length <= fit ? t : fit > 4 ? t.slice(0, fit - 1) + "…" : ""); });',
+    '.each(function (n) { const el = d3.select(this), w = n.x1 - n.x0 - 9, t = (n.data.mine ? "★" : "") + n.data.label, long = (text, px) => el.style("font-size", px + "px").text(text).node().getComputedTextLength() > w; if (n.y1 - n.y0 <= 17) return; let px = 10.5; while (px > 8 && long(t, px)) px -= 0.5; if (!long(t, px)) return; let k = t.length - 1; while (k > 3 && long(t.slice(0, k) + "…", px)) k--; if (k < 4 + (n.data.mine ? 1 : 0)) el.text(""); });',
   ],
 };
 

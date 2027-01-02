@@ -4,7 +4,7 @@ import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import { clientName, ddMonYyyy } from './askDesk';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
+import { coreSnaps, count, crore, listed, loadHistory, MAP_TILES, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { filerOf, filingWords, isFundNotice } from './companyWire';
 import { istDay } from './eventsData';
@@ -221,7 +221,7 @@ export async function delivmapCard(arg: string, ctx: RunContext): Promise<CardPa
   const mine = watched(ctx);
   const sorted = [...list].sort((a, b) => kept(b) - kept(a));
   const share = (total(list, kept) / total(list, (u) => u.valCr)) * 100;
-  const tiles = sorted.slice(0, 40);
+  const tiles = sorted.slice(0, MAP_TILES);
   const busiest = [...list].sort((a, b) => b.valCr - a.valCr).slice(0, 60);
   const headline = `${crore(total(list, kept))} of shares were delivered, ${level(share)} of what was traded`;
   return {

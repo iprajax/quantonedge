@@ -3,7 +3,7 @@ import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { IPO_COMMANDS, buildIpoCard } from '../ipoDesk';
 import { level, num, pct, r2, r4, toneOf } from '../format';
-import { indexSnap, niceDate, NIFTY, seriesOf, subjectOf } from '../kit';
+import { indexSnap, MAP_TILES, niceDate, NIFTY, seriesOf, subjectOf } from '../kit';
 import { mean } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { indexCard } from './sectorIndices';
@@ -75,9 +75,9 @@ function memberBlocks(members: Member[], w: Window, ctx: RunContext): CardBlock[
           {
             type: 'viz' as const,
             viz: 'treemap',
-            height: moved.length > 30 ? 300 : 230,
-            data: { items: moved.filter((x) => x.m.valCr > 0).sort((a, b) => b.m.valCr - a.m.valCr).slice(0, 40).map(({ m, change }) => ({ label: m.sym, value: m.valCr * 1e7, change: r2(change), price: m.close })) },
-            caption: `${moved.length > 40 ? `The 40 most traded of ${moved.length} members` : 'Members'}: size is the money traded on ${day(ctx)}, colour is the move ${when}.${without ? ` ${without} without prices that far back ${without === 1 ? 'is' : 'are'} left out.` : ''}`,
+            height: 230,
+            data: { items: moved.filter((x) => x.m.valCr > 0).sort((a, b) => b.m.valCr - a.m.valCr).slice(0, MAP_TILES).map(({ m, change }) => ({ label: m.sym, value: m.valCr * 1e7, change: r2(change), price: m.close })) },
+            caption: `${moved.length > MAP_TILES ? `The ${MAP_TILES} most traded of ${moved.length} members` : 'Members'}: size is the money traded on ${day(ctx)}, colour is the move ${when}.${without ? ` ${without} without prices that far back ${without === 1 ? 'is' : 'are'} left out.` : ''}`,
           },
         ]
       : []),

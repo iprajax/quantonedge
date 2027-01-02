@@ -1,7 +1,7 @@
 /** The companies inside indices and sectors: who they are, what each did, and where the trading is. Member lists are NSE's own. */
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { num, pct, r2, r4, toneOf } from '../format';
-import { crore, industryOf, marketBreadth, niceDate, NIFTY, seriesOf } from '../kit';
+import { crore, industryOf, MAP_TILES, marketBreadth, niceDate, NIFTY, seriesOf } from '../kit';
 import { mean, smaSeries } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import {
@@ -154,6 +154,7 @@ async function memberRanking(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const ends = charted.length > 20 ? [...charted.slice(0, 10), ...charted.slice(-10)] : charted;
   const shown = ranked.length > 50 ? [...ranked.slice(0, 20), ...ranked.slice(-20)] : ranked;
   const traded = members.reduce((s, m) => s + m.valCr, 0);
+  const tiles = charted.filter((x) => x.m.valCr > 0).sort((a, b) => b.m.valCr - a.m.valCr).slice(0, MAP_TILES);
   const without = members.length - ranked.length;
   const [top, last] = [ranked[0], ranked[ranked.length - 1]];
   const index = indexChange(name, w, ctx);
@@ -186,7 +187,7 @@ async function memberRanking(ask: Ask, ctx: RunContext): Promise<CardPayload> {
               },
               caption: `Height is the money traded on ${day(ctx)}${members.length > 50 ? ', for up to 8 companies of each industry' : ''}; colour is the change ${overWords(chartOver, ctx)}.`,
             }
-          : { type: 'viz', viz: 'treemap', height: 230, data: { items: charted.filter((x) => x.m.valCr > 0).map(({ m, change }) => ({ label: m.sym, value: m.valCr * 1e7, change: r2(change), price: m.close })) }, caption: `Size is the money traded on ${day(ctx)}; colour is the change ${overWords(chartOver, ctx)}.` },
+          : { type: 'viz', viz: 'treemap', height: 230, data: { items: tiles.map(({ m, change }) => ({ label: m.sym, value: m.valCr * 1e7, change: r2(change), price: m.close })) }, caption: `${charted.length > tiles.length ? `The ${tiles.length} most traded. ` : ''}Size is the money traded on ${day(ctx)}; colour is the change ${overWords(chartOver, ctx)}.` },
         {
           type: 'viz',
           viz: 'divbars',
