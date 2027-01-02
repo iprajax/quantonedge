@@ -11,6 +11,7 @@ import { resolveProvenanceState } from '../state/provenanceState';
 import { StockOntology } from './stockOntology';
 import { parseUniverseData } from './universeLoader';
 import { toWebCatalog } from './webCatalog';
+import { LATEST_CPI } from './whatIfMath';
 
 const dataDir = path.resolve(__dirname, '../../public/data');
 const read = <T>(f: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, f), 'utf8')) as T;
@@ -352,7 +353,10 @@ describe('the rupee and the world', () => {
       const last = all[all.length - 1];
       const ten = all.slice(-10).reduce((a, r) => a + r.value, 0) / 10;
       const card = await run(cmd);
-      expect(card.card?.headline).toContain(`${Math.abs(last.value).toFixed(2)}% in ${last.year}`);
+      // The newest month of inflation leads while the yearly figures stop before its year.
+      const newer = cmd === '/inflation' && LATEST_CPI.year > Number(last.year);
+      expect(card.card?.headline).toContain(newer ? `${LATEST_CPI.rate}% higher in ${LATEST_CPI.month}` : `${Math.abs(last.value).toFixed(2)}% in ${last.year}`);
+      if (newer) expect(card.card?.sub).toContain(`${Math.abs(last.value).toFixed(2)}% in ${last.year} as a whole`);
       expect(card.card?.sub).toContain(`${ten.toFixed(2)}%`);
       expect(card.provenance?.origin).toBe('dataset');
       expect(abroad()).toEqual([]);
@@ -400,7 +404,7 @@ gold price today => /gold
 gold vs silver => /goldsilver
 are fiis short => /partoi
 fii data today => /fiidii
-what is max pain => none
+what is max pain => /maxpain NIFTY
 what is bitcoin => none
 tax on crypto => none
 funds holding reliance => none`.trim().split('\n').map((l) => l.split(' => '));

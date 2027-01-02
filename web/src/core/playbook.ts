@@ -52,6 +52,9 @@ const ALIASES: Record<string, string> = {
   fscore: 'trend',
 };
 
+/** In many strategies and many questions alike, so a match on one of them says nothing. */
+const ORDINARY = new Set('stock share year month week day make market price good best top today tomorrow will would much many how what which when who why where up down go get give money india indian nse bse company trade trading buy sell one two my your the and for with are is it in on of to do does can should'.split(' '));
+
 function words(s: string): string[] {
   return (s.toLowerCase().match(/[a-z0-9]+/g) || []).map((w) => w.replace(/s$/, '')).filter((w) => w.length > 1);
 }
@@ -62,8 +65,7 @@ export function searchPlaybook(query: string, limit = 5): PlaybookEntry[] {
   const exact = PLAYBOOK_ENTRIES.find((e) => e.id === (ALIASES[qClean] || qClean));
   if (exact) return [exact];
 
-  const qTerms = Array.from(new Set(words(qClean)));
-  if (!qTerms.length) return PLAYBOOK_ENTRIES.slice(0, limit);
+  const qTerms = Array.from(new Set(words(qClean))).filter((w) => !ORDINARY.has(w));
 
   const docs = PLAYBOOK_ENTRIES.map((e) => ({
     e,

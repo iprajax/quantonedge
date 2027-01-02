@@ -72,6 +72,8 @@ describe('follow-up suggestions', () => {
     expect(pillLabel('/dcf BSE')).toBe('What is BSE worth?');
     expect(pillLabel('/deepcompare RELIANCE TCS')).toBe('RELIANCE vs TCS');
     expect(pillLabel('/pulse')).toBe('How is the market today?');
+    expect(pillLabel('/goal 10000000 0 12% 15y')).toBe('Saving for a goal · ₹1 Cr, 15y');
+    expect(pillLabel('/sip 19819 12 15')).toBe('Monthly SIP · ₹19,819');
     expect(pillLabel('/anomalies SBIN')).toBe('Anything unusual in SBIN?');
     expect(pillLabel('Latest news on HDFC Bank')).toBe('Latest news on HDFC Bank');
     for (const c of catalog.commands.slice(0, 400)) expect(pillLabel(`/${c.id}`)).not.toMatch(/^[A-Z0-9]{2,}$/);

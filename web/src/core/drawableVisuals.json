@@ -114,7 +114,7 @@
   "/global": ["multiline","sparkgrid"],
   "/globalcorr": ["divbars","oscillator"],
   "/globalheat": ["block:table","divbars","matrix"],
-  "/goal 50 lakh": ["goal"],
+  "/goal 50 lakh 10 lakh": ["goal"],
   "/gold": ["multiline","sparkgrid"],
   "/golden": ["block:table","quadrant","screenmap"],
   "/goldinr": ["block:table","groupbars","multiline"],

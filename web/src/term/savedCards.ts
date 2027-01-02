@@ -98,7 +98,8 @@ async function alertCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     return alertList({ ...ctx, alerts }, gone.length === 1 ? `Removed: ${gone[0].symbol} ${alertCondition(gone[0])}` : `Removed ${gone.length} alerts`);
   }
 
-  const m = /^(.+?)\s+(above|over|below|under|moves?)\s+(?:₹|rs\.?|inr)?\s*([\d,]*\.?\d+)\s*%?$/i.exec(arg);
+  // "/alert TCS 3500": without a direction, the side of the last close the price is on decides it.
+  const m = /^(.+?)\s+(?:(above|over|below|under|moves?)\s+|at\s+)?(?:₹|rs\.?|inr)?\s*([\d,]*\.?\d+)\s*%?$/i.exec(arg);
   const value = Number(m?.[3].replace(/,/g, ''));
   if (!m || !(value > 0)) return { error: `An alert needs a stock, a direction and a number. "${arg}" was not saved.`, fix: ALERT_HELP };
   const index = indexIn(m[1], ctx.panel);
@@ -113,10 +114,11 @@ async function alertCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   }
   const [symbol] = symbols;
   await ensureSymbolHistory(symbol, ctx.panel);
-  const word = m[2].toLowerCase();
+  const word = m[2]?.toLowerCase() ?? '';
   const op = word.startsWith('move') ? 'moves' : word === 'above' || word === 'over' ? 'above' : 'below';
   const alert: PriceAlert = { id: `${Date.now()}`, symbol, op, value, createdAt: Date.now() };
   const { last } = checkAlert(alert, ctx.panel, ctx.universe);
+  if (!word && last && value > last.close) alert.op = 'above';
   if (last) alert.saved = { date: last.date, close: last.close };
   const twin = ctx.alerts.find((a) => alertText(a) === alertText(alert));
   const state = checkAlert(twin ?? alert, ctx.panel, ctx.universe);
@@ -137,7 +139,7 @@ async function alertCard(arg: string, ctx: RunContext): Promise<CardPayload> {
           type: 'kpis',
           items: [
             { label: 'Last close', value: state.last ? inr(state.last.close) : '—', change: state.last?.move, sub: state.last ? niceDate(state.last.date) : undefined },
-            ...(op === 'moves' ? [] : [{ label: 'Your level is', value: levelGap(state), sub: 'the last close' }]),
+            ...(alert.op === 'moves' ? [] : [{ label: 'Your level is', value: levelGap(state), sub: 'the last close' }]),
             { label: 'In the past year', value: state.year ? `${state.year.count} of ${state.year.of} closes` : '—', sub: state.year ? (state.year.last ? `last on ${niceDate(state.year.last.date)}` : 'not reached') : 'less than a year of prices' },
           ],
         },

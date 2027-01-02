@@ -43,16 +43,17 @@ export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayloa
   const q = quoteOf(sym, ctx);
   const held = seriesOf(ctx.panel, sym);
   const close = q?.close ?? held?.close[held.close.length - 1];
+  if (!q && !held && ctx.panel.indices[sym]) return indexCloseCard(sym, ctx, asked);
   if (close == null) return { error: `There is no price for ${sym} in this data.`, fix: 'Check the code, or type its company name.' };
   const date = q?.date ?? held!.dates[held!.dates.length - 1];
   const name = q?.name || held?.name || sym;
   const why = held
-    ? `Only ${held.close.length} closing prices are held, from ${niceDate(held.dates[0])}.`
+    ? `Only ${held.close.length === 1 ? 'one closing price is' : `${held.close.length} closing prices are`} held, from ${niceDate(held.dates[0])}.`
     : q?.exchange === 'BSE'
       ? `${sym} trades on the BSE only, and price history is held for NSE stocks.`
       : `No price history is held for ${sym} yet.`;
   const untraded = q?.traded === false;
-  const limit = held ? `Only ${held.close.length} closes are held` : 'Latest price only, no history';
+  const limit = held ? `Only ${held.close.length === 1 ? 'one close is' : `${held.close.length} closes are`} held` : 'Latest price only, no history';
   const move = untraded ? 'not traded that day' : pct(q?.chg);
   return {
     card: {
@@ -67,7 +68,7 @@ export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayloa
           title: held ? 'Too new to measure' : 'Only the latest price is available',
           badge: held ? 'Short history' : 'No price history',
           tone: 'warn',
-          summary: asked ? `${why} Without more, ${asked} cannot be shown.` : `${why} Returns, averages, RSI, volatility and charts need more, so none are shown.`,
+          summary: asked && !asked.startsWith('its latest') ? `${why} Without more, ${asked} cannot be shown.` : `${why} Returns, averages, RSI, volatility and charts need more, so none are shown.`,
         },
         {
           type: 'stats',
@@ -85,6 +86,44 @@ export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayloa
     sources: [q?.exchange === 'BSE' ? 'BSE daily price list' : 'NSE daily price list'],
     pills: [...(held ? [`/returns ${sym}`, `/history ${sym}`] : []), `/news ${sym}`, `/move 10 ${sym}`, '/movers', '/breadth'],
     _dataDate: date,
+  };
+}
+
+/** For an index that NSE's daily file gives a close for and that has no past closes here. */
+function indexCloseCard(name: string, ctx: DataCtx, asked: string): CardPayload {
+  const idx = ctx.panel.indices[name];
+  const date = niceDate(idx.date || ctx.panel.asOf);
+  return {
+    card: {
+      kicker: `${name} · NSE index`,
+      accent: idx.chg < 0 ? 'red' : 'green',
+      headline: `${name} ${num(idx.close)} (${pct(idx.chg, 2)})`,
+      sub: `Close on ${date}. Latest close only, no history`,
+      tone: toneOf(idx.chg),
+      blocks: [
+        {
+          type: 'verdict',
+          title: 'Only the latest close is available',
+          badge: 'No past closes',
+          tone: 'warn',
+          summary: `NSE publishes this index every day, but its past closes are not held here${asked ? `, so ${asked} cannot be shown` : ', so there is no chart, return, average or RSI'}.`,
+        },
+        {
+          type: 'stats',
+          items: [
+            { label: 'Close', value: num(idx.close) },
+            { label: 'Change on the day', value: pct(idx.chg, 2) },
+            ...(idx.pe ? [{ label: 'P/E', value: `${idx.pe.toFixed(1)}×` }] : []),
+            ...(idx.dy ? [{ label: 'Dividend yield', value: `${idx.dy.toFixed(2)}%` }] : []),
+          ],
+        },
+      ],
+    },
+    summary: `${name} closed at ${num(idx.close)} (${pct(idx.chg, 2)}) on ${date}. Its past closes are not held here.`,
+    sources: [`NSE index closes (${date})`],
+    pills: [`/sector ${name}`, `/indexpe ${name}`, '/indices', '/sectorboard'],
+    _index: name,
+    _dataDate: idx.date || ctx.panel.asOf,
   };
 }
 

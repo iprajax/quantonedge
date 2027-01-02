@@ -3,7 +3,7 @@ import { stocksIn } from '../../core/stockLookup';
 import { betaVsIndex } from '../../core/indexHistory';
 import type { CardPayload } from '../../types';
 import { pct, r2, toneOf } from '../format';
-import { correlationOf, listed, niceDate, NIFTY, subjectOf, type Series } from '../kit';
+import { correlationOf, listed, membersOf, niceDate, NIFTY, plural, subjectOf, type Series } from '../kit';
 import { emaSeries, smaSeries } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import {
@@ -318,9 +318,59 @@ function separateSectors(ctx: RunContext): string[] {
   return kept;
 }
 
+/** One sector against each of the others. */
+function oneAgainst(name: string, ask: Ask, ctx: RunContext): CardPayload {
+  const { w, notes } = windowFrom(ask, ['3M', '6M', '1Y'], '1Y');
+  const cut = (n: string, d: string): Series => {
+    const s = seriesOfIndex(n, ctx);
+    const at = s.dates.findIndex((x) => x >= d);
+    return { ...s, dates: s.dates.slice(at), close: s.close.slice(at) };
+  };
+  const [from, recent] = [startOf(w, ctx), startOf('3M', ctx)];
+  const [mine, lately] = [cut(name, from), cut(name, recent)];
+  const own = membersOf(name, ctx) || [];
+  const rows = [NIFTY, ...sectorNames(ctx)].filter((n) => n !== name).flatMap((n) => {
+    const c = correlationOf(mine, cut(n, from));
+    return c == null ? [] : [{ n, label: n === NIFTY ? NIFTY : shortName(n), c, late: correlationOf(lately, cut(n, recent)), shared: (membersOf(n, ctx) || []).filter((s) => own.includes(s)).length }];
+  }).sort((a, b) => b.c - a.c);
+  const sectors = rows.filter((r) => r.n !== NIFTY);
+  const [most, least] = [sectors[0], sectors[sectors.length - 1]];
+  const label = shortName(name);
+  const headline = `${label} moved most like ${most.label} (${link(most.c)}) and least like ${least.label} (${link(least.c)})`;
+  return sectorCard(
+    {
+      kicker: `${label} next to other sectors · ${w}`,
+      headline,
+      sub: `Correlation of daily changes ${overWords(w, ctx)}: 1 is always the same way, 0 is no link and −1 always the opposite way.`,
+      blocks: [
+        ...askNotes(ask, 'Type a period (3m, 6m or 1y), two or more sectors, or "all".'),
+        ...notes,
+        {
+          type: 'viz',
+          viz: 'divbars',
+          height: 56 + rows.length * 20,
+          data: { unit: '', digits: 2, xLabel: `Correlation with ${label}`, yLabel: 'Sector', items: rows.map((r) => ({ label: r.n === NIFTY ? NIFTY : tick(r.n), value: r2(r.c), tone: 'flat', note: r.shared ? `${plural(r.shared, 'company is', 'companies are')} in both` : 'No company is in both' })) },
+          caption: `How closely each sector's daily changes followed those of ${label} since ${niceDate(from)}. Tap a bar for the companies they share.`,
+        },
+        {
+          type: 'table',
+          title: 'Most alike first',
+          headers: ['Sector', w, ...(w === '3M' ? [] : ['Last 3M']), 'In both'],
+          rows: rows.map((r) => ({ cells: [r.label, link(r.c), ...(w === '3M' ? [] : [link(r.late)]), String(r.shared)], action: r.n === NIFTY ? `/sectorpath ${label}` : `/sectorcorr ${label}, ${r.label}` })),
+        },
+        { type: 'note', text: 'Two sectors that share companies move alike for that reason. Links change, and they often rise in a fall.' },
+      ],
+      summary: `${headline} ${overWords(w, ctx)}.`,
+      pills: [`/sectorcorr ${label} 3m`, '/sectorcorr', '/sectorcorr all', '/correlation'],
+    },
+    ctx,
+  );
+}
+
 function together(ask: Ask, ctx: RunContext): CardPayload {
   const { w, notes } = windowFrom(ask, ['3M', '6M', '1Y'], '1Y');
   const named = ask.places.map((p) => p.name).filter((n) => ctx.panel.indices[n]?.series);
+  if (named.length === 1 && named[0] !== NIFTY && !ask.all) return oneAgainst(named[0], ask, ctx);
   const fewer = separateSectors(ctx);
   const names = named.length > 1 ? named : ask.all ? sectorNames(ctx) : [...new Set([...named, ...fewer])];
   const from = startOf(w, ctx);
@@ -487,7 +537,7 @@ function path(ask: Ask, ctx: RunContext): CardPayload {
           type: 'viz',
           viz: 'overlay',
           height: 240,
-          data: { t: p.dates.slice(start), price: rel.slice(start), name: `${label} ÷ ${NIFTY}`, unit: '', yLabel: 'Starts at 100', xLabel: 'Date', lines: [{ name: '50-day average', color: 'saffron', v: mean50.slice(start) }], levels: [{ label: 'Level with the Nifty 50', short: '100', value: 100, color: 'muted', fit: true }] },
+          data: { t: p.dates.slice(start), price: rel.slice(start), name: `${label} ÷ ${NIFTY}`, unit: '', yLabel: 'Starts at 100', xLabel: 'Date', lines: [{ name: '50-day average', color: 'saffron', v: mean50.slice(start) }], levels: [{ label: 'Level with the Nifty 50', short: 'Level', value: 100, color: 'muted', fit: true }] },
           caption: `A rising line means ${label} is doing better than the ${NIFTY}. It stood at ${now.toFixed(1)} on ${day(ctx)}, from 100 on ${niceDate(p.dates[start])}.`,
         },
         {

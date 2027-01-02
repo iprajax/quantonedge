@@ -8,7 +8,7 @@ export const QUESTION_WORDS = set(`
   any some all each every both either neither none one two three four five six seven eight nine ten few many much more most less least other another such same own
   about above below over under up down out off into onto after before during since until till while between within near around across through per via vs versus like
   tell show give get got find check see look let lets make made take took put use run want wants need needs know think say said please plz pls help explain describe list
-  ask hi hello hey thanks thank bhai sir
+  ask hi hello hey thanks thank bhai sir add clear delete remove erase forget remember alert notify
   go goes going gone come came keep kept hold holding held buy buying bought sell selling sold invest investing invested investment investor investors trade trading trader traders add
   fall falls fell fallen falling rise rises rose risen rising drop drops dropped dropping crash crashes crashed crashing jump jumps jumped gain gains gained lose loses losing lost loss losses
   decline declines declined declining surge surged surging slump slumped slide slides slid sliding sink sinks sank sinking slip slips slipped tank tanks tanked tanking plunge plunged plunging

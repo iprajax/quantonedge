@@ -1,5 +1,11 @@
 import type { MarketPanelData, UniverseData, UniverseStock } from '../types';
 
+/** The code a share trades under now: LTIM, saved last year, is LTM today. */
+export function codeNow(sym: string, universe?: Pick<UniverseIndex, 'renamed' | 'bySymbol'> | null): string {
+  const now = universe?.renamed[sym];
+  return now && universe.bySymbol.has(now) ? now : sym;
+}
+
 export interface UniverseIndex {
   asOf: string;
   bseDate: string;

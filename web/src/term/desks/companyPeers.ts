@@ -5,7 +5,7 @@ import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
 import {
   correlationOf, crore, cutPeriod, indexFor, listed, loadHistory, moved, niceDate, note, olderPrice, plural, readPeriod, sectorNamed, sectorOf,
-  shortHistory, signed, subjectOf, volatilityOf, type PeriodKey, type Snap, type Subject,
+  MAP_TILES, shortHistory, signed, subjectOf, volatilityOf, type PeriodKey, type Snap, type Subject,
 } from '../kit';
 import { maxDrawdown, mean, median, stdev } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -43,7 +43,7 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
   const sub = [own?.r1d != null ? `${rose} rose, ${fell} fell` : '', index1 ? `${sector.index} ${moved(index1.chg, 2)}` : '', `best ${top.sym} ${pct(top.r1d, 2)}, worst ${low.sym} ${pct(low.r1d, 2)}`].filter(Boolean).join('. ').replace(/\. best/, '; best');
   const rows = shown(all, sym || '', 30);
   const byYear = shown(all.filter((s) => s.r1y != null).sort((a, b) => b.r1y! - a.r1y!), sym || '', 16);
-  const sized = shown(all.filter((s) => s.r1d != null && s.turnoverCr), sym || '', 30);
+  const sized = shown(all.filter((s) => s.r1d != null && s.turnoverCr), sym || '', MAP_TILES);
   return {
     card: {
       kicker: `Peers · ${sector.list} · ${niceDate(day)}`,
@@ -52,7 +52,7 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
       sub,
       tone: toneOf(own ? own.r1d : index1?.chg) || 'blue',
       blocks: [
-        { type: 'viz', viz: 'treemap', height: 230, data: { items: sized.map((s) => ({ label: s.sym, value: s.turnoverCr, change: r2(s.r1d!), price: r2(s.last), mine: s.sym === sym })) }, caption: `Colour is the day’s change. A larger tile had more money traded.` },
+        { type: 'viz', viz: 'treemap', height: 230, data: { items: sized.map((s) => ({ label: s.sym, value: s.turnoverCr, change: r2(s.r1d!), price: r2(s.last), mine: s.sym === sym })) }, caption: `${all.length > sized.length ? `The ${sized.length} most traded. ` : ''}Colour is the day’s change. A larger tile had more money traded.` },
         {
           type: 'table',
           title: `${plural(all.length, 'stock')}, most traded first${all.length > rows.length ? ` (${rows.length} shown)` : ''}`,

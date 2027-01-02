@@ -1,7 +1,7 @@
 /** Many mutual funds at once: the NAV list, kinds of fund, fund houses, and one kind ranked by return or by risk. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, pct, r2, toneOf } from '../format';
+import { inr, level, pct, r2, r4, toneOf } from '../format';
 import { count, niceDate, note, plural } from '../kit';
 import { annualizedVol, dailyReturns, maxDrawdown } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -233,7 +233,15 @@ interface Chosen {
   title: string;
   list: Scheme[];
   strange: string[];
+  /** How many funds match, when only the closest of them are compared. */
+  matched: number;
 }
+
+/** "liquid" is in the names of 90 funds and only the 14 with the least else in their names are compared: the card says so. */
+const closestOf = ({ list, matched }: Chosen, words: string): CardBlock[] =>
+  matched > list.length ? [note(`${count(matched)} funds have "${words}" in their names. Up to ${MOST} can be compared at once, so these are the ${count(list.length)} whose names are closest to it. Add a word, such as a fund house, to compare others.`)] : [];
+/** The whole years typed, and the text without them. */
+const YEARS = /\b(\d{1,2})\s*(?:y|yrs?|years?)\b/i;
 
 function chooseKind(id: string, words: string, ctx: RunContext): Chosen | { none: CardPayload } {
   const all = schemesOf(ctx.feeds);
@@ -241,7 +249,7 @@ function chooseKind(id: string, words: string, ctx: RunContext): Chosen | { none
   const found = findSchemes(words, ctx.feeds);
   const list = kind ? all.filter((s) => kindOf(s).kind === kind) : found.hits.length > MOST ? found.exact : found.hits;
   const title = kind ? fundsOf(kind) : `funds named "${words.trim()}"`;
-  if (words.trim() && list.length > 1 && list.length <= MOST) return { title, list, strange: kind ? [] : found.strange };
+  if (words.trim() && list.length > 1 && list.length <= MOST) return { title, list, strange: kind ? [] : found.strange, matched: kind ? list.length : found.hits.length };
   const equity = new Set(all.filter((s) => kindOf(s).group === 'Equity').map((s) => kindOf(s).kind));
   const kinds = tally(all, (s) => kindOf(s).kind).filter(([, n]) => n <= MOST).sort(([a], [b]) => Number(equity.has(b)) - Number(equity.has(a)));
   const headline = !words.trim() ? 'Which kind of fund?' : list.length > MOST ? `${count(list.length)} ${kind ? `${title}:` : `funds match "${words.trim()}":`} too many to compare at once` : list.length ? `Only one fund matches "${words.trim()}"` : `No kind of fund matches "${words.trim()}"`;
@@ -256,7 +264,8 @@ function chooseKind(id: string, words: string, ctx: RunContext): Chosen | { none
 }
 
 /** The list itself, when the past NAVs that a ranking needs cannot be had. */
-function unranked(id: string, arg: string, { title, list }: Chosen, needs: string, ctx: RunContext): CardPayload {
+function unranked(id: string, arg: string, chosen: Chosen, needs: string, ctx: RunContext): CardPayload {
+  const { title, list } = chosen;
   const off = !outsideCallsAllowed();
   const day = usualDay(list);
   return payload(
@@ -266,7 +275,7 @@ function unranked(id: string, arg: string, { title, list }: Chosen, needs: strin
       headline: `${needs} of ${count(list.length)} ${title} ${off ? 'are switched off' : 'did not load'}`,
       sub: `They come from past NAVs at mfapi.in, ${off ? 'and outside services are off. Type /web on to allow them' : 'which did not answer. Try again in a moment'}. The site itself holds only the latest NAV.`,
       tone: 'warn',
-      blocks: [schemeTable(list.length > 15 ? `15 of ${count(list.length)} funds, NAVs of ${niceDate(day)}` : `NAVs of ${niceDate(day)}`, list.slice(0, 15), (s) => `/fund ${s.name}`)],
+      blocks: [schemeTable(list.length > 15 ? `15 of ${count(list.length)} funds, NAVs of ${niceDate(day)}` : `NAVs of ${niceDate(day)}`, list.slice(0, 15), (s) => `/fund ${s.name}`), ...closestOf(chosen, arg.replace(YEARS, ' ').trim())],
     },
     [`/${id} ${arg}`.trim(), ...(off ? ['/web on'] : []), '/mfcat'],
     day,
@@ -289,8 +298,8 @@ function leftOut(list: Scheme[], young: number, failed: number, years: number, s
 }
 
 async function rankCard(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const years = Number(/\b(\d)\s*(?:y|yrs?|years?)\b/i.exec(arg)?.[1] ?? 1) || 1;
-  const words = arg.replace(/\b\d\s*(?:y|yrs?|years?)\b/i, ' ').trim();
+  const years = Number(YEARS.exec(arg)?.[1] ?? 1) || 1;
+  const words = arg.replace(YEARS, ' ').trim();
   const chosen = chooseKind('mfrank', words, ctx);
   if ('none' in chosen) return chosen.none;
   const { list, title } = chosen;
@@ -325,8 +334,9 @@ async function rankCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         sub: `The middle fund made ${pct(mid)} and the last, ${rows[rows.length - 1].s.name}, ${pct(rows[rows.length - 1].yearly)}.`,
         tone: '',
         blocks: [
-          chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: years === 1 ? 'Change over one year (%)' : `Change a year over ${years} years (%)`, ref: { value: r2(mid), label: `Middle ${pct(mid)}` }, items: shown.map((r) => ({ rank: r.rank, label: name(r.s), value: r2(r.yearly), hl: r.rank === 1, note: `${r.s.name}: ${inr(r.was)} on ${niceDate(r.day)}, ${inr(r.s.nav)} on ${niceDate(r.s.date)}` })) }, marked.length > 14 ? `The first 9 and last 5 of ${rows.length}. Tap a bar for the NAVs.` : 'Tap a bar for the NAVs.'),
+          chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: years === 1 ? 'Change over one year (%)' : `Change a year over ${years} years (%)`, ref: { value: r4(mid), label: `Middle ${pct(mid)}` }, items: shown.map((r) => ({ rank: r.rank, label: name(r.s), value: r4(r.yearly), hl: r.rank === 1, note: `${r.s.name}: ${inr(r.was)} on ${niceDate(r.day)}, ${inr(r.s.nav)} on ${niceDate(r.s.date)}` })) }, marked.length > 14 ? `The first 9 and last 5 of ${rows.length}. Tap a bar for the NAVs.` : 'Tap a bar for the NAVs.'),
           { type: 'table', title: rows.length > 15 ? `First 15 of ${rows.length}` : 'All of them', headers: ['Fund', 'NAV then', 'NAV now', years === 1 ? '1 year' : 'A year'], rows: marked.slice(0, 15).map((r) => ({ cells: [`${r.rank}. ${name(r.s)}`, inr(r.was), inr(r.s.nav), pct(r.yearly)], tones: ['', '', '', toneOf(r.yearly)], action: `/fund ${r.s.name}` })) },
+          ...closestOf(chosen, words),
           ...leftOut(list, list.length - all.length - failed, failed, years, split.length),
           note('A rank over one period often changes in the next. See how steady a fund was with /mfroll and its name.'),
           ...unread(chosen.strange),
@@ -339,7 +349,7 @@ async function rankCard(arg: string, ctx: RunContext): Promise<CardPayload> {
 }
 
 async function riskCard(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const words = arg.replace(/\b\d\s*(?:y|yrs?|years?)\b/i, ' ').trim();
+  const words = arg.replace(YEARS, ' ').trim();
   const chosen = chooseKind('mfrisk', words, ctx);
   if ('none' in chosen) return chosen.none;
   const { list, title } = chosen;
@@ -373,8 +383,9 @@ async function riskCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         blocks: [
           chart('scatter', 270, { xLabel: 'Swings of the NAV, % a year', yLabel: 'Return over one year (%)', xShort: 'Swings', yShort: 'Return', xUnit: '%', yUnit: '%', xZero: false, refs: [{ axis: 'x', value: r2(midVol), label: 'Middle' }, { axis: 'y', value: r2(midRet), label: 'Middle' }], points: rows.map((r) => ({ label: name(r.s), x: r2(r.vol), y: r2(r.ret), color: both.includes(r) ? 'green' : 'blue', note: `Deepest fall ${pct(r.fall)}` })) }, 'Each dot is a fund. Higher is more return, further left is smaller swings. Green: more return than the middle fund, with smaller swings.'),
           // An overnight fund never falls, so there is nothing to rank.
-          ...(byFall[byFall.length - 1].fall > -0.05 ? [] : [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: 'Deepest fall from a high (%)', items: shown.map((r) => ({ rank: byFall.indexOf(r) + 1, label: name(r.s), value: r2(r.fall), hl: r === byFall[0], note: `Return ${pct(r.ret)}, swings ${swing(r.vol)}` })) }, `The deepest fall of each fund's NAV during the year, smallest first${byFall.length > 12 ? `: the first 7 and last 5 of ${byFall.length}` : ''}.`)]),
+          ...(byFall[byFall.length - 1].fall > -0.05 ? [] : [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 1, yLabel: 'Fund', xLabel: 'Deepest fall from a high (%)', items: shown.map((r) => ({ rank: byFall.indexOf(r) + 1, label: name(r.s), value: r4(r.fall), hl: r === byFall[0], note: `Return ${pct(r.ret)}, swings ${swing(r.vol)}` })) }, `The deepest fall of each fund's NAV during the year, smallest first${byFall.length > 12 ? `: the first 7 and last 5 of ${byFall.length}` : ''}.`)]),
           { type: 'table', title: both.length ? 'More return than the middle fund, smaller swings' : 'Smallest swings', headers: ['Fund', 'Return', 'Swings', 'Deepest fall'], rows: (both.length ? both : [...rows].sort((a, b) => a.vol - b.vol)).slice(0, 10).map((r) => ({ cells: [name(r.s), pct(r.ret), swing(r.vol), pct(r.fall)], tones: ['', toneOf(r.ret), '', toneOf(r.fall)], action: `/mfdd ${r.s.name}` })) },
+          ...closestOf(chosen, words),
           ...leftOut(list, list.length - rows.length - failed, failed, 1),
           note('"Swings" is volatility: how far the NAV usually strays in a year, from its daily changes. One year is short, and a calm year can hide risk.'),
           ...unread(chosen.strange),

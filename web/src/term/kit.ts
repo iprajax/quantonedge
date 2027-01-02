@@ -220,6 +220,17 @@ export function coreSnaps(ctx: DataCtx, withFunds = false): Snap[] {
   return withFunds ? hit.snaps : hit.snaps.filter((s) => !s.isFund);
 }
 
+/** Every leading stock, or each stock of a list whose prices are here: the leading ones and the members loaded for this card. */
+export function snapsIn(members: Iterable<string> | null, ctx: DataCtx): Snap[] {
+  const leading = coreSnaps(ctx);
+  if (!members) return leading;
+  const known = new Map(leading.map((s) => [s.sym, s]));
+  return [...members].flatMap((sym) => {
+    const s = known.get(sym) || snapOf(sym, ctx);
+    return s && !s.isFund ? [s] : [];
+  });
+}
+
 /** Snaps that have every figure named, for screens and rankings that compare those figures. */
 export type Known<K extends keyof Snap> = Snap & { [P in K]: NonNullable<Snap[P]> };
 export function withFigures<K extends keyof Snap>(snaps: Snap[], ...keys: K[]): Known<K>[] {
@@ -495,6 +506,9 @@ export function correlationOf(a: Series, b: Series): number | null {
 
 /** A whole number in Indian digits: 1,94,188. */
 export const count = (n: number) => Math.round(n).toLocaleString('en-IN');
+/** Tiles on a map of stocks. With more, a phone has no room for their names. */
+export const MAP_TILES = 20;
+
 export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 /** "20, 50 and 200" */
 export const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);

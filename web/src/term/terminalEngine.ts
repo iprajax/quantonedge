@@ -32,7 +32,7 @@ import { clearRecordedCache, recordedCharts } from './recorded';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
 import { CALCULATOR, parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
-import { type UniverseIndex } from '../core/universeLoader';
+import { codeNow, type UniverseIndex } from '../core/universeLoader';
 import { NEEDS_HOLDINGS } from '../core/webCatalog';
 import { ALGO_LIBRARY } from '../core/algoLibrary';
 import { loadHistory, niceDate } from './kit';
@@ -52,6 +52,8 @@ export interface RunContext {
   onAddAlert?: (a: PriceAlert) => void;
   onRemoveAlerts?: (ids: string[]) => void;
   onTrackWatch?: (sym: string) => void;
+  /** Adds stocks to the saved watchlist, or takes them off it. */
+  onWatch?: (codes: string[], add: boolean) => void;
   onAddMemory?: (text: string) => void;
   onForgetNotes?: (ids: string[]) => void;
   /** Clears what the loaded AI model remembers of the chat; false when no model is loaded. */
@@ -218,7 +220,17 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
 }
 
 /** Runs one typed command and returns its card. */
-export async function runTerminalCommand(rawCommand: string, ctx: RunContext): Promise<{ id: string; arg: string; card: CardPayload }> {
+/** A watchlist or an alert saved under a code that has changed since is read, and shown, under the new one. */
+const withCodesNow = (ctx: RunContext): RunContext => ({
+  ...ctx,
+  watchlist: [...new Set(ctx.watchlist.map((sym) => codeNow(sym, ctx.universe)))],
+  alerts: ctx.alerts.map((a) => ({ ...a, symbol: codeNow(a.symbol, ctx.universe) })),
+  // What is taken off is named as it was saved.
+  onWatch: ctx.onWatch && ((codes, add) => ctx.onWatch!(add ? codes : ctx.watchlist.filter((sym) => codes.includes(codeNow(sym, ctx.universe))), add)),
+});
+
+export async function runTerminalCommand(rawCommand: string, saved: RunContext): Promise<{ id: string; arg: string; card: CardPayload }> {
+  const ctx = withCodesNow(saved);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const trimmed = rawCommand.trim();
   const withoutSlash = trimmed.startsWith('/') ? trimmed.slice(1) : trimmed;
@@ -246,7 +258,7 @@ function cannotAnswer(id: string, arg: string, ctx: RunContext): CardPayload | n
 
 /** Says so on a stock's card when its prices hold a jump that could not be adjusted, or when it has a dated event ahead. */
 function withPriceNotes(id: string, arg: string, card: CardPayload, ctx: RunContext): CardPayload {
-  if (!card.card?.blocks || id === 'news' || id === 'bse') return card;
+  if (!card.card?.blocks || id === 'news' || id === 'bse' || indexIn(arg, ctx.panel)) return card;
   const notes = [...new Set(arg.split(/\s+/))].map((t) => priceNote(t, ctx.panel)).filter((t) => t != null);
   const ahead = id === 'ta' || id === 'quote' ? comingUp(arg.split(/\s+/)[0].toUpperCase(), ctx, istDay(Date.now())) : [];
   return notes.length || ahead.length ? { ...card, card: { ...card.card, blocks: [...notes.map((text) => ({ type: 'note' as const, text })), ...card.card.blocks, ...ahead] } } : card;

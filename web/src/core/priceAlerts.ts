@@ -3,7 +3,7 @@ import { toIstParts } from './marketRefresher';
 import { quoteOf } from '../term/kit';
 import { spanStart } from '../term/quantMath';
 import { seriesOf } from './stockHistory';
-import type { UniverseIndex } from './universeLoader';
+import { codeNow, type UniverseIndex } from './universeLoader';
 
 export interface AlertHit {
   date: string;
@@ -40,10 +40,11 @@ function closeBefore(alert: PriceAlert): string {
 }
 
 function pricesFor(alert: PriceAlert, panel: MarketPanelData, universe?: UniverseIndex | null): AlertHit[] {
-  const s = seriesOf(panel, alert.symbol);
+  const code = codeNow(alert.symbol, universe);
+  const s = seriesOf(panel, code);
   if (s) return s.close.map((close, i) => ({ date: s.dates[i], close, move: i ? (close / s.close[i - 1] - 1) * 100 : null }));
   // Listed on BSE alone: one price, the latest, next to the one noted when the alert was saved.
-  const q = quoteOf(alert.symbol, { panel, universe });
+  const q = quoteOf(code, { panel, universe });
   if (!q) return [];
   const last = { date: q.date, close: q.close, move: q.traded ? q.chg : null };
   return alert.saved && alert.saved.date < last.date ? [{ ...alert.saved, move: null }, last] : [last];

@@ -18,7 +18,7 @@
 import { govFacts, type GovSeries } from './govSeries';
 import type { CardPayload } from '../types';
 import { sanitizeWebQuery } from './whatIfMath';
-import { GENERIC, MOVE_STEMS, salientTerms, salientWords, stemSet, stemWord, wordsOf, type WebIntentKind } from './webIntent';
+import { GENERIC, GOOGLE_ORDER_RE, MOVE_STEMS, salientTerms, salientWords, stemSet, stemWord, wordsOf, type WebIntentKind } from './webIntent';
 
 import { impactRichness, namesSectorRisk, readImpact, sectorSearchWord, STANCE_LABEL, STANCE_TONE, type ImpactRead } from './eventImpact';
 import { clearNewsFeedCache, loadNewsFeeds, NEWS_FEED_PUBLISHERS, searchNewsFeeds } from './newsFeeds';
@@ -119,7 +119,7 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 // ----------------------------------------------------------------------------------------------- building queries
 
 const EXPLICIT_STRIP_RE =
-  /\b(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+)?(?:web|internet|online)(?:\s+for)?|web\s+search(?:\s+for)?|google(?:\s+(?:it|for))?|look\s*up|find\s+online|on\s+the\s+(?:web|internet)|from\s+the\s+(?:web|internet)|(?:on|using|with|via)\s+(?:duckduckgo|ddg)|duckduckgo|ddg)\b/gi;
+  /\b(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+)?(?:web|internet|online)(?:\s+for)?|web\s+search(?:\s+for)?|look\s*up|find\s+online|on\s+the\s+(?:web|internet)|from\s+the\s+(?:web|internet)|(?:on|using|with|via)\s+(?:duckduckgo|ddg)|duckduckgo|ddg)\b/gi;
 const LEAD_STRIP_RE =
   /^(?:(?:please|kindly|hey|hi|ok|okay)\s+)*(?:(?:can|could|would)\s+you\s+)?(?:(?:tell|show|give)\s+me\s+(?:about\s+)?)?(?:what(?:'s|\s+is|\s+are|\s+was|\s+does)|who(?:'s|\s+is|\s+are|\s+was)|when\s+(?:is|was|did|will)|where\s+is|how\s+(?:does|do|is|are)|define|meaning\s+of|explain|describe)?\s*(?:the\s+|a\s+|an\s+)?/i;
 const TAIL_STRIP_RE = /\s+(?:in\s+simple\s+(?:words|terms)|for\s+(?:beginners?|dummies|a\s+retail\s+investor|an?\s+indian\s+\w+(?:\s+investor)?)|in\s+detail|briefly|in\s+short|please|mean|means|work|works)\s*$/i;
@@ -152,7 +152,7 @@ export function buildWebQueries(
   kind: WebIntentKind,
   opts: { entityName?: string; entityAliases?: string[]; activeEntityName?: string } = {},
 ): WebQueries {
-  const base = sanitizeWebQuery(text.replace(EXPLICIT_STRIP_RE, ' ').replace(/[?!]+/g, ' ').replace(OWN_SUM_RE, '$1 '))
+  const base = sanitizeWebQuery(text.trim().replace(GOOGLE_ORDER_RE, ' ').replace(EXPLICIT_STRIP_RE, ' ').replace(/[?!]+/g, ' ').replace(OWN_SUM_RE, '$1 '))
     .replace(/\b(?!19\d\d|20\d\d)\d{4}\b/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s,:;.-]+|[\s,:;.-]+$/g, '');

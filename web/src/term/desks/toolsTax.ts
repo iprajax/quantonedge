@@ -10,18 +10,31 @@ import { MATHS, outOfRange, pick, rate, rs, strayNote, strayWords, usedBlocks, t
 
 const KIND: Record<TaxKind, string> = { LTCG: 'Held more than 12 months', STCG: 'Held 12 months or less', SLAB: 'Trading as a business' };
 const ESTIMATE = `A general estimate for a person living in India, by the rules of ${TAX_YEAR}. It is not tax advice.`;
-const TAX_WORDS = /\b(?:ltcg|stcg|slab|long|short|term|held|holding|over|under|less|more|than|capital|gains?|tax|taxes|loss|intraday|business|trading|trader|delivery|shares?|stocks?|equity|regime|new|old)\b/gi;
+/** How long the shares were held, as typed: "6 months", "400 days", "within a year". The law asks one thing of it: 12 months or less, or more. */
+const HELD_RE = /(?:(over|above|after|more than)\s+|(under|below|within|less than|in)\s+)?\b(\d+(?:\.\d+)?|an?|one)\s*-?\s*(days?|weeks?|months?|years?|yrs?|y|m)\b/i;
+const MONTHS_IN: Record<string, number> = { d: 12 / 365, w: 12 / 52, m: 1, y: 12 };
+export function heldFor(text: string): { kind: 'LTCG' | 'STCG'; text: string } | null {
+  const m = HELD_RE.exec(text);
+  if (!m) return null;
+  const months = (Number(m[3]) || 1) * MONTHS_IN[m[4][0].toLowerCase()];
+  // "After 1 year" is past the 12 months, "1 year" and "within a year" are not.
+  return { kind: months > 12 || (months === 12 && m[1]) ? 'LTCG' : 'STCG', text: [m[1], m[2] === 'in' ? '' : m[2], m[3], m[4]].filter(Boolean).join(' ').toLowerCase() };
+}
+
+const TAX_WORDS = /\b(?:after|within|days?|weeks?|ltcg|stcg|slab|long|short|term|held|holding|over|under|less|more|than|capital|gains?|tax|taxes|loss|intraday|business|trading|trader|delivery|shares?|stocks?|equity|regime|new|old)\b/gi;
 
 function taxCard(arg: string, ctx: RunContext): CardPayload {
   const how = '/tax 4 lakh 10 lakh stcg';
-  const [typedGain, typedSell] = readAmounts(arg.replace(/\b\d+\s*(?:months?|years?|yrs?|y|m)\b/gi, ' '));
-  const kind: TaxKind = /stcg|\bshort\b/i.test(arg) ? 'STCG' : /slab|intraday|business|trad(?:ing|er)/i.test(arg) ? 'SLAB' : 'LTCG';
+  const held = heldFor(arg);
+  const [typedGain, typedSell] = readAmounts(arg.replace(new RegExp(HELD_RE, 'gi'), ' '));
+  const named: TaxKind | null = /stcg|\bshort\b/i.test(arg) ? 'STCG' : /slab|intraday|business|trad(?:ing|er)/i.test(arg) ? 'SLAB' : /ltcg|\blong\b/i.test(arg) ? 'LTCG' : null;
+  const kind: TaxKind = named ?? held?.kind ?? 'LTCG';
   const gain = pick(typedGain != null && /\bloss\b/i.test(arg) ? -Math.abs(typedGain) : typedGain, 400000);
   const pills = [`/tax ${gain.v > 0 ? [gain.v, ...(typedSell ? [typedSell] : [])].join(' ') : '4 lakh'} ${kind === 'STCG' ? 'ltcg' : 'stcg'}`, '/regime80c 20 lakh', '/fd SBIN', '/cashpark 10 lakh'];
   const sources = [TAX_SOURCE, MATHS];
   if (gain.v <= 0) {
     const loss = Math.abs(gain.v);
-    const usable = kind === 'LTCG' ? 'A loss on shares held more than 12 months can be set only against gains of the same kind' : kind === 'STCG' ? 'A loss on shares held 12 months or less can be set against gains of both kinds' : 'A trading loss can be set against other business income, and an intraday loss only against intraday profit';
+    const usable = !named && !held ? 'A loss on shares held 12 months or less can be set against gains of both kinds, and a loss on shares held longer only against gains on shares also held longer' : kind === 'LTCG' ? 'A loss on shares held more than 12 months can be set only against gains of the same kind' : kind === 'STCG' ? 'A loss on shares held 12 months or less can be set against gains of both kinds' : 'A trading loss can be set against other business income, and an intraday loss only against intraday profit';
     const carry = kind === 'SLAB' ? '' : ', this year or in the next eight, if the return is filed on time';
     return {
       card: {
@@ -38,13 +51,15 @@ function taxCard(arg: string, ctx: RunContext): CardPayload {
   }
   const sell = pick(typedSell, gain.v * 2.5);
   if (sell.v < gain.v) return { error: `Shares sold for ${shortInr(sell.v)} cannot have made a profit of ${shortInr(gain.v)}.`, fix: `Type the profit first and then the full sale value, for example ${how}.` };
-  const slab = pick(readNumbers(arg).find((n) => n.kind === 'percent')?.value, 30, ctx.profile, 'taxSlab');
+  const typedRate = readNumbers(arg).find((n) => n.kind === 'percent')?.value;
+  const slab = pick(typedRate, 30, ctx.profile, 'taxSlab');
   const bad = outOfRange({ rates: [slab.v] }, '/tax 4 lakh slab 30%');
   if (bad) return bad;
   const all = (['LTCG', 'STCG', 'SLAB'] as TaxKind[]).map((k) => ({ k, res: inHandAfterTax(gain.v, sell.v, k, slab.v) }));
   const { res } = all.find((a) => a.k === kind)!;
   const headline = `${shortInr(res.inHand)} left of a ${shortInr(gain.v)} profit`;
   const taxRate = kind === 'LTCG' ? `${LTCG_RATE}% above ${shortInr(LTCG_EXEMPT)}` : kind === 'STCG' ? `${STCG_RATE}%` : `${rate(slab.v)} slab`;
+  const unusedRate = typedRate != null && kind !== 'SLAB' ? `${rate(typedRate)} is left out: the law sets one rate for shares you held, whatever your slab. For trading taxed at your slab, type /tax ${gain.v} slab ${rate(typedRate)}.` : '';
   return {
     card: {
       kicker: `Tax on selling shares · ${TAX_YEAR}`,
@@ -54,6 +69,7 @@ function taxCard(arg: string, ctx: RunContext): CardPayload {
       tone: 'up',
       blocks: [
         ...strayNote(strayWords(arg, TAX_WORDS)),
+        ...strayNote(unusedRate),
         {
           type: 'viz',
           viz: 'waterfall',
@@ -85,11 +101,11 @@ function taxCard(arg: string, ctx: RunContext): CardPayload {
           [
             { what: 'Profit', value: shortInr(gain.v), from: gain.from },
             { what: 'Sale value', value: shortInr(sell.v), from: sell.from === 'typed' ? 'typed' : 'example', why: sell.from === 'typed' ? undefined : '2.5 times the profit. It changes the charges only' },
-            { what: 'How long held', value: KIND[kind], from: /stcg|ltcg|short|long|slab|intraday|business|trad/i.test(arg) ? 'typed' : 'assumed' },
+            { what: 'How long held', value: held && !named ? `${held.text[0].toUpperCase()}${held.text.slice(1)}` : KIND[kind], from: named || held ? 'typed' : 'assumed' },
             ...(kind === 'SLAB' ? [{ what: 'Your tax slab', value: rate(slab.v), from: slab.from }] : []),
             { what: 'Depository charge', value: `₹${DP_CHARGE}`, from: 'assumed', why: "One large broker's charge, per company sold" },
           ],
-          `${how} (profit, sale value, then ltcg, stcg or slab).`,
+          `${how} (profit, sale value, then ltcg, stcg or slab). How long you held them works too, as in /tax 4 lakh 6 months.`,
         ),
         {
           type: 'note',

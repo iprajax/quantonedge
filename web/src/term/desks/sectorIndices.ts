@@ -1,12 +1,12 @@
 /** What indices cost, pay and did: P/E, yield, returns, range and risk. Today's valuation figures come from NSE; their past values are held only in dated recordings. */
 import type { CardBlock, CardPayload } from '../../types';
-import { level, num, pct, r2, toneOf } from '../format';
+import { level, num, pct, r2, r4, toneOf } from '../format';
 import { correlationOf, niceDate, NIFTY, subjectOf } from '../kit';
 import { annualizedVol, dailyReturns, drawdownSeries, maxDrawdown, quantile, spanStart, type Span } from '../quantMath';
-import { recordedSection } from '../recorded';
+import { recordedCharts, recordedSection } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import {
-  askNotes, barName, changeRow, close, day, GROUP_WORDS, groupOf, indexChange, indexRows, indicesIn, notAnIndex, overWords, pct2, pickSector, r1,
+  askNotes, barName, changeRow, close, day, GROUP_WORDS, groupOf, indexChange, indexRows, indicesIn, notAnIndex, oneDp, overWords, pct2, pickSector, r1,
   sectorCard, sectorNames, shortName, tick, times, trackedIndices, type Ask, type IndexGroup, type IndexRow, type Window,
 } from './sectorKit';
 
@@ -19,6 +19,23 @@ export async function indexCard(id: string, ask: Ask, ctx: RunContext): Promise<
 }
 
 const GROUPS_TYPED = 'You can type a group: broad, sector, theme, strategy or all.';
+/** How the recorded sector chart shortens the names that `Nifty` and its label do not make. */
+const RECORDED_AS: Record<string, string> = { 'Nifty Healthcare Index': 'Health', 'Nifty Financial Services': 'Fin Serv', 'Nifty Consumer Durables': 'Durables', 'Nifty Commodities': 'Commod.', 'Nifty Private Bank': 'Pvt Bank', 'Nifty Infrastructure': 'Infra' };
+
+/** Where the P/E of an index stood in its own last three years on the day it was recorded, from the two recorded comparisons. Null when it is in neither. */
+async function pastPe(name: string, ctx: RunContext): Promise<string | null> {
+  for (const [id, key, cut] of [['indexval', name, /^(.*): ([\d.]+) .*?median ([\d.]+), 3-year low ([\d.]+), high ([\d.]+)/], ['sectorvalue', RECORDED_AS[name] || name.replace(/^Nifty /, ''), /^(.*): P\/E ([\d.]+) · median ([\d.]+) · range ([\d.]+)–([\d.]+)/]] as [string, string, RegExp][]) {
+    for (const b of await recordedCharts(id, '', ctx)) {
+      if (b.type !== 'viz') continue;
+      const day = /\((\d{4}-\d\d-\d\d)\)/.exec(b.caption || '')?.[1];
+      const list = (b.data.rows || b.data.items || []) as { label?: string; note?: string }[];
+      const m = list.map((r) => cut.exec(id === 'indexval' ? r.note || '' : `${r.label}: ${r.note}`)).find((x) => x?.[1] === key);
+      if (m && day) return `On ${niceDate(day)}, the last day its past was recorded here, the P/E was ${m[2]}; over the three years before that its middle was ${m[3]} and its range ${m[4]} to ${m[5]}.`;
+    }
+  }
+  return null;
+}
+
 const PE_MEANS = "P/E is the price for each rupee of the last year's profit, so a lower one is cheaper for today's profit, not a better buy by itself.";
 
 const by = (key: 'pe' | 'pb' | 'dy', up = true) => (a: IndexRow, b: IndexRow) => (up ? 1 : -1) * ((a.idx[key] ?? 0) - (b.idx[key] ?? 0));
@@ -76,7 +93,7 @@ function dayRanking(ask: Ask, ctx: RunContext): CardPayload {
           type: 'viz',
           viz: 'divbars',
           height: 56 + charted.length * 18,
-          data: { unit: '%', digits: 2, xLabel: `Change ${overWords(w, ctx)}`, yLabel: 'Index', legend: ['Rose', 'Fell'], items: charted.map((r) => ({ label: barName(r.name), value: r2(r.change) })) },
+          data: { unit: '%', digits: 2, xLabel: `Change ${overWords(w, ctx)}`, yLabel: 'Index', legend: ['Rose', 'Fell'], items: charted.map((r) => ({ label: barName(r.name), value: r4(r.change) })) },
           caption: charted.length < rows.length ? `The 10 best and the 10 worst of ${rows.length}.` : `All ${rows.length}, best first.`,
         },
         {
@@ -136,12 +153,12 @@ async function indexPe(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const nifty = ctx.panel.indices[NIFTY].pe!;
   const near = peers.length > 16 ? peers.filter((_, i) => i < 4 || i >= peers.length - 4 || Math.abs(i - at) < 4) : peers;
   const recording = await recordedSection('indexpe', name, `${name}: its P/E over 3 years`, ctx);
-  const history = recording.length ? 'Its range over 3 years is in the dated charts below.' : 'Its past P/E is not held here, so this cannot say whether that is high or low for this index.';
+  const history = recording.length ? 'Its range over 3 years is in the dated charts below.' : (await pastPe(name, ctx)) || 'Its past P/E is not held here, so this cannot say whether that is high or low for this index.';
   return sectorCard(
     {
       kicker: `${name} · P/E`,
       headline: `${name} P/E ${idx.pe.toFixed(2)}`,
-      sub: `The price is ${idx.pe.toFixed(1)} times the last year's profit of its companies, at the close of ${niceDate(idx.date)}. ${name === NIFTY ? '' : `The ${NIFTY} is at ${nifty.toFixed(1)}. `}${history}`,
+      sub: `The price is ${oneDp(idx.pe)} times the last year's profit of its companies, at the close of ${niceDate(idx.date)}. ${name === NIFTY ? '' : `The ${NIFTY} is at ${oneDp(nifty)}. `}${history}`,
       blocks: [
         ...notes,
         {
@@ -158,12 +175,12 @@ async function indexPe(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           viz: 'divbars',
           height: 56 + near.length * 18,
           data: { unit: 'x', digits: 1, xLabel: 'P/E', yLabel: 'Index', legend: [shortName(name), '', 'Others'], items: near.map((r) => ({ label: barName(r.name), value: r.idx.pe, tone: r.name === name ? 'up' : 'flat' })) },
-          caption: `P/E of ${near.length < peers.length ? `${near.length} of the ${peers.length}` : `the ${peers.length}`} ${GROUP_WORDS[group!]} indices on ${day(ctx)}; the middle one is at ${mid.toFixed(1)}.`,
+          caption: `P/E of ${near.length < peers.length ? `${near.length} of the ${peers.length}` : `the ${peers.length}`} ${GROUP_WORDS[group!]} indices on ${day(ctx)}; the middle one is at ${oneDp(mid)}.`,
         },
         ...recording,
         { type: 'note', text: PE_MEANS },
       ],
-      summary: `${name} had a P/E of ${idx.pe.toFixed(2)} on ${niceDate(idx.date)}: the price is ${idx.pe.toFixed(1)} times the last year's profit. P/B ${idx.pb?.toFixed(2) ?? '—'}, dividend yield ${level(idx.dy, 2)}. ${history}`,
+      summary: `${name} had a P/E of ${idx.pe.toFixed(2)} on ${niceDate(idx.date)}: the price is ${oneDp(idx.pe)} times the last year's profit. P/B ${idx.pb?.toFixed(2) ?? '—'}, dividend yield ${level(idx.dy, 2)}. ${history}`,
       pills: [`/indexrange ${name}`, '/indexval sector', '/indexmap', openIndex(name), ...(name === NIFTY ? ['/indexpe Nifty Bank'] : ['/indexpe Nifty 50'])],
       index: name,
     },
@@ -183,8 +200,8 @@ async function valuations(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   return sectorCard(
     {
       kicker: `P/E of ${words}`,
-      headline: `${low.name} has the lowest P/E (${low.idx.pe!.toFixed(1)})`,
-      sub: `${high.name} has the highest (${high.idx.pe!.toFixed(1)}). The middle of ${rows.length} ${words} is ${mid.toFixed(1)}, and the ${NIFTY} is at ${ctx.panel.indices[NIFTY].pe!.toFixed(1)}.`,
+      headline: `${low.name} has the lowest P/E (${oneDp(low.idx.pe!)})`,
+      sub: `${high.name} has the highest (${oneDp(high.idx.pe!)}). The middle of ${rows.length} ${words} is ${oneDp(mid)}, and the ${NIFTY} is at ${oneDp(ctx.panel.indices[NIFTY].pe!)}.`,
       blocks: [
         ...askNotes(ask, GROUPS_TYPED),
         {
@@ -203,7 +220,7 @@ async function valuations(ask: Ask, ctx: RunContext): Promise<CardPayload> {
         ...recording,
         { type: 'note', text: `${PE_MEANS} ${recording.length ? 'The recorded charts show where each P/E sat in its own past.' : 'Past P/Es are not held here, except in the dated charts of /indexval.'}` },
       ],
-      summary: `On ${day(ctx)}, ${low.name} had the lowest P/E of ${rows.length} ${words} (${low.idx.pe!.toFixed(1)}) and ${high.name} the highest (${high.idx.pe!.toFixed(1)}). The middle one is ${mid.toFixed(1)}.`,
+      summary: `On ${day(ctx)}, ${low.name} had the lowest P/E of ${rows.length} ${words} (${oneDp(low.idx.pe!)}) and ${high.name} the highest (${oneDp(high.idx.pe!)}). The middle one is ${oneDp(mid)}.`,
       pills: ['/indexval sector', '/indexval broad', '/indexpe Nifty 50', '/indexyield', '/sectorvalue'],
     },
     ctx,
@@ -224,10 +241,11 @@ async function sectorValue(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const at = mine ? all.findIndex((r) => r.name === named) + 1 : 0;
   const recording = await recordedSection('sectorvalue', mine ? shortName(named!) : '', mine ? `${named}: its P/E and profits over 3 years` : 'Each sector against its own 3-year P/E', ctx);
   const [low, high] = [all[0], all[all.length - 1]];
-  const headline = mine ? `${named} P/E ${mine.idx.pe!.toFixed(1)}, against ${nifty.pe!.toFixed(1)} for the ${NIFTY}` : `${low.label} costs least for its profit: P/E ${low.idx.pe!.toFixed(1)}`;
+  const past = recording.length ? 'The recorded charts compare each P/E with its own past.' : (mine && (await pastPe(named!, ctx))) || 'The past P/E of this sector is not held here.';
+  const headline = mine ? `${named} P/E ${oneDp(mine.idx.pe!)}, against ${oneDp(nifty.pe!)} for the ${NIFTY}` : `${low.label} costs least for its profit: P/E ${oneDp(low.idx.pe!)}`;
   const sub = mine
     ? `That is ${Math.abs(gap(mine.idx.pe!)).toFixed(0)}% ${gap(mine.idx.pe!) >= 0 ? 'above' : 'below'} the market, and number ${at} of ${all.length} sectors from the cheapest.`
-    : `${high.label} costs most (${high.idx.pe!.toFixed(1)}). The ${NIFTY} is at ${nifty.pe!.toFixed(1)}; ${all.filter((r) => r.idx.pe! < nifty.pe!).length} of ${all.length} sectors are below it.`;
+    : `${high.label} costs most (${oneDp(high.idx.pe!)}). The ${NIFTY} is at ${oneDp(nifty.pe!)}; ${all.filter((r) => r.idx.pe! < nifty.pe!).length} of ${all.length} sectors are below it.`;
   return sectorCard(
     {
       kicker: 'What sectors cost',
@@ -240,7 +258,7 @@ async function sectorValue(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           viz: 'netbars',
           height: 40 + all.length * 20,
           data: { unit: '', horizontal: true, color: 'blue', yLabel: 'Sector', xLabel: `P/E on ${day(ctx)}`, items: all.map((r) => ({ label: tick(r.name), value: r1(r.idx.pe!), note: `${pct(gap(r.idx.pe!), 0)} against the ${NIFTY}` })) },
-          caption: `The price of each sector for every rupee of its last year's profit. The ${NIFTY} is at ${nifty.pe!.toFixed(1)}.`,
+          caption: `The price of each sector for every rupee of its last year's profit. The ${NIFTY} is at ${oneDp(nifty.pe!)}.`,
         },
         {
           type: 'table',
@@ -249,7 +267,7 @@ async function sectorValue(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           rows: all.map((r) => changeRow(r.label, [times(r.idx.pe), `${Math.abs(gap(r.idx.pe!)).toFixed(0)}% ${gap(r.idx.pe!) >= 0 ? 'above' : 'below'}`, times(r.idx.pb), level(r.idx.dy, 2), r.snap?.r1y ?? null], `/sectorvalue ${r.label}`, r.name === named)),
         },
         ...recording,
-        { type: 'note', text: `${PE_MEANS} Sectors differ in what is normal: a bank is usually judged by P/B. ${recording.length ? 'The recorded charts compare each P/E with its own past.' : 'The past P/E of this sector is not held here.'}` },
+        { type: 'note', text: `${PE_MEANS} Sectors differ in what is normal: a bank is usually judged by P/B. ${past}` },
       ],
       summary: `${headline}. ${sub}`,
       pills: [...(mine ? [`/sector ${shortName(named!)}`, `/indexrange ${named}`, '/sectorvalue'] : [`/sectorvalue ${low.label}`, `/sectorvalue ${high.label}`]), '/indexval', '/sectorboard'],
@@ -278,7 +296,7 @@ async function priceMap(ask: Ask, ctx: RunContext): Promise<CardPayload> {
     {
       kicker: 'Return against P/E',
       headline: corner.length ? `${corner.length} of ${rows.length} indices did better than the middle one and cost less, led by ${corner[0].label}` : 'No index did better than the middle one while costing less',
-      sub: `Of ${rows.length} indices, the middle one moved ${pct2(midChange)} ${overWords(w, ctx)} and has a P/E of ${midPe.toFixed(1)}.`,
+      sub: `Of ${rows.length} indices, the middle one moved ${pct2(midChange)} ${overWords(w, ctx)} and has a P/E of ${oneDp(midPe)}.`,
       blocks: [
         ...askNotes(ask, `${GROUPS_TYPED} You can add a period such as 6m.`),
         {
@@ -301,7 +319,7 @@ async function priceMap(ask: Ask, ctx: RunContext): Promise<CardPayload> {
         ...recording,
         { type: 'note', text: `Only indices with past closes here can be placed. ${PE_MEANS} Which part of a move came from profit needs the P/E at the start, which is held only in the dated charts${recording.length ? ' above' : ' of /indexmap'}.` },
       ],
-      summary: `Of ${rows.length} indices, ${corner.length} did better than the middle one ${overWords(w, ctx)} (${pct2(midChange)}) with a P/E below the middle (${midPe.toFixed(1)})${corner.length ? `: ${corner.slice(0, 4).map((r) => `${r.label} (${pct(r.change)}, P/E ${r.idx.pe!.toFixed(1)})`).join(', ')}` : ''}.`,
+      summary: `Of ${rows.length} indices, ${corner.length} did better than the middle one ${overWords(w, ctx)} (${pct2(midChange)}) with a P/E below the middle (${oneDp(midPe)})${corner.length ? `: ${corner.slice(0, 4).map((r) => `${r.label} (${pct(r.change)}, P/E ${oneDp(r.idx.pe!)})`).join(', ')}` : ''}.`,
       pills: ['/indexval', '/indexladder 1y', '/indexpe Nifty 50', '/indexrisk'],
     },
     ctx,
@@ -498,6 +516,7 @@ async function ranges(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const spans: [string, number | null][] = [['1 year', spanStart(dates, '1Y')], ['2 years', spanStart(dates, '2Y')], ['3 years', spanStart(dates, '3Y')]];
   const rows = spans.flatMap(([label, from]) => (from == null ? [] : [rangeRow(label, closes.slice(from))]));
   const main = rows[rows.length - 1];
+  const past = recording.length ? null : await pastPe(named, ctx);
   return sectorCard(
     {
       kicker: `${named} · range`,
@@ -508,7 +527,7 @@ async function ranges(ask: Ask, ctx: RunContext): Promise<CardPayload> {
         facts,
         { type: 'viz', viz: 'dotrange', height: 44 + rows.length * 32, data: { lowLabel: 'Lowest', highLabel: 'Highest', rows }, caption },
         ...recording,
-        { type: 'note', text: recording.length ? "The level is the last close. The ranges of P/E, P/B and yield come from the recording, as their past values are not in the daily data." : `The past values of P/E, P/B and dividend yield are not held here for ${named}, so only its level is placed in a range.` },
+        { type: 'note', text: recording.length ? "The level is the last close. The ranges of P/E, P/B and yield come from the recording, as their past values are not in the daily data." : past ? `${past} Past P/B and dividend yield are not held here for ${named}.` : `The past values of P/E, P/B and dividend yield are not held here for ${named}, so only its level is placed in a range.` },
       ],
       summary: `${named} closed at ${close(idx)} on ${niceDate(idx.date)}, higher than ${Math.round(main.pct)}% of the days of the last ${spans[rows.length - 1][0]} (range ${num(main.lo)} to ${num(main.hi)}). ${value}.`,
       pills,

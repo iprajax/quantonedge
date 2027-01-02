@@ -552,7 +552,6 @@ function calendar({ ipo, ctx, now, books, listed, board, notes }: Desk): CardPay
   const nextOpen = rows.filter((r) => r.s === 'Upcoming').sort((a, b) => a.b.start.localeCompare(b.b.start))[0];
   const closing = rows.find((r) => r.s === 'Open');
   const days = [...new Set(listed.map((x) => x.listed))].sort().reverse().slice(0, 8);
-  const colour: Record<Stage, string> = { Open: 'blue', Upcoming: 'saffron', 'Waiting to list': 'muted' };
   const what = closing ? `Next to close: ${plain(closing.b)} on ${niceDate(closing.b.end)}` : nextOpen ? `Next to open: ${plain(nextOpen.b)} on ${niceDate(nextOpen.b.start)}` : next ? `Next listings are due by ${niceDate(next.due)}` : 'Nothing is scheduled in NSE’s list';
   return {
     ...ipoCard(
@@ -567,10 +566,10 @@ function calendar({ ipo, ctx, now, books, listed, board, notes }: Desk): CardPay
             viz: 'gantt',
             height: 80 + rows.length * 40,
             data: {
-              today: now, xLabel: 'Date', yLabel: 'Issue', legend: [['Bids', 'blue'], ['Listing due', 'green', true]],
-              rows: rows.map(({ b, s, due }) => ({ label: cutName(plain(b)), sub: band(b), from: b.start, to: b.end, end: due, color: colour[s] === 'muted' ? 'blue' : colour[s], note: `Bids ${shortDate(b.start)} – ${shortDate(b.end)}, due to list by ${shortDate(due)}` })),
+              today: now, xLabel: 'Date', yLabel: 'Issue', legend: [['Bids taken', 'blue'], ['Due to list', 'green', true]],
+              rows: rows.map(({ b, s, due }) => ({ label: cutName(plain(b)), sub: band(b), ...(s === 'Waiting to list' ? { from: b.end, to: due, pending: true, color: 'green' } : { from: b.start, to: b.end, color: 'blue' }), note: `Bids ${shortDate(b.start)} – ${shortDate(b.end)}, due to list by ${shortDate(due)}` })),
             },
-            caption: 'Each bar is the bidding window, which ends on the day shown; the line after it runs to the day the share is due to list.',
+            caption: 'Solid bar: the days bids are taken, up to the day shown. Dashed line: from the close of bidding to the day the share is due to list. Tap a row for both.',
           },
           rows.length > 0 && {
             type: 'table',
@@ -590,7 +589,7 @@ function calendar({ ipo, ctx, now, books, listed, board, notes }: Desk): CardPay
           { type: 'note', text: DUE },
         ],
         summary: `${what}. ${line}.${rows.length ? ` ${rows.map((r) => `${plain(r.b)}: bids ${shortDate(r.b.start)} – ${shortDate(r.b.end)}, due to list by ${niceDate(r.due)}`).join('. ')}.` : ''}`,
-        pills: [...rows.slice(0, 2).map((r) => `/ipo ${r.b.symbol}`), '/ipopipe', '/listings', '/eventcal'],
+        pills: [...rows.slice(0, 2).map((r) => `/ipo ${r.b.symbol}`), '/ipopipe', '/listings', '/calendar'],
       },
       { ipo },
     ),
@@ -626,7 +625,7 @@ function latestListings({ ipo, listed, board, notes }: Desk): CardPayload {
         { type: 'note', text: 'The price a share opened at on its first day is not in the data here, only closes, so a gain at the opening bell is not shown.' },
       ],
       summary: `The newest listing is ${plain(x)} (${niceDate(x.listed)}): issue price ${inr(x.issue)}, first close ${inr(x.firstClose)} (${pct(x.firstGain)}), ${inr(x.last)} on ${niceDate(ipo.pricesAsOf)} (${pct(x.gain)}). Of the latest ${latest.length}, ${up} closed day one above issue price.`,
-      pills: [`/ipo ${x.symbol}`, '/ipogains', '/listings sme', '/listings mainboard', '/newlisted'],
+      pills: [`/ipo ${x.symbol}`, '/ipogains', '/listings sme', '/listings mainboard'],
     },
     { ipo },
   );

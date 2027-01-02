@@ -2,13 +2,14 @@
 import { formatNewsTime } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr } from '../format';
-import { listed, niceDate, note, plural, quoteOf, sectorOf, shareChangesOf } from '../kit';
+import { listed, niceDate, note, plural, quoteOf, sectorOf, sentence, shareChangesOf } from '../kit';
 import { missingBlock, missingDataFor } from '../notOnWeb';
 import { recordedCard, recordedCharts, recordedFile } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { dealRow, dealsOf, nameOf } from './askDesk';
 import { worksFor, type Asked } from './companyBase';
-import { filingWords, lastDay, spanOf, wireAbout, type Filing, type Story } from './companyWire';
+import { filingWords, lastDay, NO_SUBJECT, spanOf, wireAbout, type Filing, type Story } from './companyWire';
+import { termsOf } from './eventsData';
 
 const filingRow = (f: Filing, sym: string, ctx: RunContext): CardRow => {
   const { subject, gist } = filingWords(f, sym, ctx);
@@ -56,12 +57,13 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
   const sector = sectorOf(sym, ctx);
   const checked = `the latest ${plural(pool.length, 'filing and notice', 'filings and notices')}${withNews ? ` and ${plural(ctx.feeds.news.length, 'headline')}` : ''}, up to ${lastDay([...pool, ...(withNews ? ctx.feeds.news : [])])}`;
   const found = [filings.length && plural(filings.length, 'filing'), news.length && plural(news.length, 'headline')].filter((x): x is string => Boolean(x));
-  const lead = filings[0] && !onlyNews ? filingWords(filings[0], sym, ctx).subject : news[0]?.title;
+  const said = onlyNews ? undefined : filings.map((f) => filingWords(f, sym, ctx).subject).find((s) => s !== NO_SUBJECT);
+  const lead = said ?? news[0]?.title ?? (filings.length && !onlyNews ? 'NSE\'s feed gives no subject, so open a filing to read it' : undefined);
   const headline = found.length
     ? `${listed(found)} name${filings.length + news.length === 1 ? 's' : ''} ${name} in the latest feeds`
     : withNews ? `No filing or story naming ${name} is in the latest feeds` : `No filing naming ${name} is in the latest feed`;
   const gap = YEAR_OF_FILINGS[id];
-  const sub = gap ? `${gap}${recorded ? '. The chart below is an older recording' : ''}` : lead ? `Latest: ${lead}` : `Checked: ${checked}`;
+  const sub = gap ? `${gap}${recorded ? '. The chart below is an older recording' : ''}` : lead ? (lead.startsWith('NSE\'s feed') ? lead : `Latest: ${lead}`) : `Checked: ${checked}`;
   const sorted = [
     ...filings.map((f) => ({ act: f.kind === 'Board Meeting' || f.kind === 'NSE Results' ? ACTS[0][0] : f.kind === 'Corporate Action' ? ACTS[1][0] : actOf(filingWords(f, sym, ctx).subject), row: filingRow(f, sym, ctx) })),
     ...news.map((n) => ({ act: actOf(n.title), row: storyRow(n) })),
@@ -82,13 +84,13 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
       blocks: [
         ...blocks,
         ...(deals.length ? [{ type: 'rows' as const, title: 'Large deals in its shares', rows: deals.slice(0, 6).map(dealRow) }] : []),
-        ...(changes.length ? [{ type: 'table' as const, title: `Splits, bonuses and demergers since ${niceDate(ctx.panel.dates[0])}`, headers: ['Ex-date', 'What'], rows: changes.map((c) => ({ cells: [niceDate(c.exDate), c.text.replace(/^[A-Z ]+(?=\s|$)/, (w) => w[0] + w.slice(1).toLowerCase())] })) }] : []),
+        ...(changes.length ? [{ type: 'table' as const, title: `Splits, bonuses and demergers since ${niceDate(ctx.panel.dates[0])}`, headers: ['Ex-date', 'What'], rows: changes.map((c) => ({ cells: [niceDate(c.exDate), sentence(termsOf(c.text).what)] })) }] : []),
         ...(onlyNews && sector ? [{ type: 'rows' as const, title: 'Its line of business', rows: [{ title: ctx.universe?.bySymbol.get(sym)?.sector || sector.list, sub: `One of ${sector.members.length} stocks in the ${sector.list} list here`, badge: 'Peers', badgeTone: 'blue', action: `/peers ${sym}` }] }] : []),
         { type: 'rows', title: 'Look further', rows: [...exchangeRow(sym, ctx), { title: `Search the web for news on ${name}`, sub: 'The card lists every search made and the words sent', badge: 'Web', badgeTone: 'violet', action: `/web ${name} latest news` }] },
         note(`${sub.startsWith('Checked') ? '' : `Checked: ${checked}. `}Only items that name ${name} are listed.`),
       ],
     },
-    summary: `${headline}.${lead ? ` Latest: ${lead.replace(/\.$/, '')}.` : ''}${gap ? ` ${gap}.` : ''}`,
+    summary: `${headline}.${lead ? ` ${lead.startsWith('NSE\'s feed') ? '' : 'Latest: '}${lead.replace(/\.$/, '')}.` : ''}${gap ? ` ${gap}.` : ''}`,
     _dataDate: ctx.panel.asOf,
     sources: ['NSE and BSE filings', ...(withNews ? ['News headlines'] : []), ...(deals.length ? ['NSE bulk and block deals'] : [])],
     symbols: [sym],
@@ -155,18 +157,22 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
     ...(insider ? [{ title: `Large deals in ${sym}`, sub: 'Who bought or sold a big block, with price and value', badge: 'Deals', badgeTone: 'blue', action: `/deals ${sym}` }] : []),
     ...worksFor(sym, ctx),
   ];
-  const recorded = await recordedCard(id, both.join(' '), ctx);
-  if (recorded) return recordingCard(who, both.join(' '), recorded, near, group.missing, works);
+  // A recording of "INFY TCS" answers "TCS INFY" too.
+  const pair = [both, [...both].reverse()].map((codes) => codes.join(' ')).find((codes) => recordedFile(id, codes, ctx)) || both.join(' ');
+  const recorded = await recordedCard(id, pair, ctx);
+  if (recorded) return recordingCard(who, pair, recorded, near, group.missing, works);
 
   // Another command of the same kind may hold a recording for this company.
-  const older = both.length > 1 ? [] : Object.keys(ACCOUNTS).filter((other) => groupOf(other) === group && recordedFile(other, sym, ctx));
+  const older = both.flatMap((code) => Object.keys(ACCOUNTS).filter((other) => groupOf(other) === group && recordedFile(other, code, ctx)).map((other) => ({ id: other, code })));
+  const held = [...new Set(older.map((o) => o.code))];
+  const without = both.filter((code) => !held.includes(code));
   const pool = ctx.feeds.filings.filter((f) => f.kind === 'Insider Trade');
-  const headline = older.length ? `${group.missing} of ${who} are here only as an older recording` : `${group.missing} of ${who} are not on the website`;
+  const headline = !older.length ? `${group.missing} of ${who} are not on the website` : without.length ? `${group.missing} of ${listed(without)} are not on the website, and those of ${listed(held)} only as an older recording` : `${group.missing} of ${who} are here only as an older recording`;
   const price = priced(sym, ctx);
   const sub = near.length
     ? `Latest on this in the exchange feed: ${near[0].title}`
     : older.length
-      ? `See ${listed(older.map((o) => `/${o} ${sym}`))}. Newer ones are on the NSE website`
+      ? `See ${listed(older.map((o) => `/${o.id} ${o.code}`))}. Newer ones are on the NSE website`
       : insider
         ? `The feed has ${plural(pool.length, 'disclosure')}, filed ${spanOf(pool)}, and none is about it`
         : `The NSE website has them.${price && both.length === 1 ? ` Here: ${sym} closed at ${price}` : ' Here there are prices, not accounts'}`;
@@ -180,13 +186,13 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
       blocks: [
         missingBlock('What is missing', `/${id} shows ${ACCOUNTS[id]}. ${older.length ? `The website does not have that view for ${who}, only the recording below.` : `That needs ${missingDataFor(id)}, which the website does not have for ${who}.`} ${insider && near.length ? 'The feed says only that a disclosure was filed: open the document for who traded and how much.' : 'Nothing is estimated in their place.'}`),
         ...(near.length ? [{ type: 'rows' as const, title: 'In the latest exchange feed', rows: near }] : []),
-        { type: 'rows', title: 'What does work', rows: [...older.map((o) => ({ title: `Recorded: ${ACCOUNTS[o]}`, sub: `/${o} ${sym}, with the date its figures go up to`, badge: 'Recording', badgeTone: 'warn', action: `/${o} ${sym}` })), ...works] },
+        { type: 'rows', title: 'What does work', rows: [...older.map((o) => ({ title: `Recorded: ${ACCOUNTS[o.id]}`, sub: `/${o.id} ${o.code}, with the date its figures go up to`, badge: 'Recording', badgeTone: 'warn', action: `/${o.id} ${o.code}` })), ...works] },
       ],
     },
     summary: `${headline}. ${sub}.`,
     _dataDate: ctx.panel.asOf,
     sources: ['NSE and BSE filings'],
     symbols: both,
-    pills: [...older.slice(0, 2).map((o) => `/${o} ${sym}`), ...(both.length > 1 ? [`/deepcompare ${both.join(' ')}`] : []), ...worksFor(sym, ctx).slice(0, 4).map((r) => r.action!)],
+    pills: [...older.slice(0, 2).map((o) => `/${o.id} ${o.code}`), ...(both.length > 1 ? [`/deepcompare ${both.join(' ')}`] : []), ...worksFor(sym, ctx).slice(0, 4).map((r) => r.action!)],
   };
 }

@@ -190,8 +190,14 @@ describe('filings', () => {
     if (sebi.length > 1) expect(real.card?.headline).toContain(`${sebi.length} SEBI releases`);
   });
 
+  it('/filingrush counts by the hour only when the feed gives the hour', async () => {
+    const filed = (pubDate: string) => [{ title: 'State Bank of India', link: 'https://nsearchives.nseindia.in/corporate/SBIN_1.pdf', source: 'NSE Filing', pubDate, summary: 'Press Release |SUBJECT: Press Release', kind: 'NSE Filing' }];
+    expect((await run('/filingrush', { feeds: { ...feeds, filings: filed('2026-12-11T05:40:00Z') } })).card?.headline).toMatch(/^One company filing came in, at .*11:10 am/);
+    expect((await run('/filingrush', { feeds: { ...feeds, filings: filed('2026-12-11') } })).card?.headline).toContain("not in the website's data");
+  });
+
   it('says plainly what is not in the data, and never shows deals as insider trades', async () => {
-    for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/asmmap', '/gsmlist', '/survmix', '/shorts', '/varmargin', '/filingrush', '/divyield SBIN']) {
+    for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/asmmap', '/gsmlist', '/survmix', '/shorts', '/varmargin', '/divyield SBIN']) {
       const card = await run(cmd);
       expect(card.card?.headline, cmd).toContain("not in the website's data");
       for (const d of allDeals(feeds).slice(0, 5)) expect(words(card), cmd).not.toContain(d.client);

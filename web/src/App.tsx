@@ -75,7 +75,7 @@ import { resolveRuntimeMode } from './state/runtimeMode';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './core/playbook';
 import { coveredLocally, decideWebSearch, webSwitch, type WebIntentKind } from './core/webIntent';
 import { StockOntology } from './core/stockOntology';
-import { parseUniverseData, type UniverseIndex } from './core/universeLoader';
+import { codeNow, parseUniverseData, type UniverseIndex } from './core/universeLoader';
 import {
   PERSONAS,
   buildStableSystemPrefix,
@@ -912,6 +912,19 @@ export const App: React.FC = () => {
         const ent = ontology.resolve(sym);
         if (ent) contextsRef.current.get(activeThreadId)?.recordTurn([ent]);
       },
+      onWatch: (codes, add) => {
+        if (!add) {
+          removeWithUndo(watchlist, setWatchlist, (s) => codes.includes(s), `${codes.join(', ')} removed from your watchlist`);
+          return;
+        }
+        const fresh = codes.filter((c) => !watchlist.includes(c)).slice(0, Math.max(0, MAX_WATCH - watchlist.length));
+        if (!fresh.length) {
+          showToast(`Not added: you watch ${MAX_WATCH} stocks, the most this site keeps. Remove one first.`);
+          return;
+        }
+        setWatchlist((prev) => [...fresh.filter((c) => !prev.includes(c)), ...prev]);
+        showToast(`${fresh.join(', ')} added to your watchlist`);
+      },
       onAddMemory: (txt) => addNote(txt, 'chat'),
       onForgetNotes: (ids) => removeWithUndo(memories, setMemories, (m) => ids.includes(m.id), ids.length === 1 ? 'Note forgotten' : `${ids.length} notes forgotten`),
       onResetModelMemory: () => {
@@ -920,7 +933,7 @@ export const App: React.FC = () => {
         return loaded;
       },
     };
-  }, [catalog, panel, feeds, packIndex, ontology, universe, watchlist, alerts, profile, memories, activeThreadId, addNote, removeWithUndo]);
+  }, [catalog, panel, feeds, packIndex, ontology, universe, watchlist, alerts, profile, memories, activeThreadId, addNote, removeWithUndo, setWatchlist, showToast]);
 
   // Price alerts are compared with the closing prices whenever the full price data arrives, and again when it is renewed.
   const pricesNeeded = [...alerts.map((a) => a.symbol), ...(wheelEntity?.symbol ? [wheelEntity.symbol] : [])];
@@ -930,7 +943,7 @@ export const App: React.FC = () => {
       sharedRunCtx
         ? alerts.flatMap((alert) => {
             const hit = checkAlert(alert, sharedRunCtx.panel, universe).news[0];
-            return hit ? { id: alert.id, text: `${alert.symbol} ${alertCondition(alert)}: ${sayHit(alert, hit)}` } : [];
+            return hit ? { id: alert.id, text: `${codeNow(alert.symbol, universe)} ${alertCondition(alert)}: ${sayHit(alert, hit)}` } : [];
           })
         : [],
     [alerts, sharedRunCtx, universe, historyLoads],
@@ -2511,7 +2524,7 @@ export const App: React.FC = () => {
         }
 
         // 3. Multi-step Natural Language Planner
-        const plan = planQuery(text, ontology, profile);
+        const plan = planQuery(text, ontology, profile, conv.active?.symbol ?? undefined);
         if (plan) {
           track('run_plan', { steps: plan.steps.length });
           const done: PlanDone[] = [];
@@ -2922,6 +2935,16 @@ export const App: React.FC = () => {
           ms: guideMs,
         };
 
+        const strategyRows: import('./types').CardBlock[] = playbookHits.length
+          ? [
+              {
+                type: 'rows',
+                title: 'Strategies about this',
+                rows: playbookHits.map((pb) => ({ title: pb.name, sub: pb.idea, badge: 'Strategy', badgeTone: 'violet', action: `/learn ${pb.id}` })),
+              },
+            ]
+          : [];
+
         const guideCard: CardPayload = {
           card: {
             kicker: 'No AI model is running',
@@ -2933,21 +2956,7 @@ export const App: React.FC = () => {
             sub: `${playbookHits.length || topMatches.length ? 'Tap one to open it. ' : ''}A written answer to "${shortTitle(text, 46)}" needs a local AI model, offered at the end of this card.`,
             tone: 'blue',
             blocks: [
-              ...(playbookHits.length
-                ? [
-                    {
-                      type: 'rows' as const,
-                      title: 'Strategies about this',
-                      rows: playbookHits.map((pb) => ({
-                        title: pb.name,
-                        sub: pb.idea,
-                        badge: 'Strategy',
-                        badgeTone: 'violet',
-                        action: `/learn ${pb.id}`,
-                      })),
-                    },
-                  ]
-                : []),
+              ...(topMatches.length ? [] : strategyRows),
               {
                 type: 'rows',
                 title: topMatches.length ? 'Tools about this' : 'What works without a model',
@@ -2960,10 +2969,11 @@ export const App: React.FC = () => {
                   : [
                       { title: 'Which stocks did something unusual', sub: 'Unusual moves, heavy volume, high delivery and changes of pace among the leading NSE stocks', badge: '/anomalies', badgeTone: 'up', action: '/anomalies' },
                       { title: 'IPOs', sub: 'NSE IPOs now: price band, least you can apply for, demand and how recent listings did', badge: '/ipo', badgeTone: 'blue', action: '/ipo' },
-                      { title: `${PLAYBOOK_ENTRIES.length} strategies explained`, sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini and more', badge: '/learn', badgeTone: 'violet', action: '/learn' },
+                      { title: `${PLAYBOOK_ENTRIES.length} strategies explained`, sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Graham and more', badge: '/learn', badgeTone: 'violet', action: '/learn' },
                       { title: 'The market at the last close', sub: 'Nifty 50, Bank Nifty, how many stocks rose and fell, and the sectors', badge: '/pulse', badgeTone: 'up', action: '/pulse' },
                     ],
               },
+              ...(topMatches.length ? strategyRows : []),
               {
                 type: 'verdict',
                 title: 'With and without an AI model',

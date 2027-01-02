@@ -1,6 +1,6 @@
 import { betaVsIndex, indexHistory } from '../../core/indexHistory';
 import type { CardPayload, TableRow } from '../../types';
-import { level, num, pct, r2, toneOf } from '../format';
+import { level, num, pct, r2, r4, toneOf } from '../format';
 import { CASH_RATE, correlationOf, listed, moved, niceDate, plural, seriesOf, type Series } from '../kit';
 import { cagr, dailyReturns, mean, median, smaSeries, stdev } from '../quantMath';
 import { monthMoves, runs, shareBelow, yearMoves, type MonthMove } from './stockMath';
@@ -43,7 +43,7 @@ function returnsCard(a: Ask): CardPayload {
         type: 'viz',
         viz: 'netbars',
         height: 52 + spans.length * 22,
-        data: { unit: '%', signed: true, horizontal: true, yLabel: `Period to ${a.on}`, xLabel: 'Price change (%)', items: spans.map((s) => ({ label: s.label, value: r2(s.change), note: s.nifty == null || own ? '' : `Nifty 50 ${pct(s.nifty)}` })) },
+        data: { unit: '%', signed: true, horizontal: true, yLabel: `Period to ${a.on}`, xLabel: 'Price change (%)', items: spans.map((s) => ({ label: s.label, value: r4(s.change), note: s.nifty == null || own ? '' : `Nifty 50 ${pct(s.nifty)}` })) },
         caption: `${PRICE_ONLY} 1 week to 6 months are 5, 21, 63 and 126 sessions; a year or more goes by the calendar.`,
       },
       spanTable(a, own ? 'Change over each period' : 'Against the Nifty 50, difference in points'),
@@ -53,7 +53,7 @@ function returnsCard(a: Ask): CardPayload {
         height: 56 + calendar.length * 26,
         data: {
           unit: '%', digits: 1, yLabel: 'Calendar year', xLabel: 'Price change in the year', legend: ['Up', 'Down'],
-          items: calendar.map((y) => ({ label: y.to === a.s.dates.length - 1 ? `${y.year} so far` : y.whole ? String(y.year) : `${y.year}, part`, value: r2(y.change), note: y.whole ? '' : `from ${niceDate(a.s.dates[y.from])}, ${plural(y.to - y.from, 'session')}` })),
+          items: calendar.map((y) => ({ label: y.to === a.s.dates.length - 1 ? `${y.year} so far` : y.whole ? String(y.year) : `${y.year}, part`, value: r4(y.change), note: y.whole ? '' : `from ${niceDate(a.s.dates[y.from])}, ${plural(y.to - y.from, 'session')}` })),
         },
         caption: 'Each calendar year, from the last close of the year before.',
       },
@@ -337,7 +337,7 @@ function monthheatCard(a: Ask): CardPayload {
       },
       shown.length > 1 && {
         type: 'viz', viz: 'yearbars', height: 185,
-        data: { unit: '%', yLabel: "Year's change (%)", xLabel: 'Calendar year', ...(whole.length > 1 ? { avg: r2(mean(whole.map((y) => y.change))), avgLabel: `Average of ${whole.length} whole years` } : {}), items: shown.map((y) => ({ label: String(y.year), value: r2(y.change) })) },
+        data: { unit: '%', yLabel: "Year's change (%)", xLabel: 'Calendar year', ...(whole.length > 1 ? { avg: r4(mean(whole.map((y) => y.change))), avgLabel: `Average of ${whole.length} whole years` } : {}), items: shown.map((y) => ({ label: String(y.year), value: r4(y.change) })) },
         caption: `Each calendar year's change${shown.some((y) => !y.whole) ? `; ${shown.filter((y) => !y.whole).map((y) => y.year).join(' and ')} is only part of a year` : ''}. ${PRICE_ONLY}`,
       },
       {
@@ -398,7 +398,7 @@ function yearpathCard(a: Ask): CardPayload {
       },
       {
         type: 'viz', viz: 'yearbars', height: 180,
-        data: { unit: '%', yLabel: young ? "Year's change (%)" : `Change to ${day} (%)`, xLabel: 'Year', avg: r2(usual), avgLabel: 'Average of the others', items: items.map((y) => ({ label: String(y.year), value: r2(young ? y.change : standing(y, upTo)) })) },
+        data: { unit: '%', yLabel: young ? "Year's change (%)" : `Change to ${day} (%)`, xLabel: 'Year', avg: r4(usual), avgLabel: 'Average of the others', items: items.map((y) => ({ label: String(y.year), value: r2(young ? y.change : standing(y, upTo)) })) },
         caption: young ? `Each whole year's change. ${PRICE_ONLY}` : `What each year had added by ${day}. ${PRICE_ONLY}`,
       },
       {
@@ -445,7 +445,7 @@ function weekdayCard(a: Ask): CardPayload {
     blocks: [
       {
         type: 'viz', viz: 'divbars', height: 175,
-        data: { unit: '%', digits: 2, yLabel: 'Weekday', xLabel: 'Average change in the day', legend: ['Rose', 'Fell'], items: stats.map((x) => ({ label: x.name.slice(0, 3), value: r2(x.avg) || 0, note: `up on ${x.up} of ${x.v.length}` })) },
+        data: { unit: '%', digits: 2, yLabel: 'Weekday', xLabel: 'Average change in the day', legend: ['Rose', 'Fell'], items: stats.map((x) => ({ label: x.name.slice(0, 3), value: r4(x.avg) || 0, note: `up on ${x.up} of ${x.v.length}` })) },
         caption: `Average change from the close before, ${a.span}.${weekend.length ? ` ${plural(weekend.length, 'special weekend session')} left out.` : ''}`,
       },
       years.length > 1 && {
@@ -497,7 +497,7 @@ function monthTurnCard(a: Ask): CardPayload {
       },
       years.length > 1 && {
         type: 'viz', viz: 'yearbars', height: 180,
-        data: { unit: '%', yLabel: 'Four sessions (%)', xLabel: 'Year', avg: r2(usual), avgLabel: 'Any four sessions', items: years.map((x) => ({ label: String(x.y), value: r2(mean(x.v)) })) },
+        data: { unit: '%', yLabel: 'Four sessions (%)', xLabel: 'Year', avg: r4(usual), avgLabel: 'Any four sessions', items: years.map((x) => ({ label: String(x.y), value: r4(mean(x.v)) })) },
         caption: 'The average turn of the month in each year, against any four sessions in a row (dashed).',
       },
       { type: 'table', title: 'Session by session', headers: ['Session', 'Average', 'Up days'], rows: rows.map((r) => ({ cells: [r.name, pct(r.avg, 2), `${((r.up / r.v.length) * 100).toFixed(0)}% of ${r.v.length}`], tones: ['', toneOf(r.avg), ''] })) },

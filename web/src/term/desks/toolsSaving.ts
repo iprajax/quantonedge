@@ -466,16 +466,18 @@ function goalCard(arg: string): CardPayload {
   const t = readFigures(arg, [['target', 'amount'], ['now', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
   const how = '/goal 50 lakh 5 lakh 12% 10y';
   const target = pick(t.target, 5e6);
-  const now = pick(t.now, Math.min(500000, target.v / 2));
+  // With a goal typed and nothing else, nothing is counted as saved: an example there would pass for the visitor's own money.
+  const now = t.target != null && t.now == null ? { v: 0, from: 'assumed' as const } : pick(t.now, Math.min(500000, target.v / 2));
   const yearly = assume(t.rate, ASSUMED.shares);
-  if (target.v <= 0 || now.v <= 0) return needsAmount(how);
+  if (target.v <= 0 || now.v < 0) return needsAmount(how);
   const bad = outOfRange({ rates: [yearly.v], years: t.years == null ? [] : [t.years] }, how);
   if (bad) return bad;
   const used = usedBlocks(
     [
       { what: 'Amount to reach', value: shortInr(target.v), from: target.from },
-      { what: 'Money you have now', value: shortInr(now.v), from: now.from },
+      { what: 'Money you have now', value: shortInr(now.v), from: now.from, why: now.from === 'assumed' ? 'None was typed' : undefined },
       { what: 'Return a year', value: rate(yearly.v), from: yearly.from, why: yearly.from === 'assumed' ? ASSUMED_WHY.shares : undefined },
+      ...(now.v === 0 || t.years ? [yearsUsed(t.years ?? 10, t.years ? 'typed' : 'example')] : []),
     ],
     `${how} (goal, money now, return, years).`,
   );
@@ -487,14 +489,16 @@ function goalCard(arg: string): CardPayload {
       pills: ['/goal 1 crore 5 lakh', '/swp 1 crore 80000 8%', '/grow 5 lakh 12% 10y'],
     };
   }
+  if (now.v === 0) return goalFromZero(target.v, yearly.v, t.years ?? 10, strayWords(arg), used);
   const alone = yearsToGoal(now.v, target.v, yearly.v);
   const rates = [...new Set([8, 12, 15, 20, yearly.v])].filter((r) => r > 0).sort((a, b) => a - b);
   const paths = rates.length > 4 ? rates.filter((r) => r !== (yearly.v > 15 ? 8 : 20)) : rates;
-  // The monthly rate that adds up to the yearly one, so this table agrees with the years in the headline.
-  const steady = 1200 * (Math.pow(1 + yearly.v / 100, 1 / 12) - 1);
-  const monthly = (years: number) => Math.max(0, target.v - now.v * once(steady, years * 12)) / perRupee(steady, Math.round(years * 12));
+  // The money there now grows as in /grow, and the monthly saving as in /sip, so the three cards agree.
+  const monthly = (years: number) => Math.max(0, target.v - now.v * Math.pow(1 + yearly.v / 100, years)) / perRupee(yearly.v, Math.round(years * 12));
   const spans = [...new Set([5, 10, 15, 20, ...(t.years ? [t.years] : [])])].sort((a, b) => a - b);
-  const headline = t.years ? `${rs(monthly(t.years))} a month reaches ${shortInr(target.v)} in ${spanText(t.years)}` : `${formatYears(alone)} at ${rate(yearly.v)} a year`;
+  const headline = t.years
+    ? monthly(t.years) > 0 ? `${rs(monthly(t.years))} a month reaches ${shortInr(target.v)} in ${spanText(t.years)}` : `${shortInr(now.v)} is enough for ${shortInr(target.v)} in ${spanText(t.years)}`
+    : alone == null ? `Never at 0% a year: add ${rs(monthly(10))} a month to get there in 10 years` : `${formatYears(alone)} at ${rate(yearly.v)} a year`;
   const aloneText = alone == null ? 'Without growth or more saving it is never reached' : `${shortInr(now.v)} alone gets there in ${formatYears(alone)} at ${rate(yearly.v)} a year`;
   return {
     card: {
@@ -523,9 +527,43 @@ function goalCard(arg: string): CardPayload {
         { type: 'note', text: NOT_A_FORECAST },
       ],
     },
-    summary: `From ${shortInr(now.v)} to ${shortInr(target.v)}: ${formatYears(alone)} at ${rate(yearly.v)} a year with nothing added.${t.years ? ` ${headline}.` : ` Saving ${rs(monthly(10))} a month as well gets there in 10 years.`}`,
+    summary: `From ${shortInr(now.v)} to ${shortInr(target.v)}: ${alone == null ? 'never' : formatYears(alone)} at ${rate(yearly.v)} a year with nothing added.${t.years ? ` ${headline}.` : ` Saving ${rs(monthly(10))} a month as well gets there in 10 years.`}`,
     sources: [MATHS],
     pills: [`/goal ${target.v} ${now.v} ${yearly.v}% 10y`, `/grow ${now.v} ${yearly.v}% 10y`, '/fire', '/montecarlo'],
+  };
+}
+
+/** Starting from nothing, the only answer is what to put in every month. */
+function goalFromZero(target: number, yearly: number, years: number, stray: string, used: CardBlock[]): CardPayload {
+  const monthly = (y: number) => target / perRupee(yearly, Math.round(y * 12));
+  const paidIn = monthly(years) * Math.round(years * 12);
+  const spans = [...new Set([5, 10, 15, 20, years])].sort((a, b) => a - b);
+  const headline = `${rs(monthly(years))} a month reaches ${shortInr(target)} in ${spanText(years)}`;
+  const sub = `Starting from nothing, at ${rate(yearly)} a year. You would put in ${shortInr(paidIn)}${yearly > 0 ? ` and growth would add ${shortInr(target - paidIn)}` : ''}`;
+  return {
+    card: {
+      kicker: `Reaching ${shortInr(target)}`,
+      accent: 'blue',
+      headline,
+      sub,
+      tone: 'blue',
+      blocks: [
+        ...strayNote(stray),
+        {
+          type: 'viz',
+          viz: 'balance',
+          height: 220,
+          data: { x: 'year', unit: 'inr', xLabel: 'Years from now', yLabel: 'Savings (₹)', series: [{ name: 'Savings', color: 'green', points: yearEnds(years).map((y) => [y, Math.round(monthly(years) * perRupee(yearly, Math.round(y * 12)))]) }], marker: { value: Math.round(target), label: `Goal ${shortInr(target)}` } },
+          caption: `What ${rs(monthly(years))} a month adds up to, year by year.`,
+        },
+        { type: 'table', title: `Saving a month for ${shortInr(target)}, at ${rate(yearly)} a year`, headers: ['In', 'Save a month'], rows: spans.map((y) => ({ cells: [spanText(y), rs(monthly(y))], highlight: y === years })) },
+        ...used,
+        { type: 'note', text: NOT_A_FORECAST },
+      ],
+    },
+    summary: `${headline}. ${sub}.`,
+    sources: [MATHS],
+    pills: [`/sip ${Math.round(monthly(years))} ${yearly} ${years}`, `/goal ${target} ${Math.round(target / 10)} ${yearly}% ${years}y`, '/montecarlo'],
   };
 }
 

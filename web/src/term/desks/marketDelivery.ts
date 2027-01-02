@@ -1,12 +1,13 @@
 /** Delivery: how many of the shares traded were kept overnight. The files hold it for the latest session only. */
 import { allDeals } from '../../core/deals';
-import { formatNewsTime } from '../../core/marketRefresher';
+import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import { clientName, ddMonYyyy } from './askDesk';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
+import { coreSnaps, count, crore, listed, loadHistory, MAP_TILES, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { filingWords } from './companyWire';
+import { filerOf, filingWords, isFundNotice } from './companyWire';
+import { istDay } from './eventsData';
 import { notTraded } from './marketMovers';
 import {
   bigMoveBlocks, closeDay, cornersChart, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, spreadChart, stockTable,
@@ -220,7 +221,7 @@ export async function delivmapCard(arg: string, ctx: RunContext): Promise<CardPa
   const mine = watched(ctx);
   const sorted = [...list].sort((a, b) => kept(b) - kept(a));
   const share = (total(list, kept) / total(list, (u) => u.valCr)) * 100;
-  const tiles = sorted.slice(0, 40);
+  const tiles = sorted.slice(0, MAP_TILES);
   const busiest = [...list].sort((a, b) => b.valCr - a.valCr).slice(0, 60);
   const headline = `${crore(total(list, kept))} of shares were delivered, ${level(share)} of what was traded`;
   return {
@@ -329,12 +330,15 @@ interface Signals {
   kinds: string[];
 }
 
-/** The company a filing is about, from the code NSE prints in brackets after its name. */
-const filer = (title: string) => /\(([A-Z0-9&-]+)\)(?=:|\s*$)/.exec(title)?.[1] || '';
+type FeedFiling = RunContext['feeds']['filings'][number];
+const filer = (f: FeedFiling, ctx: RunContext) => filerOf(f, ctx)?.sym || '';
+const filedOn = (f: FeedFiling) => istDay(newsTimeMs(f.pubDate));
 
-/** What companies filed, newest first. Circulars and notices of the exchanges themselves are not among them. */
-const companyFilings = (ctx: RunContext) => ctx.feeds.filings.filter((f) => !/circular|notice/i.test(f.source)).sort((a, b) => (a.pubDate.slice(0, 10) < b.pubDate.slice(0, 10) ? 1 : a.pubDate.slice(0, 10) > b.pubDate.slice(0, 10) ? -1 : 0));
-const filingsOfDay = (ctx: RunContext) => companyFilings(ctx).filter((f) => f.pubDate.slice(0, 10) >= ctx.panel.asOf);
+/** What companies filed, newest first. Not among them: notices of the exchanges, the daily value of a fund, and ex-dates, which have a list of their own. */
+const companyFilings = (ctx: RunContext) => ctx.feeds.filings.filter((f) => !/circular|notice|corporate action/i.test(f.source) && !isFundNotice(f)).sort((a, b) => (a.pubDate.slice(0, 10) < b.pubDate.slice(0, 10) ? 1 : a.pubDate.slice(0, 10) > b.pubDate.slice(0, 10) ? -1 : 0));
+const filingsOfDay = (ctx: RunContext) => companyFilings(ctx).filter((f) => filedOn(f) === ctx.panel.asOf);
+/** Filed on a later day: no reason for what happened in the session. */
+const filedSince = (ctx: RunContext) => companyFilings(ctx).filter((f) => filedOn(f) > ctx.panel.asOf);
 
 /** Each stock that stood out in the latest session, with what made it stand out. */
 function standouts(ctx: RunContext, keep: (sym: string) => boolean): Signals[] {
@@ -344,7 +348,10 @@ function standouts(ctx: RunContext, keep: (sym: string) => boolean): Signals[] {
   const net = new Map<string, number>();
   for (const d of allDeals(ctx.feeds)) net.set(d.symbol, (net.get(d.symbol) || 0) + (d.buy ? d.valueCr : -d.valueCr));
   const filed = new Map<string, number>();
-  for (const f of filingsOfDay(ctx)) if (filer(f.title)) filed.set(filer(f.title), (filed.get(filer(f.title)) || 0) + 1);
+  for (const f of filingsOfDay(ctx)) {
+    const sym = filer(f, ctx);
+    if (sym) filed.set(sym, (filed.get(sym) || 0) + 1);
+  }
   const names = new Set([...loud.keys(), ...net.keys(), ...filed.keys(), ...[...list.values()].filter((u) => u.valCr >= FLOOR && (u.delivPct >= HIGH || Math.abs(u.chg) >= 5)).map((u) => u.sym)]);
   return [...names]
     .filter((sym) => list.has(sym) && keep(sym))
@@ -372,9 +379,9 @@ function dealRows(deals: ReturnType<typeof allDeals>, max: number): CardBlock {
   };
 }
 
-const filingRow = (f: RunContext['feeds']['filings'][number], ctx: RunContext) => {
-  const { subject, gist } = filingWords(f, filer(f.title), ctx);
-  return { title: f.title, sub: `${gist || subject} · ${f.pubDate.length > 10 ? formatNewsTime(f.pubDate) : niceDate(f.pubDate)}`, action: f.link || '/bse' };
+const filingRow = (f: FeedFiling, ctx: RunContext) => {
+  const { subject, gist } = filingWords(f, filer(f, ctx), ctx);
+  return { title: f.title, sub: `${f.kind === 'NSE Filing' ? subject : gist || subject} · ${f.pubDate.length > 10 ? formatNewsTime(f.pubDate) : niceDate(f.pubDate)}`, action: f.link || '/bse' };
 };
 
 export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayload> {
@@ -389,7 +396,9 @@ export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayloa
   const one = scope.kind === 'stock' ? scope.name : '';
   const found = standouts(ctx, (s) => (one ? s === one : watch ? mine.has(s) : !scope.members || scope.members.has(s)));
   const deals = allDeals(ctx.feeds).filter((d) => (one ? d.symbol === one : watch ? mine.has(d.symbol) : !scope.members || scope.members.has(d.symbol)));
-  const filings = (one ? companyFilings(ctx) : filingsOfDay(ctx)).filter((f) => (one ? filer(f.title) === one : watch ? mine.has(filer(f.title)) : !scope.members || scope.members.has(filer(f.title))));
+  const about = (f: FeedFiling) => (one ? filer(f, ctx) === one : watch ? mine.has(filer(f, ctx)) : !scope.members || scope.members.has(filer(f, ctx)));
+  const filings = (one ? companyFilings(ctx) : filingsOfDay(ctx)).filter(about);
+  const later = one ? [] : filedSince(ctx).filter(about);
   if (one && !found.length && !deals.length && !filings.length && !sessionStocks(ctx).list.some((u) => u.sym === one)) return notTraded('tape', one, ctx);
   const where = one || (watch ? 'the stocks you watch' : scope.members ? groupNoun(scope.name) : '');
   const top = found.slice(0, 12);
@@ -434,12 +443,13 @@ export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayloa
         ...(one || !top.length ? [] : [stockTable('Why they stand out', ['Stock', 'Reasons'], top.slice(0, 8).map((s) => ({ cells: [s.sym, listed(s.kinds)] })), ctx, '/why')]),
         ...(deals.length ? [dealRows(deals, one ? 10 : 5)] : []),
         ...(filings.length ? [{ type: 'rows' as const, title: `Company filings${one ? '' : ` on ${day}`}${filings.length > 3 ? `: 3 of ${filings.length}` : ''}`, rows: filings.slice(0, 3).map((f) => filingRow(f, ctx)) }] : []),
+        ...(later.length ? [{ type: 'rows' as const, title: `Filed since that day, so no reason for its moves${later.length > 3 ? `: 3 of ${later.length}` : ''}`, rows: later.slice(0, 3).map((f) => filingRow(f, ctx)) }] : []),
         ...(watch && !mine.size ? [{ type: 'note' as const, text: 'You are not watching any stock yet. Add one from its card, then type /tape watch again.' }] : []),
         ...(one || watch ? [] : [{ type: 'note' as const, text: 'Type /tape deals or /tape filings for the full lists, or a stock after /tape.' }]),
       ],
     },
     summary: `${headline}${headline.includes(day) ? '' : ` on ${day}`}.${one || !top.length ? '' : ` ${top.slice(0, 4).map((s) => `${s.sym}: ${listed(s.kinds)}`).join('; ')}.`}${deals.length ? ` ${plural(deals.length, 'large deal')}, the biggest ${deals[0].symbol} ${crore(deals[0].valueCr)} (${deals[0].buy ? 'bought' : 'sold'} by ${clientName(deals[0].client)}).` : ''}`,
-    sources: ['NSE Archives', 'NSE History', ...(filings.length ? ['NSE Filings'] : [])],
+    sources: ['NSE Archives', 'NSE History', ...(filings.length || later.length ? ['NSE Filings'] : [])],
     pills: one ? [`/why ${one}`, `/deals ${one}`, '/tape'] : ['/tape deals', '/tape filings', '/volume', '/delivery'],
     ...(one ? { symbols: [one] } : {}),
     ...(found.length ? {} : { nothingToday: true }),
@@ -483,8 +493,8 @@ function tapeDeals(ctx: RunContext): CardPayload {
 
 function tapeFilings(ctx: RunContext): CardPayload {
   const all = companyFilings(ctx);
-  const day = all[0]?.pubDate.slice(0, 10) || ctx.panel.asOf;
-  const latest = all.filter((f) => f.pubDate.slice(0, 10) === day);
+  const day = all[0] ? filedOn(all[0]) : ctx.panel.asOf;
+  const latest = all.filter((f) => filedOn(f) === day);
   const older = all.length - latest.length;
   return {
     card: {

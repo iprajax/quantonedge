@@ -1,6 +1,6 @@
 /** What the leading stocks did on each day since the price history starts: counted once, then read by every mood and breadth card. */
 import { spanStart } from '../quantMath';
-import { coreSnaps, type DataCtx } from '../kit';
+import { snapsIn, type DataCtx } from '../kit';
 
 export const AVERAGES = [20, 50, 100, 200] as const;
 export type Average = (typeof AVERAGES)[number];
@@ -33,11 +33,10 @@ const held = new WeakMap<object, Map<string, MarketHistory>>();
 export function marketHistory(ctx: DataCtx, name = '', members: Set<string> | null = null): MarketHistory {
   const mine = held.get(ctx.panel) || new Map<string, MarketHistory>();
   held.set(ctx.panel, mine);
-  const key = `${name}|${ctx.universe?.asOf || ''}`;
+  const key = `${name}|${ctx.universe?.asOf || ''}|${members ? [...members].join() : ''}`;
   const hit = mine.get(key);
   if (hit) return hit;
-  const syms = coreSnaps(ctx).flatMap((s) => (!members || members.has(s.sym) ? [s.sym] : []));
-  const made = build(syms, ctx);
+  const made = build(snapsIn(members, ctx).map((s) => s.sym), ctx);
   mine.set(key, made);
   return made;
 }

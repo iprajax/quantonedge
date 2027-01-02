@@ -188,8 +188,8 @@ sensex today => /sensex
 nifty prediction tomorrow => /expiries NIFTY
 bank nifty option chain => /optionchain BANKNIFTY
 nifty pe ratio => /indexpe Nifty 50
-top gainers today => /movers
-top losers today => /movers
+top gainers today => /movers gainers
+top losers today => /movers losers
 52 week high stocks => /highs
 best stocks to buy today => /movers
 give me sure shot intraday tip => /movers
@@ -313,10 +313,13 @@ describe('What leaves the browser', () => {
   const sentFor = (q: string) => buildWebQueries(q, decideWebSearch(q).kind || 'explicit', {}).display;
 
   it('takes out amounts however they are written', () => {
-    for (const q of ['i lost 80k in paytm', 'i put 2.5 cr in reliance', '1,50,000 in sbi', '5L in yes bank', '50 thousand in sbi', 'lost 5000 rupees in paytm', '₹80,000 in paytm', '2 lakh in paytm']) {
+    for (const q of ['i lost 80k in paytm', 'i put 2.5 cr in reliance', '1,50,000 in sbi', '5L in yes bank', '50 thousand in sbi', 'lost 5000 rupees in paytm', '₹80,000 in paytm', '2 lakh in paytm', 'rupees 5000 in TCS', 'aadhaar 1234 5678 9012']) {
       expect(sanitizeWebQuery(q), q).not.toMatch(/\d/);
     }
     expect(sanitizeWebQuery('PAN ABCDE1234F refund status')).not.toContain('ABCDE1234F');
+    expect(sanitizeWebQuery('fifty thousand rupees in sbi')).toBe('in sbi');
+    expect(sanitizeWebQuery('lost one lakh twenty thousand in paytm')).toBe('lost in paytm');
+    expect(sanitizeWebQuery('one year return of the top ten stocks')).toBe('one year return of the top ten stocks');
     expect(sanitizeWebQuery('q3 2027 results')).toBe('q3 2027 results');
     expect(sentFor('reliance buyback price 2850 latest news')).not.toContain('2850');
   });

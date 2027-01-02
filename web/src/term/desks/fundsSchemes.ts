@@ -1,7 +1,7 @@
 /** One mutual fund, or two: NAV and returns, a past SIP, rolling years, falls from a high. All from the fund's own NAV history. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, shortInr, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, shortInr, toneOf } from '../format';
 import { count, daysBetween, niceDate, note, plural } from '../kit';
 import { drawdownSeries, median, quantile } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
@@ -13,7 +13,10 @@ import { chart, oneLine, shortDate, unread } from './fundsShared';
 
 const SOURCE = 'AMFI daily NAV list';
 const LIVE_SOURCE = 'mfapi.in (AMFI NAV history)';
-const PERIOD = /\b(\d+(?:\.\d+)?)\s*(?:y|yrs?|years?)\b/i;
+const PERIOD = /\b(\d+(?:\.\d+)?)\s*(y|yrs?|years?|m|mo|months?)\b/i;
+/** "5 years", or "6 months" when it is not a number of whole years. */
+const lasting = (years: number) => (Number.isInteger(years) ? plural(years, 'year') : plural(Math.round(years * 12), 'month'));
+const typedAs = (years: number) => (Number.isInteger(years) ? `${years}y` : `${Math.round(years * 12)} months`);
 const navDay = (s: { nav: number; date: string }) => `${inr(s.nav)} on ${niceDate(s.date)}`;
 
 // ─── Which fund ─────────────────────────────────────────────────────────────
@@ -43,7 +46,7 @@ function readFund(text: string): Inputs {
     amount = value;
     return `${before} `;
   });
-  return { words: words.trim(), amount, years: period ? Number(period[1]) : null };
+  return { words: words.trim(), amount, years: period ? Number(period[1]) / (/^m/i.test(period[2] || '') ? 12 : 1) : null };
 }
 
 /** Asks which fund, or says that none matches. */
@@ -231,14 +234,14 @@ function sipCard(h: Navs, { amount, years }: Inputs): CardPayload {
     {
       kicker: `SIP in ${h.name}`,
       accent: gain >= 0 ? 'green' : 'red',
-      headline: `${inr(put)} a month ${short ? `since ${niceDate(first)}` : `for ${plural(asked, 'year')}`} is now worth ${shortInr(s.value)}`,
+      headline: `${inr(put)} a month ${short ? `since ${niceDate(first)}` : `for ${lasting(asked)}`} is now worth ${shortInr(s.value)}`,
       sub: `Put in ${shortInr(total)} in ${plural(s.paid.length, 'instalment')}, ${gain >= 0 ? 'gain' : 'loss'} ${shortInr(Math.abs(s.value - total))} (${pct(gain)})${rate == null ? '' : `, ${pct(rate)} a year on the money while it was invested (XIRR)`}. NAV of ${niceDate(now.date)}.`,
       tone: toneOf(gain),
       blocks: [
         chart('balance', 230, { x: 'date', unit: 'inr', xLabel: 'Date', yLabel: 'Amount (₹)', series: [{ name: 'Value', color: 'green', points: line.map((p) => [p.t, Math.round(p.value)]) }, { name: 'Put in', color: 'muted', dashed: true, points: line.map((p) => [p.t, p.paid]) }] }, 'What the units were worth on each instalment day, against the money put in by then.'),
         chart('groupbars', 200, { unit: '₹', xLabel: 'Year the units were bought', yLabel: 'Amount (₹)', series: ['Put in', 'Worth now'], items: [...byYear].map(([label, y]) => ({ label, values: [Math.round(y.put), Math.round(y.worth)] })) }, 'The instalments paid in each calendar year, and what the units they bought are worth now.'),
         { type: 'stats', items: [{ label: 'First instalment', value: niceDate(s.paid[0].t) }, { label: 'Units held', value: num(s.units) }, { label: 'Average cost a unit', value: inr(total / s.units) }, { label: 'NAV now', value: inr(now.nav) }] },
-        ...(short ? [note(`The NAVs start on ${niceDate(h.dates[0])}, so this covers ${plural(s.paid.length, 'instalment')}, not ${plural(asked, 'year')}.`)] : []),
+        ...(short ? [note(`The NAVs start on ${niceDate(h.dates[0])}, so this covers ${plural(s.paid.length, 'instalment')}, not ${lasting(asked)}.`)] : []),
         note(`Each instalment buys units at the NAV of the same day of the month, or the next one published. Exit charges and tax are not taken off.${typed ? ` ${typed}` : ''}`),
       ],
     },
@@ -327,7 +330,7 @@ function fallsCard(all: Navs): CardPayload {
         chart('underwater', 230, { t: line.map((p) => p.t), dd: line.map((p) => r2(dd[p.v])), marks: { peak: deepest.high, trough: deepest.low, ...(deepest.back ? { recovered: deepest.back } : {}) }, yLabel: 'Below its highest so far (%)', xLabel: 'Date' }, `How far the NAV stood below its highest so far, ${niceDate(h.dates[0])} to ${niceDate(now.date)}.`),
         ...(falls.length
           ? [
-              chart('rankbars', 60 + 24 * Math.min(8, falls.length), { unit: '%', digits: 1, yLabel: 'Month of the low', xLabel: 'Fall from the high (%)', items: falls.slice(0, 8).map((f, i) => ({ rank: i + 1, label: niceDate(f.low).replace(/^\d+ /, ''), value: r2(f.pct), hl: !f.back, note: `High ${niceDate(f.high)}, low ${niceDate(f.low)}, ${f.back ? `regained ${niceDate(f.back)}` : 'not regained yet'}` })) }, 'The deepest falls of more than 5%, by the month of the low.'),
+              chart('rankbars', 60 + 24 * Math.min(8, falls.length), { unit: '%', digits: 1, yLabel: 'Month of the low', xLabel: 'Fall from the high (%)', items: falls.slice(0, 8).map((f, i) => ({ rank: i + 1, label: niceDate(f.low).replace(/^\d+ /, ''), value: r4(f.pct), hl: !f.back, note: `High ${niceDate(f.high)}, low ${niceDate(f.low)}, ${f.back ? `regained ${niceDate(f.back)}` : 'not regained yet'}` })) }, 'The deepest falls of more than 5%, by the month of the low.'),
               { type: 'table', title: `${plural(falls.length, 'fall')} of more than 5%${falls.length > 8 ? ', deepest 8' : ''}`, headers: ['Fall', 'High', 'Low', 'Days to regain'], rows: falls.slice(0, 8).map((f) => ({ cells: [pct(f.pct), niceDate(f.high), niceDate(f.low), f.back ? count(daysBetween(f.low, f.back)) : 'not yet'], tones: ['down', '', '', f.back ? '' : 'warn'] })) } as CardBlock,
             ]
           : [note('No fall reached 5% in this history.')]),
@@ -353,7 +356,7 @@ function lumpOrSip(h: Navs, { amount, years }: Inputs): CardPayload {
     const lump = (total * h.nav[end]) / h.nav[s.paid[0].at];
     starts.push({ t: s.paid[0].t, lead: (lump / s.value - 1) * 100, lump, sip: s.value });
   }
-  const length = plural(years ?? 3, 'year');
+  const length = lasting(years ?? 3);
   if (starts.length < 2) return tooYoung(h, `comparing ${length} of SIP with a lump sum needs more than ${length} of NAVs`);
   const wins = starts.filter((s) => s.lead > 0).length;
   const sorted = starts.map((s) => s.lead).sort((a, b) => a - b);
@@ -427,7 +430,7 @@ function compareCard(a: Navs, b: Navs, years: number, notes: CardBlock[]): CardP
     return x && y ? [{ label, x: x.total, y: y.total }] : [];
   });
   const led = grown[0] >= grown[1] ? 0 : 1;
-  const length = whole ? `over ${plural(years, 'year')}` : `since ${niceDate(start)}`;
+  const length = whole ? `over ${lasting(years)}` : `since ${niceDate(start)}`;
   const names = [a.name, b.name];
   return done(
     pair[0],
@@ -444,7 +447,7 @@ function compareCard(a: Navs, b: Navs, years: number, notes: CardBlock[]): CardP
           : []),
         { type: 'table', title: `Change to ${niceDate(end)}`, headers: ['Over', na, nb, 'Gap'], rows: periods.map((p) => ({ cells: [oneLine(p.label), pct(p.x), pct(p.y), oneLine(`${p.x - p.y >= 0 ? '+' : '−'}${Math.abs(p.x - p.y).toFixed(1)} pts`)], tones: ['', toneOf(p.x), toneOf(p.y), ''] })) },
         { type: 'table', title: `Deepest fall from a high, ${niceDate(start)} to ${niceDate(end)}`, headers: ['Fund', 'Fall', 'Low on'], rows: runs.map((h) => { const f = fallsOver(h, 0)[0]; return { cells: [h.name, f ? pct(f.pct) : 'none', f ? oneLine(niceDate(f.low)) : '—'], tones: ['', f ? 'down' : '', ''] }; }) },
-        ...(whole ? [] : [note(`The NAVs of ${a.dates[0] > b.dates[0] ? a.name : b.name} start on ${niceDate(start)}, so the comparison starts there and not ${plural(years, 'year')} back.`)]),
+        ...(whole ? [] : [note(`The NAVs of ${a.dates[0] > b.dates[0] ? a.name : b.name} start on ${niceDate(start)}, so the comparison starts there and not ${lasting(years)} back.`)]),
         ...notes,
       ],
     },
@@ -507,7 +510,7 @@ async function twoFunds(id: string, arg: string, ctx: RunContext): Promise<CardP
   const { years } = readFund(arg);
   const words = arg.replace(PERIOD, ' ').replace(/\b(\d{6})\s+(?=\d{6}\b)/, '$1 vs ');
   const sides = words.split(/\s+(?:vs?\.?|versus|against|or)\s+|\s*,\s*/i).filter((s) => s.trim());
-  const command = (k: number) => (s: Scheme) => `/${id} ${sides.map((x, i) => (i === k ? s.name : x)).join(' vs ')}${years ? ` ${years}y` : ''}`;
+  const command = (k: number) => (s: Scheme) => `/${id} ${sides.map((x, i) => (i === k ? s.name : x)).join(' vs ')}${years ? ` ${typedAs(years)}` : ''}`;
   if (sides.length < 2) {
     const f = findSchemes(words, ctx.feeds);
     const one = f.only?.name ?? 'parag parikh flexi cap';
@@ -530,10 +533,10 @@ async function twoFunds(id: string, arg: string, ctx: RunContext): Promise<CardP
 
 const ONE_FUND: Record<string, { needs: string; card: (h: Navs, input: Inputs, s: Scheme | null) => CardPayload; suffix: (i: Inputs) => string }> = {
   fund: { needs: '', card: (h, _i, s) => fundCard(h, s), suffix: () => '' },
-  sipreal: { needs: 'A past SIP', card: (h, i) => sipCard(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${i.years ?? 5}y` },
+  sipreal: { needs: 'A past SIP', card: (h, i) => sipCard(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${typedAs(i.years ?? 5)}` },
   mfroll: { needs: 'Its return in every past year', card: (h) => rollingCard(h), suffix: () => '' },
   mfdd: { needs: 'The falls of this fund', card: (h) => fallsCard(h), suffix: () => '' },
-  mfsipx: { needs: 'A lump sum against a SIP', card: (h, i) => lumpOrSip(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${i.years ?? 3}y` },
+  mfsipx: { needs: 'A lump sum against a SIP', card: (h, i) => lumpOrSip(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${typedAs(i.years ?? 3)}` },
 };
 
 export async function schemeCard(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {

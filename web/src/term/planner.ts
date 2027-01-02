@@ -2,11 +2,13 @@ import { ALGO_COUNT } from '../core/algoCount';
 import type { CardPayload, CommandMeta, OntologySeed, PersonalizationProfile } from '../types';
 import { EVERYDAY_WORDS, QUESTION_WORDS } from '../core/everydayWords';
 import { isOwnFigure } from '../core/personalization';
-import { stocksInSentence } from '../core/sentenceStocks';
+import { closeNames, NOT_LISTED, stocksInSentence } from '../core/sentenceStocks';
 import type { StockOntology } from '../core/stockOntology';
 import { GENERIC, INTEREST_RATE_RE, salientTerms, stemSet } from '../core/webIntent';
 import { eventQuestion } from './eventQuestions';
+import { pillLabel } from './contextPills';
 import { shortInr } from './format';
+import { aboutActive, factAsk, fixedAsk, marketAsk, moneyAsk, namedCard, savedAsk, stockAsk } from './plainAsks';
 import { indexQuestion, ipoQuestion, sectorQuestion } from './sectorQuestions';
 
 export interface PlanStep {
@@ -58,7 +60,7 @@ const ADVICE_RE = /\b(?:should i|shall i|can i|buy or sell|sell or buy|hold or s
 const PRICE_RE = /\b(?:prices?|quote|ltp|cmp|rate|bhav|daam|dam|kitne ka|kitna|trading at)\b/i;
 
 const PERCENT = '(?:%|percent\\b|per\\s?cent\\b|pct\\b|pratishat\\b)';
-const AMOUNT_RE = /(?:₹|\brs\.?|\binr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|l|thousand|hazaa?r|k)?(?![a-z0-9])(?!\s*(?:%|percent|per cent|years?|yrs?|months?|weeks?|days?|saal))/gi;
+const AMOUNT_RE = /(?:₹|\brs\.?|\binr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|l|thousand|hazaa?r|k)?(?![a-z0-9])(?!\s*(?:%|(?:percent|per cent|years?|yrs?|months?|weeks?|days?|saal)\b))/gi;
 const UNITS: Record<string, number> = { c: 1e7, l: 1e5, t: 1e3, h: 1e3, k: 1e3 };
 
 /** The rupee amounts in a question: "50000", "₹1,50,000", "1.5 lakh", "2 cr", "80k". Years and "%" figures are not amounts. */
@@ -69,8 +71,8 @@ export function amountsIn(text: string): number[] {
     .map((a) => Math.round(a.value));
 }
 
-const percentIn = (t: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${PERCENT}`, 'i').exec(t)?.[1]) || null;
-const yearsIn = (t: string) => Number(/(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y|saal)\b/i.exec(t)?.[1]) || null;
+export const percentIn = (t: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${PERCENT}`, 'i').exec(t)?.[1]) || null;
+export const yearsIn = (t: string) => Number(/(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y|saal)\b/i.exec(t)?.[1]) || null;
 
 /** The move a "what if" asks about, in percent and with its sign, or null when none is stated. */
 export function askedMove(t: string): number | null {
@@ -109,7 +111,7 @@ const ABOUT_PRICE: [RegExp, string, string][] = [
   [/\b(?:returns?|cagr|past performance|given|grown|beat(?:en)?|outperform\w*)\b|\bvs\.?\s+(?:the\s+)?nifty\b/i, 'returns', 'Past returns'],
   [/\b(?:chart|graph)\b/i, 'chart', 'Price chart'],
   [/\b(?:volatility|volatile)\b/i, 'volatility', 'How widely it swings'],
-  [/\b(?:how risky|risk)\b/i, 'var', 'How much it moves on a bad day'],
+  [/\b(?:risky|risks?)\b/i, 'var', 'How much it moves on a bad day'],
   [/\bbeta\b/i, 'stockbeta', 'How far it moves with the Nifty 50'],
   [/\b(?:volumes?|liquid\w*|value traded)\b/i, 'liquidity', 'How much of it is traded'],
   [/\b(?:moving averages?|dma|sma|ema|(?:up|down)?-?trend\w*|technicals?)\b/i, 'ta', 'Price, trend and averages'],
@@ -145,7 +147,7 @@ const PERIOD_RE = /\b(\d{1,2})\s*-?\s*(years?|yrs?|months?|mos?|weeks?)\b/i;
 const ONE_RE = /\b(?:last|past|previous|one|an?)\s+(year|month|week)\b/i;
 
 /** The day, month, year or length of time a price question asks about, as the price commands take it: "15 mar 2026", "mar 2026", "2025", "3y". */
-function whenIn(t: string): string {
+export function whenIn(t: string): string {
   const day = DATE_RE.exec(t);
   if (day?.[2]) return `${day[1].replace(/(\d)(?:st|nd|rd|th)/i, '$1')} ${day[2]}`;
   const month = new RegExp(`\\b(${MONTH})\\s+(20\\d\\d)\\b`, 'i').exec(t);
@@ -167,7 +169,7 @@ function pricePlan(code: string, name: string, t: string): Plan | null {
   return one(`${name} · ${row[2]}`, row[2], `/${row[1]} ${code}${when ? ` ${when}` : ''}`);
 }
 
-const one = (goal: string, title: string, command: string, caution?: string): Plan => ({ goal, steps: [{ title, command }], ...(caution ? { caution } : {}) });
+export const one = (goal: string, title: string, command: string, caution?: string): Plan => ({ goal, steps: [{ title, command }], ...(caution ? { caution } : {}) });
 
 /** Two things people weigh up that are not two stocks. */
 function otherPair(t: string): Plan | null {
@@ -194,7 +196,7 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
   const rate = percentIn(t);
   const years = yearsIn(t);
 
-  if (/\bplan\s+fire\b|\bfire\s+(?:for|with|on)\b|\b(?:can|could|when|want|how)\b.*\bretire\b|\bretirement (?:corpus|plan|planning)\b/i.test(t)) return firePlan(t, amount, profile);
+  if (/\bplan\s+fire\b|\bfire\s+(?:for|with|on)\b|\b(?:can|could|when|want|how)\b.*\bretire\b|\bretir(?:e|ing)\b.*\b(?:at|with|on|by)\s+(?:₹|rs\.?\s*)?\d|\bretirement (?:corpus|plan|planning)\b/i.test(t)) return firePlan(t, amount, profile);
 
   if (/\b(?:emi|home loan|car loan|personal loan)\b/i.test(t) && (amount || /\bemi\b/i.test(t)) && !explain) {
     const given = [amount ? '' : '₹50 lakh', rate ? '' : '8.5% interest', years ? '' : '20 years'].filter(Boolean);
@@ -218,15 +220,7 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
   const cheap = /\b(?:under|below|less than|up\s?to|within)\s*(?:₹|rs\.?|inr)?\s*(\d{1,5})\b(?!\s*(?:%|pe\b|p\/e))/i.exec(t)?.[1];
   if (/\b(?:stocks?|shares?)\b/i.test(t) && (cheap || /\bpenny\b/i.test(t))) return one(`Shares priced under ₹${cheap || 10}`, `The most traded shares priced under ₹${cheap || 10}`, `/under ${cheap || 10}`, /\bbest\b|\bgood\b|\btop\b/i.test(t) ? NO_PICKS : undefined);
 
-  if (/\b(?:gainers?|losers?)\b|\bmost (?:up|down)\b|\b(?:stocks?|shares?) (?:that )?(?:rose|fell|gained|lost) (?:the )?most\b/i.test(t)) {
-    const group = /\bbank\s?nifty\b/i.test(t) ? ' bank' : /\bf&?o\b|\bfno\b/i.test(t) ? ' fno' : /\bnext\s?50\b/i.test(t) ? ' next50' : '';
-    return one('Top gainers and losers', 'Top gainers and losers', `/movers${group}`);
-  }
-  if (/\b52[- ]?(?:week|w|wk)\b|\b(?:yearly|one[- ]year) (?:high|low)s?\b/i.test(t)) {
-    if (/\bnear\b|\bclose to\b/i.test(t)) return /\blows?\b/i.test(t) ? one('Near 52-week lows', 'Stocks near their 52-week low', '/nearlows') : one('Near 52-week highs', 'Stocks near their 52-week high', '/newhighs');
-    return one('52-week highs and lows', 'Stocks at a new 52-week high or low', '/highs');
-  }
-  if (/\b(?:fiis?|diis?|fpis?|foreign investors?)\b/i.test(t)) return one('FII and DII money', 'What FIIs and DIIs bought and sold', '/fiidii');
+  if (/\b(?:fiis?|diis?|fpis?|foreign investors?)\b/i.test(t)) return one('FII and DII money', 'What FIIs and DIIs bought and sold', '/fiidii', whenIn(t) || new RegExp(`\\b${MONTH}\\b`, 'i').test(t) || /\b(?:week|month|quarter|year)\b/i.test(t) ? 'This is for the latest session only. What they bought and sold over a week, a month or a year is not held here.' : undefined);
   if (/\bsensex\b/i.test(t)) return one('Sensex', 'Nifty 50, and what we hold on the Sensex', '/sensex');
   if (/\b(?:predict\w*|forecast|tomorrow|next week|will)\b/i.test(t) && /\bnifty\b/i.test(t)) {
     const index = /\bbank\s*nifty\b/i.test(t) ? 'BANKNIFTY' : 'NIFTY';
@@ -248,7 +242,7 @@ function everydayPlan(t: string, ontology: StockOntology, profile?: Personalizat
 
   const sectors = sectorQuestion(t, ontology, ADVICE_RE.test(t));
   if (sectors) return sectors;
-  if (/\b(?:best|good|top|konsa|kaunsa|which)\b.*\b(?:stocks?|shares?)\b.*\b(?:buy|invest|kharid\w*|intraday|today|aaj|double)\b|\bmulti\s?baggers?\b|\b(?:sure\s?shot|intraday|stock|share|trading) tips?\b|\bguarantee\w*\b.*\b(?:returns?|profits?)\b/i.test(t)) {
+  if (/\b(?:stocks?|shares?) to (?:buy|invest)\b|\b(?:best|good|top|konsa|kaunsa|which)\b.*\b(?:stocks?|shares?)\b.*\b(?:buy|invest|kharid\w*|intraday|today|aaj|double)\b|\bmulti\s?baggers?\b|\bwhich\b(?!.*\bif\b).*\b(?:stocks?|shares?)\b.*\b(?:will|would|going to|can|may|could)\b.*\b(?:go up|go down|rise|fall|grow|double|jump|rally|gain|perform)\b|\b(?:sure\s?shot|intraday|stock|share|trading) tips?\b|\bguarantee\w*\b.*\b(?:returns?|profits?)\b/i.test(t)) {
     return {
       goal: 'We do not pick stocks: here is what moved',
       steps: [
@@ -328,10 +322,13 @@ const COMMON = stemSet('best good top new old buy sell invest investing investor
 /** The commands whose help is about the specific words of a question. Common market words on their own match nothing. */
 export function matchingTools(text: string, commands: CommandMeta[], limit = 5): { c: CommandMeta; hits: number }[] {
   const words = salientTerms(text.replace(/\bp\/e\b/gi, 'multiple')).filter((w) => w.length > 2 && !GENERIC.has(w) && !COMMON.has(w));
+  const phrase = text.toLowerCase().replace(/^(?:what(?:'s| is| are)|explain|define|show(?: me)?|how (?:does|do)|meaning of)\s+(?:the |an? )?|\s+(?:mean|work|works|today|now)\b|[?!.,]/g, '').trim();
   return commands
     .map((c) => {
       const has = stemSet(`${c.id} ${c.help.replace(/\bP\/E\b/g, 'multiple')}`);
-      return { c, hits: words.filter((w) => has.has(w)).length + (words.includes(c.id) ? 1 : 0) };
+      // "Max pain", word for word in a command's help, is about that command.
+      const exact = phrase.includes(' ') && [c.help, pillLabel(`/${c.id}`)].some((x) => x.toLowerCase().includes(phrase)) ? 10 : 0;
+      return { c, hits: words.filter((w) => has.has(w)).length + (words.includes(c.id) ? 1 : 0) + exact };
     })
     .filter((x) => x.hits > 0)
     .sort((a, b) => b.hits - a.hits)
@@ -383,7 +380,8 @@ function fundsAndMacroPlan(t: string, sym?: string): Plan | null {
   return null;
 }
 
-export function planQuery(text: string, ontology: StockOntology, profile?: PersonalizationProfile): Plan | null {
+/** `active` is the stock of the answer above, for a question such as "and its dividend". */
+export function planQuery(text: string, ontology: StockOntology, profile?: PersonalizationProfile, active?: string): Plan | null {
   const t = text.trim().replace(/\s+/g, ' ');
   if (t.startsWith('/') || t.split(' ').length > 24) return null;
 
@@ -400,14 +398,24 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
     };
   }
 
-  const openOn = marketOpenQuestion(t);
-  if (openOn) return one('Is the market open', 'Market hours and holidays', `/marketopen ${openOn}`);
-  if (MARKET_RE.test(t)) return marketPlan();
-
   const { stocks, unclear } = stocksInSentence(t, ontology);
   const syms = [...new Set(stocks.map((s) => s.sym))];
   const sym = syms[0];
   const nameOf = (s: string) => ontology.resolveExact(s)?.shortName || s;
+
+  const followUp = active && !sym && !unclear.length ? aboutActive(t, active) : null;
+  const about = followUp && planQuery(followUp, ontology, profile);
+  if (about) return { ...about, caution: [`For ${nameOf(active!)}, from the answer above.`, about.caution].filter(Boolean).join(' ') };
+
+  const plain = savedAsk(t, syms) || fixedAsk(t, Boolean(sym || unclear.length));
+  if (plain) return plain;
+  const absent = unclear.find((u) => u.typed.toLowerCase() in NOT_LISTED);
+  if (absent && !WHY_RE.test(t)) return one(`"${absent.typed}"`, 'Whether it is listed', `/which ${absent.typed}`);
+  const openOn = marketOpenQuestion(t);
+  if (openOn) return one('Is the market open', 'Market hours and holidays', `/marketopen ${openOn}`);
+  if (MARKET_RE.test(t)) return marketPlan();
+  const money = !sym || /\btax/i.test(t) ? moneyAsk(t) : null;
+  if (money) return money;
   const why = WHY_RE.test(t) && MOVE_RE.test(t);
   const whatIf = /\bwhat\s+if\b/i.test(t) || (/\b(?:if|agar)\b/i.test(t) && askedMove(t) !== null && MOVE_RE.test(t));
 
@@ -430,6 +438,11 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
     }
     const other = sym ? null : otherPair(t);
     if (other) return other;
+  }
+
+  if (sym && syms.length === 1 && !unclear.length && !why && !whatIf) {
+    const fact = stockAsk(t, `${t.slice(0, stocks[0].start)} ${t.slice(stocks[0].end)}`, sym, nameOf(sym));
+    if (fact) return fact;
   }
 
   const optionsAsked = /\b(?:option chain|pcr|put[- ]call ratio|max pain)\b/i.test(t) && !(/^(?:what is|explain|define)\b/i.test(t) && !sym && !/\bnifty\b/i.test(t));
@@ -455,6 +468,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
 
   const figures = fundsAndMacroPlan(t, sym);
   if (figures) return figures;
+
+  const list = sym || unclear.length || why || whatIf ? null : marketAsk(t, ontology);
+  if (list) return list;
 
   if (TECH_RE.test(t) && sym) {
     return {
@@ -575,6 +591,8 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   if (sym && why) return one(`Why ${nameOf(sym)} moved`, `Why ${nameOf(sym)} moved`, `/why ${sym}`);
 
   const ipoOrIndex = ipoQuestion(t) || indexQuestion(t);
+  // "LG Electronics IPO listing price": a company that trades already has its own line there.
+  if (ipoOrIndex?.steps[0].command === '/ipo' && sym && syms.length === 1) return one(`${nameOf(sym)} IPO`, 'What NSE lists for it', `/ipo ${sym}`);
   if (ipoOrIndex) return ipoOrIndex;
 
   if (!sym && /\b(?:risky|riskiest|high(?:est)?[- ]risk|(?:most|highly) volatile|high volatility)\b/i.test(t) && /\b(?:stocks?|shares?|(?:small|mid|large)\s?caps?)\b/i.test(t)) return one('The shares that swing the most', 'Most volatile of the leading shares', '/highbeta');
@@ -619,17 +637,22 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   }
 
   if (unclear.length) return one(`Which company is "${unclear[0].typed}"?`, 'Companies with that name', `/which ${unclear[0].typed}`);
-  const index = /\b(?:bank\s?nifty|nifty\s?bank)\b/i.test(t) ? 'BANKNIFTY' : /\bnifty(?:\s?50)?(?=\s+(?:returns?|chart|graph|history|rsi|macd|volatility|drawdown|support|seasonality|moving)\b|$|\?)/i.test(t) ? 'NIFTY' : null;
+  if (/^(?:mid\s?cap nifty|nifty mid\s?cap select)\b[?.! ]*$/i.test(t)) return one('Nifty Midcap Select', 'Last price', '/quote Nifty Midcap Select');
+  const index = /\b(?:bank\s?nifty|nifty\s?bank)\b/i.test(t) ? 'BANKNIFTY' : /\bnifty(?:\s?50)?(?=(?:\s+(?:in|for|over|last|past|of|the|this|one|\d{1,2}))*(?:\s*-?\s*(?:years?|yrs?|months?|mos?|weeks?|days?|ytd|[ymw]))?\s+(?:returns?|chart|graph|history|rsi|macd|volatility|drawdown|support|seasonality|moving)\b|$|\?)/i.test(t) ? 'NIFTY' : null;
   if (index) {
     const name = index === 'NIFTY' ? 'Nifty 50' : 'Nifty Bank';
-    const about = pricePlan(index, name, t) ?? (/^(?:bank\s?nifty|nifty(?:\s?(?:50|bank))?)\??$/i.test(t) ? one(name, 'Last price', `/quote ${index}`) : null);
+    const about = pricePlan(index, name, t) ?? (/^(?:bank\s?nifty|nifty(?:\s?(?:50|bank))?)(?:\s+(?:kahan?|kidhar|where|hai|abhi|is|pe|par))*\s*\??$/i.test(t) ? one(name, 'Last price', `/quote ${index}`) : null);
     if (about) return about;
   }
   const everyday = everydayPlan(t, ontology, profile);
   if (everyday) return everyday;
+  const named = namedCard(t) || factAsk(text);
+  if (named) return named;
   // "Integrated industries share price": a share was asked for by a name no listed company has.
   const asked = /^(?:what(?:'s| is)\s+)?(?:the\s+)?(.{2,40}?)(?:'s)?\s+(?:shares?|stocks?)\s+(?:ka\s+|ki\s+)?(?:price|rate|bhav)\b/i.exec(t)?.[1];
   if (asked && !/\bcaps?\b/i.test(asked) && asked.split(' ').some((w) => !QUESTION_WORDS.has(w.toLowerCase()) && !EVERYDAY_WORDS.has(w.toLowerCase()))) return one(`"${asked}"`, 'Companies with that name', `/which ${asked}`);
+  const misspelt = /^(?:what(?:'s| is)\s+)?(?:the\s+)?([a-z&.]{4,20}(?:\s+[a-z&.]{3,20})?)\s+(?:price|rate|bhav|quote|results?|chart|dividend)\b/i.exec(t)?.[1];
+  if (misspelt && closeNames(misspelt, ontology).length) return one(`"${misspelt}"`, 'Companies with that name', `/which ${misspelt}`);
   return null;
 }
 

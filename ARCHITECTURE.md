@@ -129,6 +129,7 @@ The browser app (`web/`, React, TypeScript, Vite) is a page of static files. The
 | Desk (`web/src/term/desks/`) | Commands about |
 |---|---|
 | `askDesk.ts` | Plain questions: is the market open, the next holiday, why did it move, which company is meant |
+| `answers.ts` | Questions with one fixed answer: what the website keeps, and market facts that do not change daily |
 | `market*.ts` | Movers, breadth, mood, delivery, screens over the whole market |
 | `sector*.ts` and `term/ipoDesk.ts` | Indices, sectors, their members, rotation, IPOs |
 | `events*.ts` | News, filings, the regulator, deals, FII and DII totals, ex-dates and results dates |

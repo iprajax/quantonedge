@@ -5,7 +5,7 @@ import { MIN_CLOSES } from '../../core/stockHistory';
 import type { CardBlock, CardPayload, CardRow, IpoListing, TableRow } from '../../types';
 import { inr, level, pct, r2, toneOf } from '../format';
 import {
-  crore, cutPeriod, industryOf, isFund, listed, loadHistory, niceDate, note, olderPrice, plural, quoteOf, sectorOf, seriesOf, shareChangesOf,
+  crore, cutPeriod, industryOf, isFund, listed, loadHistory, niceDate, note, olderPrice, plural, quoteOf, sectorOf, sentence, seriesOf, shareChangesOf,
   shortHistory, snapOf, volatilityOf, type Sector, type Series, type Snap,
 } from '../kit';
 import { maxDrawdown, mean, sma, spanReturn, spanStart } from '../quantMath';
@@ -13,6 +13,7 @@ import type { RunContext } from '../terminalEngine';
 import { clientName, dealRow, dealsOf, nameOf } from './askDesk';
 import { asShown, historyOf, type Asked } from './companyBase';
 import { filingWords, wireAbout } from './companyWire';
+import { termsOf } from './eventsData';
 
 const SIZE_LISTS: [string, string][] = [
   ['Nifty 50', '50 of the largest'],
@@ -294,7 +295,11 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
   const left = checks.length - judged.length;
   const share = passed / judged.length;
   const enough = judged.length >= 5;
-  const band = !enough ? 'too little history to sum up' : share >= 0.75 ? 'a firm trend and modest risk' : share >= 0.55 ? 'a mixed picture' : 'a weak trend or high risk';
+  const fails = (label: string) => checks.some((c) => c.short === label && c.over != null && !c.passes);
+  const swings = fails('Volatility') ? 'large price swings' : '';
+  const fall = fails('Deepest fall') ? 'a deep fall in the past year' : '';
+  const risk = [swings, fall].filter(Boolean).join(' and ');
+  const band = !enough ? 'too little history to sum up' : share >= 0.75 ? (risk ? `a firm trend, with ${risk}` : 'a firm trend and modest risk') : share >= 0.55 ? 'a mixed picture' : risk ? `a weak trend, with ${risk}` : 'a weak trend';
   const tone = !enough ? 'warn' : share >= 0.75 ? 'up' : share >= 0.55 ? 'warn' : 'down';
   const missed = judged.filter((c) => !c.passes).map((c) => c.label.toLowerCase());
   return {
@@ -430,11 +435,12 @@ export async function storylineCard({ sym, ctx }: Asked): Promise<CardPayload> {
   const rises = days.filter((d) => d.move > 0).slice(0, 3);
   const falls = days.filter((d) => d.move < 0).slice(-3);
   const changes = ((await shareChangesOf(sym, ctx)) || []).filter((c) => c.exDate > dates[cut.start]);
-  const said = (text: string) => text.toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  const said = (text: string) => sentence(termsOf(text).what);
+  const short = (text: string) => { const { kinds, bonus } = termsOf(text); return bonus ? `Bonus ${bonus[0]}:${bonus[1]}${kinds.includes('Stock split') ? ' and split' : ''}` : kinds[0]; };
   const events = [
     ...rises.map((d) => ({ t: d.t, what: 'Big rise', label: 'Best day', color: 'green', move: d.move })),
     ...falls.map((d) => ({ t: d.t, what: 'Big fall', label: 'Worst day', color: 'red', move: d.move })),
-    ...changes.map((c) => ({ t: c.exDate, what: `${said(c.text)} (the prices here are adjusted for it)`, label: said(c.text), color: 'violet', move: days.find((d) => d.t === c.exDate)?.move ?? null })),
+    ...changes.map((c) => ({ t: c.exDate, what: `${said(c.text)} (the prices here are adjusted for it)`, label: short(c.text), color: 'violet', move: days.find((d) => d.t === c.exDate)?.move ?? null })),
   ].sort((a, b) => (a.t < b.t ? -1 : 1));
   const from = close[cut.start];
   const change = cut.change ?? 0;

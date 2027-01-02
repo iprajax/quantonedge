@@ -4,7 +4,7 @@ import { stocksIn } from '../../core/stockLookup';
 import { breathe } from '../../core/signalRecord';
 import { PRICE_RULES, RULE_BY_ID, YEAR_LIMITS, matchesOn, ruleData, ruleYear, yearSpan, type PriceRule, type RuleData, type RuleMatch, type RuleYear } from '../../core/strategyRules';
 import type { CardBlock, CardPayload } from '../../types';
-import { pct, r2, toneOf } from '../format';
+import { pct, r2, r4, toneOf } from '../format';
 import { niceDate, plural, sectorSpread, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { alsoNote, LISTED, monthRow } from './anomalyParts';
@@ -229,7 +229,7 @@ export async function strategiesCard(arg: string, ctx: RunContext): Promise<Card
         type: 'viz',
         viz: 'divbars',
         height: 34 + tested.length * 24,
-        data: { unit: '%', digits: 1, xLabel: 'Percentage points ahead of all leading stocks', legend: ['Ahead', 'Behind', ''], items: tested.map((r) => ({ label: r.rule.short || r.name, value: r2(r.total - market) })) },
+        data: { unit: '%', digits: 1, xLabel: 'Percentage points ahead of all leading stocks', legend: ['Ahead', 'Behind', ''], items: tested.map((r) => ({ label: r.rule.short || r.name, value: r4(r.total - market) })) },
         caption: `Return of each rule less the ${pct(market)} of all ${data.views.length} leading stocks in equal parts, ${yearSpan(first)}.`,
       },
       {

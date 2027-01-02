@@ -1,6 +1,6 @@
 /** Overseas markets and how different kinds of investment compare. What is held is worked out; the rest is the last recording, named as such. */
 import type { CardBlock, CardPayload } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
 import { correlationOf, cutPeriod, indexSnap, loadHistory, niceDate, note, signed, snapOf, subjectOf, type Snap, type Subject } from '../kit';
 import { smaSeries, spanStart } from '../quantMath';
 import { recordedCharts } from '../recorded';
@@ -207,7 +207,7 @@ async function assetQuilt(arg: string, ctx: RunContext): Promise<CardPayload> {
       headline: `${ranked[0].a.label} did best in ${y} at ${pct(ranked[0].v)}, and ${mid(ranked[ranked.length - 1].a.label)} worst at ${pct(ranked[ranked.length - 1].v)}`,
       sub: `Nifty 50 came ${spot} of ${ranked.length} at ${pct(ranked[spot - 1].v)}. Over the ${full.length} full years held, ${mid(byYearly[0].a.label)} grew fastest: ${level(byYearly[0].v)} a year.`,
       blocks: [
-        chart('quilt', 46 + 32 * years.length, { unit: '%', yLabel: 'Year', xLabel: 'Best → worst', focus: 0, assets: assets.map((a) => ({ name: a.label, short: a.short, color: a.color })), rows: [...years].reverse().map((yr) => ({ label: String(yr), partial: !full.includes(yr), values: assets.map((a) => { const v = change(a, yr); return v == null ? null : r2(v); }) })) }, 'Each row is one calendar year, best on the left. Faded tiles lost money. The line follows Nifty 50.'),
+        chart('quilt', 46 + 32 * years.length, { unit: '%', yLabel: 'Year', xLabel: 'Best → worst', focus: 0, assets: assets.map((a) => ({ name: a.label, short: a.short, color: a.color })), rows: [...years].reverse().map((yr) => ({ label: String(yr), partial: !full.includes(yr), values: assets.map((a) => { const v = change(a, yr); return v == null ? null : r2(v); }) })) }, 'Each row is one calendar year, best on the left. Faded tiles lost money. The outlined tiles are the Nifty 50. Tap another tile to outline it instead.'),
         { type: 'table', title: 'Change in each calendar year', headers: ['', ...full.map(String), 'A year'], rows: byYearly.map(({ a, v }) => ({ cells: [a.label, ...full.map((yr) => pct(change(a, yr))), pct(v)], tones: ['', ...full.map((yr) => toneOf(change(a, yr))), toneOf(v)] })) },
         note(`${assetNote(ctx)} Prices here start on ${niceDate(dates[0])}, so ${full[0]} is the first full year.${byYearly.some((x) => x.v == null) ? ' A dash means the fund did not exist for the whole year.' : ''}`),
         ...typed.notes,
@@ -425,7 +425,7 @@ async function riskOn(arg: string, ctx: RunContext): Promise<CardPayload> {
       headline: `${mood} over the month to ${niceDate(n.date)}: ${on} of ${signs.length} signs point to taking risk`,
       sub: `${signs.map((s) => `${s.label} ${pct(s.v)}`).join(', ')}. The S&P 500, the US VIX and bitcoin are not updated here.`,
       blocks: [
-        chart('divbars', 70 + 30 * signs.length, { unit: '%', digits: 1, xLabel: 'Change over one month (%)', yLabel: 'Sign', legend: ['Rose', 'Fell'], items: [...signs].sort((a, b) => b.v - a.v).map((s) => ({ label: s.label, value: r2(s.v), note: s.what })) }, 'Rising shares point to taking risk. Rising gold or a rising India VIX point to caution.'),
+        chart('divbars', 70 + 30 * signs.length, { unit: '%', digits: 1, xLabel: 'Change over one month (%)', yLabel: 'Sign', legend: ['Rose', 'Fell'], items: [...signs].sort((a, b) => b.v - a.v).map((s) => ({ label: s.label, value: r4(s.v), note: s.what })) }, 'Rising shares point to taking risk. Rising gold or a rising India VIX point to caution.'),
         { type: 'table', title: 'How each sign is read', headers: ['Sign', '1 month', 'Points to'], rows: signs.map((s) => ({ cells: [s.label, pct(s.v), s.risk ? 'taking risk' : 'caution'], tones: ['', '', s.risk ? 'up' : 'warn'] })) },
         note('This describes the past month. It is a count of four signs with equal weight, not a forecast.'),
       ],

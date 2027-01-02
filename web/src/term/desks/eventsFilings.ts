@@ -10,7 +10,7 @@ import { crore, niceDate, plural, quoteOf, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { calmName, longDate, plainName } from './askDesk';
 import {
-  companyFilings, dayRange, feedDay, istDay, listed, marketEvents, meaning, notHeld, readAsk, stockName, stories, unknownNote, within,
+  companyFilings, dayRange, feedDay, istDay, listed, marketEvents, meaning, notByIndex, notHeld, readAsk, stockName, stories, unknownNote, within,
   withoutCopies, type Act, type Ask, type Cards, type Filing, type NewsKind, type Question, type Story,
 } from './eventsData';
 import { eventRow, newsRows, whose } from './eventsDates';
@@ -19,7 +19,7 @@ type FeedItem = LiveFeedsData['filings'][number];
 
 const ACT_COLORS: Record<Act, string> = {
   Orders: 'green', Deals: 'violet', 'Raising money': 'saffron', 'Returning money': 'green', 'Credit rating': 'blue', People: 'pink', 'Regulator or court': 'red', 'Board and shareholders': 'blue', 'Business update': 'blue',
-  'Guarantees and loans': 'saffron', 'Annual report': 'violet', 'Splits and bonuses': 'violet', Routine: 'muted',
+  'Guarantees and loans': 'saffron', 'Annual report': 'violet', 'Splits and bonuses': 'violet', 'Subject not given': 'muted', Routine: 'muted',
 };
 const ACT_TONE: Partial<Record<Act, string>> = { Orders: 'up', 'Returning money': 'up', 'Raising money': 'warn', 'Guarantees and loans': 'warn', 'Regulator or court': 'down', Deals: 'violet', 'Splits and bonuses': 'violet' };
 
@@ -29,7 +29,7 @@ function companyActs(ctx: RunContext): Filing[] {
   const dated = marketEvents(ctx).flatMap((e): Filing[] => {
     if ((e.basis !== 'ex' && e.basis !== 'board') || e.date < day) return [];
     const act: Act = e.basis === 'board' ? 'Board and shareholders' : e.kinds.some((k) => k === 'Dividend' || k === 'Buyback') ? 'Returning money' : e.kinds.includes('Rights issue') ? 'Raising money' : 'Splits and bonuses';
-    return [{ sym: e.sym || '', name: e.name, subject: sentence(e.what), detail: `${e.basis === 'ex' ? 'Ex-date' : 'Meets on'} ${longDate(e.date)}`, act, date: day, link: e.link }];
+    return [{ sym: e.sym || '', name: e.name, subject: sentence(e.what), detail: `${e.basis === 'ex' ? 'Ex-date' : 'Meets on'} ${longDate(e.date)}`, act, date: day, time: '', link: e.link }];
   });
   const meeting = new Set(dated.filter((d) => d.act === 'Board and shareholders').map((d) => d.sym));
   return [...withoutCopies(companyFilings(ctx)).filter((f) => !(meeting.has(f.sym) && /^board meeting intimation/i.test(f.subject))), ...dated];
@@ -37,13 +37,19 @@ function companyActs(ctx: RunContext): Filing[] {
 
 /** NSE's heading and its text, or the text alone when it repeats the heading. */
 const filingText = (f: Filing) => (meaning(f).toLowerCase().startsWith(f.subject.toLowerCase()) ? meaning(f) : [f.subject, meaning(f)].filter(Boolean).join(' · '));
-const filingRow = (f: Filing): CardRow => ({ title: f.name, sub: filingText(f), badge: f.act, badgeTone: ACT_TONE[f.act] || 'blue', action: f.link });
+const filingRow = (f: Filing): CardRow => ({ title: f.name, sub: [filingText(f), f.time && formatNewsTime(f.time)].filter(Boolean).join(' · '), badge: f.act, badgeTone: ACT_TONE[f.act] || 'blue', action: f.link });
 const ofWhom = (sym: string, ask: Ask) => (!ask.stocks.length && !ask.group) || ask.stocks.includes(sym) || Boolean(ask.members?.has(sym));
 const TRIES = 'a company name, a sector such as pharma, or a word such as orders, ratings or buyback';
 
+/** "on 1 Jan 2027", or "from 31 Dec 2026 to 2 Jan 2027", for the days of the rows a card really lists. The feed's own day when it lists none. */
+const onDays = (days: string[], ctx: RunContext) => {
+  const { from, to } = dayRange(days);
+  return !to ? `on ${niceDate(feedDay(ctx))}` : from === to ? `on ${niceDate(to)}` : `from ${niceDate(from)} to ${niceDate(to)}`;
+};
+
 const wireNote = (ctx: RunContext, more = ''): CardBlock => ({
   type: 'note',
-  text: `The feed holds NSE's filings of ${dayRange(companyFilings(ctx).map((f) => f.date)).said || 'the latest day'} only, as NSE's short text, which often gives no amount or name. Tap a row for the company's page at NSE, where the filing itself is.${more}`,
+  text: `The feed holds NSE's filings of ${dayRange(companyFilings(ctx).map((f) => f.date)).said || 'the latest day'} only, as NSE's short text, which often gives no amount or name. Tap a row to open the filing, or the NSE list it is in.${more}`,
 });
 
 // ─── One kind of filing, with the news about it ─────────────────────────────
@@ -106,8 +112,9 @@ function kindCard(q: Question): CardPayload {
   const day = niceDate(feedDay(ctx));
   const who = whose(ask, ctx);
   const total = sized.reduce((a, s) => a + s.crore!, 0);
+  const on = onDays([...filed.map((f) => f.date), ...news.map((s) => istDay(s.at))], ctx);
   const headline = filed.length || news.length
-    ? `${[filed.length ? plural(filed.length, k.one) : '', news.length ? plural(news.length, 'news story', 'news stories') : ''].filter(Boolean).join(' and ')}${who} on ${day}`
+    ? `${[filed.length ? plural(filed.length, k.one) : '', news.length ? plural(news.length, 'news story', 'news stories') : ''].filter(Boolean).join(' and ')}${who} ${on}`
     : `No ${k.one} or news story${who} in the feed for ${ask.span?.said || day}`;
   return {
     card: {
@@ -265,7 +272,7 @@ function capitalActsCard(q: Question): CardPayload {
     { label: 'Returning: dividends', value: -dividends, note: 'Dividend ex-dates in the latest notices' },
     { label: 'Returning: buybacks', value: -(returning - dividends), note: 'Buyback dates, filings, notices and headlines' },
   ].filter((b) => b.value !== 0);
-  const headline = raising + returning ? `${raising} raising money, ${returning} giving it back${whose(ask, ctx)}` : `Nothing about raising or returning money${whose(ask, ctx)} in the latest feed`;
+  const headline = raising + returning ? `${plural(raising, 'item')} about raising money and ${returning} about giving it back${whose(ask, ctx)}` : `Nothing about raising or returning money${whose(ask, ctx)} in the latest feed`;
   return {
     card: {
       kicker: 'Raising money or giving it back',
@@ -273,7 +280,7 @@ function capitalActsCard(q: Question): CardPayload {
       headline,
       sub: `Items in the feed up to ${niceDate(day)}: board meetings, ex-dates, filings, exchange notices and headlines`,
       blocks: [
-        ...(bars.length > 1 ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + bars.length * 28, data: { unit: '', digits: 0, xLabel: 'Number of items: giving back (left), raising (right)', yLabel: 'Kind', items: bars.map((b) => ({ ...b, tone: b.value > 0 ? 'blue' : 'up' })) }, caption: 'Blue, to the right: companies taking money in. Green, to the left: companies paying it out through dividends and buybacks. Counts, not rupees.' }] : []),
+        ...(bars.length > 1 ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + bars.length * 28, data: { unit: '', digits: 0, xLabel: 'Number of items: giving back (left), raising (right)', yLabel: 'Kind', items: bars.map((b) => ({ ...b, tone: b.value > 0 ? 'blue' : 'up' })) }, caption: 'To the right: companies taking money in. To the left: companies paying it out through dividends and buybacks. Counts, not rupees.' }] : []),
         ...(boards.length ? [{ type: 'rows' as const, title: 'Raising: boards about to decide', rows: boards.map((e) => eventRow(e, today, ctx)) }] : []),
         ...(filedIn.length ? [{ type: 'rows' as const, title: 'Raising: filed with NSE', rows: filedIn.map(filingRow) }] : []),
         ...(raisingNews.length ? [{ type: 'rows' as const, title: 'Raising: in the news', rows: newsRows(raisingNews) }] : []),
@@ -296,14 +303,14 @@ function capitalActsCard(q: Question): CardPayload {
 const ACT_WORDS: [Act, string][] = [
   ['Orders', 'orders?|contracts?|order ?wins?'], ['Deals', 'deals?|mergers?|acquisitions?|stakes?|m&a'], ['Raising money', 'fund ?rais\\w*|raising|rights|qips?|allotments?'], ['Returning money', 'buy ?backs?|dividends?|returning'],
   ['Splits and bonuses', 'splits?|bonus(?:es)?'], ['Credit rating', 'credit ratings?|ratings?|credit'], ['People', 'people|resign\\w*|retire\\w*|appoint\\w*|exits?|directors?|management'], ['Regulator or court', 'regulators?|regulatory|court|legal|penalt(?:y|ies)|orders passed'],
-  ['Board and shareholders', 'board|meetings?|agms?|egms?'], ['Business update', 'updates?|press releases?'], ['Guarantees and loans', 'guarantees?|loans?'], ['Routine', 'routine|trading windows?|newspapers?'],
+  ['Board and shareholders', 'board|meetings?|agms?|egms?'], ['Business update', 'business|updates?|press releases?'], ['Subject not given', 'subjects?|unnamed'], ['Guarantees and loans', 'guarantees?|loans?'], ['Routine', 'routine|trading windows?|newspapers?'],
 ];
 const KNOWS_ACTS = new RegExp(ACT_WORDS.map(([, w]) => w).join('|'));
 /** Words for one thing inside a wider kind: "buyback" must not bring dividends. */
 const EXACT = /^(?:buy ?backs?|dividends?|splits?|bonus(?:es)?|rights|agms?|egms?)$/i;
 const actsAsked = (ask: Ask): Act[] => ACT_WORDS.filter(([, w]) => ask.words.some((x) => new RegExp(`^(?:${w})$`, 'i').test(x))).map(([a]) => a);
 /** What moves a share most comes first. */
-const WEIGHT: Act[] = ['Deals', 'Orders', 'Regulator or court', 'Credit rating', 'Raising money', 'Returning money', 'Splits and bonuses', 'People', 'Guarantees and loans', 'Business update', 'Board and shareholders', 'Annual report', 'Routine'];
+const WEIGHT: Act[] = ['Deals', 'Orders', 'Regulator or court', 'Credit rating', 'Raising money', 'Returning money', 'Splits and bonuses', 'People', 'Guarantees and loans', 'Business update', 'Board and shareholders', 'Annual report', 'Subject not given', 'Routine'];
 
 const tally = (acts: Filing[]) => WEIGHT.map((act) => ({ act, n: acts.filter((f) => f.act === act).length })).filter((x) => x.n).sort((a, b) => b.n - a.n);
 
@@ -320,13 +327,15 @@ function actsCard(q: Question): CardPayload {
   const names = [...new Set(real.map((f) => f.name))];
   const busy = names.map((name) => ({ name, kinds: [...new Set(real.filter((f) => f.name === name).map((f) => f.act.toLowerCase()))] })).filter((x) => x.kinds.length > 1).sort((a, b) => b.kinds.length - a.kinds.length);
   const kindName = kinds.length ? ` about ${exact || listed(kinds.map((k) => k.toLowerCase()))}` : '';
+  const told = mix.filter((x) => x.act !== 'Subject not given');
+  const on = onDays(real.map((f) => f.date), ctx);
   const headline = real.length ? `${plural(real.length, 'act')}${kindName}${ask.stocks.length ? whose(ask, ctx) : ` by ${plural(names.length, 'company', 'companies')}${whose(ask, ctx)}`}${kinds.length ? '' : ', routine paperwork left out'}` : `No company act${kindName}${whose(ask, ctx)} in the feed for ${day}`;
   return {
     card: {
       kicker: 'What companies did',
       accent: 'violet',
       headline,
-      sub: real.length ? `NSE filings and notices of ${day}${mix.length > 1 ? `. Most common: ${mix[0].act.toLowerCase()}, ${mix[0].n}` : ''}` : 'The feed holds one day of NSE filings',
+      sub: real.length ? `NSE filings and notices ${on.replace(/^on/, 'of')}${told.length > 1 ? `. Most common: ${told[0].act.toLowerCase()}, ${told[0].n}` : ''}${mix.length > told.length ? `. NSE's feed gives no subject for ${mix.find((x) => x.act === 'Subject not given')!.n}` : ''}` : 'The feed holds one day of NSE filings',
       blocks: [
         ...(mix.length > 2 ? [{ type: 'viz' as const, viz: 'actwheel', height: 250, data: { centre: String(real.length), centreLabel: 'acts', unit: 'acts', listLabel: 'By kind', groups: mix.map((x) => ({ label: x.act, color: ACT_COLORS[x.act], items: [{ label: x.act, value: x.n }] })) }, caption: 'One spoke for each kind of act; a longer spoke means more of them. Trading-window notices and newspaper copies are left out.' }] : []),
         ...(real.length ? [{ type: 'rows' as const, title: kinds.length ? sentence(listed(kinds)) : 'Every act, the weightiest first', rows: real.slice(0, 24).map(filingRow) }] : []),
@@ -335,7 +344,7 @@ function actsCard(q: Question): CardPayload {
         wireNote(ctx),
       ],
     },
-    summary: `${headline}${real.length ? `, ${day}` : ''}. ${mix.slice(0, 4).map((x) => `${x.act} ${x.n}`).join(', ')}.`.replace(/\. \.$/, '.'),
+    summary: `${headline}${real.length ? `, ${on.replace(/^on /, '')}` : ''}. ${mix.slice(0, 4).map((x) => `${x.act} ${x.n}`).join(', ')}.`.replace(/\. \.$/, '.'),
     sources: ['NSE filings', 'NSE corporate actions and board meeting notices'],
     pills: ['/acts orders', '/actsmix', '/radar', '/newsacts'],
     symbols: real.map((f) => f.sym).filter(Boolean).slice(0, 8),
@@ -354,21 +363,24 @@ function actsMixCard(q: Question): CardPayload {
   const all = companyActs(ctx).filter((f) => ofWhom(f.sym, ask));
   const mix = tally(all);
   const routine = all.filter((f) => f.act === 'Routine').length;
+  const blank = all.filter((f) => f.act === 'Subject not given').length;
   const day = niceDate(feedDay(ctx));
+  const timed = companyFilings(ctx).some((f) => f.time);
   const pairs = NEWS_PAIR.map(([label, acts, kind]) => ({ label, values: [all.filter((f) => acts.includes(f.act)).length, newsOf(ctx, kind, ask).length] })).filter((p) => p.values[0] + p.values[1] > 0);
-  const headline = all.length ? `${all.length - routine} of ${plural(all.length, 'filing')}${whose(ask, ctx)} on ${day} say something new` : `No filing${whose(ask, ctx)} in the feed for ${day}`;
+  const on = onDays(all.map((f) => f.date), ctx);
+  const headline = all.length ? `${all.length - routine - blank} of ${plural(all.length, 'filing')}${whose(ask, ctx)} ${on} ${all.length - routine - blank === 1 ? 'says' : 'say'} something new` : `No filing${whose(ask, ctx)} in the feed for ${day}`;
   return {
     card: {
       kicker: 'Filings by kind',
       accent: 'violet',
       headline,
-      sub: all.length ? `The other ${routine} are routine: trading-window notices and newspaper copies` : 'The feed holds one day of NSE filings',
+      sub: all.length ? [blank && `For ${blank} NSE's feed gives no subject`, routine && `${routine} ${routine === 1 ? 'is' : 'are'} routine: trading-window notices and newspaper copies`].filter(Boolean).join('. ') || 'None is routine paperwork' : 'The feed holds one day of NSE filings',
       blocks: [
         ...(mix.length > 2 ? [{ type: 'viz' as const, viz: 'donut', height: 230, data: { centre: String(all.length), centreLabel: 'filings', nameLabel: 'Kind', valueLabel: 'Filings', items: mix.slice(0, 8).map((x) => ({ label: x.act, value: x.n, color: ACT_COLORS[x.act] })) }, caption: `NSE filings and notices of ${day} by kind, the same news filed twice counted once.` }] : []),
         ...(pairs.length > 1 ? [{ type: 'viz' as const, viz: 'groupbars', height: 200, data: { unit: '', yLabel: 'How many', xLabel: 'Kind of act', series: ['NSE filings', 'News stories'], items: pairs }, caption: 'The same kinds of act in NSE filings (first bar) and in the news feed (second bar).' }] : []),
         ...(mix.length ? [{ type: 'table' as const, title: 'By kind', headers: ['Kind', 'Filings', 'Companies'], rows: mix.map((x) => ({ cells: [x.act, String(x.n), listed([...new Set(all.filter((f) => f.act === x.act).map((f) => f.sym || f.name))], 4)], tones: ['', '', ''], action: `/acts ${x.act.split(' ')[0].toLowerCase()}` })) }] : []),
         ...unknownNote(ask.unknown, q.id, ctx, TRIES),
-        { type: 'note', text: 'A mix day by day, and how many filings land after the close, cannot be shown: the feed holds one day of filings and gives no time for them.' },
+        { type: 'note', text: `A mix day by day cannot be shown: the feed holds one day of filings.${timed ? ' /filingrush shows the hours they came in.' : ' It gives no time for them, so how many came after the close is not known.'}` },
       ],
     },
     summary: `${headline}. ${mix.slice(0, 5).map((x) => `${x.act} ${x.n}`).join(', ')}.`,
@@ -391,13 +403,15 @@ function radarCard(q: Question): CardPayload {
   const mine = [...new Set(all.filter((f) => watched.has(f.sym)).map((f) => f.name))];
   const day = niceDate(feedDay(ctx));
   const mix = tally(real);
-  const headline = real.length ? `${plural(real.length, 'filing')}${whose(ask, ctx)} worth a look on ${day}` : `No filing${kinds.length ? ` about ${listed(kinds.map((k) => k.toLowerCase()))}` : ''}${whose(ask, ctx)} on ${day}`;
+  const blank = real.filter((f) => f.act === 'Subject not given').length;
+  const on = onDays(real.map((f) => f.date), ctx);
+  const headline = real.length ? `${plural(real.length, 'filing')}${whose(ask, ctx)} ${blank ? '' : 'worth a look '}${on}` : `No filing${kinds.length ? ` about ${listed(kinds.map((k) => k.toLowerCase()))}` : ''}${whose(ask, ctx)} on ${day}`;
   return {
     card: {
       kicker: 'Filings, the weightiest first',
       accent: 'violet',
       headline,
-      sub: [routine.length && `${plural(routine.length, 'routine filing')} left out`, ask.stocks.length ? '' : mine.length ? `From your watchlist: ${listed(mine)}` : 'None is from a stock on your watchlist'].filter(Boolean).join('. '),
+      sub: [blank && `NSE's feed gives no subject for ${blank === real.length ? (blank === 1 ? 'it' : 'any of them') : `${blank} of them`}`, routine.length && `${plural(routine.length, 'routine filing')} left out`, ask.stocks.length ? '' : mine.length ? `From your watchlist: ${listed(mine)}` : 'None is from a stock on your watchlist'].filter(Boolean).join('. '),
       blocks: [
         ...(mix.length > 2 ? [{ type: 'viz' as const, viz: 'netbars', height: 50 + mix.length * 22, data: { unit: '', horizontal: true, color: 'violet', yLabel: 'Kind of filing', xLabel: 'Filings', items: mix.map((x) => ({ label: x.act, value: x.n, note: listed([...new Set(real.filter((f) => f.act === x.act).map((f) => f.name))], 5) })) }, caption: 'Filings by kind. Tap a bar for the companies.' }] : []),
         ...(ranked.length ? [{ type: 'rows' as const, title: 'Deals and orders first, updates last', rows: ranked.slice(0, 24).map((f) => ({ ...filingRow(f), pinned: watched.has(f.sym) })) }] : []),
@@ -406,7 +420,7 @@ function radarCard(q: Question): CardPayload {
         wireNote(ctx),
       ],
     },
-    summary: `${headline}. ${mix.slice(0, 4).map((x) => `${x.act} ${x.n}`).join(', ')}. ${ranked[0] ? `First: ${ranked[0].name}, ${ranked[0].subject.toLowerCase()}.` : ''}`.trim(),
+    summary: `${headline}. ${mix.length ? `${mix.slice(0, 4).map((x) => `${x.act} ${x.n}`).join(', ')}. ` : ''}${ranked[0] ? `First: ${ranked[0].name}, ${ranked[0].subject.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}.` : ''}`.trim(),
     sources: ['NSE filings'],
     pills: ['/acts', '/bse', '/calendar', '/news'],
     symbols: ranked.map((f) => f.sym).slice(0, 8),
@@ -543,6 +557,7 @@ function regMapCard(q: Question): CardPayload {
         ...(rows.length > 1 ? [{ type: 'viz' as const, viz: 'flagmatrix', height: 60 + rows.length * 30, data: { cols: ['NSE', 'BSE'], rowLabel: 'Measure', colLabel: 'Exchange', rows: rows.map((m) => ({ label: m.short, cells: [cell(m.nse, m), cell(m.bse, m)] })) }, caption: `Which measures each exchange sent a notice about on ${day}. The number is how many notices.` }] : []),
         ...(list.length ? [{ type: 'rows' as const, title: 'What each one means', rows: measureRows(ctx) }] : []),
         ...unknownNote(ask.unknown || (ask.stocks.length ? ask.stocks.join(', ') : ''), q.id, ctx, '/regmap on its own'),
+        ...notByIndex(ask),
         { type: 'note', text: 'The feed gives the titles and links only. Which stocks are on a list is inside each notice.' },
       ],
     },
@@ -614,6 +629,7 @@ function sebiCard(q: Question): CardPayload {
         ...(lanes.length > 1 ? [{ type: 'viz' as const, viz: 'flowriver', height: 70 + lanes.length * 28, data: { lanes, xLabel: 'Day', yLabel: 'Type', sizeLabel: 'Bigger = more that day', points: lanes.flatMap((lane) => days.map((d) => ({ d, n: hits.filter((s) => s.kind === lane && s.day === d).length })).filter((x) => x.n).map((x) => ({ t: x.d, lane, n: x.n, label: hits.find((s) => s.kind === lane && s.day === x.d)!.title }))) }, caption: 'Each mark is one type of release on the day SEBI published it; a number is how many that day. The figure at the right is the total.' }] : []),
         ...(list.length ? [{ type: 'rows' as const, title: `${what ? 'Matching releases' : 'Releases, rules first and appeals last'}${list.length > 20 ? ` · 20 of ${list.length}` : ''}`, rows: (what ? list : [...list].sort((a, b) => laneRank(a.kind) - laneRank(b.kind))).slice(0, 20).map(sebiRow) }] : []),
         ...(news.length && !kinds.length ? [{ type: 'rows' as const, title: 'SEBI in the news', rows: newsRows(news, 5) }] : []),
+        ...notByIndex(ask),
       ],
     },
     summary: `${headline}.${lead ? ` ${lead.kind}: ${lead.title}.` : ''}`,
@@ -644,6 +660,7 @@ function sebiLanesCard(q: Question): CardPayload {
         { type: 'viz', viz: 'timeline', height: 210, data: { xLabel: 'Day SEBI published it', yLabel: 'Stage', lanes: lanes.filter((l) => l.items.length).map((l) => l.label), points: lanes.flatMap((l) => l.items.map((s) => ({ t: s.day, label: s.title.slice(0, 90), lane: l.label }))) }, caption: 'One dot for each release. New rules are circulars and amended regulations. Other holds press releases and replies to appeals.' },
         ...lanes.filter((l) => l.items.length && l.label !== 'Other').map((l) => ({ type: 'rows' as const, title: `${l.label} · ${l.items.length}`, rows: l.items.slice(0, 8).map(sebiRow) })),
         ...unknownNote(readAsk(q.arg, ctx, q.nowMs).unknown, q.id, ctx, 'none; use /sebi with a word, such as /sebi settlement'),
+        ...notByIndex(readAsk(q.arg, ctx, q.nowMs)),
       ],
     },
     summary: `${headline}, ${range.said}.${lanes[1].items[0] ? ` Newest rule: ${lanes[1].items[0].title}.` : ''}`,
@@ -829,14 +846,15 @@ function bandChangesCard(q: Question): CardPayload {
   const { ctx } = q;
   const ask = readAsk(q.arg, ctx, q.nowMs, KNOWS_NOTICES, true);
   const rows = measureRows(ctx, /price band/i);
-  const day = niceDate(feedDay(ctx));
+  const on = onDays(ctx.feeds.filings.filter((f) => isNotice(f) && /price band/i.test(f.title)).map((f) => istDay(newsTimeMs(f.pubDate))), ctx);
   return notHeld({
     kicker: 'Price-band changes',
-    headline: rows.length ? `${plural(rows.length, 'price-band notice')} on ${day}; the stocks are listed inside ${rows.length === 1 ? 'it' : 'them'}` : `No price-band notice in the feed for ${day}`,
+    headline: rows.length ? `${plural(rows.length, 'price-band notice')} ${on}; the stocks are listed inside ${rows.length === 1 ? 'it' : 'them'}` : `No price-band notice in the feed ${on.replace(/^on/, 'for')}`,
     why: 'The website holds the notices, not the stocks and their bands',
     instead: [
       ...(rows.length ? [{ type: 'rows' as const, title: 'Open the notice for the list', rows }] : []),
       ...unknownNote(ask.unknown, q.id, ctx, 'a company name'),
+      ...notByIndex(ask),
       { type: 'note', text: 'A price band is how far a share may move in one day: 2%, 5%, 10% or 20% either way. Shares with futures and options have no fixed band. Exchanges narrow a band to slow a share down.' },
     ],
     pills: ['/regmap', '/circulars surveillance', '/movers', '/redflags'],

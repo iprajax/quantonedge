@@ -47,12 +47,22 @@ const yearsTo = (pack: CardPayload): string | null => {
 const subjectKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 /** The recordings name colours of the Android app that this site does not draw; say what can be seen instead. */
-const WITHOUT_COLOURS: [string, string][] = [
+const WITHOUT_COLOURS: [string | RegExp, string][] = [
   ['saffron = closed above the value of what it holds, blue = below', 'right of zero = closed above the value of what it holds, left = below'],
+  ['saffron when the ETF closed above its NAV, blue below', 'above zero when the ETF closed above its NAV, below zero when it closed under it'],
   ['; India in blue', ''],
   ['darker = more material filings', 'a stronger colour = more filings'],
   [' Saffron = above its median, on the stress side.', ''],
+  ['Cost lines are blue: a rising cost is not good news.', 'Cost lines are neither green nor red: a rising cost is not good news.'],
+  ['When the blue line is above the saffron one', 'When revenue grows faster than costs'],
+  [/Blue dot: ([^;]+); saffron dot: ([^;]+); right column/, 'One dot for $1 and one for $2; right column'],
+  [/ \S+ in violet\./, ''],
+  [/\bblue above zero\b/, 'above zero'],
+  [/\bsaffron below\b/, 'below'],
 ];
+const ABSENT = /\((?:blue|saffron|violet|orange)\)/i;
+const IN_BRACKETS = / \((?:blue|saffron|violet|orange|green|red|grey|white)\)/gi;
+const plainCaption = (caption: string) => WITHOUT_COLOURS.reduce((t, [from, to]) => t.replace(from, to), ABSENT.test(caption) ? caption.replace(IN_BRACKETS, '') : caption);
 
 const cache = new Map<string, CardBlock[]>();
 
@@ -78,7 +88,7 @@ export async function recordedCharts(id: string, arg: string, ctx: Pick<RunConte
     const charts = !date
       ? []
       : (pack.card?.blocks || []).map(then).flatMap((b) =>
-          b.type === 'viz' ? [{ ...b, caption: `${RECORDED} (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${WITHOUT_COLOURS.reduce((t, [from, to]) => t.replace(from, to), b.caption || '')}` }] : [],
+          b.type === 'viz' ? [{ ...b, caption: `${RECORDED} (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${plainCaption(b.caption || '')}` }] : [],
         );
     cache.set(file, charts);
     return charts;
@@ -119,8 +129,10 @@ function figuresUpTo(pack: CardPayload): string | null {
   if (quarter) return `20${Number(quarter[2]) - (quarter[1] === '4' ? 0 : 1)}-${QUARTER_END[Number(quarter[1]) - 1]}`;
   const days = [...text.matchAll(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (20\d{2})\b/g)].map((m) => `${m[3]}-${MONTH_MAP[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`);
   if (days.length) return days.sort()[days.length - 1];
-  const month = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (20\d{2})\b/.exec(text);
-  return month && `${month[2]}-${MONTH_MAP[month[1].toLowerCase()]}-${MONTH_DAYS[Number(MONTH_MAP[month[1].toLowerCase()]) - 1]}`;
+  // "Sep 2025 → Sep 2026" runs up to the later month.
+  const months = [...text.matchAll(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (20\d{2})\b/g)].map((m) => `${m[2]}-${MONTH_MAP[m[1].toLowerCase()]}`).sort();
+  const last = months[months.length - 1];
+  return last ? `${last}-${MONTH_DAYS[Number(last.slice(5)) - 1]}` : null;
 }
 
 /** The whole recorded card of a command for exactly this argument, with the last day its figures are about. Its charts are captioned with that day. Null when there is none. */
@@ -130,6 +142,6 @@ export async function recordedCard(id: string, arg: string, ctx: Pick<RunContext
   const pack = res?.ok ? ((await res.json()) as CardPayload) : null;
   const upTo = pack && (figuresUpTo(pack) ?? recordedOn(pack));
   if (!pack?.card || !upTo) return null;
-  const blocks = pack.card.blocks.map((b) => (b.type === 'viz' ? { ...b, caption: `${RECORDED} (${arg.toUpperCase()} · ${upTo}) · ${b.caption || ''}` } : b));
+  const blocks = pack.card.blocks.map((b) => (b.type === 'viz' ? { ...b, caption: `${RECORDED} (${arg.toUpperCase()} · ${upTo}) · ${plainCaption(b.caption || '')}` } : b));
   return { pack: { ...pack, card: { ...pack.card, blocks } }, upTo };
 }

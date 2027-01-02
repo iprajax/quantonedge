@@ -1,9 +1,10 @@
 /** The latest session over the whole of NSE: what rose, fell, traded most, and closed at a high, a low or a likely price limit. */
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, industries, isFund, marketBreadth, niceDate, plural, quoteOf, type Snap } from '../kit';
+import { coreSnaps, count, crore, industries, isFund, MAP_TILES, marketBreadth, niceDate, plural, quoteOf, readPeriod, type PeriodKey, type Snap } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { bigMoveBlocks, closeDay, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
+import { loadMembers, memberChange, memberFigures } from './sectorKit';
 
 const FLOOR = 5;
 const nseNoun = (whole: boolean) => (whole ? 'NSE companies' : 'leading NSE stocks');
@@ -38,11 +39,13 @@ const moverTable = (title: string, rows: UniverseStock[], ctx: RunContext) =>
 export async function moversCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const side = /\b(?:losers?|fall(?:en|ers|ing)?|fell|down|worst)\b/i.test(arg) ? 'down' : /\b(?:gainers?|ris(?:en|ers|ing)|rose|up|best)\b/i.test(arg) ? 'up' : null;
   const both = /\bgainers?\b/i.test(arg) && /\blosers?\b/i.test(arg);
-  const scope = await readScope(arg.replace(/\b(?:top|biggest|most|and|movers?|gainers?|losers?|fall(?:en|ers|ing)?|fell|down|worst|ris(?:en|ers|ing)|rose|up|best)\b/gi, ' '), ctx);
+  const period = readPeriod(arg);
+  const scope = await readScope((period.typed ? period.unknown : arg).replace(/\b(?:top|biggest|most|and|movers?|gainers?|losers?|fall(?:en|ers|ing)?|fell|down|worst|ris(?:en|ers|ing)|rose|up|best)\b/gi, ' '), ctx);
   if (scope.kind === 'nolist') return noListCard('movers', scope.name, ctx);
   const day = closeDay(ctx);
   const { list: all, whole } = sessionStocks(ctx);
   if (scope.kind === 'stock') return moverRank(scope.name, all, whole, ctx);
+  if (period.typed) return periodMovers(period.key, scope, { up: side !== 'down' || both, down: side !== 'up' || both }, ctx);
   const list = all.filter((u) => (scope.members ? scope.members.has(u.sym) : u.valCr >= FLOOR));
   const noun = scope.members ? groupNoun(scope.name) : `${nseNoun(whole)} with at least ₹${FLOOR} Cr traded`;
   const up = list.filter((u) => u.chg > 0).sort((a, b) => b.chg - a.chg);
@@ -80,6 +83,61 @@ export async function moversCard(arg: string, ctx: RunContext): Promise<CardPayl
     summary: `${headline} on ${day}, of ${count(list.length)} ${noun}. ${wantUp ? `Rose most: ${up.slice(0, 5).map((u) => `${u.sym} ${pct(u.chg, 2)}`).join(', ')}. ` : ''}${wantDown ? `Fell most: ${down.slice(0, 5).map((u) => `${u.sym} ${pct(u.chg, 2)}`).join(', ')}.` : ''}`.trim(),
     sources: ['NSE Archives'],
     pills: [...(scope.members ? ['/movers'] : ['/movers nifty 50', '/movers fno']), '/active', '/heatmap', '/highs', '/breadth'],
+  };
+}
+
+const OVER: Record<PeriodKey, string> = {
+  '1W': 'over 1 week', '1M': 'over 1 month', '3M': 'over 3 months', '6M': 'over 6 months', YTD: 'this year so far', '1Y': 'over 1 year',
+  '2Y': 'over 2 years', '3Y': 'over 3 years', '5Y': 'over 5 years', MAX: 'since the prices here begin',
+};
+
+/** "/movers losers 1w": the same list over a longer time, for the stocks whose past closes the site keeps. */
+async function periodMovers(key: PeriodKey, scope: Scope, want: { up: boolean; down: boolean }, ctx: RunContext): Promise<CardPayload> {
+  const day = closeDay(ctx);
+  const codes = scope.members ? [...scope.members] : coreSnaps(ctx).map((s) => s.sym);
+  await loadMembers(codes, ctx);
+  const held = memberFigures(codes, ctx).flatMap((m) => {
+    const change = m.snap && !m.snap.stale ? memberChange(m, key, ctx) : null;
+    return change == null || m.close == null ? [] : [{ sym: m.sym, close: m.close, change, valCr: m.valCr }];
+  });
+  const noun = scope.members ? groupNoun(scope.name) : 'leading NSE stocks';
+  const over = OVER[key];
+  if (!held.length) return { error: `The prices here do not go back far enough for ${over.replace('over ', '')}.`, fix: 'Use a shorter time, for example /movers 1y.' };
+  const up = held.filter((m) => m.change > 0).sort((a, b) => b.change - a.change);
+  const down = held.filter((m) => m.change < 0).sort((a, b) => a.change - b.change);
+  const each = want.up && want.down ? 7 : 12;
+  const bars = [...(want.up ? up.slice(0, each) : []), ...(want.down ? down.slice(0, each).reverse() : [])];
+  const headline = [want.up && up[0] ? `${up[0].sym} rose most ${over}, ${pct(up[0].change)}` : '', want.down && down[0] ? `${down[0].sym} fell most ${over}, ${pct(down[0].change)}` : ''].filter(Boolean).join('; ') || `No ${want.up ? 'gains' : 'falls'} ${over} among ${noun}`;
+  const table = (title: string, rows: typeof held) => stockTable(title, ['Stock', 'Close', 'Traded', 'Move'], rows.map((m) => ({ cells: [m.sym, inr(m.close), crore(m.valCr), pct(m.change)], tones: ['', '', '', toneOf(m.change)] })), ctx, '/returns');
+  const short = codes.length - held.length;
+  return {
+    card: {
+      kicker: `${want.up && want.down ? 'Top gainers and losers' : want.up ? 'Top gainers' : 'Top losers'} · ${over[0].toUpperCase()}${over.slice(1)} to ${day}`,
+      accent: up.length >= down.length ? 'green' : 'red',
+      headline,
+      sub: `Of ${count(held.length)} ${noun}, ${count(up.length)} rose and ${count(down.length)} fell. Dividends are left out`,
+      blocks: [
+        ...unknownNote(scope, 'the leading NSE stocks are shown', ctx),
+        ...(bars.length
+          ? [
+              {
+                type: 'viz' as const,
+                viz: 'divbars',
+                height: 44 + bars.length * 19,
+                data: { unit: '%', digits: 1, xLabel: `Change ${over}`, yLabel: 'Stock', legend: ['Rose', 'Fell'], items: bars.map((m) => ({ label: m.sym, value: m.change, note: inr(m.close) })) },
+                caption: `Measured to the close of ${day}.`,
+              },
+            ]
+          : []),
+        ...(want.up && up.length ? [table(`Rose most: ${firstOf(Math.min(8, up.length), up.length)}`, up.slice(0, 8))] : []),
+        ...(want.down && down.length ? [table(`Fell most: ${firstOf(Math.min(8, down.length), down.length)}`, down.slice(0, 8))] : []),
+        ...(scope.members ? [] : [{ type: 'note' as const, text: `Past prices of ${count(codes.length)} leading stocks are compared here. Smaller companies are in the list for one day only: /movers.` }]),
+        ...(short ? [{ type: 'note' as const, text: `${plural(short, 'stock')} left out: not listed, or not traded, for the whole time.` }] : []),
+      ],
+    },
+    summary: `${headline}, to ${day}, of ${count(held.length)} ${noun}. ${want.up ? `Rose most: ${up.slice(0, 5).map((m) => `${m.sym} ${pct(m.change)}`).join(', ')}. ` : ''}${want.down ? `Fell most: ${down.slice(0, 5).map((m) => `${m.sym} ${pct(m.change)}`).join(', ')}.` : ''}`.trim(),
+    sources: ['NSE daily closing prices'],
+    pills: [scope.members ? `/movers ${scope.name.startsWith('stocks') ? '' : scope.name}`.trim() : '/movers', '/movers losers 1m', '/movers gainers 1y', '/sectorheat', '/highs'],
   };
 }
 
@@ -290,7 +348,7 @@ export async function heatmapCard(arg: string, ctx: RunContext): Promise<CardPay
   const noun = scope.members ? groupNoun(scope.name) : nseNoun(whole);
   if (!list.length) return nothingHere('heatmap', noun, ctx);
   const mine = watched(ctx);
-  const tiles = list.slice(0, scope.members ? 50 : 30);
+  const tiles = list.slice(0, MAP_TILES);
   const up = list.filter((u) => u.chg > 0);
   const down = list.filter((u) => u.chg < 0);
   const idx = scope.members ? ctx.panel.indices[scope.name] : ctx.panel.indices['Nifty 50'];
@@ -451,7 +509,7 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
       kicker: `Price limits · ${day}`,
       accent: 'saffron',
       headline,
-      sub: `${NO_LIST}, so this is read from closing prices: ${up.length} up and ${down.length} down by almost exactly 5%, 10% or 20% on ${day}, of ${count(list.length)} ${noun}`,
+      sub: `${up.length} went up and ${down.length} down by almost exactly 5%, 10% or 20% on ${day}, of ${count(list.length)} ${noun}. ${NO_LIST}, so this is read from closing prices.`,
       blocks: [
         ...unknownNote(scope, 'the whole of NSE is shown', ctx),
         ...(both.length
@@ -484,7 +542,7 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
                 viz: 'strip',
                 height: 170,
                 data: { xLabel: 'Below the 52-week high', unit: '%', digits: 0, sizeLabel: 'Bigger dot: more traded', legend: [['Up', 'green'], ['Down', 'red']], rows: [{ label: 'Likely at a limit', points: dots.map((d, i) => ({ ...d, tag: i < 5 })) }] },
-                caption: 'How far each of them is below its highest close of the past year. Right: near the high.',
+                caption: `How far ${dots.length < both.length ? `${dots.length} of the ${both.length} are below their highest close of the past year; ${both.length > 80 && dots.length === 80 ? 'the most traded are shown' : 'the others have less than a year of prices'}` : 'each of them is below its highest close of the past year'}. Right: near the high.`,
               },
             ]
           : []),
@@ -638,7 +696,7 @@ export async function seriesmixCard(ctx: RunContext): Promise<CardPayload> {
       blocks: [
         ...(funds.length
           ? [
-              { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: crore(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: '₹ Cr', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
+              { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: crore(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: 'Traded', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
               stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, crore(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
             ]
           : []),

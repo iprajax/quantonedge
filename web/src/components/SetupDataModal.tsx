@@ -352,7 +352,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       id: 'web',
       icon: <Globe size={16} className="tone-blue" />,
       title: 'Funds, filings, deals, IPOs and news',
-      size: `${(feeds?.amfiTop.length ?? 0).toLocaleString('en-IN')} AMFI funds · ${feeds?.bulkDeals.length ?? 0} bulk deals · ${feeds?.filings.length ?? 0} filings · ${feeds?.news.length ?? 0} headlines`,
+      size: `Fund prices from AMFI · ${feeds?.bulkDeals.length ?? 0} bulk deals · ${feeds?.filings.length ?? 0} filings · ${feeds?.news.length ?? 0} headlines`,
       why: 'Fund values, exchange rates and headlines are refreshed from outside services (MFAPI, ExchangeRate API, RSS2JSON, publishers). Nothing about you is sent',
       ready: webOn,
       badge: webOn ? '✓ On' : 'This site only',

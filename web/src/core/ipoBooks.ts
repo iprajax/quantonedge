@@ -29,7 +29,7 @@ const set = (s: string) => new Set(s.split(' '));
 /** Words many company names share: none of them tells one IPO from another. */
 const NAME_WORDS = set('limited ltd private pvt industries industry solutions solution holdings services service enterprises products systems system works manufacturing group management agro food foods projects labs international global shree shri sri retail');
 /** Words people use around an IPO's name. */
-const ASKING_WORDS = set('mainboard main board sme emerge allotment allotted allot apply applying applied application subscribe subscribed subscription demand bid bids bidding odds judge chance chances qib nii hni grey gray market band status size sizes worth detail details calendar pipeline oversubscribed undersubscribed subscribing schedule timeline quota upi asba demat registrar refund live');
+const ASKING_WORDS = set('mainboard main board sme emerge allotment allotted allot apply applying applied application subscribe subscribed subscription demand bid bids bidding odds judge chance chances qib nii hni grey gray market band status size sizes worth detail details calendar pipeline oversubscribed undersubscribed subscribing schedule timeline quota upi asba demat registrar refund live issue issued price prices listing listed listings below above under loss losses lost lose money gain gains gained perform performed performing performance performer performers recent recently debut doubled flop successful');
 const PERIOD_WORD = /^(?:\d+(?:st|nd|rd|th)?[a-z]?|\d*(?:days?|weeks?|months?|quarters?|years?|yrs?))$/i;
 const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const asking = (w: string) => QUESTION_WORDS.has(w) || ASKING_WORDS.has(w);
@@ -92,5 +92,6 @@ export function ipoNameIn(text: string): string {
   let end = at + 1;
   while (end < low.length && !asking(low[end])) end++;
   const named = /^(?:ipos?|gmp|listing|listed|issue|allotment|(?:over)?subscri\w*|demand|price|shares?)$/.test(low[end] || '') || /^(?:of|for|in|is|about|by|on|apply|did|has|was|the|called)$/.test(low[at - 1] || '');
-  return named ? typed.slice(at, end).join(' ') : '';
+  const name = typed.slice(at, end).join(' ');
+  return named && /[a-z]/i.test(name) ? name : '';
 }

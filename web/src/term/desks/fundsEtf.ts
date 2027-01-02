@@ -1,7 +1,7 @@
 /** Exchange-traded funds, sovereign gold bonds, gold and silver, at exchange closing prices. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
-import { inr, level, num, pct, r2, toneOf } from '../format';
+import { inr, level, num, pct, r2, r4, toneOf } from '../format';
 import { count, crore, cutPeriod, daysBetween, indexSnap, loadHistory, niceDate, note, plural, seriesOf, snapOf, type Snap } from '../kit';
 import { spanStart } from '../quantMath';
 import { recordedCharts } from '../recorded';
@@ -153,6 +153,10 @@ function yearOf(e: Etf, ctx: RunContext): number | null {
   return name ? indexSnap(name, ctx)?.r1y ?? null : null;
 }
 
+const MAPPED = 10;
+/** An index name short enough for a tile on a phone: "Nifty Smallcap 250" is "Small 250". */
+const onTile = (name: string) => name.replace(/^(?:Nifty|BSE) (?=[A-Z])/, '').replace(/\b(Small|Mid|Micro)cap\b/, '$1').replace(/^Nasdaq 100$/, 'Nasdaq').replace(/^Overnight cash$/, 'Cash');
+
 function etfMap(arg: string, ctx: RunContext): CardPayload {
   const typed = arg.trim();
   const list = pickEtfs(typed, ctx);
@@ -173,8 +177,8 @@ function etfMap(arg: string, ctx: RunContext): CardPayload {
       sub: kinds.length > 1 ? `Then ${kinds.slice(1, 4).map((x) => `${inText(x.k)} ${crore(x.cr)}`).join(', ')}.` : `${plural(rows.length, 'different index', 'different indices')} or metals are followed.`,
       tone: '',
       blocks: [
-        ...(rows.length > 2 ? [chart('treemap', 270, { items: rows.slice(0, 12).map((r) => ({ label: r.label, value: r2(r.cr), change: r2(r.chg) })) }, 'Tile size: value traded, drawn on a compressed scale so small ones can be seen. Colour: the day\'s price change of the most traded ETF on it.')] : []),
-        ...(years.length > 1 ? [chart('rankbars', 64 + 20 * years.length, { unit: '%', digits: 1, yLabel: 'Follows', xLabel: 'Change over one year (%)', items: years.map((r) => ({ label: r.label, value: r2(r.year!), note: `Most traded ETF on it: ${r.lead}` })) }, 'One-year change of the index itself, or of GOLDBEES and SILVERBEES for the metals. Dividends are not counted.')] : []),
+        ...(rows.length > 2 ? [chart('treemap', 270, { items: rows.slice(0, MAPPED).map((r) => ({ label: onTile(r.label), value: r2(r.cr), change: r2(r.chg) })) }, `Tile size: value traded, drawn on a compressed scale so small ones can be seen. Colour: the day's price change of the most traded ETF on it.${rows.length > MAPPED ? ` These are the ${MAPPED} most traded; the other ${count(rows.length - MAPPED)} came to ${crore(rows.slice(MAPPED).reduce((a, r) => a + r.cr, 0))} together.` : ''}`)] : []),
+        ...(years.length > 1 ? [chart('rankbars', 64 + 20 * years.length, { unit: '%', digits: 1, yLabel: 'Follows', xLabel: 'Change over one year (%)', items: years.map((r) => ({ label: r.label, value: r4(r.year!), note: `Most traded ETF on it: ${r.lead}` })) }, 'One-year change of the index itself, or of GOLDBEES and SILVERBEES for the metals. Dividends are not counted.')] : []),
         { type: 'table', title: rows.length > 15 ? `What they follow: 15 most traded of ${rows.length}` : 'What they follow', headers: ['Follows', 'ETFs', '₹ Cr', 'Day', '1 year'], rows: rows.slice(0, 15).map((r) => ({ cells: [r.label, count(r.n), num(r.cr), pct(r.chg, 2), pct(r.year)], tones: ['', '', '', toneOf(r.chg), toneOf(r.year)], action: `/etfs ${r.label === 'Overnight cash' ? 'cash' : r.label}` })) },
         note('A dash under "1 year" means a year of that index is not held here, mostly BSE and overseas ones.'),
       ],
@@ -233,7 +237,7 @@ function etfPremium(arg: string, ctx: RunContext): CardPayload {
       sub: `Based on the ${plural(rows.length, 'ETF')} whose NAV of that day is held, out of ${many} that traded. The largest ETFs are not among them.`,
       tone: '',
       blocks: [
-        ...(rows.length > 1 ? [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 2, yLabel: 'ETF', xLabel: 'Close against NAV (%)', ref: { value: r2(mid), label: `Middle ${pct(mid, 2)}` }, items: shown.map((r) => ({ label: r.e.row.sym, value: r2(r.gap), color: r.gap >= 0 ? 'saffron' : 'blue', note: `Close ${inr(r.e.row.close)}, NAV ${inr(r.s.nav)}, ${crore(r.e.row.valCr)} traded` })) }, `Right of zero closed above its NAV, left of it below.${sorted.length > shown.length ? ` The ${shown.length} ends of ${sorted.length}.` : ''}`)] : []),
+        ...(rows.length > 1 ? [chart('rankbars', 64 + 20 * shown.length, { unit: '%', digits: 2, yLabel: 'ETF', xLabel: 'Close against NAV (%)', ref: { value: r4(mid), label: `Middle ${pct(mid, 2)}` }, items: shown.map((r) => ({ label: r.e.row.sym, value: r4(r.gap), color: r.gap >= 0 ? 'saffron' : 'blue', note: `Close ${inr(r.e.row.close)}, NAV ${inr(r.s.nav)}, ${crore(r.e.row.valCr)} traded` })) }, `Right of zero closed above its NAV, left of it below.${sorted.length > shown.length ? ` The ${shown.length} ends of ${sorted.length}.` : ''}`)] : []),
         { type: 'table', title: rows.length > 15 ? `15 most traded of ${rows.length}` : 'Price and NAV', headers: ['ETF', 'Close', 'NAV', 'Gap', '₹ Cr'], rows: rows.slice(0, 15).map((r) => ({ cells: [r.e.row.sym, inr(r.e.row.close), inr(r.s.nav), pct(r.gap, 2), num(r.e.row.valCr)], action: openEtf(r.e.row.sym) })) },
         note(`${GAP_NOTE} The gap is often widest where little is traded. For a large ETF, /etftrack looks up its NAV history.`),
       ],
@@ -409,7 +413,7 @@ function sgbMap(arg: string, ctx: RunContext): CardPayload {
       sub: `${plural(all.length, 'series', 'series')} traded; the middle price is ${inr(mid)}. Today's gold price is not held here, so the bonds are compared with each other and not with gold.`,
       tone: '',
       blocks: [
-        chart('scatter', 260, { xLabel: 'Years until it matures', yLabel: 'Price of one bond (₹)', xShort: 'Years left', yShort: 'Price', xUnit: '', yUnit: '', xZero: false, sizeLabel: 'Bubble = units traded', refs: [{ axis: 'y', value: mid, label: 'Middle' }], points: all.map((b) => ({ label: b.row.sym.slice(3), x: r2(b.years), y: b.row.close, size: b.row.vol, color: 'saffron', note: `${pct(against(b))} against the middle price, matures ${monthName(b.month)}` })) }, 'Each bubble is one series. All are repaid at the same gold price on the day they mature; a longer life means more years of interest.'),
+        chart('scatter', 260, { xLabel: 'Years until it matures', yLabel: 'Price of one bond (₹)', xShort: 'Years left', yShort: 'Price', xUnit: '', yUnit: '', xZero: false, sizeLabel: 'Bubble = units traded', refs: [{ axis: 'y', value: mid, label: `Middle ${inr(Math.round(mid))}` }], points: all.map((b) => ({ label: b.row.sym.slice(3), x: r2(b.years), y: b.row.close, size: b.row.vol, color: 'saffron', note: `${pct(against(b))} against the middle price, matures ${monthName(b.month)}` })) }, 'Each bubble is one series. All are repaid at the same gold price on the day they mature; a longer life means more years of interest.'),
         { type: 'table', title: 'Soonest to mature first', headers: ['Bond', 'Matures', 'Price', 'Against middle', 'Units'], rows: sorted.map((b) => ({ cells: [b.row.sym, oneLine(monthName(b.month)), inr(b.row.close), pct(against(b)), count(b.row.vol)] })) },
         note(`${BOND_NOTE} A bond that few people trade can sit at an odd price.`),
         ...(arg.trim() ? unread([arg]) : []),
@@ -524,7 +528,7 @@ function goldYears(arg: string, ctx: RunContext): CardPayload {
       sub: `It closed at ${inr(now.v)} on ${niceDate(now.d)}, ${overYear(snap)}. Today's dollar gold price and past USD/INR rates are not held, so how much of it came from the rupee is shown only in the recorded charts below, with their own dates.`,
       tone: toneOf(last.pct),
       blocks: [
-        chart('yearbars', 200, { unit: '%', yLabel: 'Change in the year (%)', xLabel: 'Calendar year', items: full.map((x) => ({ label: String(x.y), value: r2(x.pct) })) }, 'Change of GOLDBEES from the last close of one year to the last close of the next, after the fund\'s costs.'),
+        chart('yearbars', 200, { unit: '%', yLabel: 'Change in the year (%)', xLabel: 'Calendar year', items: full.map((x) => ({ label: String(x.y), value: r4(x.pct) })) }, 'Change of GOLDBEES from the last close of one year to the last close of the next, after the fund\'s costs.'),
         { type: 'table', title: 'GOLDBEES by calendar year', headers: ['Year', 'Start', 'End', 'Change'], rows: [...years].reverse().map((x) => ({ cells: [x.running ? `${x.y} so far` : String(x.y), inr(x.a), inr(x.b), pct(x.pct)], tones: ['', '', '', toneOf(x.pct)] })) },
         note(`Prices here start on ${niceDate(s.dates[0])}, so ${first + 1} is the first full year.`),
         ...typed.notes,

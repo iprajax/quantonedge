@@ -1,10 +1,11 @@
 /** The state of the market on one card: its mood, its breadth, its trend and the day in brief. */
 import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
-import { level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, isFund, marketBreadth, membersOf, niceDate, NIFTY, plural, snapOf, tradedCompanies, withFigures, type Snap } from '../kit';
+import { level, num, pct, r2, r4, toneOf } from '../format';
+import { coreSnaps, count, crore, isFund, marketBreadth, membersOf, niceDate, NIFTY, plural, snapOf, snapsIn, tradedCompanies, withFigures, type Snap } from '../kit';
 import { indexReturn } from '../../core/indexHistory';
 import type { RunContext } from '../terminalEngine';
+import { onMarkets } from './eventsData';
 import { MOOD_PARTS, marketHistory, moodHistory, moodWord, regimeOf, type Mood } from './marketHistory';
 import { BIG_MOVE, bigMoves, closeDay, noListCard, readScope, wholeMarketNote } from './marketShared';
 import { breadthInside } from './marketStocks';
@@ -160,9 +161,9 @@ export async function breadthCard(arg: string, ctx: RunContext): Promise<CardPay
     tones: ['', 'up', 'down', c.rose > c.fell ? 'up' : c.fell > c.rose ? 'down' : 'blue'],
     ...(action ? { action } : {}),
   });
-  const moves = new Map(coreSnaps(ctx).map((s) => [s.sym, s.r1d]));
   const indexRows = ['Nifty 50', 'Nifty Next 50', 'Nifty Midcap 150', 'Nifty Smallcap 250'].flatMap((name) => {
-    const list = membersOf(name, ctx)?.flatMap((s) => moves.get(s) ?? []);
+    const members = membersOf(name, ctx);
+    const list = members && snapsIn(members, ctx).flatMap((s) => s.r1d ?? []);
     return list?.length ? [row(name, tally(list), `/heatmap ${name}`)] : [];
   });
   const ratio = b.fell ? b.rose / b.fell : null;
@@ -324,7 +325,7 @@ function unusualRows(ctx: RunContext): CardRow[] {
 }
 
 /** The feeds carry films and weather too, and lists of stocks to buy. Neither belongs under the state of the market. */
-const MONEY = /\b(?:shares?|stocks?|nifty|sensex|markets?|sebi|rbi|ipos?|banks?|rupee|crores?|profits?|revenue|sales|investors?|gold|silver|crude|oil|inflation|gdp|budget|tariffs?|tax|gst|exports?|fiis?|dividends?|bonds?|funds?|results|q[1-4])\b/i;
+const MONEY = /\b(?:shares?(?!\s+(?:an?|the|his|her|their|new|first|photos?|pics?|pictures?|videos?|glimpse|details|selfies?)\b)|stocks?|nifty|sensex|markets?|sebi|rbi|ipos?|banks?|rupee|crores?|profits?|revenue|sales|investors?|gold|silver|crude|oil|inflation|gdp|budget|tariffs?|tax|gst|exports?|fiis?|dividends?|bonds?|funds?|results|q[1-4])\b/i;
 const TIP = /\b(?:upside|target price|multibagger|top picks?|stocks? to (?:buy|sell|watch)|(?:buy|sell) or|should you|according to analysts|recommend\w*)\b/i;
 
 // ─── /pulse ─────────────────────────────────────────────────────────────────
@@ -344,7 +345,7 @@ export function pulseCard(ctx: RunContext): CardPayload {
   const sectors = sectorMoves(ctx, (n) => (ctx.panel.indices[n].date === ctx.panel.asOf ? ctx.panel.indices[n].chg : null));
   const ends = sectors.length > 8 ? [...sectors.slice(0, 4), ...sectors.slice(-4)] : sectors;
   const unusual = unusualRows(ctx);
-  const news = ctx.feeds.news.filter((n) => MONEY.test(n.title) && !TIP.test(n.title)).sort((a, b) => newsTimeMs(b.pubDate) - newsTimeMs(a.pubDate)).slice(0, 4);
+  const news = ctx.feeds.news.filter((n) => MONEY.test(n.title) && !TIP.test(n.title) && onMarkets(n.title, n.link, ctx)).sort((a, b) => newsTimeMs(b.pubDate) - newsTimeMs(a.pubDate)).slice(0, 4);
   const headline = `${niftyLine(ctx) || market.line}${mood ? ` · mood ${Math.round(mood.score)}, ${moodWord(mood.score).toLowerCase()}` : ''}`;
   return {
     card: {
@@ -415,7 +416,7 @@ export function briefCard(ctx: RunContext): CardPayload {
                 type: 'viz' as const,
                 viz: 'divbars',
                 height: 40 + sectors.length * 19,
-                data: { unit: '%', digits: 2, xLabel: `Change since ${niceDate(from)}`, yLabel: 'NSE sector', legend: ['Rose', 'Fell'], items: sectors.map((r) => ({ label: r.label, value: r2(r.v) })) },
+                data: { unit: '%', digits: 2, xLabel: `Change since ${niceDate(from)}`, yLabel: 'NSE sector', legend: ['Rose', 'Fell'], items: sectors.map((r) => ({ label: r.label, value: r4(r.v) })) },
                 caption: `All ${sectors.length} NSE sector indices over five sessions, best first.`,
               },
             ]

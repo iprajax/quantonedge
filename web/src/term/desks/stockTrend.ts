@@ -1,5 +1,5 @@
 import type { CardBlock, CardPayload } from '../../types';
-import { level, num, pct, r2, toneOf } from '../format';
+import { level, num, pct, r2, r4, toneOf } from '../format';
 import { held, listed, moved, niceDate, plural } from '../kit';
 import { emaSeries, mean, median, quantile, rsiSeries, smaSeries, stdev } from '../quantMath';
 import { binned, channel, later, shareBelow, swings, turningPoints } from './stockMath';
@@ -235,7 +235,7 @@ function mtfCard(a: Ask): CardPayload {
       },
       {
         type: 'viz', viz: 'divbars', height: 52 + known.length * 28,
-        data: { unit: '%', digits: 1, xLabel: 'Close above (+) or below (−) the average', yLabel: 'Average', legend: ['Above', 'Below'], items: known.map((r) => ({ label: `${r.n} days`, value: r2(r.gap!), note: `${a.price(a.snap.last)} against ${a.price(r.now)}` })) },
+        data: { unit: '%', digits: 1, xLabel: 'Close above (+) or below (−) the average', yLabel: 'Average', legend: ['Above', 'Below'], items: known.map((r) => ({ label: `${r.n} days`, value: r4(r.gap!), note: `${a.price(a.snap.last)} against ${a.price(r.now)}` })) },
         caption: 'How far the close is from each average, in %.',
       },
       { type: 'note', text: 'Up: the close is above the average and the average is rising. Down: below it and falling. Mixed: one of each, which is common when a trend is turning.' },
@@ -318,7 +318,7 @@ function squeezeCard(a: Ask): CardPayload {
     blocks: [
       {
         type: 'viz', viz: 'oscillator', height: 215,
-        data: { t: w.t, line: w.pick(width), name: 'Band width', suffix: '%', digits: 1, color: 'violet', thresholds: [{ value: r2(tight), label: 'Squeeze' }, { value: r2(wide), label: 'Widest 15%' }], yLabel: 'Band width (% of price)', xLabel: 'Date' },
+        data: { t: w.t, line: w.pick(width), name: 'Band width', suffix: '%', digits: 1, color: 'violet', thresholds: [{ value: r4(tight), label: 'Squeeze' }, { value: r4(wide), label: 'Widest 15%' }], yLabel: 'Band width (% of price)', xLabel: 'Date' },
         caption: `The bands are the ${n}-day average, two standard deviations either way. When they are tight, the price has hardly moved for weeks.`,
       },
       {
@@ -822,7 +822,7 @@ function swingmapCard(a: Ask): CardPayload {
       },
       list.length > 1 && {
         type: 'viz', viz: 'netbars', height: 48 + Math.min(10, list.length) * 24,
-        data: { unit: '%', signed: true, horizontal: true, yLabel: 'Swing', xLabel: 'Move (%)', items: list.slice(-10).map((s) => ({ label: `${niceDate(dates[s.from]).replace(/ 20(\d\d)$/, " '$1")}, ${s.days}d`, value: r2(s.change), note: `${a.price(close[s.from])} to ${a.price(close[s.to])}` })) },
+        data: { unit: '%', signed: true, horizontal: true, yLabel: 'Swing', xLabel: 'Move (%)', items: list.slice(-10).map((s) => ({ label: `${niceDate(dates[s.from]).replace(/ 20(\d\d)$/, " '$1")}, ${s.days}d`, value: r4(s.change), note: `${a.price(close[s.from])} to ${a.price(close[s.to])}` })) },
         caption: 'Each swing by the day it began and the sessions it took, oldest first.',
       },
       {
