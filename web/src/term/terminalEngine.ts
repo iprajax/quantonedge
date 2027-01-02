@@ -25,6 +25,7 @@ import {
 import { allDeals } from '../core/deals';
 import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
+import { withDayOf } from './desks/company';
 import { buildFiiDiiCard, buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
@@ -192,7 +193,7 @@ export function attachSeeAlso(id: string, arg: string, card: CardPayload, catalo
   const extra: string[] = [];
   for (const grp of catalog.sameSubject || []) {
     if (grp.includes(id)) {
-      for (const s of grp) if (s !== id) extra.push(a ? `/${s} ${a}` : `/${s}`);
+      for (const s of grp) if (s !== id && !/^(holdtrend|shareholding)$/.test(s)) extra.push(a ? `/${s} ${a}` : `/${s}`);
     }
   }
   for (const grp of catalog.sameMarket || []) {
@@ -771,7 +772,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   await loadNamedStocks(id, arg, ctx);
   const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || borrowed(id, arg, await dispatchCommand(id, arg, ctx));
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
-  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, hydrated, ctx), ctx.catalog);
+  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), ctx), ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
 }
@@ -780,7 +781,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
  * Commands that still show the card of another one (/macd the /ta card, /ipocal the card of recent listings) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
+const BORROWERS = new Set(['macd', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
   const ignoresArg = (id === 'heatmap' || id === 'sectorboard') && arg !== '';
@@ -1319,395 +1320,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 2. /deepcompare A B (radar, growth of ₹100 and table) ====================
-  if (id === 'deepcompare' || id === 'compare') {
-    const typed = stocksIn(arg.replace(/\b(vs\.?|versus|for|long|term|investors?)\b/gi, ' '), ctx);
-    const symA = typed.subjects[0] || 'RELIANCE';
-    const symB = typed.subjects[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK');
-    const subA = subjectOf(symA, ctx);
-    const subB = subjectOf(symB, ctx);
-    const enough = (s: Subject | null): s is Subject => s != null && s.snap.sessions >= MIN_CLOSES;
-    if (!enough(subA) || !enough(subB)) return priceOnlyCard(enough(subA) ? symB : symA, ctx);
-    for (const sub of [subA, subB]) if (!sub.isIndex) ctx.onTrackWatch?.(sub.code);
-    const [sA, sB] = [subA.series, subB.series];
-
-    const mapA = new Map(sA.dates.map((d, i) => [d, sA.close[i]]));
-    const mapB = new Map(sB.dates.map((d, i) => [d, sB.close[i]]));
-    const shared = sA.dates.filter((d) => mapB.has(d));
-    if (shared.length < 2) return cardErr(`${symA} and ${symB} have no trading days in common.`);
-    const period = readPeriod(typed.text, 'MAX');
-    const cut = cutPeriod(period.key, shared, shared.map((d) => mapA.get(d)!));
-    const common = shared.slice(cut.start);
-    const step = Math.max(1, Math.floor(common.length / 150));
-    const sampled = common.filter((_, i) => i % step === 0 || i === common.length - 1);
-    const baseA = mapA.get(sampled[0])!;
-    const baseB = mapB.get(sampled[0])!;
-    const a = subA.snap;
-    const b = subB.snap;
-    const young = [subA, subB].filter((x) => x.snap.r1y == null).map((x) => `${x.code}: ${shortHistory(x.snap)}, so longer figures do not exist for it.`);
-
-    const pairScore = (va: number | null, vb: number | null, hiWins: boolean): [number, number] => {
-      if (va == null || vb == null) return [50, 50];
-      const diff = hiWins ? va - vb : vb - va;
-      const span = Math.max(1, Math.abs(va) + Math.abs(vb));
-      const d = Math.max(-34, Math.min(34, (diff / span) * 45));
-      return [Math.max(12, Math.min(96, 58 + d)), Math.max(12, Math.min(96, 58 - d))];
-    };
-    const [g3A, g3B] = pairScore(a.cagr3y, b.cagr3y, true);
-    const [r1A, r1B] = pairScore(a.r1y, b.r1y, true);
-    const [volA, volB] = pairScore(a.volAnn, b.volAnn, false);
-    const [ddA, ddB] = pairScore(a.maxDd, b.maxDd, true);
-    const [shA, shB] = pairScore(a.sharpe, b.sharpe, true);
-    const [dlA, dlB] = pairScore(a.deliveryPct, b.deliveryPct, true);
-
-    const edge = (va: number | null, vb: number | null, hiWins: boolean): [string, string] => {
-      if (va == null || vb == null) return ['—', ''];
-      const diff = hiWins ? va - vb : vb - va;
-      const eps = (Math.abs(va) + Math.abs(vb)) * 0.02 + 0.05;
-      if (diff > eps) return [symA, 'blue'];
-      if (diff < -eps) return [symB, 'up'];
-      return ['Even', ''];
-    };
-    const edges = [
-      edge(a.cagr3y, b.cagr3y, true),
-      edge(a.r1y, b.r1y, true),
-      edge(a.r6m, b.r6m, true),
-      edge(a.volAnn, b.volAnn, false),
-      edge(a.maxDd, b.maxDd, true),
-      edge(a.sharpe, b.sharpe, true),
-      edge(a.deliveryPct, b.deliveryPct, true),
-    ];
-    const aWins = edges.filter((e) => e[0] === symA).length;
-    const bWins = edges.filter((e) => e[0] === symB).length;
-    const judged = edges.filter((e) => e[0] !== '—').length;
-    const tally = judged < 3 ? 'Too little history to call' : aWins > bWins + 1 ? `${symA} leads ${aWins}–${bWins}` : bWins > aWins + 1 ? `${symB} leads ${bWins}–${aWins}` : `Close call · ${aWins}–${bWins}`;
-    const overallTone = judged < 3 ? 'warn' : aWins > bWins + 1 ? 'blue' : bWins > aWins + 1 ? 'up' : 'warn';
-
-    const priced = (x: Subject) => `${x.price(x.snap.last)}${x.snap.stale ? ` ${olderPrice(x.snap, ctx).mark}` : ''}`;
-    const ratio = (v: number | null) => (v == null ? '—' : v.toFixed(2));
-    const row = (label: string, k: 'cagr3y' | 'r1y' | 'r6m' | 'maxDd', i: number, highlight = false) => ({
-      cells: [label, pct(a[k]), pct(b[k]), edges[i][0]],
-      tones: ['', '', '', edges[i][1]],
-      highlight,
-    });
-
-    const axes = [
-      { label: '3Y Growth', a: g3A, b: g3B, textA: pct(a.cagr3y), textB: pct(b.cagr3y) },
-      { label: '1Y Trend', a: r1A, b: r1B, textA: pct(a.r1y), textB: pct(b.r1y) },
-      { label: 'Stability', a: volA, b: volB, textA: level(a.volAnn), textB: level(b.volAnn) },
-      { label: 'DD Shield', a: ddA, b: ddB, textA: pct(a.maxDd), textB: pct(b.maxDd) },
-      { label: 'Sharpe', a: shA, b: shB, textA: ratio(a.sharpe), textB: ratio(b.sharpe) },
-      { label: 'Delivery', a: dlA, b: dlB, textA: level(a.deliveryPct), textB: level(b.deliveryPct) },
-    ].filter((x) => x.textA !== '—' && x.textB !== '—');
-
-    return {
-      card: {
-        kicker: `${symA} vs ${symB}`,
-        accent: overallTone === 'up' ? 'green' : overallTone === 'warn' ? 'saffron' : 'blue',
-        headline: `${symA} ${priced(subA)}  vs  ${symB} ${priced(subB)}`,
-        sub: `1 year ${pct(a.r1y)} vs ${pct(b.r1y)} · Volatility ${level(a.volAnn)} vs ${level(b.volAnn)}`,
-        tone: overallTone,
-        blocks: [
-          {
-            type: 'verdict',
-            title: 'Which did better on each measure',
-            badge: tally,
-            tone: overallTone,
-            summary: [
-              `Since ${niceDate(common[0])}, ${symA} changed ${pct((a.last / mapA.get(common[0])! - 1) * 100)} and ${symB} ${pct((b.last / mapB.get(common[0])! - 1) * 100)}.`,
-              young.length ? '' : cut.note,
-              ...young,
-            ].filter(Boolean).join(' '),
-            items: [
-              { label: '3Y a year', detail: `${symA} ${pct(a.cagr3y)} vs ${symB} ${pct(b.cagr3y)}`, tone: 'blue' },
-              { label: 'Yearly volatility', detail: `${level(a.volAnn)} vs ${level(b.volAnn)}`, tone: 'warn' },
-              { label: 'Deepest fall, 1Y', detail: `${pct(a.maxDd)} vs ${pct(b.maxDd)}`, tone: (a.maxDd ?? 0) > (b.maxDd ?? 0) ? 'blue' : 'up' },
-              { label: 'NSE delivery', detail: `${level(a.deliveryPct)} vs ${level(b.deliveryPct)}`, tone: 'up' },
-            ],
-          },
-          ...(axes.length >= 3
-            ? [
-                {
-                  type: 'viz' as const,
-                  viz: 'duel',
-                  height: 240,
-                  data: { a: symA, b: symB, colorA: 'blue', colorB: 'green', axes },
-                  caption: `Each spoke compares ${symA} and ${symB}, in the colours shown above. Further out is better.`,
-                },
-              ]
-            : []),
-          {
-            type: 'viz',
-            viz: 'multiline',
-            height: 215,
-            data: {
-              t: sampled,
-              base: 100,
-              yLabel: 'Growth of 100',
-              series: [
-                { name: symA, color: 'blue', v: sampled.map((d) => r2((mapA.get(d)! / baseA) * 100)) },
-                { name: symB, color: 'green', v: sampled.map((d) => r2((mapB.get(d)! / baseB) * 100)) },
-              ],
-            },
-            caption: `100 invested in each on ${niceDate(common[0])}, to ${niceDate(common[common.length - 1])}.`,
-          },
-          {
-            type: 'table',
-            title: 'Side by side',
-            headers: ['Measure', symA, symB, 'Better'],
-            rows: [
-              { cells: ['Last close', priced(subA), priced(subB), ''] },
-              { cells: ['From 52-week high', pct(a.distHi52), pct(b.distHi52), ...edge(a.distHi52, b.distHi52, true).slice(0, 1)] },
-              row('3Y return a year', 'cagr3y', 0, true),
-              row('1Y return', 'r1y', 1),
-              row('6M return', 'r6m', 2),
-              { cells: ['Yearly volatility', level(a.volAnn), level(b.volAnn), edges[3][0]], tones: ['', '', '', edges[3][1]], highlight: true },
-              row('Deepest fall, 1Y', 'maxDd', 4),
-              { cells: ['Sharpe (over 6.5% cash)', ratio(a.sharpe), ratio(b.sharpe), edges[5][0]], tones: ['', '', '', edges[5][1]] },
-              { cells: ['NSE delivery', level(a.deliveryPct), level(b.deliveryPct), edges[6][0]], tones: ['', '', '', edges[6][1]] },
-            ],
-          },
-          { type: 'note', text: `NSE closes from ${niceDate(ctx.panel.dates[0])} to ${niceDate(ctx.panel.asOf)}, adjusted for splits, bonuses and demergers but not dividends.` },
-        ],
-      },
-      summary: `${tally}: ${symA} ${subA.price(a.last)} (1Y ${pct(a.r1y)}, 3Y a year ${pct(a.cagr3y)}, volatility ${level(a.volAnn)}) vs ${symB} ${subB.price(b.last)} (1Y ${pct(b.r1y)}, 3Y a year ${pct(b.cagr3y)}, volatility ${level(b.volAnn)}).`,
-      tally,
-      symbols: [subA, subB].filter((x) => !x.isIndex).map((x) => x.code),
-      sources: ['NSE History', 'NSE Archives'],
-      pills: [subA, subB].flatMap((x) => (x.isIndex ? [`/ta ${x.code}`] : [`/fscore ${x.code}`, `/ta ${x.code}`])).concat(`/pairs ${symA} ${symB}`),
-    };
-  }
-
-  // ==================== 3. /pairs A B ====================
-  if (id === 'pairs') {
-    const typed = stocksIn(arg, ctx).subjects;
-    const symA = typed[0] || 'HDFCBANK';
-    const symB = typed[1] || (symA === 'ICICIBANK' ? 'HDFCBANK' : 'ICICIBANK');
-    const sA = subjectOf(symA, ctx)?.series;
-    const sB = subjectOf(symB, ctx)?.series;
-    if (!sA || !sB) return priceOnlyCard(sA ? symB : symA, ctx);
-    const mapA = new Map(sA.dates.map((d, i) => [d, sA.close[i]]));
-    const mapB = new Map(sB.dates.map((d, i) => [d, sB.close[i]]));
-    const dates = sA.dates.filter((d) => mapB.has(d));
-    if (dates.length < 60) return cardErr(`${symA} and ${symB} have ${dates.length} trading days in common, and this needs 60.`);
-    const ratios = dates.map((d) => mapA.get(d)! / mapB.get(d)!);
-    const corr = correlationOf(sA, sB);
-    const win60 = ratios.slice(-60);
-    const m60 = mean(win60);
-    const sd60 = Math.max(1e-6, stdev(win60));
-    const cur = ratios[ratios.length - 1];
-    const z = (cur - m60) / sd60;
-    const regime = z >= 1.75 ? `${symA} stretched RICH vs ${symB}` : z <= -1.75 ? `${symA} stretched CHEAP vs ${symB}` : 'Near 60-day equilibrium';
-    const step = Math.max(1, Math.floor(dates.length / 140));
-    const pts = dates.map((t, i) => ({ t, c: r2(ratios[i]) })).filter((_, i) => i % step === 0 || i === dates.length - 1);
-    return {
-      card: {
-        kicker: `${symA} / ${symB} · Statistical Pairs Spread`,
-        accent: Math.abs(z) >= 1.75 ? 'saffron' : 'blue',
-        headline: `Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ · r = ${(corr?.toFixed(2) ?? '—')}`,
-        sub: regime,
-        tone: Math.abs(z) >= 1.75 ? 'warn' : '',
-        blocks: [
-          {
-            type: 'verdict',
-            title: 'Pairs Mean-Reversion Signal',
-            badge: `${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`,
-            tone: Math.abs(z) >= 1.75 ? 'warn' : 'blue',
-            summary: `${regime} (1Y return correlation r = ${(corr?.toFixed(2) ?? '—')}).`,
-          },
-          { type: 'viz', viz: 'history', height: 200, data: { yLabel: `${symA}/${symB} ratio`, points: pts }, caption: `Daily price ratio ${symA} ÷ ${symB}.` },
-          {
-            type: 'table',
-            title: 'Pairs Parameters',
-            headers: ['Metric', 'Value', 'Read'],
-            rows: [
-              { cells: ['Current Ratio', cur.toFixed(3), `${symA} ÷ ${symB}`] },
-              { cells: ['60D Mean ± 1σ', `${m60.toFixed(3)} ± ${sd60.toFixed(3)}`, 'Equilibrium band'] },
-              { cells: ['Z-Score', `${z >= 0 ? '+' : ''}${z.toFixed(2)}σ`, Math.abs(z) >= 1.75 ? 'Stretched' : 'Normal'], tones: ['', Math.abs(z) >= 1.75 ? 'warn' : 'blue', ''], highlight: true },
-              { cells: ['1Y Correlation', (corr?.toFixed(2) ?? '—'), (corr ?? 0) >= 0.6 ? 'Strong co-movement' : 'Moderate'], tones: ['', (corr ?? 0) >= 0.6 ? 'up' : 'warn', ''] },
-            ],
-          },
-        ],
-      },
-      summary: `Pairs model ${symA}/${symB}: ratio ${cur.toFixed(3)} vs 60D mean ${m60.toFixed(3)} (Z = ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ, r = ${(corr?.toFixed(2) ?? '—')}). ${regime}.`,
-      sources: ['NSE History'],
-      pills: [`/deepcompare ${symA} ${symB}`, `/ta ${symA}`, `/ta ${symB}`],
-    };
-  }
-
-  // ==================== 4. /dcf SYM [g%] [wacc%] (Valuation Football Field) ====================
-  if (id === 'dcf') {
-    // Company accounts are not in this data, so earnings are implied from the index P/E; the card says so.
-    const sym = resolveStock(arg, ctx) || 'BSE';
-    const snap = snapOf(sym, ctx);
-    if (!snap || snap.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
-    const typed = readInputs(arg, [['growth', 'percent'], ['wacc', 'percent']] as const);
-    const gBase = (typed.growth ?? 12) / 100;
-    const wacc = Math.max(0.08, Math.min(0.22, (typed.wacc ?? 11.5) / 100));
-    const price = snap.last;
-    const niftyPe = ctx.panel.indices['Nifty 50']?.pe;
-    if (!niftyPe) return cardErr('The Nifty 50 P/E this estimate starts from is missing from today\'s data.');
-    const estPe = Math.max(12, Math.min(48, niftyPe * (1 + ((snap.cagr3y ?? 10) - 10) / 100)));
-    const eps = price / estPe;
-    const fcf = eps * 0.85;
-    const bear = dcfValue(fcf, Math.max(0.02, gBase - 0.04), wacc);
-    const base = dcfValue(fcf, gBase, wacc);
-    const bull = dcfValue(fcf, gBase + 0.04, wacc);
-    const imp = impliedGrowth(fcf, price, wacc);
-    const mos = (base / price - 1) * 100;
-    const lo52 = snap.lo;
-    const hi52 = snap.hi;
-    const range = snap.hi52 == null ? `Range since ${niceDate(snap.since)}` : '52W range';
-    return {
-      card: {
-        kicker: `${sym} · Valuation Football Field & DCF`,
-        accent: mos >= 0 ? 'green' : 'saffron',
-        headline: `Market implies ${imp.toFixed(1)}%/yr growth`,
-        sub: `LTP ₹${num(price)} · Ref P/E ${estPe.toFixed(1)}x · WACC ${(wacc * 100).toFixed(1)}%`,
-        tone: mos >= 0 ? 'up' : 'warn',
-        blocks: [
-          {
-            type: 'verdict',
-            title: 'Illustration, not a valuation from accounts',
-            badge: 'Estimated earnings',
-            tone: 'warn',
-            summary: `The web version has no company accounts, so ${sym}'s earnings per share are estimated as price ÷ an assumed P/E of ${estPe.toFixed(1)}. Fair values below move with that assumption; use them to see how growth and discount rate matter, not as a target.`,
-          },
-          {
-            type: 'verdict',
-            title: mos >= 0 ? 'Below Base Intrinsic Zone' : 'Prices In Faster Compounding',
-            badge: `${pct(mos)} vs Base`,
-            tone: mos >= 0 ? 'up' : 'warn',
-            summary: `At ₹${num(price)}, ${sym} prices in ${imp.toFixed(1)}%/yr 5Y FCF growth at ${(wacc * 100).toFixed(1)}% WACC.`,
-            items: [
-              { label: 'Reverse-DCF g', detail: `${imp.toFixed(1)}% / yr`, tone: imp <= 14 ? 'up' : 'warn' },
-              { label: 'Base Fair Value', detail: `₹${num(base)}`, tone: 'blue' },
-              { label: 'Est. FCF / Share', detail: `₹${num(fcf)}`, tone: 'blue' },
-              { label: range, detail: `₹${num(lo52)} – ₹${num(hi52)}`, tone: 'violet' },
-            ],
-          },
-          {
-            type: 'viz',
-            viz: 'football',
-            height: 175,
-            data: {
-              unit: '₹',
-              current: r2(price),
-              currentLabel: `LTP ₹${num(price)}`,
-              rows: [
-                { label: '2-Stage DCF', low: r2(bear), mid: r2(base), high: r2(bull), color: 'blue', note: 'Bear–Base–Bull DCF' },
-                { label: 'Multiple Band', low: r2(eps * niftyPe * 0.85), mid: r2(eps * niftyPe), high: r2(eps * niftyPe * 1.15), color: 'green', note: `Index P/E ${niftyPe.toFixed(1)}x ±15%` },
-                { label: range, low: r2(lo52), mid: r2((lo52 + hi52) / 2), high: r2(hi52), color: 'violet', note: 'Lowest and highest close' },
-              ],
-            },
-            caption: 'Valuation football field vs live close cursor.',
-          },
-          {
-            type: 'table',
-            title: 'DCF Sensitivity Scenarios',
-            headers: ['Scenario', '5Y Growth', 'Fair Value', 'vs LTP'],
-            rows: [
-              { cells: ['Bear Case', `${Math.round(Math.max(0.02, gBase - 0.04) * 100)}%`, `₹${num(bear)}`, pct((bear / price - 1) * 100)], tones: ['', '', '', bear >= price ? 'up' : 'down'] },
-              { cells: ['Base Case', `${Math.round(gBase * 100)}%`, `₹${num(base)}`, pct(mos)], tones: ['', '', '', mos >= 0 ? 'up' : 'warn'], highlight: true },
-              { cells: ['Bull Case', `${Math.round((gBase + 0.04) * 100)}%`, `₹${num(bull)}`, pct((bull / price - 1) * 100)], tones: ['', '', '', bull >= price ? 'up' : 'down'] },
-            ],
-          },
-        ],
-      },
-      summary: `${sym} Reverse-DCF at ₹${num(price)} implies ${imp.toFixed(1)}%/yr 5Y FCF growth. Base intrinsic ₹${num(base)} (Bear ₹${num(bear)}, Bull ₹${num(bull)}).`,
-      sources: ['NSE History', 'Index Valuations'],
-      pills: [`/fscore ${sym}`, `/ta ${sym}`, `/var ${sym}`, `/deepcompare ${sym} TCS`],
-    };
-  }
-
-  // ==================== 5. /fscore SYM (9-Point Quality Bullet + Table) ====================
-  if (id === 'fscore') {
-    const sym = resolveStock(arg, ctx) || 'BSE';
-    const s = snapOf(sym, ctx);
-    if (!s || s.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
-    const check = (label: string, value: number | null, pass: (v: number) => boolean, show: string): [string, boolean | null, string] => [
-      label,
-      value == null ? null : pass(value),
-      value == null ? 'Not enough history' : show,
-    ];
-    const over = (avg: number | null) => (avg == null ? null : s.last - avg);
-    const checks = [
-      check('3Y return > 10% a year', s.cagr3y, (v) => v >= 10, `${pct(s.cagr3y)}/yr`),
-      check('1Y return above zero', s.r1y, (v) => v > 0, pct(s.r1y)),
-      check('Price above 200-DMA', over(s.sma200), (v) => v >= 0, `₹${num(s.last)} vs ₹${num(s.sma200)}`),
-      check('Price above 50-DMA', over(s.sma50), (v) => v >= 0, `₹${num(s.last)} vs ₹${num(s.sma50)}`),
-      check('50-DMA above 200-DMA', s.sma50 == null || s.sma200 == null ? null : s.sma50 - s.sma200, (v) => v >= 0, `₹${num(s.sma50)} vs ₹${num(s.sma200)}`),
-      check('Within 20% of 52W high', s.distHi52, (v) => v >= -20, pct(s.distHi52)),
-      check('Volatility under 32%', s.volAnn, (v) => v < 32, level(s.volAnn)),
-      check('Deepest 1Y fall under 35%', s.maxDd, (v) => v > -35, pct(s.maxDd)),
-      check('Delivery at least 45%', s.deliveryPct, (v) => v >= 45, level(s.deliveryPct)),
-    ];
-    if (s.deliveryPct == null) checks[8][2] = 'Not published for it';
-    const judged = checks.filter((c) => c[1] != null);
-    const total = judged.length;
-    const score = judged.filter((c) => c[1]).length;
-    const share = score / total;
-    const enough = total >= 5;
-    const band = !enough ? 'Too little history to rate' : share >= 0.75 ? 'Strong trend and low risk' : share >= 0.55 ? 'Mixed' : 'Weak trend or high risk';
-    const fTone = !enough ? 'warn' : share >= 0.75 ? 'up' : share < 0.55 ? 'down' : 'warn';
-    const young = shortHistory(s);
-    return {
-      card: {
-        kicker: `${sym} · Price, risk and delivery checks`,
-        accent: fTone === 'up' ? 'green' : fTone === 'warn' ? 'saffron' : 'red',
-        headline: `${score} of ${total} checks passed: ${band.toLowerCase()}`,
-        sub: `${sym} ₹${num(s.last)} on ${niceDate(s.date)}${young ? ` · ${young}` : ` · ${pct(s.distHi52)} from its 52-week high`}`,
-        tone: fTone,
-        blocks: [
-          {
-            type: 'verdict',
-            title: `${sym}: ${band}`,
-            badge: `${score} / ${total}`,
-            tone: fTone,
-            summary: `Passed ${score} of ${total} checks on price trend, risk and delivery.${total < 9 ? ` ${9 - total} could not be judged${young ? ` (${young})` : ''}, and ${total === 8 ? 'is' : 'are'} left out of the score.` : ''}`,
-            items: [
-              { label: 'Passed', detail: `${score} checks`, tone: 'up' },
-              { label: 'Missed', detail: `${total - score} checks`, tone: total - score <= 2 ? 'blue' : 'down' },
-              { label: '1Y return', detail: pct(s.r1y), tone: toneOf(s.r1y) || 'blue' },
-              { label: 'Deepest fall, 1Y', detail: pct(s.maxDd), tone: s.maxDd == null ? 'blue' : s.maxDd > -35 ? 'up' : 'down' },
-            ],
-          },
-          {
-            type: 'viz',
-            viz: 'bullet',
-            height: 235,
-            data: {
-              max: 100,
-              items: judged.map(([lbl, ok, det]) => ({
-                label: shorten(lbl, 22),
-                value: ok ? 88 : 26,
-                target: 65,
-                max: 100,
-                status: ok ? 'up' : 'down',
-                text: ok ? 'PASS' : 'MISS',
-                note: det,
-              })),
-            },
-            caption: 'Which checks it passes.',
-          },
-          {
-            type: 'table',
-            title: 'Every check',
-            headers: ['Check', 'Reading', 'Result'],
-            rows: checks.map(([lbl, ok, det]) => ({
-              cells: [lbl, det, ok == null ? '—' : ok ? 'PASS' : 'MISS'],
-              tones: ['', '', ok == null ? '' : ok ? 'up' : 'down'],
-            })),
-          },
-        ],
-      },
-      summary: `${sym} passed ${score} of ${total} checks (${band.toLowerCase()}): 1Y ${pct(s.r1y)}, volatility ${level(s.volAnn)}, deepest 1Y fall ${pct(s.maxDd)}.${young ? ` Its ${young}.` : ''}`,
-      symbols: [sym],
-      sources: ['NSE History', 'NSE Archives'],
-      pills: [`/dcf ${sym}`, `/ta ${sym}`, `/var ${sym}`, `/delivery ${sym}`],
-    };
-  }
-
   // ==================== 6. /montecarlo [years] [sip] (D3 Probability Fan) ====================
   if (id === 'montecarlo') {
     const typed = readInputs(arg, [['years', 'years'], ['sip', 'amount'], ['initial', 'amount']] as const);
@@ -1779,7 +1391,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // ==================== 7. /ta, /chart, /price, /quote, /rsi, /macd, /drawdown, /var, /fib, /pivots, /mtf ====================
-  if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'scorecard'].includes(id)) {
+  if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf'].includes(id)) {
     const sym = indexIn(arg, ctx.panel) || stocksIn(arg, ctx).subjects[0] || 'BSE';
     const subject = subjectOf(sym, ctx);
     if (!subject || subject.snap.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
@@ -1791,7 +1403,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const dayChg = snap.r1d;
     const age = shortHistory(snap);
     const older = snap.stale ? olderPrice(snap, ctx) : null;
-    const stockPills = (...ids: string[]) => ids.filter((p) => !isIndex || !companyOnly(p)).map((p) => `/${p} ${sym}`);
+    const fund = !isIndex && isFund(sym, ctx);
+    const stockPills = (...ids: string[]) => ids.filter((p) => !(isIndex && companyOnly(p)) && !(fund && /^(dcf|fscore)$/.test(p))).map((p) => `/${p} ${sym}`);
     const own = { symbols: isIndex ? [] : [sym], _dataDate: snap.date, ...(isIndex ? { _index: sym } : {}) };
 
     if (id === 'var') {
@@ -1981,7 +1594,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       };
     }
 
-    // Default rich /ta /chart /quote /why /scorecard view (Price + SMA20/50/200 overlay + KPIs + Decision Verdict)
+    // Default rich /ta /chart /quote view (Price + SMA20/50/200 overlay + KPIs + Decision Verdict)
     const words = splitIndex(arg, ctx.panel)?.rest ?? arg.split(/\s+/).filter((w) => w.toUpperCase() !== sym).join(' ');
     const period = readPeriod(words);
     const cut = cutPeriod(period.key, dates, cl);
@@ -2095,7 +1708,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       },
       summary: `${sym}${s.name === sym ? '' : ` (${s.name})`} closed at ${price(last)} (${older?.mark ?? pct(dayChg)}), ${cut.label} ${pct(cut.change)}. 50-day average ${price(avg50)}, 200-day ${price(avg200)}, yearly volatility ${level(vol)}.${notes.length ? ` ${notes.join(' ')}` : ''}`,
       sources: ['NSE History', 'NSE Archives'],
-      pills: [...stockPills('fscore', 'dcf', 'fib', 'var', 'returns'), `/deepcompare ${sym} ${isIndex ? 'SBIN' : 'Nifty 50'}`],
+      pills: [...stockPills('fscore', 'dcf', 'fib', 'var', 'returns'), fund ? `/compare ${sym} Nifty 50` : `/deepcompare ${sym} ${isIndex ? 'SBIN' : 'Nifty 50'}`],
       ...own,
     };
   }

@@ -9,9 +9,13 @@ import { stocksInSentence } from '../../core/sentenceStocks';
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, KpiItem, UniverseStock } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
-import { isFund, loadHistory, niceDate, seriesOf } from '../kit';
+import { daySplit, indexDayMove, isFund, loadHistory, niceDate, quoteOf, sectorOf, seriesOf, type DaySplit } from '../kit';
+import { priceOnlyCard } from '../plainCards';
+import { MIN_CLOSES } from '../../core/stockHistory';
 import { spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
+import { signed } from './companyBase';
+import { filingWords, wireAbout } from './companyWire';
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -22,10 +26,10 @@ const addDays = (iso: string, n: number) => new Date(utc(iso).getTime() + n * DA
 const weekday = (iso: string) => utc(iso).getUTCDay();
 const longDate = (iso: string, year = false) =>
   new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' as const } : {}), timeZone: 'UTC' }).format(utc(iso)).replace(/,/g, '');
-const crore = (v: number) => `₹${num(v)} Cr`;
-const moved = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not move' : `${chg > 0 ? 'rose' : 'fell'} ${Math.abs(chg).toFixed(2)}%`);
+export const crore = (v: number) => `₹${num(v)} Cr`;
+export const moved = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not move' : `${chg > 0 ? 'rose' : 'fell'} ${Math.abs(chg).toFixed(2)}%`);
 const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
-const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
+export const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
 
 // ─── Is the market open ─────────────────────────────────────────────────────
 
@@ -141,36 +145,15 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
 
 // ─── Why did it move ────────────────────────────────────────────────────────
 
-/** Day change of an index on one date, from its own closes. */
-function indexMove(name: string, date: string, ctx: RunContext): number | null {
-  const { dates, close } = indexHistory(ctx.panel, name);
-  const i = dates.indexOf(date);
-  return i > 0 ? (close[i] / close[i - 1] - 1) * 100 : null;
-}
-
-/** The sector index a stock is counted in, and that index's move on the day. The smallest group that has one says the most. */
-function sectorMove(sym: string, date: string, ctx: RunContext): { name: string; chg: number } | null {
-  const groups = Object.entries(ctx.panel.sectorMembers || {})
-    .filter(([, list]) => list.includes(sym))
-    .sort((a, b) => a[1].length - b[1].length);
-  for (const [group] of groups) {
-    for (const name of [group, `Nifty ${group}`]) {
-      const chg = ctx.panel.indices[name] ? indexMove(name, date, ctx) : null;
-      if (chg !== null) return { name, chg };
-    }
-  }
-  return null;
-}
-
 const ddMonYyyy = (s: string) => {
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(s.trim());
   return m ? formatIsoDate(Number(m[3]), MONTHS.indexOf(m[2].toLowerCase()) + 1, Number(m[1])) : '';
 };
-function dealsOf(sym: string, ctx: RunContext) {
+export function dealsOf(sym: string, ctx: RunContext) {
   return allDeals(ctx.feeds).filter((d) => d.symbol.toUpperCase() === sym);
 }
 
-const dealRow = (d: ReturnType<typeof dealsOf>[number]): CardRow => ({
+export const dealRow = (d: ReturnType<typeof dealsOf>[number]): CardRow => ({
   title: d.client,
   sub: `${d.kind} deal · ${d.buy ? 'bought' : 'sold'} ${d.qty.toLocaleString('en-IN')} shares at ₹${num(d.price)} · ${niceDate(ddMonYyyy(d.date))}`,
   value: crore(d.valueCr),
@@ -179,49 +162,71 @@ const dealRow = (d: ReturnType<typeof dealsOf>[number]): CardRow => ({
   badgeTone: d.buy ? 'up' : 'down',
 });
 
+/** Which of the three parts of a day's move did the most, in words. */
+function mostly(parts: DaySplit): { title: string; text: string } {
+  const all = [
+    { title: 'Mostly the market', part: parts.marketPart },
+    ...(parts.sector ? [{ title: 'Mostly its sector', part: parts.sectorPart }] : []),
+    { title: 'Mostly its own move', part: parts.ownPart },
+  ];
+  const same = all.filter((x) => x.part * parts.move > 0).sort((a, b) => Math.abs(b.part) - Math.abs(a.part))[0];
+  const point = (v: number) => `${signed(v)} point${Math.abs(v) === 1 ? '' : 's'}`;
+  const text = [
+    parts.beta == null
+      ? `The Nifty 50 ${moved(parts.market)}. There is too little history to say how closely this stock follows it, so that move is taken as the market’s part.`
+      : `The Nifty 50 ${moved(parts.market)}, and this stock usually moves ${parts.beta.toFixed(2)}% for each 1% of it: about ${point(parts.marketPart)}.`,
+    parts.sector ? `Its sector index, ${parts.sector.name}, ${moved(parts.sector.move)}: a further ${point(parts.sectorPart)}.` : 'No sector index here fits it.',
+    `The remaining ${point(parts.ownPart)} ${Math.abs(parts.ownPart) === 1 ? 'is' : 'are'} its own.`,
+  ].join(' ');
+  return { title: same && Math.abs(same.part) >= Math.abs(parts.move) / 2 ? same.title : 'A mix of all three', text };
+}
+
+/** A stock's last day: how far it moved, how much of that was the market and its sector, and what was filed, written and traded around it. */
 function whyCard(sym: string, ctx: RunContext): CardPayload {
-  const u = ctx.universe?.bySymbol.get(sym);
   const held = seriesOf(ctx.panel, sym);
+  const q = quoteOf(sym, ctx);
   const s = held && held.close.length > 1 ? held : null;
   const name = nameOf(sym, ctx);
   const n = s ? s.close.length : 0;
-  const date = s ? s.dates[n - 1] : ctx.universe?.asOf || ctx.panel.asOf;
-  const last = s ? s.close[n - 1] : u?.close || 0;
-  const prev = s ? s.close[n - 2] : u && u.chg > -100 ? u.close / (1 + u.chg / 100) : 0;
-  if (!(last > 0) || !(prev > 0)) return { error: `There is no price for ${sym} in the files on this device.`, fix: `Try /quote ${sym}.` };
+  // The directory can be a day ahead of the history, and is all there is for BSE-only and just-listed stocks.
+  const ahead = q?.traded && (!s || q.date > s.dates[n - 1]) ? q : null;
+  if (!s && !ahead) return priceOnlyCard(sym, ctx);
+  const date = ahead ? ahead.date : s!.dates[n - 1];
+  const last = ahead ? ahead.close : s!.close[n - 1];
+  const prev = ahead ? ahead.close / (1 + ahead.chg / 100) : s!.close[n - 2];
   const chg = (last / prev - 1) * 100;
   const quiet = Math.abs(chg) < 0.05;
   const verb = quiet ? 'hardly moved' : chg > 0 ? 'rose' : 'fell';
   const headline = quiet ? `${name} hardly moved: ₹${num(last)}` : `${name} ${verb} ${Math.abs(chg).toFixed(2)}% to ₹${num(last)}`;
 
-  const market = indexMove('Nifty 50', date, ctx);
-  const sector = sectorMove(sym, date, ctx);
-  const feed = date === ctx.feeds.deliveryDate ? ctx.feeds.delivery.find((d) => d.symbol.toUpperCase() === sym) : undefined;
-  const sameDay = u && date === (ctx.universe?.asOf || ctx.panel.asOf) ? u : undefined;
-  const delivery = feed?.deliveryPct || sameDay?.delivPct || null;
-  const turnover = feed?.turnoverCr || (s ? s.valCr[n - 1] : sameDay?.valCr) || null;
-  const before = s ? s.valCr.slice(-21, -1).filter((v) => v > 0).sort((a, b) => a - b) : [];
+  const parts = quiet ? null : daySplit(sym, chg, date, ctx);
+  const split = parts && mostly(parts);
+  const market = indexDayMove('Nifty 50', date, ctx);
+  const index = sectorOf(sym, ctx)?.index ?? null;
+  const today = q?.date === date ? q : null;
+  const delivery = ctx.feeds.deliveryDate === date ? ctx.feeds.delivery.find((d) => d.symbol.toUpperCase() === sym)?.deliveryPct || today?.deliveryPct : today?.deliveryPct;
+  const turnover = today?.turnoverCr || (ahead ? null : s!.valCr[n - 1]) || null;
+  const before = s ? s.valCr.slice(ahead ? -20 : -21, ahead ? undefined : -1).filter((v) => v > 0).sort((a, b) => a - b) : [];
   const usual = before.length >= 10 ? before[Math.floor(before.length / 2)] : null;
   const times = turnover && usual ? turnover / usual : null;
   const yearAt = s ? spanStart(s.dates, '1Y') : null;
-  const year = yearAt ?? 0;
-  const low = s ? Math.min(...s.close.slice(year)) : null;
-  const high = s ? Math.max(...s.close.slice(year)) : null;
-  const span = s && yearAt !== null ? 'in a year' : s ? `since ${niceDate(s.dates[0])}` : '';
+  const closes = s ? [...s.close.slice(yearAt ?? 0), ...(ahead ? [last] : [])] : [];
+  const low = closes.length > 5 ? Math.min(...closes) : null;
+  const high = closes.length > 5 ? Math.max(...closes) : null;
+  const span = yearAt !== null ? 'in a year' : s ? `since ${niceDate(s.dates[0])}` : '';
 
-  const headlines = ctx.feeds.news.filter((x) => stocksInSentence(x.title, ctx.ontology).stocks.some((m) => m.sym === sym));
-  const filings = ctx.feeds.filings.filter((f) => f.title.toUpperCase().endsWith(`(${sym})`));
+  const { filings, news: headlines } = wireAbout(sym, ctx);
+  const recent = filings.filter((f) => f.kind !== 'Insider Trade');
   const deals = dealsOf(sym, ctx);
+  const sum = (buy: boolean) => deals.filter((d) => d.buy === buy).reduce((t, d) => t + d.valueCr, 0);
 
-  const against = [market !== null ? `the Nifty 50 ${moved(market)}` : '', sector ? `${sector.name} ${moved(sector.chg)}` : ''].filter(Boolean);
-  const reference = sector?.chg ?? market;
-  const withMarket = reference === null || quiet ? '' : reference * chg <= 0 ? ', so this move was its own' : Math.abs(chg - reference) < Math.abs(chg) / 2 ? ', so much of this move was shared' : ', so most of this move was its own';
-  const facts = [
-    against.length ? `On the same day ${against.join(' and ')}${withMarket}.` : '',
+  const evidence = [
     times ? `Shares worth ${crore(turnover!)} changed hands, ${times >= 1.5 || times <= 0.67 ? `${times.toFixed(1)} times its usual day` : 'about its usual day'}.` : '',
+    deals.length ? `Large deals: ${crore(sum(true))} bought and ${crore(sum(false))} sold${times && Math.max(sum(true), sum(false)) > turnover! ? ', which the figure before does not include' : ''}.` : '',
     headlines.length ? `${headlines.length} recent headline${headlines.length > 1 ? 's name' : ' names'} it.` : 'No headline in the latest file names it.',
-    filings.length ? `${filings.length} exchange filing${filings.length > 1 ? 's' : ''}.` : 'No exchange filing in the latest file.',
+    recent.length ? `${recent.length} exchange filing${recent.length > 1 ? 's' : ''}.` : 'No exchange filing in the latest file.',
   ].filter(Boolean);
+  const against = quiet && market !== null ? `The Nifty 50 ${moved(market)} on the same day.` : '';
 
   const kpis: KpiItem[] = [
     { label: 'Close', value: `₹${num(last)}`, change: r2(chg), sub: `from ₹${num(prev)}` },
@@ -237,11 +242,34 @@ function whyCard(sym: string, ctx: RunContext): CardPayload {
     const base = at.get(t[0]);
     return base ? [{ name: label, color, v: t.map((d) => (at.has(d) ? r2((at.get(d)! / base) * 100) : null)) }] : [];
   };
-  const index = indexHistory(ctx.panel, 'Nifty 50');
-  const sectorHistory = sector ? indexHistory(ctx.panel, sector.name) : null;
+  const nifty = indexHistory(ctx.panel, 'Nifty 50');
+  const sectorHistory = index ? indexHistory(ctx.panel, index) : null;
   const blocks: CardBlock[] = [
+    ...(parts && split
+      ? [
+          { type: 'verdict' as const, title: split.title, badge: pct(chg, 2), tone: toneOf(chg) || 'blue', summary: split.text },
+          {
+            type: 'viz' as const,
+            viz: 'netbars',
+            height: parts.sector ? 176 : 146,
+            data: {
+              unit: '%', horizontal: true, signed: true, xLabel: 'Percentage points',
+              items: [
+                { label: 'Market', value: r2(parts.marketPart), note: 'Nifty 50' },
+                ...(parts.sector ? [{ label: 'Sector', value: r2(parts.sectorPart), note: parts.sector.name }] : []),
+                { label: 'Its own', value: r2(parts.ownPart) },
+                { label: 'All of it', value: r2(chg) },
+              ],
+            },
+            caption: 'The parts add up to the day’s move.',
+          },
+        ]
+      : []),
     { type: 'kpis', items: kpis },
-    { type: 'verdict', title: 'What the data shows', badge: pct(chg, 2), tone: toneOf(chg) || 'blue', summary: facts.join(' ') },
+    { type: 'verdict', title: 'What went on around it', badge: niceDate(date), tone: 'blue', summary: [against, ...evidence].filter(Boolean).join(' ') },
+    ...(deals.length ? [{ type: 'rows' as const, title: 'Bulk and block deals', rows: deals.slice(0, 6).map(dealRow) }] : []),
+    ...(headlines.length ? [{ type: 'rows' as const, title: `Headlines that name ${name}`, rows: headlines.slice(0, 5).map((x): CardRow => ({ title: x.title, sub: `${x.source} · ${formatNewsTime(x.pubDate)}`, badge: 'News', badgeTone: 'blue', action: x.link })) }] : []),
+    ...(recent.length ? [{ type: 'rows' as const, title: 'Exchange filings', rows: recent.slice(0, 5).map((f): CardRow => { const { subject, gist } = filingWords(f, sym, ctx); return { title: subject, sub: [gist, `${f.source}, ${formatNewsTime(f.pubDate)}`].filter(Boolean).join(' · '), badge: 'Filing', badgeTone: 'blue', action: f.link }; }) }] : []),
     ...(s && t.length > 5
       ? [
           {
@@ -252,15 +280,12 @@ function whyCard(sym: string, ctx: RunContext): CardPayload {
               t,
               base: 100,
               yLabel: 'Value of ₹100',
-              series: [...line(sym, chg >= 0 ? 'green' : 'red', s.dates, s.close), ...line('Nifty 50', 'blue', index.dates, index.close), ...(sectorHistory ? line(sector!.name.replace(/^Nifty /, ''), 'saffron', sectorHistory.dates, sectorHistory.close) : [])],
+              series: [...line(sym, chg >= 0 ? 'green' : 'red', s.dates, s.close), ...line('Nifty 50', 'blue', nifty.dates, nifty.close), ...(sectorHistory ? line(index!.replace(/^Nifty /, ''), 'saffron', sectorHistory.dates, sectorHistory.close) : [])],
             },
-            caption: `${sym} against the market, ${niceDate(t[0])} to ${niceDate(date)}.`,
+            caption: `${sym} against the market, ${niceDate(t[0])} to ${niceDate(s.dates[n - 1])}.`,
           },
         ]
       : []),
-    ...(headlines.length ? [{ type: 'rows' as const, title: `Headlines that name ${name}`, rows: headlines.slice(0, 5).map((x): CardRow => ({ title: x.title, sub: `${x.source} · ${formatNewsTime(x.pubDate)}`, badge: 'News', badgeTone: 'blue', action: x.link })) }] : []),
-    ...(filings.length ? [{ type: 'rows' as const, title: 'Exchange filings', rows: filings.slice(0, 5).map((f): CardRow => ({ title: f.summary.replace(new RegExp(`\\s*${sym.replace(/[^A-Z0-9]/g, '\\$&')}\\s*:.*$`), '') || f.title, sub: `${f.source} · ${formatNewsTime(f.pubDate)}`, badge: 'Filing', badgeTone: 'blue', action: f.link })) }] : []),
-    ...(deals.length ? [{ type: 'rows' as const, title: 'Bulk and block deals', rows: deals.slice(0, 6).map(dealRow) }] : []),
     {
       type: 'rows',
       title: 'Look further',
@@ -268,12 +293,20 @@ function whyCard(sym: string, ctx: RunContext): CardPayload {
     },
     { type: 'note', text: `These are the facts around the move. They cannot prove what caused it.${deals.length ? '' : ` No bulk or block deal in ${sym} is in the latest file.`}` },
   ];
+  const inParts = parts ? `${signed(parts.marketPart)} with the market, ${parts.sector ? `${signed(parts.sectorPart)} with its sector, ` : ''}${signed(parts.ownPart)} its own` : '';
   return {
-    card: { kicker: `Why it moved · ${sym} · ${niceDate(date)}`, accent: quiet ? 'blue' : chg > 0 ? 'green' : 'red', headline, sub: `Close on ${longDate(date, true)}, from ₹${num(prev)} the session before`, tone: toneOf(chg) || 'blue', blocks },
-    summary: `${headline} on ${niceDate(date)}. ${facts.join(' ')}`,
-    sources: ['NSE and BSE closing prices', 'NSE delivery and deals', ...(headlines.length ? ['News headlines'] : []), ...(filings.length ? ['Exchange filings'] : [])],
+    card: {
+      kicker: `Why it moved · ${sym} · ${niceDate(date)}`,
+      accent: quiet ? 'blue' : chg > 0 ? 'green' : 'red',
+      headline,
+      sub: inParts ? `In percentage points: ${inParts}` : `Close on ${longDate(date, true)}, from ₹${num(prev)} the session before`,
+      tone: toneOf(chg) || 'blue',
+      blocks,
+    },
+    summary: `${headline} on ${niceDate(date)}. ${split ? split.text : against} ${evidence.join(' ')}`,
+    sources: ['NSE and BSE closing prices', 'NSE index closes', 'NSE delivery and deals', ...(headlines.length ? ['News headlines'] : []), ...(recent.length ? ['Exchange filings'] : [])],
     symbols: [sym],
-    pills: [`/ta ${sym}`, `/delivery ${sym}`, `/news ${sym}`, `/peers ${sym}`, `/var ${sym}`],
+    pills: n >= MIN_CLOSES ? [`/ta ${sym}`, `/peers ${sym}`, `/filings ${sym}`, `/delivery ${sym}`, `/var ${sym}`] : [`/quote ${sym}`, `/filings ${sym}`, `/deals ${sym}`],
     _dataDate: date,
   };
 }

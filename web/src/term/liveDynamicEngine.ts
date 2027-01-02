@@ -44,39 +44,17 @@ function priceChart({ code, isIndex, series: { dates, close }, snap }: Subject):
   };
 }
 
-/** Filings and news that name the company, newest first. */
-function wireBlock(sym: string, name: string, ctx: RunContext): CardBlock {
-  const symLow = sym.toLowerCase();
-  const nameLow = name.toLowerCase().split(' ')[0];
-  const about = (title: string) => title.toLowerCase().includes(symLow) || (nameLow.length > 3 && title.toLowerCase().includes(nameLow));
-  const rows = [
-    ...ctx.feeds.filings.filter((f) => about(f.title)).slice(0, 8).map((f) => ({ title: f.title, sub: `${f.kind} · ${formatNewsTime(f.pubDate)}`, badge: f.source, badgeTone: 'blue' as const, action: f.link || `/bse ${sym}` })),
-    ...ctx.feeds.news.filter((n) => about(n.title)).slice(0, 6).map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, badge: 'News', badgeTone: 'violet' as const, action: n.link || `/news ${sym}` })),
-  ];
-  if (rows.length) return { type: 'rows', title: `Filings and news that name ${sym}`, rows };
-  return {
-    type: 'verdict',
-    title: `No recent filing or story names ${sym}`,
-    badge: `${ctx.feeds.filings.length + ctx.feeds.news.length} checked`,
-    tone: 'blue',
-    summary: `None of the ${ctx.feeds.filings.length} exchange notices and ${ctx.feeds.news.length} news stories held here mentions ${name}.`,
-  };
-}
-
 function buildStockLiveCard(id: string, arg: string, title: string, help: string, ctx: RunContext): CardPayload {
   const [sym, ...others] = resolveTargets(arg, ctx);
   const subject = subjectOf(sym, ctx);
-  const isCorporateWire = /^(announcements|filings|companyacts|actlanes|actcal|insider|insiderlanes|concall|storyline|whatdoes|corpdna|profile|snapshot|memberships|vintage)$/.test(id);
-  const isValuation = /^(wacc|ddm|peband|eyield|qoq|yoy|salesgrowth|margintrend|epstrend|profitbridge|costmix|earnvs|divhistory|divgrowth|shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs)$/.test(id);
-  const isPeers = /^(peers|peersmap|mindmap|strategies|screen|find)$/.test(id);
+  const isPeers = /^(strategies|screen|find)$/.test(id);
   const gap = notOnWebBlock(id, sym);
   const gapText = gap ? `${missingDataFor(id)}: not available here` : '';
 
   if (!subject || subject.snap.sessions < 15) {
     const plain = priceOnlyCard(sym, ctx);
     if (!plain.card) return plain;
-    const name = ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym;
-    return { ...plain, card: { ...plain.card, blocks: [...(gap ? [gap] : []), ...(isCorporateWire ? [wireBlock(sym, name, ctx)] : []), ...plain.card.blocks] } };
+    return { ...plain, card: { ...plain.card, blocks: [...(gap ? [gap] : []), ...plain.card.blocks] } };
   }
 
   const { snap, price, isIndex } = subject;
@@ -107,11 +85,9 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
       { label: `Close (${asOf})`, value: price(snap.last), ...(older ? { sub: move } : { change: snap.r1d ?? undefined }) },
       { label: '1 month / 1 year', value: `${fmtPct(snap.r1m)} / ${fmtPct(snap.r1y)}`, sub: longRun },
       { label: 'RSI (14)', value: fixed(snap.rsi14), sub: `Yearly volatility ${fixed(snap.volAnn, 1, '%')}` },
-      isValuation
-        ? { label: 'Cost of equity / β', value: costOfEquity, sub: `β ${betaText} · deepest 1Y fall ${fixed(snap.maxDd, 1, '%')}` }
-        : snap.deliveryPct != null
-          ? { label: 'NSE delivery', value: `${snap.deliveryPct.toFixed(1)}%`, sub: `Highest close ${price(snap.hi)}` }
-          : { label: snap.hi52 == null ? `Highest since ${niceDate(snap.since)}` : '52-week high', value: price(snap.hi), sub: `${fmtPct((snap.last / snap.hi - 1) * 100)} from it` },
+      snap.deliveryPct != null
+        ? { label: 'NSE delivery', value: `${snap.deliveryPct.toFixed(1)}%`, sub: `Highest close ${price(snap.hi)}` }
+        : { label: snap.hi52 == null ? `Highest since ${niceDate(snap.since)}` : '52-week high', value: price(snap.hi), sub: `${fmtPct((snap.last / snap.hi - 1) * 100)} from it` },
     ],
   });
 
@@ -152,9 +128,7 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
   });
 
   const peers = isPeers && !isIndex ? Object.entries(ctx.panel.sectorMembers || {}).find(([, members]) => members.includes(sym)) : undefined;
-  if (isCorporateWire) {
-    blocks.push(wireBlock(sym, snap.name, ctx));
-  } else if (isPeers && !peers) {
+  if (isPeers && !peers) {
     blocks.push({ type: 'verdict', title: 'No peer list', badge: 'Peers', tone: 'blue', summary: `${sym} is not in any of the NSE sector lists held here, so there are no peers to compare it with.` });
   } else if (peers) {
     const rows = peers[1].slice(0, 12).flatMap((m) => snapOf(m, ctx) ?? []);

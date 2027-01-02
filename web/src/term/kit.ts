@@ -3,7 +3,8 @@
  * never a stand-in, so cards print "—" (format.ts does that) or the change since the stock listed.
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
-import { indexHistory } from '../core/indexHistory';
+import { fetchCachedJson } from '../core/dataCache';
+import { betaVsIndex, indexHistory } from '../core/indexHistory';
 import { niceDate, seriesOf, type Series } from '../core/stockHistory';
 import { indexIn } from '../core/stockLookup';
 import { coreSymbols, ensureSymbolHistory, type UniverseIndex } from '../core/universeLoader';
@@ -506,4 +507,99 @@ export function shorten(text: string, max = 90): string {
 /** What a command does, from the first sentence of its help text. */
 export function helpTitle(help: string): string {
   return shorten(help.split(/\s—\s|\.(?=\s|$)|:\s/)[0].replace(/\s*\([^)]*\)/g, '').trim());
+}
+
+// ─── A stock's sector, its share of a day's move, its splits ────────────────
+
+/** The index that follows each of NSE's industries. Services, Textiles and Diversified have none that fits. */
+const INDUSTRY_INDEX: Record<string, string> = {
+  'Financial Services': 'Nifty Financial Services', 'Capital Goods': 'Nifty Capital Goods', 'Construction Materials': 'Nifty Cement', Power: 'Nifty Power',
+  'Fast Moving Consumer Goods': 'Nifty FMCG', Chemicals: 'Nifty Chemicals', Healthcare: 'Nifty Healthcare Index', 'Metals & Mining': 'Nifty Metal',
+  'Oil Gas & Consumable Fuels': 'Nifty Energy', Realty: 'Nifty Realty', Construction: 'Nifty Construction', 'Information Technology': 'Nifty IT',
+  'Automobile and Auto Components': 'Nifty Auto', 'Consumer Durables': 'Nifty Consumer Durables', 'Consumer Services': 'Nifty Consumer Services',
+  Telecommunication: 'Nifty Telecommunications', 'Media Entertainment & Publication': 'Nifty Media',
+};
+/** Lists that mix several industries, and lists that hold a narrower one: used only when nothing closer fits. */
+const MIXED_LIST = /^Nifty (?:Commodities|PSE|Infrastructure|Energy)$/;
+const WIDE_LIST = /^Nifty (?:Healthcare Index|Financial Services)$/;
+
+export interface Sector {
+  /** The list the peers come from, as NSE names it: "Nifty PSU Bank", or the industry "Capital Goods". */
+  list: string;
+  /** Codes in that list, the stock itself included. */
+  members: string[];
+  /** The index that shows how the sector did. Null when NSE has none that fits. */
+  index: string | null;
+}
+
+/** The narrowest sector a stock is counted in: PSU banks before all banks, oil and gas before all commodities. Null when no list has it. */
+export function sectorOf(sym: string, ctx: DataCtx): Sector | null {
+  const rank = (name: string) => (MIXED_LIST.test(name) ? 3 : !name.startsWith('Nifty ') ? 2 : WIDE_LIST.test(name) ? 1 : 0);
+  const lists = Object.entries(ctx.panel.sectorMembers || {})
+    .filter(([, members]) => members.includes(sym))
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].length - b[1].length);
+  if (!lists.length) return null;
+  const [list, members] = lists[0];
+  const index = [INDUSTRY_INDEX[list] || list, ...lists.map(([name]) => name)].find((name) => ctx.panel.indices[name]);
+  return { list, members, index: index ?? null };
+}
+
+/** The member list meant by a sector word or an index name: "IT", "bank", "Nifty Metal", "cement". Null when no list is held for it. */
+export function sectorNamed(text: string, ctx: DataCtx): Sector | null {
+  const groups = { ...ctx.panel.indexMembers, ...ctx.panel.sectorMembers };
+  const word = text.trim().toLowerCase().replace(/\s+(?:sector|stocks?|companies|index)$/, '');
+  const index = indexFor(text, ctx) || Object.keys(ctx.panel.indices).find((name) => name.toLowerCase() === `nifty ${word}`);
+  const list = index
+    ? groups[index] ? index : Object.keys(INDUSTRY_INDEX).find((g) => INDUSTRY_INDEX[g] === index && groups[g])
+    : Object.keys(groups).find((g) => g.toLowerCase() === word || (word.length > 4 && g.toLowerCase().startsWith(word)));
+  if (!list) return null;
+  const follows = INDUSTRY_INDEX[list] || list;
+  return { list, members: groups[list], index: ctx.panel.indices[follows] ? follows : null };
+}
+
+/** % change of an index on one day, from its own closes. Null when it has no close for that day or the session before. */
+export function indexDayMove(name: string, date: string, ctx: DataCtx): number | null {
+  const { dates, close } = indexHistory(ctx.panel, name);
+  const i = dates.indexOf(date);
+  return i > 0 ? (close[i] / close[i - 1] - 1) * 100 : null;
+}
+
+export interface DaySplit {
+  date: string;
+  /** The stock's move, %. The three parts below add up to it. */
+  move: number;
+  market: number;
+  /** How far the stock usually moves for each 1% in the Nifty 50, over the past year. Null with under 60 sessions: 1 is then assumed. */
+  beta: number | null;
+  /** The sector index, its own move, and what that adds to the market part. */
+  sector: { name: string; move: number } | null;
+  marketPart: number;
+  sectorPart: number;
+  ownPart: number;
+}
+
+/** Splits a stock's move on one day into what the market, its sector and the stock itself account for. Null without an index close for the day. */
+export function daySplit(sym: string, move: number, date: string, ctx: DataCtx): DaySplit | null {
+  const market = indexDayMove('Nifty 50', date, ctx);
+  if (market == null) return null;
+  const beta = betaVsIndex(ctx.panel, sym)?.beta ?? null;
+  const marketPart = market * (beta ?? 1);
+  const index = sectorOf(sym, ctx)?.index;
+  const sectorMove = index ? indexDayMove(index, date, ctx) : null;
+  const sector = index && sectorMove != null ? { name: index, move: sectorMove } : null;
+  return { date, move, market, beta, sector, marketPart, sectorPart: sector ? sector.move - marketPart : 0, ownPart: move - (sector?.move ?? marketPart) };
+}
+
+export interface ShareChange {
+  symbol: string;
+  exDate: string;
+  kind: 'split' | 'demerger';
+  text: string;
+}
+
+/** The splits, bonuses and demergers of one stock that its price history was adjusted for, latest first. Null if the list cannot be loaded. */
+export async function shareChangesOf(sym: string, ctx: DataCtx): Promise<ShareChange[] | null> {
+  const tag = ctx.feeds?.builtAt || ctx.feeds?.generatedAt || ctx.panel.asOf;
+  const list = await fetchCachedJson<{ applied: ShareChange[] }>('./data/corporate_actions.json', tag).catch(() => null);
+  return list ? (list.applied || []).filter((a) => a.symbol === sym).sort((a, b) => (a.exDate < b.exDate ? 1 : -1)) : null;
 }
