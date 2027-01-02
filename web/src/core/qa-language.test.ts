@@ -303,7 +303,7 @@ describe('Companies that have listed since the names were written', () => {
     const o = new StockOntology();
     o.seed([{ id: 'ACMEIPO', type: 'IPO', name: 'Acme Rockets', shortName: 'Acme Rockets', aliases: ['acme rockets'], peers: [], holding: false } as never], {});
     expect(o.resolveExact('acme rockets')?.type).toBe('IPO');
-    o.registerUniverse({ list: [{ sym: 'ACMEROCK', name: 'Acme Rockets Limited', bseCode: '', sector: 'Defence' }] } as never);
+    o.registerUniverse({ list: [{ sym: 'ACMEROCK', name: 'Acme Rockets Limited', bseCode: '', sector: 'Defence' }], bySymbol: new Map(), renamed: {}, formerNames: [] } as never);
     expect(o.resolveExact('acme rockets')).toMatchObject({ type: 'STOCK', symbol: 'ACMEROCK', status: 'LISTED' });
   });
 });

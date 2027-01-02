@@ -8,6 +8,7 @@
  */
 import type { LiveFeedsData, MarketPanelData } from '../types';
 import { isFund, marketBreadth } from '../term/kit';
+import { panelStamp } from './dataCache';
 import { coreSymbols, type UniverseIndex } from './universeLoader';
 import {
   ALGO_BY_ID,
@@ -143,7 +144,7 @@ let cachedAlgoCtxKey = '';
 let cachedAlgoCtx: AlgoContext | null = null;
 
 function panelCacheKey(panel: MarketPanelData, feeds: LiveFeedsData | null): string {
-  return `${panel.asOf}|${coreSymbols(panel).length}|${feeds?.deliveryDate || ''}|${feeds?.delivery?.length || 0}`;
+  return `${panelStamp(panel)}|${coreSymbols(panel).length}|${feeds?.deliveryDate || ''}|${feeds?.delivery?.length || 0}`;
 }
 
 export function clearAlgoCaches(): void {
@@ -246,7 +247,7 @@ export function getSingleSeriesView(
  * so all 48 CAPM / Beta / Idiosyncratic Residual algorithms operate over full 742-session windows!
  */
 export function buildAlgoContext(panel: MarketPanelData, feeds: LiveFeedsData | null): AlgoContext {
-  const key = `${panel.asOf}|${panel.dates.length}|${feeds?.bulkDeals?.length || 0}|${feeds?.foBan?.symbols?.length || 0}`;
+  const key = `${panelStamp(panel)}|${panel.dates.length}|${feeds?.bulkDeals?.length || 0}|${feeds?.foBan?.symbols?.length || 0}`;
   if (key === cachedAlgoCtxKey && cachedAlgoCtx) return cachedAlgoCtx;
 
   const nDates = panel.dates.length;

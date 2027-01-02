@@ -180,6 +180,10 @@ describe('the right subject', () => {
 
   it('follows a company to its new code, by old code and old name', async () => {
     for (const typed of ['LTIM', 'ltimindtree', 'mindtree']) expect(stocksIn(typed, ctx).symbols, typed).toEqual(['LTM']);
+    for (const [typed, sym] of [['tata motors', 'TMPV'], ['icici prudential', 'ICICILIFE'], ['hdfc standard life', 'HDFCLIFE']]) expect(stocksIn(typed, ctx).symbols, typed).toEqual([sym]);
+    expect(stocksIn('hyderabad', ctx).symbols).toEqual([]);
+    for (const [old, now] of Object.entries(universe.renamed)) expect(ctx.ontology.resolveExact(old)?.symbol, old).toBe(now);
+    expect(ctx.ontology.all().filter((e) => e.peers?.some((p) => universe.renamed[p])).map((e) => e.id)).toEqual([]);
     expect((await run('/compare LTIM TCS')).card?.kicker).toBe('LTM vs TCS');
   });
 

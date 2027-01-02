@@ -112,20 +112,6 @@ export async function fetchCachedJson<T>(url: string, versionTag = 'latest'): Pr
   return (await res.json()) as T;
 }
 
-/** Which of these history files (by letter) are saved in this browser for the session `asOf`. Reads only the start of each. */
-export async function savedHistoryLetters(letters: string[], asOf: string): Promise<string[]> {
-  if (typeof caches === 'undefined') return [];
-  const saved = await Promise.all(
-    letters.map(async (k) => {
-      const reader = (await caches.match(`./data/history/${k}.json`).catch(() => undefined))?.body?.getReader();
-      const head = new TextDecoder().decode((await reader?.read())?.value);
-      void reader?.cancel();
-      return head.slice(0, 200).includes(`"asOf":"${asOf}"`);
-    }),
-  );
-  return letters.filter((_, i) => saved[i]);
-}
-
 /** Frees the space used by copies an older version of the app saved. */
 export async function dropOldCaches(): Promise<void> {
   if (typeof caches === 'undefined') return;

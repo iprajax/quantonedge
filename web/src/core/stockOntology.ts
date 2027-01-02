@@ -1,5 +1,4 @@
 import type { OntologySeed } from '../types';
-import { FORMER_NAMES, RENAMED_CODES } from './renamedCodes';
 import type { UniverseIndex } from './universeLoader';
 
 export interface EntityMention {
@@ -72,17 +71,14 @@ export class StockOntology {
   private bySymbol = new Map<string, string>();
   private byNorm = new Map<string, string>();
   private byCompact = new Map<string, string>();
+  private oldNames = new Set<string>();
+  private funds = new Set<string>();
   private phraseIndex: [string, string][] = [];
   private dirty = true;
 
   seed(list: OntologySeed[], names: Record<string, string> = {}, holdings: string[] = []): void {
     const holdSet = new Set(holdings.map((h) => h.toUpperCase()));
-    const current = (sym: string) => (RENAMED_CODES[sym] in names ? RENAMED_CODES[sym] : sym);
-    for (const e of list) {
-      const now = e.symbol && current(e.symbol) !== e.symbol ? current(e.symbol) : null;
-      const renamed = now ? { id: now, symbol: now, name: names[now], shortName: names[now].replace(/\b(Limited|Ltd\.?)\b/gi, '').trim(), aliases: [...e.aliases, normKey(e.name), normKey(e.id)] } : {};
-      this.register({ ...e, peers: (e.peers || []).map(current), ...renamed, holding: e.holding || (e.symbol ? holdSet.has(e.symbol.toUpperCase()) : false) });
-    }
+    for (const e of list) this.register({ ...e, holding: e.holding || (e.symbol ? holdSet.has(e.symbol.toUpperCase()) : false) });
     const shared = sharedWords(Object.values(names));
     for (const [rawSym, rawName] of Object.entries(names)) {
       const sym = rawSym.trim().toUpperCase();
@@ -131,22 +127,36 @@ export class StockOntology {
         holding: holdSet.has('BSE'),
       });
     }
-    this.pointOldNames();
     this.rebuildIndex();
   }
 
-  /** Sends a company's earlier codes and names to the code it trades under now. */
-  private pointOldNames(): void {
-    const point = (m: Map<string, string>, key: string, sym: string) => {
-      if (this.entities.has(sym)) m.set(key, sym);
-    };
-    for (const [old, now] of Object.entries(RENAMED_CODES)) {
-      point(this.bySymbol, old, now);
-      if (!this.byNorm.has(normKey(old))) point(this.byNorm, normKey(old), now);
+  /** Moves what was known under a company's earlier code to the code it trades under now. */
+  private followNewCodes({ renamed, bySymbol }: UniverseIndex): void {
+    const current = (sym: string) => (bySymbol.has(renamed[sym]) ? renamed[sym] : sym);
+    for (const e of [...this.entities.values()]) {
+      if (e.peers?.some((p) => current(p) !== p)) this.entities.set(e.id, { ...e, peers: e.peers.map(current) });
+      if (!e.symbol || current(e.symbol) === e.symbol) continue;
+      const { name, sector, sym } = bySymbol.get(current(e.symbol))!;
+      this.list({ ...this.entities.get(e.id)!, name, shortName: name.replace(/\b(Limited|Ltd\.?)\b/gi, '').trim(), aliases: [...e.aliases, normKey(e.name)] }, sym, sector);
     }
-    for (const [name, sym] of Object.entries(FORMER_NAMES)) {
-      point(this.byNorm, name, sym);
-      point(this.byCompact, compactKey(name), sym);
+  }
+
+  /** Lets a company be found by a code or name it had before, unless that is another company's now. */
+  private addOldNames({ renamed, formerNames }: UniverseIndex): void {
+    const point = (m: Map<string, string>, key: string, sym: string) => {
+      if (this.entities.has(sym) && !m.has(key)) m.set(key, sym);
+    };
+    for (const [old, now] of Object.entries(renamed)) {
+      point(this.bySymbol, old, now);
+      point(this.byNorm, normKey(old), now);
+    }
+    for (const [sym, name] of formerNames) {
+      const full = normKey(name);
+      for (const key of [full, full.replace(/ (?:company |co )?(?:limited|ltd)$/, '')]) {
+        if (!this.byNorm.has(key)) this.oldNames.add(key);
+        point(this.byNorm, key, sym);
+        point(this.byCompact, compactKey(key), sym);
+      }
     }
     this.dirty = true;
   }
@@ -156,11 +166,13 @@ export class StockOntology {
    * resolve() and @SYMBOL lookup without bloating multi-word prose scanning.
    */
   registerUniverse(universe: UniverseIndex): void {
+    this.followNewCodes(universe);
     const shared = sharedWords(universe.list.map((u) => u.name));
     const unlisted = new Map([...this.entities.values()].filter((e) => e.type === 'IPO').flatMap((e) => [e.id, e.id.replace(/IPO$/, ''), normKey(e.name), ...e.aliases].map((k) => [k, e] as const)));
     for (const u of universe.list) {
       const sym = u.sym.toUpperCase();
       if (!sym) continue;
+      if (u.fund) this.funds.add(sym);
       // A company the catalog knew as an IPO and the exchanges now list.
       const was = unlisted.get(sym) || unlisted.get(normKey(u.name).replace(/ (?:limited|ltd)$/, ''));
       if (was) this.list(was, sym, u.sector);
@@ -192,7 +204,7 @@ export class StockOntology {
         this.bySymbol.set(u.bseCode, this.bySymbol.get(sym) || sym);
       }
     }
-    this.pointOldNames();
+    this.addOldNames(universe);
   }
 
   private list(was: OntologySeed, sym: string, sector: string): void {
@@ -258,7 +270,7 @@ export class StockOntology {
     this.dirty = true;
   }
 
-  /** The entity with exactly this code, name or alias; failing that, the shortest name that starts with it. */
+  /** The entity with exactly this code, name or alias; failing that, the shortest name that starts with it, companies before funds. */
   resolve(raw?: string | null): OntologySeed | undefined {
     return this.resolveExact(raw) || this.resolveStart(raw);
   }
@@ -294,13 +306,15 @@ export class StockOntology {
   private resolveStart(raw?: string | null): OntologySeed | undefined {
     const base = baseName(normKey(askedName(raw)));
     if (base.length >= 5) {
-      let best: [string, string] | null = null;
-      for (const [k, v] of this.byNorm) {
-        if (k.startsWith(base + ' ') || (base.length >= 6 && k.startsWith(base))) {
-          if (!best || k.length < best[0].length) best = [k, v];
-        }
+      let best: { length: number; id: string } | null = null;
+      for (const [k, id] of this.byNorm) {
+        if (!k.startsWith(base + ' ') && !(base.length >= 6 && k.startsWith(base))) continue;
+        // One word of an earlier name is too little to go by: "hyderabad" is not BirlaNu, once Hyderabad Industries.
+        if (this.oldNames.has(k) && !base.includes(' ')) continue;
+        const length = k.length + (this.funds.has(id) ? 1000 : 0);
+        if (!best || length < best.length) best = { length, id };
       }
-      if (best) return this.entities.get(best[1]);
+      if (best) return this.entities.get(best.id);
     }
     return undefined;
   }

@@ -18,9 +18,7 @@ import type { CatalogData, LiveFeedsData, MarketPanelData, MemoryBullet } from '
 import { MODEL_PRESETS, MODEL_PRESET_LIST, type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
 import { loadKnowledgeBank } from '../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES } from '../core/playbook';
-import { ALL_SHARDS, cacheAllHistoryShards, type UniverseIndex } from '../core/universeLoader';
-import { savedHistoryLetters } from '../core/dataCache';
-import { LocalStore } from '../core/storage';
+import { ALL_SHARDS, cacheAllHistoryShards, savedHistoryLetters, type UniverseIndex } from '../core/universeLoader';
 import {
   PRICES_ARRIVE,
   REFRESH_TASKS,
@@ -58,8 +56,8 @@ interface SetupDataModalProps {
   onRunCommand: (cmd: string) => void;
   onDataRefreshed?: (res: LiveRefreshResult) => void;
   /** The app's web-search setting, which also covers the outside data and news services. */
-  webOn?: boolean;
-  onSetWebOn?: (on: boolean) => void;
+  webOn: boolean;
+  onSetWebOn: (on: boolean) => void;
   onClose: () => void;
 }
 
@@ -104,7 +102,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   onOpenMemory,
   onRunCommand,
   onDataRefreshed,
-  webOn: webOnInApp,
+  webOn,
   onSetWebOn,
   onClose,
 }) => {
@@ -114,8 +112,6 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   const [selectedPreset, setSelectedPreset] = useState<ModelPresetId>(activePreset);
   const [kbCount, setKbCount] = useState<number>(500);
   const [kbReady, setKbReady] = useState<boolean>(false);
-  const [savedWebOn, setSavedWebOn] = useState<boolean>(() => LocalStore.getWebSearchAuto());
-  const webOn = webOnInApp ?? savedWebOn;
   const [chosen, setChosen] = useState<SetupStepId[]>(() =>
     readMap<SetupStepId[]>(LS_SETUP_CHOSEN, ['market', 'knowledge', 'web']),
   );
@@ -148,8 +144,8 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
   useEffect(() => setStatusBanner(''), [tab]);
 
   useEffect(() => {
-    if (full) void savedHistoryLetters(ALL_SHARDS, full.asOf).then(setSavedLetters);
-  }, [full?.asOf]);
+    if (full) void savedHistoryLetters(full).then(setSavedLetters);
+  }, [full]);
 
   /** Saves every letter's histories and says which are really in the browser afterwards. */
   const saveHistories = async (): Promise<string> => {
@@ -157,8 +153,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
     const startedAt = Date.now();
     setCachingShards({ done: 0, total: ALL_SHARDS.length, shard: 'A', startedAt });
     try {
-      await cacheAllHistoryShards(full, (done, total, shard) => setCachingShards({ done, total, shard, startedAt }));
-      const saved = await savedHistoryLetters(ALL_SHARDS, full.asOf);
+      const saved = await cacheAllHistoryShards(full, (done, total, shard) => setCachingShards({ done, total, shard, startedAt }));
       setSavedLetters(saved);
       track('data_setup_run', { scope: 'shards_27', ms: Date.now() - startedAt, ok: saved.length === ALL_SHARDS.length });
       const failed = ALL_SHARDS.filter((k) => !saved.includes(k));
@@ -209,9 +204,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
 
   const toggleWebLookups = () => {
     const next = !webOn;
-    LocalStore.setWebSearchAuto(next);
-    setSavedWebOn(next);
-    onSetWebOn?.(next);
+    onSetWebOn(next);
     setStatusBanner(
       next
         ? 'Outside services are on: fund values, exchange rates and headlines are refreshed while you read.'

@@ -10,6 +10,10 @@ export interface UniverseIndex {
   bySymbol: Map<string, UniverseStock>;
   byBseCode: Map<string, UniverseStock>;
   namesMap: Record<string, string>;
+  /** NSE codes that changed since the price history starts: old code to current code. */
+  renamed: Record<string, string>;
+  /** [current code, earlier name of the company]. */
+  formerNames: [string, string][];
 }
 
 interface ShardPayload {
@@ -90,6 +94,8 @@ export function parseUniverseData(raw: UniverseData): UniverseIndex {
     bySymbol,
     byBseCode,
     namesMap,
+    renamed: raw.renamed ?? {},
+    formerNames: raw.formerNames ?? [],
   };
 }
 
@@ -115,25 +121,41 @@ function addToPanel(sym: string, shard: ShardPayload, panel: MarketPanelData): v
   panel.names[sym] = sd.n || sym;
 }
 
+const openShardCache = () => (typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(SHARD_CACHE_NAME).catch(() => null));
+
+/** Names the build of the prices, not only their date: prices can be corrected later for the same date. */
+const shardUrl = (key: string, panel: MarketPanelData) => `./data/history/${key}.json?v=${encodeURIComponent(panel.panelBuiltAt || panel.asOf)}`;
+
 /**
- * One letter's file of 3-year histories: the saved copy when it is as new as the panel, else a download. The date in the
- * address keeps the browser from handing back yesterday's file. An older file is used only when nothing newer can be had,
- * and is then neither saved nor remembered, so the next question asks again.
+ * One letter's file of 3-year histories: the copy saved for this build of the prices, else a download. An older copy is
+ * used only when nothing newer can be had, and is then neither saved nor remembered, so the next question asks again.
  */
 async function fetchShard(key: string, panel: MarketPanelData): Promise<ShardPayload | null> {
-  const url = `./data/history/${key}.json`;
-  const cache = typeof caches === 'undefined' ? null : await caches.open(SHARD_CACHE_NAME).catch(() => null);
-  const saved = (await cache?.match(url).then((r) => r?.json()).catch(() => null)) as ShardPayload | null | undefined;
-  if (saved && saved.asOf >= panel.asOf) return saved;
+  const url = shardUrl(key, panel);
+  const cache = await openShardCache();
+  const read = (r?: Response) => r?.json() as Promise<ShardPayload> | undefined;
+  const saved = await cache?.match(url).then(read).catch(() => null);
+  if (saved) return saved;
   try {
-    const res = await fetch(`${url}?v=${panel.asOf}`);
-    if (!res.ok) return saved ?? null;
-    const copy = res.clone();
-    const data = (await res.json()) as ShardPayload;
-    if (data.asOf >= panel.asOf) await cache?.put(url, copy).catch(() => undefined); // no space left: memory still has it
-    return data;
+    const res = await fetch(url);
+    if (res.ok) {
+      const copy = res.clone();
+      const data = (await res.json()) as ShardPayload;
+      if (data.asOf >= panel.asOf) await saveShard(cache, url, copy);
+      return data;
+    }
   } catch {
-    return saved ?? null;
+    // Offline: the last copy saved is used below, under its own date.
+  }
+  return (await cache?.match(url, { ignoreSearch: true }).then(read).catch(() => null)) ?? null;
+}
+
+async function saveShard(cache: Cache | null, url: string, copy: Response): Promise<void> {
+  try {
+    for (const older of (await cache?.keys(url, { ignoreSearch: true })) ?? []) await cache!.delete(older);
+    await cache?.put(url, copy);
+  } catch {
+    // no space left: memory still has it
   }
 }
 
@@ -165,27 +187,18 @@ export function getLoadedShardCount(panel: MarketPanelData): number {
   return shardsOf(panel).size;
 }
 
-/** How many letter files are saved in this browser. */
-export async function getCachedShardCount(): Promise<number> {
-  if (typeof caches === 'undefined') return 0;
-  try {
-    const cache = await caches.open(SHARD_CACHE_NAME);
-    return (await cache.keys()).length;
-  } catch {
-    return 0;
-  }
+/** The letters whose history file for these prices is saved in this browser. */
+export async function savedHistoryLetters(panel: MarketPanelData): Promise<string[]> {
+  const cache = await openShardCache();
+  const saved = await Promise.all(ALL_SHARDS.map((k) => cache?.match(shardUrl(k, panel)).catch(() => undefined)));
+  return ALL_SHARDS.filter((_, i) => saved[i]);
 }
 
-/** Saves every letter's 3-year histories in this browser, so any NSE stock opens offline. Counts only files that are really saved. */
-export async function cacheAllHistoryShards(
-  panel: MarketPanelData,
-  onProgress?: (done: number, total: number, shard: string) => void,
-): Promise<{ cached: number; totalStocks: number }> {
-  let totalStocks = 0;
+/** Saves every letter's 3-year histories in this browser, so any NSE stock opens offline. Returns the letters really saved. */
+export async function cacheAllHistoryShards(panel: MarketPanelData, onProgress?: (done: number, total: number, shard: string) => void): Promise<string[]> {
   for (const [i, key] of ALL_SHARDS.entries()) {
-    const shard = await fetchShard(key, panel);
-    totalStocks += Object.keys(shard?.stocks || {}).length;
+    await fetchShard(key, panel);
     onProgress?.(i + 1, ALL_SHARDS.length, key);
   }
-  return { cached: await getCachedShardCount(), totalStocks };
+  return savedHistoryLetters(panel);
 }

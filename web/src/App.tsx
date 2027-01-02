@@ -615,16 +615,17 @@ export const App: React.FC = () => {
     if (fullHydrateRef.current) return fullHydrateRef.current;
     const t0 = performance.now();
     void dropOldCaches();
-    // Saved copies are kept under the date of the data, so a new session's files replace them.
+    // Saved copies are kept under the date or the build of the data, so newer files replace them.
     fullHydrateRef.current = loadCore()
       .then((core) => {
         const ver: string | undefined = core?.asOf;
+        const prices: string | undefined = core?.panelBuiltAt || ver;
         return Promise.all([
           fetchCachedJson<CatalogData>('./data/catalog.json', ver),
-          fetchCachedJson<MarketPanelData>('./data/market_panel.json', ver),
+          fetchCachedJson<MarketPanelData>('./data/market_panel.json', prices),
           fetchCachedJson<LiveFeedsData>('./data/live_feeds.json', ver),
           fetchCachedJson<Record<string, string[]>>('./data/pack_index.json', ver),
-          fetchCachedJson<any>('./data/universe_latest.json', ver).catch(() => null),
+          fetchCachedJson<any>('./data/universe_latest.json', prices).catch(() => null),
         ]);
       })
       .then(([cat, pan, fds, idx, univRaw]) => {
@@ -3497,6 +3498,8 @@ export const App: React.FC = () => {
           onOpenStrategies={() => setStrategyHubTab('screens')}
           onOpenMemory={() => setSettingsTab('profile')}
           onRunCommand={(cmd) => handleLaunchTerminal(cmd)}
+          webOn={webAuto}
+          onSetWebOn={setWebAuto}
           onDataRefreshed={(res) => {
             if (res.panel) setPanel(res.panel);
             if (res.feeds) setFeeds(res.feeds);

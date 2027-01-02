@@ -6,14 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SetupDataModal } from '../components/SetupDataModal';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import type { CardBlock, CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
-import { savedHistoryLetters } from './dataCache';
 import { allDeals } from './deals';
 import { REFRESH_TASKS, formatNewsTime, newsTimeMs, readRefreshRuns, runScheduledMarketRefresh } from './marketRefresher';
 import { DEFAULT_PROFILE } from './personalization';
 import { priceNote } from './priceNotes';
 import { StockOntology } from './stockOntology';
 import { LocalStore } from './storage';
-import { parseUniverseData } from './universeLoader';
+import { ensureSymbolHistory, parseUniverseData, savedHistoryLetters } from './universeLoader';
 
 interface Ledger {
   applied: { symbol: string; exDate: string; ratio: number; kind: string; text: string }[];
@@ -338,14 +337,44 @@ describe('the Setup window', () => {
   });
 
   it('follows the app\'s own web switch', () => {
-    LocalStore.setWebSearchAuto(false);
-    expect(show()).toContain('This Site Only');
+    expect(show({ webOn: false })).toContain('This Site Only');
     expect(show({ webOn: true })).toContain('✓ Enabled');
   });
 });
 
-it('counts a saved history file only when it is there and as new as the prices', async () => {
-  const files: Record<string, string> = { A: '{"shard":"A","asOf":"2027-01-01","dates":[]}', B: '{"shard":"B","asOf":"2026-12-31","dates":[]}' };
-  vi.stubGlobal('caches', { match: async (u: string) => (files[u.slice(-6, -5)] ? new Response(files[u.slice(-6, -5)]) : undefined) });
-  expect(await savedHistoryLetters(['A', 'B', 'C'], '2027-01-01')).toEqual(['A']);
+describe('price history files', () => {
+  /** A browser cache with one slot per address. */
+  const fakeCache = () => {
+    const kept = new Map<string, string>();
+    const bare = (u: string) => u.split('?')[0];
+    const find = (u: string, o?: { ignoreSearch?: boolean }) => [...kept.keys()].filter((k) => (o?.ignoreSearch ? bare(k) === bare(u) : k === u));
+    const cache = {
+      match: async (u: string, o?: object) => (find(u, o)[0] ? new Response(kept.get(find(u, o)[0])) : undefined),
+      keys: async (u: string, o?: object) => find(u, o),
+      put: async (u: string, r: Response) => void kept.set(u, await r.text()),
+      delete: async (u: string) => kept.delete(u),
+    };
+    vi.stubGlobal('caches', { open: async () => cache });
+    return kept;
+  };
+  const shard = (close: number) => JSON.stringify({ shard: 'Q', asOf: '2027-01-01', dates: ['2027-01-01'], stocks: { QQ: { n: 'Q Ltd', o: 0, c: [close], v: [1] } } });
+  const at = (panelBuiltAt: string) => ({ ...panel, asOf: '2027-01-01', dates: ['2027-01-01'], stocks: {}, names: {}, panelBuiltAt }) as MarketPanelData;
+  const closeIn = async (p: MarketPanelData) => {
+    await ensureSymbolHistory('QQ', p);
+    return p.stocks.QQ?.close[0];
+  };
+
+  it('are downloaded again when prices were corrected for the same date, and the last copy serves offline', async () => {
+    const kept = fakeCache();
+    const [first, fixed, offline] = ['2027-01-02T00:00:00Z', '2027-01-03T00:00:00Z', '2027-01-04T00:00:00Z'].map(at);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) => new Response(shard(String(u).includes('01-02') ? 10 : 11)));
+    expect(await closeIn(first)).toBe(10);
+    expect(await closeIn(at(first.panelBuiltAt!))).toBe(10);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await closeIn(fixed)).toBe(11);
+    expect(kept.size).toBe(1);
+    expect([await savedHistoryLetters(first), await savedHistoryLetters(fixed)]).toEqual([[], ['Q']]);
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    expect(await closeIn(offline)).toBe(11);
+  });
 });

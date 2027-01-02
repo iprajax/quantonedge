@@ -1,5 +1,4 @@
 import type { MarketPanelData } from '../types';
-import { RENAMED_CODES } from './renamedCodes';
 import { normKey, type StockOntology } from './stockOntology';
 import type { UniverseIndex } from './universeLoader';
 
@@ -50,8 +49,6 @@ function exactStock(phrase: string, ctx: LookupCtx): string | null {
   const q = phrase.trim().replace(/^[@★]+/, '').replace(/[?!.,]+$/, '').trim();
   if (!q) return null;
   const up = q.toUpperCase();
-  const now = RENAMED_CODES[up];
-  if (now && isListed(now, ctx)) return now;
   const byBse = ctx.universe?.byBseCode.get(up);
   if (byBse) return byBse.sym;
   if (isListed(up, ctx)) return up;
