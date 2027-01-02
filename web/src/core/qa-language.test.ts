@@ -175,6 +175,9 @@ next holiday => /marketopen next holiday
 market holidays 2027 => /marketopen holidays
 kal market band hai kya => /marketopen tomorrow
 market timings => /marketopen hours
+market status => /marketopen today
+sbi dividend => /events SBIN
+tcs results => /results TCS
 why market is down today => /pulse
 why nifty fell today => /pulse
 aaj market kyu gira => /pulse
@@ -533,6 +536,7 @@ describe('Answers from the files on the device', () => {
   it('says whether the market is open now', async () => {
     expect(await ask('today', '2027-01-02T12:00:00')).toMatch(/^Closed today: it is the weekend\. .*Monday 4 January, 9:15 am\..*Tuesday 26 January 2027, Republic Day/);
     expect(await ask('today', '2027-01-04T11:00:00')).toMatch(/^Open now/);
+    expect((await askDesk('status', '', on, at('2027-01-04T11:00:00')))?.summary).toMatch(/^Open now/);
     expect(await ask('today', '2027-01-04T18:00:00')).toMatch(/Tuesday 5 January/);
     expect(await ask('today', '2027-01-26T11:00:00')).toMatch(/Closed today: .*Republic Day/);
   });

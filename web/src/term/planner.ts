@@ -107,7 +107,7 @@ function marketOpenQuestion(t: string): string | null {
   const exchange = /\b(?:markets?|nse|bse|exchange|trading|bazaa?r)\b/i.test(t);
   const holiday = /\bholidays?\b|\bchutti\b/i.test(t) && !/\bbank\b/i.test(t);
   const hours = /\b(?:timings?|trading hours|market hours|(?:what|which) time|kitne baje|when (?:does|do|will) .*\b(?:open|close))\b/i.test(t);
-  const open = /\b(?:open(?:ing)?|closed?|closes|shut|khul\w*|bandh?|chalu|trading day)\b/i.test(t);
+  const open = /\b(?:open(?:ing)?|closed?|closes|shut|khul\w*|bandh?|chalu|trading day|status)\b/i.test(t);
   if (!holiday && !(exchange && (open || hours))) return null;
   if (/\b(?:ipos?|open interest|open position|price|highs?|lows?|gap|circuit|why|kyun?|options?)\b/i.test(t)) return null;
   if (!exchange && !/\b(?:next|upcoming|today|tomorrow|kal|aaj|trading|list)\b/i.test(t) && !WEEKDAY.test(t) && !DATE_RE.test(t)) return null;

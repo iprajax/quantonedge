@@ -481,7 +481,7 @@ function sensexCard(ctx: RunContext): CardPayload {
 
 /** Answers the commands listed here. Null hands the command on to the older code. */
 export async function askDesk(id: string, arg: string, ctx: RunContext, nowMs = Date.now()): Promise<CardPayload | null> {
-  if (id === 'marketopen') return marketOpenCard(arg || 'today', ctx, nowMs);
+  if (id === 'marketopen' || id === 'status') return marketOpenCard(arg || 'today', ctx, nowMs);
   if (id === 'holidays') return marketOpenCard('holidays', ctx, nowMs);
   if (id === 'sensex') return sensexCard(ctx);
   if (id === 'whatif') return whatIfCard(arg, ctx);
