@@ -1470,7 +1470,7 @@ export const App: React.FC = () => {
             const chg = ((last - prev) / prev) * 100;
             const inr = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
             snapshot = [
-              { label: `${stockEnt.symbol} close · ${panelRef.current.dates[li] || panelRef.current.asOf}`, value: `${inr(last)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)` },
+              { label: `${stockEnt.symbol} close · ${niceDate(panelRef.current.dates[li] || panelRef.current.asOf)}`, value: `${inr(last)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)` },
               { label: '52-week high (closing basis)', value: `${inr(hi)} (${(((last - hi) / hi) * 100).toFixed(1)}%)` },
               { label: 'Market now', value: getMarketSessionPhase(Date.now()).label },
             ];
