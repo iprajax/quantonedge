@@ -415,7 +415,7 @@ describe('Example figures', () => {
       expect(text, command).toContain('Examples, not your figures');
       expect(text, command).not.toMatch(/Personalized|Your Monthly SIP|[Ii]n your \d+% slab/);
     }
-    expect(personalizedStarters({ ...DEFAULT_PROFILE, persona: 'PLANNER' }).some((s) => s.badge === 'Personalized')).toBe(false);
+    expect(personalizedStarters({ ...DEFAULT_PROFILE, persona: 'PLANNER' }).some((s) => s.badge === 'Your figure')).toBe(false);
     expect(buildStableSystemPrefix(DEFAULT_PROFILE, [])).not.toMatch(/Age=|Tax=|SIP/);
   });
 

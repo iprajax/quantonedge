@@ -67,22 +67,22 @@ export function greetingForProfile(p: PersonalizationProfile): { title: string; 
 /** Personalized home starter suggestions adapting to user's risk style, persona & sectors. */
 export function personalizedStarters(profile: PersonalizationProfile): { label: string; prompt: string; badge: string }[] {
   const list: { label: string; prompt: string; badge: string }[] = [
-    { label: 'Compare Reliance vs HDFC Bank', prompt: 'Compare Reliance vs HDFC Bank for a long-term investor', badge: 'Decision Matrix' },
+    { label: 'Compare Reliance vs HDFC Bank', prompt: 'Compare Reliance vs HDFC Bank for a long-term investor', badge: 'Compare' },
     { label: 'Scan the market for anomalies', prompt: '/anomalies', badge: 'Anomalies' },
   ];
 
   if (profile.persona === 'PLANNER' || profile.riskStyle === 'conservative') {
-    list.push({ label: `FIRE Plan (₹${Math.round(profile.monthlyExpense / 1000)}K/mo)`, prompt: `/fire ${profile.monthlyExpense}`, badge: isOwnFigure(profile, 'monthlyExpense') ? 'Personalized' : 'Example' });
-    list.push({ label: `Cash Parking (${profile.taxSlab}% Slab)`, prompt: `/cashpark 1000000`, badge: 'Tax Smart' });
+    list.push({ label: `Retire early on ₹${Math.round(profile.monthlyExpense / 1000)}K a month`, prompt: `/fire ${profile.monthlyExpense}`, badge: isOwnFigure(profile, 'monthlyExpense') ? 'Your figure' : 'Example' });
+    list.push({ label: `Where to keep ₹10 lakh, ${profile.taxSlab}% tax slab`, prompt: `/cashpark 1000000`, badge: 'After tax' });
   } else if (profile.riskStyle === 'trader') {
-    list.push({ label: 'Stealth Accumulation & CUSUM Hunt', prompt: 'find stealth institutional accumulation and CUSUM breaks today', badge: 'AI Selector' });
-    list.push({ label: 'FII / DII / Pro F&O Positioning', prompt: '/partoi', badge: 'Derivatives' });
+    list.push({ label: 'High delivery and a change of pace', prompt: 'find stealth institutional accumulation and CUSUM breaks today', badge: 'Anomalies' });
+    list.push({ label: 'Who holds futures and options', prompt: '/partoi', badge: 'F&O' });
   } else {
-    list.push({ label: 'IPOs: price, demand & listings', prompt: '/ipo', badge: 'IPO Desk' });
-    list.push({ label: `Full ${ALGO_COUNT}-Algo Stock Profile · BSE`, prompt: '/anomalies BSE', badge: `${ALGO_COUNT} Algos` });
+    list.push({ label: 'IPOs: price, demand & listings', prompt: '/ipo', badge: 'IPOs' });
+    list.push({ label: `All ${ALGO_COUNT} detectors on BSE Ltd`, prompt: '/anomalies BSE', badge: 'One stock' });
   }
 
-  list.push({ label: 'FII / DII Cash & Participant OI', prompt: '/partoi', badge: 'Flows' });
+  list.push({ label: 'What foreign and Indian funds bought', prompt: '/fiidii', badge: 'Flows' });
   list.push({ label: 'Browse charts and tables', prompt: '/artifacts', badge: 'Gallery' });
   return list.slice(0, 6);
 }

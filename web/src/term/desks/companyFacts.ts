@@ -10,7 +10,7 @@ import {
 } from '../kit';
 import { maxDrawdown, mean, sma, spanReturn, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { dealRow, dealsOf, nameOf } from './askDesk';
+import { clientName, dealRow, dealsOf, nameOf } from './askDesk';
 import { asShown, historyOf, type Asked } from './companyBase';
 import { filingWords, wireAbout } from './companyWire';
 
@@ -186,7 +186,7 @@ export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
     { name: 'Risk', color: 'saffron', children: [leaf('Yearly swing', level(s.volAnn), '', 'Volatility: how widely the price moves in a year'), leaf('Deepest fall', pct(s.maxDd), s.maxDd == null ? '' : 'down', 'From a high, in the past year'), leaf('Delivered', level(s.deliveryPct), '', 'Share of the day’s trades taken to keep')] },
     { name: 'Where it sits', color: 'violet', children: [leaf('Industry', industry || 'not given'), leaf('Size', size ? size[0] : 'outside the big lists'), ...(sector?.index ? [leaf(sector.index.replace(/^Nifty /, ''), pct(indexReturn(ctx.panel, sector.index, '1Y')), toneOf(indexReturn(ctx.panel, sector.index, '1Y')), 'The sector index over one year')] : [])] },
     ...(peers.length ? [{ name: 'Peers', color: 'pink', children: peers.map((p) => leaf(p.sym, pct(p.r1d, 2), toneOf(p.r1d), `Day’s change, close ${inr(p.last)}`)) }] : []),
-    { name: 'News', color: 'blue', children: [leaf('Headlines', String(news.length), '', news[0]?.title), leaf('Filings', String(filings.length), '', filings[0] && filingWords(filings[0], sym, ctx).subject), leaf('Large deals', String(deals.length), '', deals[0] && `${deals[0].client} ${deals[0].buy ? 'bought' : 'sold'} ${crore(deals[0].valueCr)}`)] },
+    { name: 'News', color: 'blue', children: [leaf('Headlines', String(news.length), '', news[0]?.title), leaf('Filings', String(filings.length), '', filings[0] && filingWords(filings[0], sym, ctx).subject), leaf('Large deals', String(deals.length), '', deals[0] && `${clientName(deals[0].client)} ${deals[0].buy ? 'bought' : 'sold'} ${crore(deals[0].valueCr)}`)] },
   ];
   const leaves = branches.reduce((n, b) => n + b.children.length, 0);
   const year = s.r1y == null ? `${pct(s.sinceReturn)} since ${niceDate(s.since)}` : `${pct(s.r1y)} in a year`;

@@ -73,9 +73,10 @@ export async function recordedCharts(id: string, arg: string, ctx: Pick<RunConte
     if (!res.ok) return [];
     const pack = (await res.json()) as CardPayload;
     const date = recordedOn(pack) ?? yearsTo(pack);
+    const then = (b: CardBlock) => (date && /^\d{4}-/.test(date) ? asOfThen(b, niceDate(date).replace(/ \d{4}$/, '')) : b);
     const charts = !date
       ? []
-      : (pack.card?.blocks || []).flatMap((b) =>
+      : (pack.card?.blocks || []).map(then).flatMap((b) =>
           b.type === 'viz' ? [{ ...b, caption: `${RECORDED} (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${WITHOUT_COLOURS.reduce((t, [from, to]) => t.replace(from, to), b.caption || '')}` }] : [],
         );
     cache.set(file, charts);
@@ -104,7 +105,7 @@ function asOfThen<T>(part: T, when: string): T {
 export async function recordedSection(id: string, arg: string, title: string, ctx: Pick<RunContext, 'packIndex'>, keep: (viz: string) => boolean = () => true): Promise<CardBlock[]> {
   const charts = (await recordedCharts(id, arg, ctx)).filter((b) => b.type === 'viz' && keep(b.viz));
   const date = charts[0]?.type === 'viz' ? new RegExp(`^${RECORDED} \\((?:.* · )?(\\d{4}-\\d\\d-\\d\\d)\\)`).exec(charts[0].caption || '')?.[1] : undefined;
-  return date ? [{ type: 'section', title: `${title}, recorded on ${niceDate(date)}` }, ...asOfThen(charts, niceDate(date).replace(/ \d{4}$/, ''))] : [];
+  return date ? [{ type: 'section', title: `${title}, recorded on ${niceDate(date)}` }, ...charts] : [];
 }
 
 const QUARTER_END = ['06-30', '09-30', '12-31', '03-31'];

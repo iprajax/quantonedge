@@ -236,7 +236,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
 
       {sourcesOpen && sources.length > 0 && (
         <div style={{ padding: '8px 16px 12px', borderTop: '1px solid var(--kp-hairline)', fontSize: 11.5, color: 'var(--kp-text-2)' }}>
-          <strong>Data Provenance:</strong> {sources.join(' · ')}
+          <strong>Sources:</strong> {sources.join(' · ')}
           {card.method ? <div style={{ marginTop: 4, color: 'var(--kp-text-3)' }}>Method: {card.method}</div> : null}
         </div>
       )}

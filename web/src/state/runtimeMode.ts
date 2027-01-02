@@ -8,10 +8,8 @@
  *   - Settings -> AI Runtime & Models tab
  *
  * Clearly separates the two operational modes at every stage:
- *   1. INSTANT DESK MODE (0 MB download — every NSE & BSE stock, every anomaly detector,
- *      500 strategy screens, 25 learn playbooks, every command & chart works immediately)
- *   2. FULL LOCAL AI MODE (On-browser Qwen3.5 0.8B default / Gemma 4 / 11 models — unlocks
- *      freeform finance Q&A, dynamic AI algorithm picking, and memory-aware learning, on the device)
+ *   1. Instant Desk: no download. Every command, stock, chart and detector works.
+ *   2. Full local AI: one of 11 models runs in the browser and answers open questions in words.
  */
 import {
   DEFAULT_MODEL_PRESET,
@@ -24,6 +22,7 @@ import {
 import type { PersonalizationProfile } from '../types';
 import { ALGO_COUNT } from '../core/algoCount';
 import { stockCountText } from '../core/stockCount';
+import { niceDate } from '../core/stockHistory';
 
 export type RuntimeModeId =
   | 'INSTANT_DESK_NO_MODEL'
@@ -92,16 +91,16 @@ export interface RuntimeModeInput {
 }
 
 const workingWithoutModel = (commands: string, visuals: string): string[] => [
-  `${stockCountText()} NSE & BSE stocks — latest closes, 3-year charts & 360° Ticker Wheel`,
-  `${ALGO_COUNT} anomaly detectors (/anomalies scans the market, /anomalies BSE runs all on one stock) & IPO desk (/ipo)`,
-  '500 Indian strategy screens & 25 investing playbooks (/screens, /learn)',
-  `${commands}, ${visuals}, stock compares, DCF, FII/DII OI & tax math`,
+  `${stockCountText()} NSE and BSE stocks, with closing prices of the last three years`,
+  `${commands}: ${visuals}, with IPOs, funds, futures and options, and tax sums`,
+  `${ALGO_COUNT} anomaly detectors: /anomalies scans the market, /anomalies BSE checks one stock`,
+  '500 saved stock screens and 25 strategies explained: /screens and /learn',
 ];
 
 const NEEDS_LOCAL_AI: string[] = [
-  'Open-ended plain-English finance Q&A and concept tutoring',
-  'Dynamic AI selection of anomaly algorithms for custom thesis questions',
-  'Memory-aware conversational guidance tailored to your goals & risk profile',
+  'Written answers to open questions, such as what a term means',
+  'Choosing the anomaly detectors that fit a question in your own words',
+  'Answers that take your saved notes and profile into account',
 ];
 
 export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot {
@@ -153,9 +152,9 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
     mode === 'FULL_LOCAL_AI_READY'
       ? {
           id: 'local_ai',
-          title: `Local Browser AI (${activePreset.shortName})`,
+          title: `AI model: ${activePreset.shortName}`,
           status: 'done',
-          detail: `Running locally on ${st.state === 'ready' ? st.device.toUpperCase() : activePreset.deviceLabel}`,
+          detail: `Running in this browser on ${st.state === 'ready' ? st.device.toUpperCase() : activePreset.deviceLabel}`,
           actionLabel: 'Switch model',
           actionToken: '@@open-models',
         }
@@ -164,38 +163,38 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
             id: 'local_ai',
             title: `Downloading ${activePreset.shortName} (${downloadPct ?? 0}%)`,
             status: 'active',
-            detail: 'Caching weights locally in browser storage — Instant Desk remains usable right now',
+            detail: 'It is saved in this browser. Everything else works meanwhile',
           }
         : mode === 'MODEL_COMPILING'
           ? {
               id: 'local_ai',
-              title: `Warming Up ${activePreset.shortName}`,
+              title: `Starting ${activePreset.shortName}`,
               status: 'active',
-              detail: 'Compiling local WebGPU / WASM runtime inside your browser…',
+              detail: 'This usually takes a few seconds',
             }
           : mode === 'MODEL_CACHED_STANDBY'
             ? {
                 id: 'local_ai',
-                title: `Local AI Cached (${activePreset.shortName})`,
+                title: `AI model saved: ${activePreset.shortName}`,
                 status: 'pending',
-                detail: 'Already downloaded offline (0 MB network needed) — tap Load to enable AI chat in ~2s',
-                actionLabel: `Load ${activePreset.shortName}`,
+                detail: 'Already downloaded. Start it to get written answers',
+                actionLabel: `Start ${activePreset.shortName}`,
                 actionToken: `@@download:${activePreset.id}`,
               }
             : mode === 'MODEL_ERROR_FALLBACK'
               ? {
                   id: 'local_ai',
-                  title: 'Local AI Fallback (Optional)',
+                  title: 'AI model did not start (optional)',
                   status: 'warning',
-                  detail: errorMessage || 'Model could not start — try SmolLM2 135M (140 MB) or keep using Instant Desk',
-                  actionLabel: 'Try 140 MB Lite',
+                  detail: errorMessage || 'Try the smallest one, SmolLM2 135M (140 MB), or go on without AI',
+                  actionLabel: 'Try the smallest',
                   actionToken: '@@download:smollm2-135m',
                 }
               : {
                   id: 'local_ai',
-                  title: `Optional Local AI (${defaultPreset.shortName} Default)`,
+                  title: `AI model (optional): ${defaultPreset.shortName}`,
                   status: 'pending',
-                  detail: `Not downloaded yet (${defaultPreset.sizeMB} MB). Optional — skip anytime to stay in Instant Desk Mode`,
+                  detail: `Not downloaded, ${defaultPreset.sizeMB} MB. The cards do not need it`,
                   actionLabel: `Download ${defaultPreset.shortName}`,
                   actionToken: `@@download:${defaultPreset.id}`,
                 };
@@ -203,27 +202,27 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
   const checklist: OnboardingChecklistStep[] = [
     {
       id: 'market_data',
-      title: input.panelAsOf ? `NSE & BSE Data Ready (${stockCountLabel} Stocks)` : `Loading NSE & BSE Data (${stockCountLabel} Stocks)`,
+      title: input.panelAsOf ? `Prices of ${stockCountLabel} stocks` : `Loading the prices of ${stockCountLabel} stocks`,
       status: input.panelAsOf ? 'done' : 'active',
-      detail: input.panelAsOf ? `3-year daily history & exchange feeds synced through ${input.panelAsOf}` : '3-year daily history & exchange feeds are on their way',
-      actionLabel: 'Check Sync',
+      detail: input.panelAsOf ? `Three years of NSE and BSE closes, up to ${niceDate(input.panelAsOf)}` : 'Three years of NSE and BSE closes',
+      actionLabel: 'Look for newer',
       actionToken: '/sync',
     },
     {
       id: 'instant_desk',
-      title: 'Bare-Minimum Setup (0 MB Download)',
+      title: 'Commands and charts',
       status: 'done',
-      detail: `${ALGO_COUNT} anomaly detectors, IPO desk, 500 screens, 25 playbooks & ${visuals} active now`,
+      detail: `${commands}, ${visuals}. Nothing to download`,
     },
     aiStep,
     {
       id: 'profile_memory',
-      title: profilePersonalized ? 'Learning Profile & Memory Saved' : 'Personalize Learning & Risk Profile (Optional)',
+      title: profilePersonalized ? 'Your profile and notes' : 'Your profile (optional)',
       status: profilePersonalized ? 'done' : 'pending',
       detail: profilePersonalized
-        ? `${input.profile?.name ? `${input.profile.name} · ` : ''}${input.profile?.riskStyle || 'balanced'} · ${input.memoriesCount || 0} saved note(s) on device`
-        : 'Tell us your goals or risk style in chat or Settings (kept in this browser)',
-      actionLabel: profilePersonalized ? 'Edit Profile' : 'Personalize',
+        ? `${input.profile?.name ? `${input.profile.name} · ` : ''}${input.profile?.riskStyle || 'balanced'} · ${input.memoriesCount || 0} note${input.memoriesCount === 1 ? '' : 's'} saved in this browser`
+        : 'Your goals and how much risk suits you. Kept in this browser',
+      actionLabel: profilePersonalized ? 'Edit' : 'Fill in',
       actionToken: '@@open-profile',
     },
   ];
@@ -237,25 +236,25 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         tone: 'emerald',
         isAiActive: false,
         isBusyLoading: false,
-        shortBadge: 'Instant Desk · No AI Model',
-        sidebarTitle: 'Instant Desk Mode',
-        sidebarSub: `No AI downloaded · ${ALGO_COUNT} algos & ${commands} active`,
+        shortBadge: 'No AI model',
+        sidebarTitle: 'Working without AI',
+        sidebarSub: `${commands} ready, no download needed`,
         topbarLabel: 'Instant Desk',
         headline: input.bareMinimumChosen
-          ? 'Bare-Minimum Mode Active (0 MB Downloaded)'
-          : 'Ready to Explore — No Model Download Required',
-        summary: `All ${stockCountLabel} NSE & BSE stocks, ${ALGO_COUNT} anomaly detectors, IPO desk, 500 strategy screens & ${visuals} work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
+          ? 'Going on without an AI model'
+          : 'Ready, with nothing to download',
+        summary: `Every command works on ${stockCountLabel} NSE and BSE stocks without AI. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want written answers to open questions.`,
         whatIsDone: working,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [
-          `Download default ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB · WebGPU/WASM) for full private AI chat`,
-          'Or download ultra-light SmolLM2 135M (140 MB) for mobile data / low-RAM devices',
-          'Or stay in Instant Desk Mode (0 MB) — ask stock prices, comparisons, anomalies, or /learn topics now',
+          `Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) for written answers`,
+          'Or the smallest model, SmolLM2 135M (140 MB), on mobile data or an older device',
+          'Or go on without AI: ask for a price, a comparison, or what is unusual today',
         ],
         primaryAction: {
           kind: 'download_default',
           label: `Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB)`,
-          sublabel: 'Default recommended model · cached locally once',
+          sublabel: 'Downloaded once and kept in this browser',
           presetId: defaultPreset.id,
         },
         checklist,
@@ -271,28 +270,28 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         tone: 'blue',
         isAiActive: false,
         isBusyLoading: false,
-        shortBadge: `Instant Desk · ${activePreset.shortName} Cached`,
-        sidebarTitle: 'Instant Desk (AI Cached)',
-        sidebarSub: `${activePreset.shortName} saved offline · Tap to load (~2s)`,
-        topbarLabel: `${activePreset.shortName} Cached`,
-        headline: `${activePreset.shortName} Is Cached Offline — Ready in 1 Tap`,
-        summary: `Instant Desk tools are live now, and ${activePreset.shortName} is already cached in your browser (0 MB network needed). Tap Load to activate full local AI chat.`,
+        shortBadge: `${activePreset.shortName} saved, not running`,
+        sidebarTitle: 'AI model saved, not running',
+        sidebarSub: `Tap to start ${activePreset.shortName}`,
+        topbarLabel: `${activePreset.shortName} saved`,
+        headline: `${activePreset.shortName} is saved in this browser`,
+        summary: `Every command works now. Start ${activePreset.shortName} if you also want written answers; nothing more is downloaded.`,
         whatIsDone: [
           ...working.slice(0, 3),
-          `${activePreset.shortName} weights cached locally in browser (${cachedCount} model${cachedCount === 1 ? '' : 's'} saved)`,
+          `${cachedCount} AI model${cachedCount === 1 ? '' : 's'} saved in this browser`,
         ],
         whatIsMissing: [
-          `${activePreset.shortName} is not loaded into browser memory yet (~2s warm-up needed for open-ended chat)`,
+          `${activePreset.shortName} is not running yet, so open questions get no written answer`,
         ],
         whatCanBeDone: [
-          `Load ${activePreset.shortName} from local browser cache (0 MB download)`,
-          'Switch default model from 11 local options in Settings',
-          'Or keep running instant tools, screens & anomalies without using GPU/RAM',
+          `Start ${activePreset.shortName}, which is already saved here`,
+          'Choose another of the 11 models in Settings',
+          'Or go on without AI',
         ],
         primaryAction: {
           kind: 'load_cached',
-          label: `Load ${activePreset.shortName} (Cached · 0 MB)`,
-          sublabel: 'Instant offline warm-up from browser cache',
+          label: `Start ${activePreset.shortName}`,
+          sublabel: 'Already saved in this browser',
           presetId: activePreset.id,
         },
         checklist,
@@ -310,23 +309,23 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         isBusyLoading: true,
         shortBadge: `Downloading ${activePreset.shortName} · ${downloadPct ?? 0}%`,
         sidebarTitle: `Downloading ${activePreset.shortName}`,
-        sidebarSub: `${downloadPct ?? 0}% cached · Instant Desk stays live`,
+        sidebarSub: `${downloadPct ?? 0}% done. Every command works meanwhile`,
         topbarLabel: `Downloading · ${downloadPct ?? 0}%`,
-        headline: `Downloading ${activePreset.shortName} Locally (${downloadPct ?? 0}%)`,
-        summary: `Caching ${activePreset.shortName} into your browser storage once. You can already run stock prices, anomalies, comparisons & strategy screens while it finishes.`,
+        headline: `Downloading ${activePreset.shortName}, ${downloadPct ?? 0}% done`,
+        summary: `It is downloaded once and kept in this browser. Every command works while it finishes.`,
         whatIsDone: [
           ...working.slice(0, 3),
-          `Downloading ${activePreset.shortName} (${downloadPct ?? 0}% complete)`,
+          `${activePreset.shortName} is ${downloadPct ?? 0}% downloaded`,
         ],
-        whatIsMissing: ['Freeform AI prose unlocks automatically as soon as download & warm-up finish'],
+        whatIsMissing: ['Written answers start by themselves when the download is done'],
         whatCanBeDone: [
-          `Keep running NSE/BSE commands, ${ALGO_COUNT} anomaly scans & 500 screens while downloading`,
-          'Any freeform question will answer automatically once ready',
+          'Keep using the commands',
+          'An open question asked now is answered when the model is ready',
         ],
         primaryAction: {
           kind: 'none',
           label: `Downloading ${activePreset.shortName} (${downloadPct ?? 0}%)…`,
-          sublabel: 'Cached locally so future visits load in ~2 seconds',
+          sublabel: 'Kept in this browser for your next visit',
           presetId: activePreset.id,
         },
         checklist,
@@ -343,22 +342,22 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         tone: 'cyan',
         isAiActive: false,
         isBusyLoading: true,
-        shortBadge: `Warming Up ${activePreset.shortName}…`,
-        sidebarTitle: `Warming Up ${activePreset.shortName}`,
-        sidebarSub: `Preparing local ${activePreset.deviceLabel} runtime…`,
-        topbarLabel: 'Warming Up AI…',
-        headline: `Warming Up ${activePreset.shortName} on Your Device`,
-        summary: 'Weights are cached locally; initializing browser GPU / WASM shaders (usually takes a few seconds).',
+        shortBadge: `Starting ${activePreset.shortName}…`,
+        sidebarTitle: `Starting ${activePreset.shortName}`,
+        sidebarSub: 'This usually takes a few seconds',
+        topbarLabel: 'Starting AI…',
+        headline: `Starting ${activePreset.shortName} on your device`,
+        summary: 'The model is saved here and is being started. This usually takes a few seconds.',
         whatIsDone: [
           ...working.slice(0, 3),
-          `${activePreset.shortName} weights verified in local browser cache`,
+          `${activePreset.shortName} is saved in this browser`,
         ],
-        whatIsMissing: ['Finishing local runtime warm-up before first AI token'],
-        whatCanBeDone: ['Continue using Instant Desk commands while warm-up completes'],
+        whatIsMissing: ['Written answers, as soon as the model has started'],
+        whatCanBeDone: ['Keep using the commands meanwhile'],
         primaryAction: {
           kind: 'none',
-          label: `Warming up ${activePreset.shortName}…`,
-          sublabel: 'Almost ready for private on-device AI chat',
+          label: `Starting ${activePreset.shortName}…`,
+          sublabel: 'Almost ready',
           presetId: activePreset.id,
         },
         checklist,
@@ -375,26 +374,26 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         tone: 'lime',
         isAiActive: true,
         isBusyLoading: false,
-        shortBadge: `Full Local AI · ${activePreset.shortName} (${dev})`,
-        sidebarTitle: 'Full Local AI Mode',
-        sidebarSub: `${activePreset.shortName} · running on ${dev}`,
-        topbarLabel: `${activePreset.shortName} Live`,
-        headline: `Full Local Finance AI Active (${activePreset.shortName})`,
-        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, ${ALGO_COUNT} algos, IPO desk, 500 screens, ${visuals}) and local ${activePreset.shortName} (${dev}) run inside your browser. Questions the model answers stay on this device.`,
+        shortBadge: `${activePreset.shortName} running (${dev})`,
+        sidebarTitle: 'AI model running',
+        sidebarSub: `${activePreset.shortName}, in this browser on ${dev}`,
+        topbarLabel: `${activePreset.shortName} running`,
+        headline: `${activePreset.shortName} is running in this browser`,
+        summary: `Every command works, and ${activePreset.shortName} answers open questions in words. Questions the model answers stay on this device.`,
         whatIsDone: [
           ...working,
-          `On-browser ${activePreset.shortName} (${dev}) live for open-ended finance Q&A, learning & AI-chosen anomaly scans`,
-          'NumberGuard grounding active — blocks unverified ₹ figures automatically',
+          `${activePreset.shortName} answers open questions in words`,
+          'Rupee figures that are not in the data are taken out of its answers',
         ],
         whatIsMissing: [],
         whatCanBeDone: [
-          'Ask any plain-English investing, learning, or anomaly question right in chat',
-          'Switch between 11 local models or unload AI anytime in Settings to save RAM',
+          'Ask any question in your own words',
+          'Change the model, or stop it to free memory, in Settings',
         ],
         primaryAction: {
           kind: 'open_models',
-          label: `Manage Models (${activePreset.shortName} Live)`,
-          sublabel: `Running 100% locally on ${dev}`,
+          label: 'Change or stop the model',
+          sublabel: `${activePreset.shortName}, running on ${dev}`,
           presetId: activePreset.id,
         },
         checklist,
@@ -411,25 +410,25 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         tone: 'amber',
         isAiActive: false,
         isBusyLoading: false,
-        shortBadge: 'Instant Desk · AI Fallback',
-        sidebarTitle: 'Instant Desk (AI Fallback)',
-        sidebarSub: `Local AI paused · ${ALGO_COUNT} algos & ${commands} active`,
+        shortBadge: 'AI model did not start',
+        sidebarTitle: 'AI model did not start',
+        sidebarSub: `${commands} ready without it`,
         topbarLabel: 'Instant Desk',
-        headline: 'Instant Desk Active — Local AI Model Paused',
+        headline: 'The AI model did not start',
         summary:
           errorMessage ||
-          `Your browser could not start that AI model (WebGPU memory or network interrupted), so you are safely running in Instant Desk Mode where ${commands.replace('All', 'all')}, ${ALGO_COUNT} anomaly algos & 500 screens work without an LLM.`,
+          'This browser could not start it: too little graphics memory, or the download was cut off. Every command still works without it.',
         whatIsDone: working,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [
-          `Retry ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB)`,
-          'Switch to ultra-light SmolLM2 135M (140 MB · CPU/WASM) that runs on almost any phone or laptop',
-          'Keep using Instant Desk Mode (0 MB) with zero limitations on market data, charts & anomaly scans',
+          `Try ${defaultPreset.shortName} again (${defaultPreset.sizeMB} MB)`,
+          'Use the smallest model, SmolLM2 135M (140 MB), which runs on almost any phone or computer',
+          'Go on without AI',
         ],
         primaryAction: {
           kind: 'retry_or_lite',
-          label: 'Try Ultra-Light SmolLM2 (140 MB)',
-          sublabel: 'Universal CPU/WASM fallback · works without WebGPU',
+          label: 'Try SmolLM2 (140 MB)',
+          sublabel: 'The smallest model. It needs no graphics chip',
           presetId: 'smollm2-135m',
         },
         checklist,

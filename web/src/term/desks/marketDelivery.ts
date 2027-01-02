@@ -1,10 +1,10 @@
 /** Delivery: how many of the shares traded were kept overnight. The files hold it for the latest session only. */
 import { allDeals } from '../../core/deals';
 import { formatNewsTime } from '../../core/marketRefresher';
-import { ddMonYyyy } from './askDesk';
+import { clientName, ddMonYyyy } from './askDesk';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
+import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, sentence, shorten, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { notTraded } from './marketMovers';
 import {
@@ -367,11 +367,11 @@ function dealRows(deals: ReturnType<typeof allDeals>, max: number): CardBlock {
     type: 'table',
     title: `Large deals: ${firstOf(Math.min(max, deals.length), deals.length)}, biggest first`,
     headers: ['Stock', 'Who', 'Value', 'Side'],
-    rows: deals.slice(0, max).map((d) => ({ cells: [d.symbol, shorten(d.client, 24), crore(d.valueCr), d.buy ? 'Bought' : 'Sold'], tones: ['', '', '', d.buy ? 'up' : 'down'], action: `/deals ${d.symbol}` })),
+    rows: deals.slice(0, max).map((d) => ({ cells: [d.symbol, shorten(clientName(d.client), 24), crore(d.valueCr), d.buy ? 'Bought' : 'Sold'], tones: ['', '', '', d.buy ? 'up' : 'down'], action: `/deals ${d.symbol}` })),
   };
 }
 
-const filingRow = (f: RunContext['feeds']['filings'][number]) => ({ title: f.title, sub: `${shorten(f.summary.replace(/^.*? : /, ''), 150)} · ${f.pubDate.length > 10 ? formatNewsTime(f.pubDate) : niceDate(f.pubDate)}`, action: f.link || '/bse' });
+const filingRow = (f: RunContext['feeds']['filings'][number]) => ({ title: f.title, sub: `${shorten(sentence(f.summary.replace(/^.*? : /, '').replace(/^.*? has informed the Exchange (?:regarding|about|that) (?:an? )?/i, '')), 150)} · ${f.pubDate.length > 10 ? formatNewsTime(f.pubDate) : niceDate(f.pubDate)}`, action: f.link || '/bse' });
 
 export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const mode = arg.trim().toLowerCase();
@@ -434,7 +434,7 @@ export async function tapeCard(arg: string, ctx: RunContext): Promise<CardPayloa
         ...(one || watch ? [] : [{ type: 'note' as const, text: 'Type /tape deals or /tape filings for the full lists, or a stock after /tape.' }]),
       ],
     },
-    summary: `${headline}${headline.includes(day) ? '' : ` on ${day}`}.${one || !top.length ? '' : ` ${top.slice(0, 4).map((s) => `${s.sym}: ${listed(s.kinds)}`).join('; ')}.`}${deals.length ? ` ${plural(deals.length, 'large deal')}, the biggest ${deals[0].symbol} ${crore(deals[0].valueCr)} (${deals[0].buy ? 'bought' : 'sold'} by ${deals[0].client}).` : ''}`,
+    summary: `${headline}${headline.includes(day) ? '' : ` on ${day}`}.${one || !top.length ? '' : ` ${top.slice(0, 4).map((s) => `${s.sym}: ${listed(s.kinds)}`).join('; ')}.`}${deals.length ? ` ${plural(deals.length, 'large deal')}, the biggest ${deals[0].symbol} ${crore(deals[0].valueCr)} (${deals[0].buy ? 'bought' : 'sold'} by ${clientName(deals[0].client)}).` : ''}`,
     sources: ['NSE Archives', 'NSE History', ...(filings.length ? ['NSE Filings'] : [])],
     pills: one ? [`/why ${one}`, `/deals ${one}`, '/tape'] : ['/tape deals', '/tape filings', '/volume', '/delivery'],
     ...(one ? { symbols: [one] } : {}),
@@ -470,7 +470,7 @@ function tapeDeals(ctx: RunContext): CardPayload {
           ]
         : [],
     },
-    summary: `${deals.length} bulk and block deals on ${when}: ${crore(bought)} bought and ${crore(sold)} sold by the clients named.${deals[0] ? ` Largest: ${deals[0].symbol} ${crore(deals[0].valueCr)}, ${deals[0].buy ? 'bought' : 'sold'} by ${deals[0].client}.` : ''}`,
+    summary: `${deals.length} bulk and block deals on ${when}: ${crore(bought)} bought and ${crore(sold)} sold by the clients named.${deals[0] ? ` Largest: ${deals[0].symbol} ${crore(deals[0].valueCr)}, ${deals[0].buy ? 'bought' : 'sold'} by ${clientName(deals[0].client)}.` : ''}`,
     sources: ['NSE Archives'],
     pills: ['/tape', '/bulktape', '/blocktape', '/dealnet'],
     ...(deals.length ? {} : { nothingToday: true }),

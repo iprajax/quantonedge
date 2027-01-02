@@ -97,7 +97,7 @@ function demandChart(books: IpoBook[], asOf: string): CardBlock | null {
     viz: 'subscribe',
     height: Math.min(320, 90 + known.length * 34),
     data: { xLabel: 'Times subscribed (×)', items: known },
-    caption: `Shares bid for against shares on offer, NSE and BSE together (NSE, ${niceDate(asOf)}). 1× means every share has a bid.`,
+    caption: `${one ? `${plain(one)}, by kind of bidder` : 'Each issue as a whole'}: shares bid for against shares on offer, NSE and BSE together (NSE, ${niceDate(asOf)}). 1× means every share has a bid.`,
   };
 }
 

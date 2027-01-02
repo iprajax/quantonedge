@@ -7,8 +7,8 @@ import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
 import { crore as inCrore, niceDate, plural } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { ddMonYyyy } from './askDesk';
-import { calmName, listed, readAsk, stockName, unknownNote, within, type Cards, type Question } from './eventsData';
+import { clientName, ddMonYyyy } from './askDesk';
+import { listed, readAsk, stockName, unknownNote, within, type Cards, type Question } from './eventsData';
 import { whose } from './eventsDates';
 
 interface Deal {
@@ -30,11 +30,6 @@ interface Book {
   traded: number;
   deals: Deal[];
 }
-
-const FIRM_WORDS = /[\s,]+(?:private|pvt\.?|\(p\)|limited|ltd\.?|llp|company|b\.v\.?)(?=\s|$)/gi;
-/** "JUMP TRADING FINANCIAL INDIA PRIVATE LIMITED" read as "Jump Trading Financial India". */
-const clientName = (raw: string) =>
-  calmName(raw.replace(/\s+/g, ' ').trim().replace(FIRM_WORDS, '')).replace(/\b(?:HRTI|IRAGE|ONE|NEO|APEX|JAIN|GUPTA|JEET|JI)\b/g, (w) => (w === 'HRTI' ? w : w[0] + w.slice(1).toLowerCase())).trim();
 
 /** A client's name cut at a word, for a chart. */
 function shortClient(name: string, max = 16): string {
@@ -238,7 +233,7 @@ const bulkCard = withDeals('NSE bulk deals', (_q, a) => {
   return {
     kicker: 'NSE bulk deals',
     headline: `${plural(a.deals.length, 'bulk deal')}${a.label}`,
-    sub: `Buying ₹${bought.toFixed(1)} Cr · Selling ₹${sold.toFixed(1)} Cr`,
+    sub: `Buying ${crore(bought)} · Selling ${crore(sold)}`,
     blocks: [
       { type: 'verdict', title: 'Named buying against named selling', badge: even ? 'Balanced' : bought > sold ? 'More buying' : 'More selling', tone: even ? 'blue' : bought > sold ? 'up' : 'down', summary: `${crore(Math.abs(bought - sold))} ${bought >= sold ? 'more bought than sold' : 'more sold than bought'} by the clients NSE names, in ${plural(stocks.length, 'stock')}.` },
       { type: 'viz', viz: 'flowbars', height: 70 + Math.min(10, stocks.length) * 26, data: { left: 'Sold', right: 'Bought', unit: '₹ Cr', digits: 0, yLabel: 'Stock', xLabel: 'Value (₹ crore)', netLabel: 'Net', rows: stocks.slice(0, 10).map((b) => ({ label: b.key, left: r2(b.sold), right: r2(b.bought), note: plural(byClient(b.deals).length, 'client') })) }, caption: 'The stocks with the largest bulk deals. Red is sold, green is bought, and the last column is bought minus sold.' },

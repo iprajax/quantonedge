@@ -936,7 +936,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
 
     const cmdQuery = await runTerminalCommand('/anomalies stealth accumulation', rCtx);
     expect(cmdQuery.card.error).toBeUndefined();
-    expect(cmdQuery.card.summary).toContain(`${ALGO_LIBRARY.length}-Algo Anomaly Scan`);
+    expect(cmdQuery.card.summary).toContain(`of the ${ALGO_LIBRARY.length} detectors`);
 
     const cmdCat = await runTerminalCommand('/algos catalog', rCtx);
     expect(cmdCat.card.error).toBeUndefined();
@@ -1232,7 +1232,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       bareMinimumChosen: true,
     });
     expect(sBare.mode).toBe('INSTANT_DESK_NO_MODEL');
-    expect(sBare.headline).toContain('Bare-Minimum');
+    expect(sBare.headline).toContain('without an AI model');
 
     // 2. Cached Offline Standby (0 MB network needed)
     const sCached = resolveRuntimeMode({
@@ -1276,7 +1276,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(sLive.modeFamily).toBe('full_local_ai');
     expect(sLive.isAiActive).toBe(true);
     expect(sLive.whatIsMissing).toEqual([]);
-    expect(sLive.topbarLabel).toContain('Qwen3.5 0.8B Live');
+    expect(sLive.topbarLabel).toContain('Qwen3.5 0.8B running');
     expect(sLive.checklist.every((c) => c.status === 'done')).toBe(true);
 
     // 6. Error / Unsupported Fallback -> safely recommends 140 MB SmolLM2 & keeps Instant Desk live

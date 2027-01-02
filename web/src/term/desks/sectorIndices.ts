@@ -217,7 +217,8 @@ async function sectorValue(ask: Ask, ctx: RunContext): Promise<CardPayload> {
   const rows = indexRows(sectorNames(ctx), ctx).filter((r) => r.idx.pe).sort(by('pe'));
   const nifty = ctx.panel.indices[NIFTY];
   const gap = (pe: number) => (pe / nifty.pe! - 1) * 100;
-  const mine = named && ctx.panel.indices[named].pe ? indexRows([named], ctx)[0] : null;
+  // The Nifty 50 is what the sectors are measured against, so it gets its own P/E card.
+  const mine = named && named !== NIFTY && ctx.panel.indices[named].pe ? indexRows([named], ctx)[0] : null;
   if (named && !mine) return indexPe(ask, ctx);
   const all = mine && !rows.some((r) => r.name === named) ? [...rows, mine].sort(by('pe')) : rows;
   const at = mine ? all.findIndex((r) => r.name === named) + 1 : 0;

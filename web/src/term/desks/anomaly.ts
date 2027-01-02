@@ -19,7 +19,7 @@ import { SESSIONS_AFTER, passesByChance, signalRecord, withoutJumps, type Signal
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, MoverRow } from '../../types';
 import { inr, pct, r2, toneOf } from '../format';
-import { isFund, loadHistory, niceDate, plural } from '../kit';
+import { isFund, loadHistory, niceDate, plural, sectorSpread, type DataCtx } from '../kit';
 import { priceOnlyCard } from '../plainCards';
 import type { RunContext } from '../terminalEngine';
 import { aceCard } from './anomalyAce';
@@ -124,11 +124,11 @@ async function anomaliesCard(arg: string, ctx: RunContext): Promise<CardPayload>
     selectionRationale: rationale,
     only: group && new Set(group.members),
   });
-  return buildMarketAnomalyCard(report, { among: group?.name, words: mode === 'standard' ? '' : words.split(/\s+/).filter((w) => !unknown.includes(w.toLowerCase())).join(' ') });
+  return buildMarketAnomalyCard(report, ctx, { among: group?.name, words: mode === 'standard' ? '' : words.split(/\s+/).filter((w) => !unknown.includes(w.toLowerCase())).join(' ') });
 }
 
 /** The card of a scan over many stocks. `llmModelName` is the AI model that chose the detectors, if one did. */
-export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: { among?: string; words?: string; llmModelName?: string }): CardPayload {
+export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, ctx: DataCtx, opts?: { among?: string; words?: string; llmModelName?: string }): CardPayload {
   const { stockHits, algoStats, regime } = report;
   const day = niceDate(report.asOf);
   const whose = opts?.among ? `${opts.among} stocks` : 'leading NSE stocks';
@@ -181,6 +181,7 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
       },
     );
   }
+  if (!opts?.among) blocks.push(...sectorSpread(stockHits.map((s) => s.sym), ctx, down > up ? 'down' : 'up'));
   blocks.push(
     {
       type: 'rows',
@@ -207,7 +208,7 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
       tone: 'blue',
       blocks,
     },
-    summary: `${headline}. ${ALGO_LIBRARY.length}-Algo Anomaly Scan: ran ${report.algosRun.length} detectors over ${report.scannedStocks} NSE stocks and found ${plural(report.totalHits, 'signal')}${first.length ? `, led by ${first.slice(0, 4).map((s) => s.sym).join(', ')}` : ''}. ${chosen}`,
+    summary: `${headline}. Ran ${report.algosRun.length} of the ${ALGO_LIBRARY.length} detectors over ${report.scannedStocks} NSE stocks and found ${plural(report.totalHits, 'signal')}${first.length ? `, led by ${first.slice(0, 4).map((s) => s.sym).join(', ')}` : ''}. ${chosen}`,
     sources: [`NSE closes, volume and delivery (${report.asOf})`],
     pills: [first[0] ? `/anomalies ${first[0].sym}` : '/breadth', '/anomalies high delivery', '/anomalies volatility squeeze', '/anomalies new high', '/algos'],
     nothingToday: !first.length,
@@ -429,6 +430,7 @@ async function detectorCard(algo: AlgoSpec, others: AlgoSpec[], matching: number
     });
     if (hits.length > 8) blocks.push({ type: 'note', text: `Also: ${hits.slice(8, 40).map((h) => h.sym).join(', ')}${hits.length > 40 ? ` and ${hits.length - 40} more` : ''}.` });
   }
+  if (!group) blocks.push(...sectorSpread(hits.map((h) => h.sym), ctx, algo.direction === 'bearish' ? 'down' : 'up'));
   if (algo.chanceCheck && !group) {
     const luck = await passesByChance(algo, views.filter((v) => v.close.length >= algo.needs), algoCtx);
     const shown = luck >= 10 ? Math.round(luck).toString() : luck.toFixed(1).replace(/\.0$/, '');

@@ -248,7 +248,7 @@ function chooseKind(id: string, words: string, ctx: RunContext): Chosen | { none
   const sub = list.length > MOST ? `The past NAVs of up to ${MOST} funds can be fetched. Add a word, such as /${id} nifty 50 index or /${id} healthcare.` : `Type a kind, such as /${id} small cap, or words from the funds' names, such as /${id} healthcare.`;
   return {
     none: payload(
-      { kicker: 'Mutual funds by kind', accent: 'blue', headline, sub, tone: words.trim() ? 'warn' : '', blocks: [{ type: 'table', title: `12 of ${kinds.length} kinds of fund`, headers: ['Kind', 'Funds'], rows: kinds.slice(0, 12).map(([k, n]) => ({ cells: [k, count(n)], action: `/${id} ${k.toLowerCase()}` })) }] },
+      { kicker: 'Mutual funds by kind', accent: 'blue', headline, sub, tone: words.trim() ? 'warn' : '', blocks: [{ type: 'table', title: '12 kinds of fund (tap one)', headers: ['Kind', 'Funds'], rows: kinds.slice(0, 12).map(([k, n]) => ({ cells: [k, count(n)], action: `/${id} ${k.toLowerCase()}` })) }] },
       [`/${id} flexi cap`, `/${id} small cap`, `/${id} elss`, ...(list.length === 1 ? [`/fund ${list[0].name}`] : []), '/mfcat'],
       usualDay(all),
     ),

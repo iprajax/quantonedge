@@ -2,7 +2,7 @@ import { strategyNamed } from '../../core/playbook';
 import { stocksIn } from '../../core/stockLookup';
 import type { CardPayload } from '../../types';
 import { level, num, pct, r2 } from '../format';
-import { coreSnaps, niceDate, plural, seriesOf, withFigures, type DataCtx, type Snap } from '../kit';
+import { coreSnaps, niceDate, plural, sectorSpread, seriesOf, withFigures, type DataCtx, type Snap } from '../kit';
 import { SESSIONS_BACK, mean, spanReturn } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { alsoNote, groupNamed, LISTED, monthRow } from './anomalyParts';
@@ -16,6 +16,8 @@ interface Check {
   shows?: (s: Snap, closes: number[], dates: string[]) => string;
   /** The order it asks for, when it is the first condition to have one: largest value first, said in words */
   order?: { by: (s: Snap, closes: number[], dates: string[]) => number | null; words: string };
+  /** It names a sector or an index */
+  group?: true;
 }
 
 const MORE = '(?:above|over|more than|greater than|higher than|at least|minimum|min|>=?|upwards of)';
@@ -325,7 +327,7 @@ function groupIn(rest: string, ctx: DataCtx): { check: Check; rest: string } | n
   const group = groupNamed(rest, ctx);
   if (!group) return null;
   const set = new Set(group.members);
-  const inIt: Check = { label: `In ${group.name}`, passes: (s) => set.has(s.sym) };
+  const inIt: Check = { label: `In ${group.name}`, passes: (s) => set.has(s.sym), group: true };
   const not = new RegExp(`(?:^| )${NOT}$`);
   return { check: not.test(group.before) ? opposite([inIt]) : inIt, rest: `${group.before.replace(not, '')} ${group.after}`.trim() };
 }
@@ -426,6 +428,7 @@ export function findCard(arg: string, ctx: RunContext): CardPayload {
               caption: `Further right: further above the average of 200 days, so more stretched.${placed.length < hits.length ? ` The first ${placed.length} with enough history.` : ''}`,
             }]
           : []),
+        ...(checks.some((c) => c.group) ? [] : sectorSpread(hits.map((h) => h.s.sym), ctx)),
         ...(short ? [{ type: 'note' as const, text: `${plural(short, 'stock')} could not be checked in full, as a figure is missing or the price history is too short.` }] : []),
       ],
     },

@@ -110,7 +110,7 @@ describe('landing page claims', () => {
     expect(selectAlgosForQuery('', panel, feeds).algos).toHaveLength(MARKET_SCAN_DETECTORS);
     expect(ALGO_FAMILIES).toHaveLength(ALGO_FAMILY_COUNT);
     const { card } = await runTerminalCommand('/anomalies', { ...ctx, universe: parseUniverseData(data('universe_latest.json')) });
-    expect(card.summary).toContain(`ran ${MARKET_SCAN_DETECTORS} detectors over ${core.counts!.scanStocks} NSE stocks`);
+    expect(card.summary).toContain(`Ran ${MARKET_SCAN_DETECTORS} of the ${ALGO_LIBRARY.length} detectors over ${core.counts!.scanStocks} NSE stocks`);
     const library = await runTerminalCommand('/algos', { ...ctx });
     expect(library.card.card?.headline).toBe(`${ALGO_LIBRARY.length} detectors in ${ALGO_FAMILY_COUNT} families`);
 

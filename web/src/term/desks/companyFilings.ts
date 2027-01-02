@@ -85,7 +85,7 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
         ...(changes.length ? [{ type: 'table' as const, title: `Splits, bonuses and demergers since ${niceDate(ctx.panel.dates[0])}`, headers: ['Ex-date', 'What'], rows: changes.map((c) => ({ cells: [niceDate(c.exDate), c.text.replace(/^[A-Z ]+(?=\s|$)/, (w) => w[0] + w.slice(1).toLowerCase())] })) }] : []),
         ...(onlyNews && sector ? [{ type: 'rows' as const, title: 'Its line of business', rows: [{ title: ctx.universe?.bySymbol.get(sym)?.sector || sector.list, sub: `One of ${sector.members.length} stocks in the ${sector.list} list here`, badge: 'Peers', badgeTone: 'blue', action: `/peers ${sym}` }] }] : []),
         { type: 'rows', title: 'Look further', rows: [...exchangeRow(sym, ctx), { title: `Search the web for news on ${name}`, sub: 'The card lists every search made and the words sent', badge: 'Web', badgeTone: 'violet', action: `/web ${name} latest news` }] },
-        note(`Checked: ${checked}. Only items that name ${name} are listed.`),
+        note(`${sub.startsWith('Checked') ? '' : `Checked: ${checked}. `}Only items that name ${name} are listed.`),
       ],
     },
     summary: `${headline}.${lead ? ` Latest: ${lead.replace(/\.$/, '')}.` : ''}${gap ? ` ${gap}.` : ''}`,

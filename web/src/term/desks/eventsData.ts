@@ -10,7 +10,7 @@ import type { CardBlock, CardPayload, LiveFeedsData } from '../../types';
 import { num, r2 } from '../format';
 import { MONTHS, niceDate, plural, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { addDays, longDate, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
+import { addDays, calmName, longDate, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
 import { MONTH } from '../planner';
 
 export const istDay = (ms: number): string => {
@@ -462,8 +462,6 @@ export function dayRange(days: string[]): { from: string; to: string; said: stri
   return { from, to, said: !to ? '' : from === to ? niceDate(to) : `${niceDate(from)} to ${niceDate(to)}` };
 }
 
-/** Some companies come in capitals, "JTL INDUSTRIES": words read as words, and initials stay. */
-export const calmName = (name: string) => (/[a-z]/.test(name) || !/\s/.test(name) ? name : name.replace(/\b(?!(?:ICICI|IDBI|IDFC|CPSE)\b)(?=[A-Z]*[AEIOUY])[A-Z]{4,}\b/g, (w) => w[0] + w.slice(1).toLowerCase()).replace(/\b(?:OF|AND|THE|FOR)\b/g, (w) => w.toLowerCase()));
 /** "Adani" alone could be any of the group's companies, so such a name is given in full. */
 export function stockName(sym: string, ctx: RunContext): string {
   const said = nameOf(sym, ctx);

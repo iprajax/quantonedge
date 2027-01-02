@@ -79,7 +79,7 @@ export function normalizeProvenance(raw: Partial<AnswerProvenance> | undefined |
     origin,
     originLabel:
       raw?.originLabel ||
-      (isLive ? 'Live Web' : origin === 'llm' ? 'On-Edge LLM' : origin === 'hybrid' ? 'Data + On-Edge LLM' : '3Y NSE & BSE Dataset'),
+      (isLive ? 'Fetched just now' : origin === 'llm' ? 'AI model' : origin === 'hybrid' ? 'Data + AI model' : 'Prices and lists saved on this website'),
     connectivity: view.connectivity,
     dataAgeLabel: raw?.dataAgeLabel || view.dataAgeText,
     syncedAtMs,
@@ -185,7 +185,7 @@ export const TopRightFreshnessLabel: React.FC<{
 
 /**
  * Compact mobile-first single-bar telemetry strip under every card kicker:
- *   [OFFLINE] 552-Algo · 3Y NSE  ·  Synced 16 Dec, 11:49p  ·  Run 10:02a · 14ms
+ *   [OFFLINE] Source: NSE and BSE prices · Dataset Synced: 16 Dec, 11:49 pm · Computed: 17 Dec, 10:02 am · 14ms
  * Fits on 1 slim row on desktop and 2 razor-tight micro-lines on mobile (375px–440px).
  */
 export const OriginBadges: React.FC<{

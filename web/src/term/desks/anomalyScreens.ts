@@ -5,7 +5,7 @@ import { breathe } from '../../core/signalRecord';
 import { PRICE_RULES, RULE_BY_ID, YEAR_LIMITS, matchesOn, ruleData, ruleYear, yearSpan, type PriceRule, type RuleData, type RuleMatch, type RuleYear } from '../../core/strategyRules';
 import type { CardBlock, CardPayload } from '../../types';
 import { pct, r2, toneOf } from '../format';
-import { niceDate, plural, snapOf } from '../kit';
+import { niceDate, plural, sectorSpread, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { alsoNote, LISTED, monthRow } from './anomalyParts';
 
@@ -147,6 +147,7 @@ function ruleCard(rule: PriceRule, e: PlaybookEntry, rest: string, fallback: boo
             }]
           : []),
         ...(picks.length ? [{ type: 'note' as const, text: `${alsoNote(symbols)} ${limited ? `They come first out of ${fits.length} that qualify.` : ''} The first figure under each name: ${rule.figure.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}.`.trim() }] : []),
+        ...sectorSpread(symbols, ctx),
         ...yearBlocks(rule, e.name, year),
         { type: 'note', text: `When it struggles: ${e.struggles}` },
       ],

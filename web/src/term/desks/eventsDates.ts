@@ -7,9 +7,9 @@ import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
 import { loadHistory, niceDate, plural, quoteOf, sentence, seriesOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { addDays, longDate, plainName } from './askDesk';
+import { calmName, addDays, longDate, plainName } from './askDesk';
 import {
-  calmName, companyFilings, dayLabel, dayRange, during, feedDay, holdBy, istDay, listed, marketEvents, meaning, notHeld, pastActions, readAsk,
+  companyFilings, dayLabel, dayRange, during, feedDay, holdBy, istDay, listed, marketEvents, meaning, notHeld, pastActions, readAsk,
   stockName, stories, termsOf, unknownNote, within, withoutCopies, type Ask, type Cards, type EventKind, type MarketEvent, type PastAction,
   type Question, type Story,
 } from './eventsData';

@@ -8,9 +8,9 @@ import type { CardBlock, CardPayload, CardRow, LiveFeedsData } from '../../types
 import { num, pct, r2 } from '../format';
 import { crore, niceDate, plural, quoteOf, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { longDate, plainName } from './askDesk';
+import { calmName, longDate, plainName } from './askDesk';
 import {
-  calmName, companyFilings, dayRange, feedDay, istDay, listed, marketEvents, meaning, notHeld, readAsk, stockName, stories, unknownNote, within,
+  companyFilings, dayRange, feedDay, istDay, listed, marketEvents, meaning, notHeld, readAsk, stockName, stories, unknownNote, within,
   withoutCopies, type Act, type Ask, type Cards, type Filing, type NewsKind, type Question, type Story,
 } from './eventsData';
 import { eventRow, newsRows, whose } from './eventsDates';
@@ -335,7 +335,7 @@ function actsCard(q: Question): CardPayload {
         wireNote(ctx),
       ],
     },
-    summary: `${headline}, ${day}. ${mix.slice(0, 4).map((x) => `${x.act} ${x.n}`).join(', ')}.`.replace(/\. \.$/, '.'),
+    summary: `${headline}${real.length ? `, ${day}` : ''}. ${mix.slice(0, 4).map((x) => `${x.act} ${x.n}`).join(', ')}.`.replace(/\. \.$/, '.'),
     sources: ['NSE filings', 'NSE corporate actions and board meeting notices'],
     pills: ['/acts orders', '/actsmix', '/radar', '/newsacts'],
     symbols: real.map((f) => f.sym).filter(Boolean).slice(0, 8),

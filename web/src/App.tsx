@@ -1189,7 +1189,7 @@ export const App: React.FC = () => {
           } catch {
             // ignore
           }
-          showToast('Bare-minimum Instant Desk Mode active (0 MB AI downloaded) — ask any stock, anomaly, or strategy!');
+          showToast('Carrying on without an AI model. Type a stock, a question or a /command.');
           textareaRef.current?.focus();
           return;
         }
@@ -1744,16 +1744,16 @@ export const App: React.FC = () => {
             computedAtMs: contNow,
             answeredAtIst: contAnsIst,
             ms: contElapsed,
-            pulledFrom: contAnyLive ? 'Live Public APIs + 3Y NSE & BSE Panel' : 'Local 3-Year NSE & BSE Panel + Exchange Feeds',
+            pulledFrom: contAnyLive ? 'Fetched just now, with the saved NSE and BSE prices' : 'NSE and BSE prices, with the exchange lists saved here',
             isLatestOverride: contAnyLive || contFresh.fresh,
             nowMs: contNow,
           });
           const contProv: AnswerProvenance = {
             origin: contAnyLive ? 'live_web' : 'dataset',
-            originLabel: contAnyLive ? 'Resumed Plan · Live + Dataset' : 'Resumed Plan · 3Y Dataset',
+            originLabel: contAnyLive ? 'Several cards, some fetched just now' : 'Several cards, from saved data',
             connectivity: contView.connectivity,
             dataAgeLabel: contView.dataAgeText,
-            pulledFrom: contAnyLive ? 'Live Public APIs + 3Y NSE & BSE Panel' : 'Local 3-Year NSE & BSE Panel + Exchange Feeds',
+            pulledFrom: contAnyLive ? 'Fetched just now, with the saved NSE and BSE prices' : 'NSE and BSE prices, with the exchange lists saved here',
             dataDate: contDate,
             syncedAtMs: contAnyLive ? null : contSyncedMs,
             syncedAtIso: contAnyLive ? undefined : feeds?.generatedAt,
@@ -1763,16 +1763,16 @@ export const App: React.FC = () => {
             isLatest: contView.isLatest,
             freshnessBadge: contView.topRightBadge,
             dataFreshness: contFresh.label,
-            modelUsed: 'Deterministic Multi-Step Planner (Resumed · No LLM)',
+            modelUsed: 'None: no AI wrote these cards',
             command: susp.remainingSteps.map((s) => s.command).join(' → '),
             steps: [
-              `State: ${contView.state} (${contView.connectivity.toUpperCase()}) · Computed at ${contAnsIst} IST.`,
-              `Resumed suspended plan "${susp.goal}" (${susp.remainingSteps.length} remaining step(s)).`,
+              `Worked out in your browser at ${contAnsIst} IST.`,
+              `Went on with "${susp.goal}": ${susp.remainingSteps.length} step${susp.remainingSteps.length === 1 ? '' : 's'} left.`,
               ...done.map((d) => `${d.error ? '•' : '✓'} ${d.step.title}`),
             ],
-            sources: wrap.sources || ['3Y NSE & BSE Dataset'],
+            sources: wrap.sources || ['QuantOnEdge'],
             privacyNote: 'Worked out in your browser',
-            groundingNote: 'Verified resumed multi-step synthesis',
+            groundingNote: 'Each card says where its figures come from',
             ms: contElapsed,
           };
           const wrapTurn: ChatTurn = {
@@ -1854,16 +1854,16 @@ export const App: React.FC = () => {
               computedAtMs: mNow,
               answeredAtIst: mAnsIst,
               ms: Math.max(1, Math.round(performance.now() - started)),
-              pulledFrom: 'Local Runtime State Machine + 3Y NSE & BSE Panel',
+              pulledFrom: 'This browser and the saved NSE and BSE prices',
               isLatestOverride: mFresh.fresh,
               nowMs: mNow,
             });
             const mProv: AnswerProvenance = {
               origin: 'dataset',
-              originLabel: `Runtime State · ${runtimeMode.shortBadge}`,
+              originLabel: runtimeMode.shortBadge,
               connectivity: mView.connectivity,
               dataAgeLabel: mView.dataAgeText,
-              pulledFrom: 'Local Runtime State Machine + 3Y NSE & BSE Panel',
+              pulledFrom: 'This browser and the saved NSE and BSE prices',
               dataDate: mDate,
               syncedAtMs: mSyncedMs,
               syncedAtIso: feeds?.generatedAt,
@@ -1873,21 +1873,21 @@ export const App: React.FC = () => {
               isLatest: mView.isLatest,
               freshnessBadge: mView.topRightBadge,
               dataFreshness: mFresh.label,
-              modelUsed: runtimeMode.isAiActive ? runtimeMode.activePreset.name : 'Instant Desk (No AI Model)',
+              modelUsed: runtimeMode.isAiActive ? runtimeMode.activePreset.name : 'None, this card is worked out without AI',
               command: text,
               steps: [
-                `Runtime State: ${runtimeMode.mode} (${runtimeMode.sidebarTitle}).`,
-                `Default AI Model: ${runtimeMode.defaultPreset.name} (${runtimeMode.defaultPreset.sizeMB} MB · ${cachedModelMap[runtimeMode.defaultPreset.id] ? 'Cached offline' : 'Not downloaded'}).`,
-                `NSE & BSE data synced through ${mDate}.`,
+                `${runtimeMode.sidebarTitle}: ${runtimeMode.sidebarSub}.`,
+                `AI model set as default: ${runtimeMode.defaultPreset.name}, ${runtimeMode.defaultPreset.sizeMB} MB, ${cachedModelMap[runtimeMode.defaultPreset.id] ? 'saved in this browser' : 'not downloaded'}.`,
+                `Prices run to ${niceDate(mDate)}.`,
               ],
-              sources: ['Local Runtime State Machine', `NSE & BSE Panel (${mDate})`],
+              sources: ['This browser', `NSE and BSE prices up to ${niceDate(mDate)}`],
               privacyNote: 'Worked out in your browser',
-              groundingNote: 'Exact live browser state',
+              groundingNote: 'Read from this browser just now',
               ms: Math.max(1, Math.round(performance.now() - started)),
             };
             const modeCard: CardPayload = {
               card: {
-                kicker: `Runtime Mode & Setup Status · ${runtimeMode.mode}`,
+                kicker: 'What is set up in this browser',
                 accent: runtimeMode.isAiActive ? 'green' : runtimeMode.tone === 'amber' ? 'saffron' : 'blue',
                 headline: runtimeMode.headline,
                 sub: runtimeMode.summary,
@@ -1899,16 +1899,16 @@ export const App: React.FC = () => {
                     badge: runtimeMode.shortBadge,
                     tone: runtimeMode.isAiActive ? 'up' : 'blue',
                     summary: runtimeMode.whatIsMissing.length
-                      ? `Working right now (0 MB): ${runtimeMode.whatIsDone[0]}. Optional AI unlocks: ${runtimeMode.whatIsMissing[0]}.`
-                      : `Both Instant Desk and ${runtimeMode.activePreset.name} are active locally in your browser.`,
+                      ? `Working now: ${runtimeMode.whatIsDone[0]}. An AI model would add: ${runtimeMode.whatIsMissing[0]}.`
+                      : `The cards and ${runtimeMode.activePreset.name} both run in this browser.`,
                     items: [
-                      { label: 'What Is Ready', detail: `${runtimeMode.whatIsDone.length} core capabilities live`, tone: 'up' },
-                      { label: 'Optional AI', detail: runtimeMode.isAiActive ? `${runtimeMode.activePreset.shortName} Live` : `${runtimeMode.defaultPreset.shortName} (${runtimeMode.defaultPreset.sizeMB} MB default)`, tone: runtimeMode.isAiActive ? 'up' : 'blue' },
+                      { label: 'Ready', detail: runtimeMode.whatIsDone.join('. '), tone: 'up' },
+                      { label: 'AI model', detail: runtimeMode.isAiActive ? `${runtimeMode.activePreset.shortName}, running` : `${runtimeMode.defaultPreset.shortName}, ${runtimeMode.defaultPreset.sizeMB} MB, optional`, tone: runtimeMode.isAiActive ? 'up' : 'blue' },
                     ],
                   },
                   {
                     type: 'table',
-                    title: 'Live Onboarding & Capability Checklist',
+                    title: 'Setup, step by step',
                     headers: ['Stage', 'Status', 'Details'],
                     rows: runtimeMode.checklist.map((st) => ({
                       cells: [st.title, st.status === 'done' ? 'Done' : st.status === 'active' ? 'Running' : st.status === 'warning' ? 'Fallback' : 'Optional', st.detail],
@@ -1918,39 +1918,39 @@ export const App: React.FC = () => {
                   },
                   {
                     type: 'rows',
-                    title: 'Actions You Can Take Right Here in Chat',
+                    title: 'What you can do next',
                     rows: [
                       ...(!runtimeMode.isAiActive
                         ? [
                             {
                               title: cachedModelMap[runtimeMode.defaultPreset.id]
-                                ? `Load ${runtimeMode.defaultPreset.name} (Cached · 0 MB)`
-                                : `Download ${runtimeMode.defaultPreset.name} (Default · ${runtimeMode.defaultPreset.sizeMB} MB)`,
-                              sub: 'Enables open-ended private finance chat, tutoring & AI-selected anomaly scans',
+                                ? `Start ${runtimeMode.defaultPreset.name}, already saved here`
+                                : `Download ${runtimeMode.defaultPreset.name}, ${runtimeMode.defaultPreset.sizeMB} MB`,
+                              sub: 'Written answers to open questions, and help choosing anomaly detectors',
                               badge: 'Default AI',
                               badgeTone: 'up',
                               action: `@@download:${runtimeMode.defaultPreset.id}`,
                             },
                             {
-                              title: 'Try Ultra-Light SmolLM2 135M (140 MB)',
-                              sub: 'Smallest universal CPU/WASM model for mobile data or lower-RAM devices',
-                              badge: '140 MB Lite',
+                              title: 'Try the smallest model, SmolLM2 135M',
+                              sub: 'For mobile data, or a device with little memory. Its answers are simpler',
+                              badge: '140 MB',
                               badgeTone: 'blue',
                               action: '@@download:smollm2-135m',
                             },
                           ]
                         : []),
                       {
-                        title: 'Choose or Manage All 11 Local Browser Models',
-                        sub: 'Switch default model, check WebGPU/WASM speed, or free browser cache',
+                        title: 'See all 11 models',
+                        sub: 'Change the default, or delete a saved one to free space',
                         badge: 'Settings',
                         badgeTone: 'violet',
                         action: '@@open-models',
                       },
                       {
-                        title: 'Continue Without AI (Browse 25 Investing Playbooks)',
-                        sub: `Learn strategies, run ${ALGO_COUNT} anomaly algos & 500 screens with 0 MB download`,
-                        badge: '0 MB Mode',
+                        title: `Go on without AI: ${PLAYBOOK_ENTRIES.length} strategies explained`,
+                        sub: 'What each one looks for, and which stocks fit it now',
+                        badge: 'No download',
                         badgeTone: 'up',
                         action: '/learn',
                       },
@@ -2119,7 +2119,7 @@ export const App: React.FC = () => {
           const syncedMs = parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null;
           const syncedIst = syncedMs ? formatIstTimestamp(syncedMs) : undefined;
           const ansIst = formatIstTimestamp(llmNow);
-          const pulledFrom = `${modelSpec.name} (Algo Selector) + 3Y NSE Panel (${llmDate})`;
+          const pulledFrom = `${modelSpec.name}, which chose the detectors, and NSE prices up to ${niceDate(llmDate)}`;
           const algoView = resolveProvenanceState({
             origin: 'hybrid',
             dataDate: llmDate,
@@ -2133,7 +2133,7 @@ export const App: React.FC = () => {
           });
           const initProv: AnswerProvenance = {
             origin: 'hybrid',
-            originLabel: `Hybrid · ${modelSpec.shortName} + ${ALGO_COUNT}-Algo Engine`,
+            originLabel: `${modelSpec.shortName} + ${ALGO_COUNT} detectors`,
             connectivity: algoView.connectivity,
             dataAgeLabel: algoView.dataAgeText,
             pulledFrom,
@@ -2145,15 +2145,15 @@ export const App: React.FC = () => {
             answeredAtIst: ansIst,
             isLatest: algoView.isLatest,
             freshnessBadge: algoView.topRightBadge,
-            dataFreshness: `${ALGO_COUNT}-algo scan on ${llmDate} (${llmFresh.label})`,
-            modelUsed: `${modelSpec.name} (${runningDevice}) -> ${ALGO_COUNT}-Algo Anomaly Engine`,
+            dataFreshness: llmFresh.label,
+            modelUsed: `${modelSpec.name} (${runningDevice}), to choose the detectors`,
             entities: entitiesInQuery.map((e) => e.shortName),
             steps: [
-              `State: ${algoView.state} (${algoView.connectivity.toUpperCase()}) · Session time: ${ansIst} IST (expected latest trading day: ${latestTradingDayIst(llmNow)}).`,
-              `The market on ${llmDate}: ${regime.summary}`,
+              `Asked at ${ansIst} IST. The latest trading day was ${niceDate(latestTradingDayIst(llmNow))}.`,
+              `The market on ${niceDate(llmDate)}: ${regime.summary}`,
               `Asking ${modelSpec.shortName} to pick detectors from the ${candidates.length} closest to your words, out of ${ALGO_COUNT}…`,
             ],
-            sources: [`${modelSpec.name} (${runningDevice})`, `${ALGO_COUNT}-Algo Anomaly Engine (${llmDate})`],
+            sources: [`${modelSpec.name} (${runningDevice})`, `NSE closes, volume and delivery (${niceDate(llmDate)})`],
             privacyNote: 'Chosen and worked out in your browser',
             groundingNote: 'The AI model is picking the detectors…',
           };
@@ -2178,7 +2178,7 @@ export const App: React.FC = () => {
           const inferStart = Date.now();
           setActiveInference({
             turnId,
-            modelName: `${modelSpec.shortName} (Algo Selector)`,
+            modelName: `${modelSpec.shortName}, choosing detectors`,
             device: runningDevice,
             startedAt: inferStart,
             promptTokensEst: Math.max(48, Math.round((selPrompt.system.length + selPrompt.user.length) / 4)),
@@ -2222,14 +2222,14 @@ export const App: React.FC = () => {
             hits: report.uniqueStocksHit,
             ms: Math.round(report.ms),
           });
-          const card = buildMarketAnomalyCard(report, { llmModelName: modelSpec.shortName });
+          const card = buildMarketAnomalyCard(report, sharedRunCtx, { llmModelName: modelSpec.shortName });
 
           const elapsed = Math.round(performance.now() - started);
           const finalProv: AnswerProvenance = {
             ...initProv,
             steps: [
-              `Session time: ${formatIstTimestamp(llmNow)} IST (expected latest trading day: ${latestTradingDayIst(llmNow)}).`,
-              `The market on ${llmDate}: ${regime.summary}`,
+              `Asked at ${formatIstTimestamp(llmNow)} IST. The latest trading day was ${niceDate(latestTradingDayIst(llmNow))}.`,
+              `The market on ${niceDate(llmDate)}: ${regime.summary}`,
               parsed.usedLlmChoice
                 ? `${modelSpec.shortName} chose ${parsed.algoIds.length} of ${ALGO_COUNT} detectors: ${parsed.algoIds.join(', ')}.`
                 : `The model gave no usable choice, so the ${parsed.algoIds.length} detectors closest to your words ran: ${parsed.algoIds.join(', ')}.`,
@@ -2482,7 +2482,7 @@ export const App: React.FC = () => {
           const planSyncedMs = parseIsoMs(feeds?.generatedAt) || readRefreshRuns()['daily-prices'] || null;
           const planSyncedIst = planSyncedMs ? formatIstTimestamp(planSyncedMs) : undefined;
           const planAnsIst = formatIstTimestamp(planNow);
-          const planPulledFrom = anyLive ? 'Live Public APIs + 3Y NSE & BSE Panel' : 'Local 3-Year NSE & BSE Panel + Exchange Feeds';
+          const planPulledFrom = anyLive ? 'Fetched just now, with the saved NSE and BSE prices' : 'NSE and BSE prices, with the exchange lists saved here';
           const planMs = Math.round(performance.now() - started);
           const planView = resolveProvenanceState({
             origin: anyLive ? 'live_web' : 'dataset',
@@ -2498,7 +2498,7 @@ export const App: React.FC = () => {
           });
           const planProv: AnswerProvenance = {
             origin: anyLive ? 'live_web' : 'dataset',
-            originLabel: anyLive ? 'Multi-Step Plan · Live + Dataset' : 'Multi-Step Plan · 3Y Dataset',
+            originLabel: anyLive ? 'Several cards, some fetched just now' : 'Several cards, from saved data',
             connectivity: planView.connectivity,
             dataAgeLabel: planView.dataAgeText,
             pulledFrom: planPulledFrom,
@@ -2511,20 +2511,20 @@ export const App: React.FC = () => {
             isLatest: planView.isLatest,
             freshnessBadge: planView.topRightBadge,
             dataFreshness: planFresh.label,
-            modelUsed: 'Deterministic Multi-Step Planner (No LLM)',
+            modelUsed: 'None: no AI wrote these cards',
             command: plan.steps.map((s) => s.command).join(' → '),
             entities: planEntities.map((e) => e.shortName),
             steps: [
-              `State: ${planView.state} (${planView.connectivity.toUpperCase()}) · Session time: ${planAnsIst} IST (expected latest trading day: ${latestTradingDayIst(planNow)}).`,
-              `Matched intent "${plan.goal}" via natural-language planner (${plan.steps.length} steps).`,
+              `Worked out in your browser at ${planAnsIst} IST. The latest trading day was ${niceDate(latestTradingDayIst(planNow))}.`,
+              `Read your question as "${plan.goal}": ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'}.`,
               ...stepsTrace.map((s) => `${s.ok ? '✓' : '•'} ${s.label} (${s.ms} ms)`),
             ],
-            sources: wrap.sources || ['3Y NSE & BSE Dataset'],
+            sources: wrap.sources || ['QuantOnEdge'],
             pillsReason: planEntities.length
-              ? `Generated from ${planEntities.map((e) => e.shortName).join(', ')} + comparison siblings.`
-              : 'Generated from multi-step plan context.',
+              ? `Chosen for ${planEntities.map((e) => e.shortName).join(', ')}.`
+              : 'Chosen from the cards above.',
             privacyNote: 'Worked out in your browser',
-            groundingNote: 'Verified multi-step quantitative synthesis',
+            groundingNote: 'Each card says where its figures come from',
             ms: planMs,
           };
           const wrapTurn: ChatTurn = {
@@ -2572,8 +2572,8 @@ export const App: React.FC = () => {
           const llmAnsIst = formatIstTimestamp(llmNow);
           const llmOrigin = hasDeskCtx ? 'hybrid' : 'llm';
           const llmPulledFrom = hasDeskCtx
-            ? `3Y NSE & BSE Panel (${llmDate}) + ${modelSpec.name} (${runningDevice})`
-            : `${modelSpec.name} (${runningDevice} · Offline Weights)`;
+            ? `NSE and BSE prices (${niceDate(llmDate)}) and ${modelSpec.name} (${runningDevice})`
+            : `${modelSpec.name} (${runningDevice})`;
           const llmView = resolveProvenanceState({
             origin: llmOrigin,
             dataDate: llmDate,
@@ -2587,7 +2587,7 @@ export const App: React.FC = () => {
           });
           const initProv: AnswerProvenance = {
             origin: llmOrigin,
-            originLabel: hasDeskCtx ? `Hybrid · Data + ${modelSpec.shortName}` : `On-Edge LLM · ${modelSpec.shortName}`,
+            originLabel: hasDeskCtx ? `Data + ${modelSpec.shortName}` : modelSpec.shortName,
             connectivity: llmView.connectivity,
             dataAgeLabel: llmView.dataAgeText,
             pulledFrom: llmPulledFrom,
@@ -2600,24 +2600,24 @@ export const App: React.FC = () => {
             isLatest: llmView.isLatest,
             freshnessBadge: llmView.topRightBadge,
             dataFreshness: hasDeskCtx
-              ? `Grounded on ${llmDate} NSE & BSE context (${llmFresh.label})`
-              : `On-edge model knowledge (${llmFresh.label})`,
+              ? `Given NSE and BSE figures of ${niceDate(llmDate)}. ${llmFresh.label}`
+              : 'What the model learned in training, with no market data given',
             modelUsed: `${modelSpec.name} (${runningDevice} · ${modelSpec.quant})`,
             entities: entitiesInQuery.map((e) => e.shortName),
             steps: [
-              `State: ${llmView.state} (${llmView.connectivity.toUpperCase()}) · Session time: ${llmAnsIst} IST (expected latest trading day: ${latestTradingDayIst(llmNow)}).`,
-              `Resolved ${entitiesInQuery.length ? entitiesInQuery.map((e) => e.shortName).join(', ') : 'general query'} via StockOntology.`,
+              `Asked at ${llmAnsIst} IST. The latest trading day was ${niceDate(latestTradingDayIst(llmNow))}.`,
+              entitiesInQuery.length ? `Your question names ${entitiesInQuery.map((e) => e.shortName).join(', ')}.` : 'Your question names no stock or index.',
               hasDeskCtx
-                ? `Injected verified NSE & BSE desk facts (last updated ${llmDate}) + local user profile into on-device prompt.`
-                : 'Ran conversational prompt directly inside your browser GPU / WASM.',
-              `Streamed tokens from ${modelSpec.name} and verified ₹ figures with NumberGuard.`,
+                ? `The model was given the figures saved here (up to ${niceDate(llmDate)}) and your profile.`
+                : 'The model answered without market data.',
+              `${modelSpec.name} wrote the answer in your browser. Rupee figures that are not in the data are removed.`,
             ],
-            sources: [`${modelSpec.name} (${runningDevice})`, ...(hasDeskCtx ? [`NSE & BSE Panel (${llmDate})`] : [])],
+            sources: [`${modelSpec.name} (${runningDevice})`, ...(hasDeskCtx ? [`NSE and BSE prices (${niceDate(llmDate)})`] : [])],
             pillsReason: entitiesInQuery.length
-              ? `Suggested deep-dive commands for ${entitiesInQuery.map((e) => e.shortName).join(', ')}.`
-              : 'Suggested broad NSE & BSE desk checks.',
-            privacyNote: '100% on-device inference · prompt never leaves your browser',
-            groundingNote: 'Streaming… NumberGuard pending',
+              ? `Chosen for ${entitiesInQuery.map((e) => e.shortName).join(', ')}.`
+              : 'General market cards.',
+            privacyNote: 'The model runs in your browser, so your question stays here',
+            groundingNote: 'Figures are checked when the answer is complete',
           };
           run.onStop = () =>
             updateThread(threadId, (t) => ({ ...t, turns: t.turns.map((m) => (m.id === turnId && !m.text ? { ...m, text: 'Stopped before there was an answer.' } : m)) }));
@@ -2784,16 +2784,16 @@ export const App: React.FC = () => {
           computedAtMs: guideNow,
           answeredAtIst: guideAnsIst,
           ms: guideMs,
-          pulledFrom: 'Instant Desk Router (No AI Model) + 3Y NSE & BSE Panel',
+          pulledFrom: 'NSE and BSE prices, with the lists saved here',
           isLatestOverride: guideFresh.fresh,
           nowMs: guideNow,
         });
         const guideProv: AnswerProvenance = {
           origin: 'dataset',
-          originLabel: `Instant Desk Mode · ${defaultSpec.shortName} ${isDefaultCached ? 'Cached' : 'Not Downloaded'}`,
+          originLabel: 'Search of the cards, without AI',
           connectivity: guideView.connectivity,
           dataAgeLabel: guideView.dataAgeText,
-          pulledFrom: 'Instant Desk Router (No AI Model) + 3Y NSE & BSE Panel',
+          pulledFrom: 'NSE and BSE prices, with the lists saved here',
           dataDate: guideDate,
           syncedAtMs: guideSyncedMs,
           syncedAtIso: feeds?.generatedAt,
@@ -2803,28 +2803,28 @@ export const App: React.FC = () => {
           isLatest: guideView.isLatest,
           freshnessBadge: guideView.topRightBadge,
           dataFreshness: guideFresh.label,
-          modelUsed: `Instant Desk Mode (No AI Model Loaded · Default ${defaultSpec.shortName})`,
+          modelUsed: `None: ${defaultSpec.shortName} is ${isDefaultCached ? 'saved here but not running' : 'not downloaded'}`,
           entities: entitiesInQuery.map((e) => e.shortName),
           steps: [
-            `Runtime Mode: ${runtimeMode.mode} (${runtimeMode.sidebarTitle}) · Session time: ${guideAnsIst} IST.`,
-            `Checked ${stockCountText(panel?.universeCount)} NSE/BSE stocks, 25 investing playbooks & ${catalog.commands.length} local tools for "${text}".`,
+            `Asked at ${guideAnsIst} IST. ${runtimeMode.sidebarTitle}.`,
+            `Looked for "${text}" among ${stockCountText(panel?.universeCount)} stocks, ${PLAYBOOK_ENTRIES.length} strategies and ${catalog.commands.length} commands.`,
             playbookHits.length || topMatches.length
-              ? `Found ${playbookHits.length} learning playbook(s) and ${topMatches.length} live desk tool(s) that work right now with 0 MB AI download.`
-              : `Open-ended plain-English Q&A requires a local browser AI model — none is loaded yet.`,
-            `Tap Download/Load ${defaultSpec.shortName} below to auto-answer "${shortTitle(text, 44)}" 100% locally in your browser.`,
+              ? `Found ${playbookHits.length + topMatches.length} that work without an AI model.`
+              : 'Nothing matched, and a written answer needs an AI model, which is not running.',
+            `${isDefaultCached ? 'Start' : 'Download'} ${defaultSpec.shortName} below and it answers "${shortTitle(text, 44)}" in your browser.`,
           ],
-          sources: ['QuantOnEdge Instant Desk', `NSE & BSE Panel (${guideDate})`],
+          sources: ['QuantOnEdge'],
           pillsReason: topMatches.length
-            ? `Matched live tools for "${text}" + quick local AI setup.`
-            : 'Core learning, anomaly & NSE/BSE workflows that work without downloading an AI model.',
+            ? `Cards about "${text}".`
+            : 'Cards that work without an AI model.',
           privacyNote: 'Worked out in your browser',
-          groundingNote: 'Instant Desk Mode · No LLM needed for tools below',
+          groundingNote: 'The cards below need no AI',
           ms: guideMs,
         };
 
         const guideCard: CardPayload = {
           card: {
-            kicker: `Instant Desk Mode · Local AI Not Loaded (${defaultSpec.shortName} Default)`,
+            kicker: 'No AI model is running',
             accent: 'blue',
             headline:
               playbookHits.length || topMatches.length
@@ -2837,11 +2837,11 @@ export const App: React.FC = () => {
                 ? [
                     {
                       type: 'rows' as const,
-                      title: 'Investing playbooks about this',
+                      title: 'Strategies about this',
                       rows: playbookHits.map((pb) => ({
-                        title: `Learn: ${pb.name}`,
+                        title: pb.name,
                         sub: pb.idea,
-                        badge: 'Playbook',
+                        badge: 'Strategy',
                         badgeTone: 'violet',
                         action: `/learn ${pb.id}`,
                       })),
@@ -2858,48 +2858,48 @@ export const App: React.FC = () => {
                       return { title: action, sub: c.help, badge: c.groupTitle, badgeTone: 'blue', action };
                     })
                   : [
-                      { title: `Scan ${ALGO_COUNT} Live Market Anomalies`, sub: 'Unusual moves, heavy volume, high delivery and changes of pace among the leading NSE stocks', badge: `${ALGO_COUNT} Algos`, badgeTone: 'up', action: '/anomalies' },
-                      { title: 'IPO Desk (/ipo)', sub: 'NSE IPOs now: price band, least you can apply for, demand & how recent listings did', badge: 'IPO Desk', badgeTone: 'blue', action: '/ipo' },
-                      { title: 'Learn 25 Proven Investing Playbooks', sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini & more', badge: 'Learn', badgeTone: 'violet', action: '/learn' },
-                      { title: 'NSE & BSE Market Pulse Today', sub: 'Nifty 50, Bank Nifty, breadth, mood gauge & live treemap', badge: 'Live Desk', badgeTone: 'up', action: '/pulse' },
+                      { title: 'Which stocks did something unusual', sub: 'Unusual moves, heavy volume, high delivery and changes of pace among the leading NSE stocks', badge: '/anomalies', badgeTone: 'up', action: '/anomalies' },
+                      { title: 'IPOs', sub: 'NSE IPOs now: price band, least you can apply for, demand and how recent listings did', badge: '/ipo', badgeTone: 'blue', action: '/ipo' },
+                      { title: `${PLAYBOOK_ENTRIES.length} strategies explained`, sub: 'Magic Formula, Piotroski F-Score, Coffee Can, Minervini and more', badge: '/learn', badgeTone: 'violet', action: '/learn' },
+                      { title: 'The market at the last close', sub: 'Nifty 50, Bank Nifty, how many stocks rose and fell, and the sectors', badge: '/pulse', badgeTone: 'up', action: '/pulse' },
                     ],
               },
               {
                 type: 'verdict',
-                title: 'What Worked Now vs What Local AI Unlocks',
+                title: 'With and without an AI model',
                 badge: runtimeMode.shortBadge,
                 tone: 'blue',
                 summary:
-                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & ${catalog.commands.length} tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and it will answer your question here, on this device.`,
+                  `The cards work without AI. For a written answer, ${isDefaultCached ? `start ${defaultSpec.shortName}, which is already saved here` : `download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, once) or the smaller SmolLM2 (140 MB)`}. It then answers your question here, on this device.`,
                 items: [
-                  { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, ${catalog.counts.visuals.toLocaleString('en-IN')} charts and tables`, tone: 'up' },
-                  { label: 'Needs Local AI', detail: 'Open-ended finance tutoring, prose answers & AI-picked anomaly scans', tone: 'violet' },
+                  { label: 'Works now', detail: `${stockCountText(panel?.universeCount)} stocks, ${catalog.commands.length} commands, ${catalog.counts.visuals.toLocaleString('en-IN')} charts and tables, ${ALGO_COUNT} anomaly detectors, ${PLAYBOOK_ENTRIES.length} strategies explained`, tone: 'up' },
+                  { label: 'Needs an AI model', detail: 'Written answers to open questions', tone: 'violet' },
                 ],
               },
               {
                 type: 'rows',
-                title: 'Enable Local On-Browser AI Right Here (Optional · Auto-Answers This Question)',
+                title: 'Get a written answer',
                 rows: [
                   {
                     title: isDefaultCached
-                      ? `Load ${defaultSpec.name} from Browser Cache (0 MB)`
-                      : `Download & Start ${defaultSpec.name} (Recommended Default · ${defaultSpec.sizeMB} MB)`,
-                    sub: 'Best private finance reasoning & learning · cached locally once, runs offline after',
-                    badge: isDefaultCached ? 'Instant Load' : 'Default · Auto-Resume',
+                      ? `Start ${defaultSpec.name}, already saved here`
+                      : `Download ${defaultSpec.name}, ${defaultSpec.sizeMB} MB`,
+                    sub: 'Downloaded once and kept in this browser. It then answers this question',
+                    badge: 'Default',
                     badgeTone: 'up',
                     action: `@@download:${activePreset}`,
                   },
                   {
-                    title: 'Try Ultra-Light SmolLM2 135M (140 MB · Mobile / Low RAM)',
-                    sub: 'Smallest universal CPU/WASM model — works even on browsers without WebGPU',
-                    badge: '140 MB Lite',
+                    title: 'Try the smallest model, SmolLM2 135M',
+                    sub: 'Runs on almost any phone or computer. Its answers are simpler',
+                    badge: '140 MB',
                     badgeTone: 'blue',
                     action: '@@download:smollm2-135m',
                   },
                   {
-                    title: 'Choose From All 11 Local Browser Models (Settings)',
-                    sub: 'Compare Qwen3.5, Gemma 4, Qwen3, LFM2.5, Granite 4 & SmolLM2 side-by-side',
-                    badge: '11 Models',
+                    title: 'See all 11 models',
+                    sub: 'Size, speed and what each one needs',
+                    badge: 'Settings',
                     badgeTone: 'violet',
                     action: '@@open-models',
                   },
@@ -3896,7 +3896,7 @@ export const App: React.FC = () => {
                     ? `${llmStatus.pct}%`
                     : runtimeMode.isAiActive
                       ? 'AI On'
-                      : '0 MB'}
+                      : 'AI off'}
                 </span>
               </button>
               {menuOpen.ai && (
@@ -4164,12 +4164,12 @@ export const App: React.FC = () => {
               {personaMenuOpen && (
                 <div className="kp-dropdown-menu">
                   <div className="kp-side-sec-label" style={{ paddingTop: 4 }}>
-                    Active Mode · {runtimeMode.sidebarTitle}
+                    {runtimeMode.sidebarTitle}
                   </div>
                   <div style={{ padding: '4px 10px 8px', fontSize: 11.5, color: 'var(--kp-text-2)', lineHeight: 1.4 }}>
                     {runtimeMode.isAiActive
                       ? `Running ${runtimeMode.activePreset.name} locally in your browser.`
-                      : `Instant Desk active (0 MB). Default local AI: ${runtimeMode.defaultPreset.name} (${cachedModelMap[runtimeMode.defaultPreset.id] ? 'cached' : 'not downloaded'}).`}
+                      : `The cards work without AI. ${runtimeMode.defaultPreset.name} is ${cachedModelMap[runtimeMode.defaultPreset.id] ? 'saved here but not running' : 'the default AI model, not downloaded'}.`}
                   </div>
                   {!runtimeMode.isAiActive && !runtimeMode.isBusyLoading && (
                     <button
@@ -4236,8 +4236,8 @@ export const App: React.FC = () => {
                     }}
                   >
                     <div>
-                      <div className="kp-dd-title">1-Tap Market Data Setup (0 MB AI)</div>
-                      <div className="kp-dd-desc">Cache 3Y NSE &amp; BSE panel, 27 A–Z shards &amp; IST schedule</div>
+                      <div className="kp-dd-title">Market data</div>
+                      <div className="kp-dd-desc">Three years of NSE and BSE prices, saved here, and when they are checked</div>
                     </div>
                   </button>
                   <button
@@ -4603,10 +4603,10 @@ export const App: React.FC = () => {
                     <Brain size={14} className="tone-violet" /> ACE Playbook
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setSetupHubTab('setup'); }}>
-                    <Database size={14} className="tone-up" /> 1-Tap Market Data (0 MB AI)
+                    <Database size={14} className="tone-up" /> Market data
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setSetupHubTab('artifacts'); }}>
-                    <Cpu size={14} className="tone-blue" /> On-Browser AI Models (11)
+                    <Cpu size={14} className="tone-blue" /> AI models (11)
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setStrategyHubTab('screens'); }}>
                     <BookOpen size={14} className="tone-violet" /> 500 Strategy Screens &amp; {PLAYBOOK_ENTRIES.length} Playbooks

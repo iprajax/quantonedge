@@ -173,12 +173,19 @@ export const ddMonYyyy = (s: string) => {
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(s.trim());
   return m ? formatIsoDate(Number(m[3]), MONTHS.indexOf(m[2].toLowerCase()) + 1, Number(m[1])) : '';
 };
+/** Some companies come in capitals, "JTL INDUSTRIES": words read as words, and initials stay. */
+export const calmName = (name: string) => (/[a-z]/.test(name) || !/\s/.test(name) ? name : name.replace(/\b(?!(?:ICICI|IDBI|IDFC|CPSE)\b)(?=[A-Z]*[AEIOUY])[A-Z]{4,}\b/g, (w) => w[0] + w.slice(1).toLowerCase()).replace(/\b(?:OF|AND|THE|FOR)\b/g, (w) => w.toLowerCase()));
+const FIRM_WORDS = /[\s,]+(?:private|pvt\.?|\(p\)|limited|ltd\.?|llp|company|b\.v\.?)(?=\s|$)/gi;
+/** "JUMP TRADING FINANCIAL INDIA PRIVATE LIMITED" read as "Jump Trading Financial India". */
+export const clientName = (raw: string) =>
+  calmName(raw.replace(/\s+/g, ' ').trim().replace(FIRM_WORDS, '')).replace(/\b(?:HRTI|IRAGE|ONE|NEO|APEX|JAIN|GUPTA|JEET|JI)\b/g, (w) => (w === 'HRTI' ? w : w[0] + w.slice(1).toLowerCase())).trim();
+
 export function dealsOf(sym: string, ctx: RunContext) {
   return allDeals(ctx.feeds).filter((d) => d.symbol.toUpperCase() === sym);
 }
 
 export const dealRow = (d: ReturnType<typeof dealsOf>[number]): CardRow => ({
-  title: d.client,
+  title: clientName(d.client),
   sub: `${d.kind} deal · ${d.buy ? 'bought' : 'sold'} ${d.qty.toLocaleString('en-IN')} shares at ₹${num(d.price)} · ${niceDate(ddMonYyyy(d.date))}`,
   value: crore(d.valueCr),
   tone: d.buy ? 'up' : 'down',

@@ -36,6 +36,7 @@ import {
 import { ModelCatalogList } from './ModelCatalogList';
 import { track } from '../core/telemetry';
 import { stockCountText } from '../core/stockCount';
+import { niceDate } from '../core/stockHistory';
 import { useDialog } from './useDialog';
 
 export type SetupHubTab = 'setup' | 'artifacts' | 'schedule';
@@ -295,13 +296,13 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
     {
       id: 'market',
       icon: <Database size={16} className="tone-up" />,
-      title: `Core 3-Year NSE & BSE Panel + ${stockCountText(universe?.total)} Ticker Directory`,
+      title: `Prices of the last three years, and the list of ${stockCountText(universe?.total)} stocks`,
       size: full ? `${full.coreCount} leading stocks × ${full.days} sessions · ${Object.keys(full.indices).length} indices · ${freshness.label}` : 'Loads when you open the terminal',
-      why: `Powers the charts, ${ALGO_COUNT} anomaly detectors, stock compares, DCF valuation & IPO analysis with 0 MB AI download`,
+      why: `Used by the charts, the comparisons and the ${ALGO_COUNT} anomaly detectors`,
       ready: marketReady,
-      badge: marketReady ? `✓ ${panel?.asOf || 'Ready'}` : 'Loading…',
+      badge: marketReady ? `✓ ${panel?.asOf ? niceDate(panel.asOf) : 'Ready'}` : 'Loading…',
       tone: freshness.fresh ? 'up' : 'warn',
-      actionLabel: 'Verify & Sync',
+      actionLabel: 'Look for newer',
       onAction: () => {
         onClose();
         onRunCommand('/sync');
@@ -310,15 +311,15 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
     {
       id: 'shards',
       icon: <Database size={16} className="tone-blue" />,
-      title: `3-Year Price History of ${full?.nseCount ? `All ${full.nseCount.toLocaleString('en-IN')}` : 'Every'} NSE Stocks`,
+      title: `Price history of ${full?.nseCount ? `all ${full.nseCount.toLocaleString('en-IN')}` : 'the'} NSE stocks`,
       size: `${ALL_SHARDS.length} files, one per first letter · ${savedLetters.length} saved in this browser`,
       why: 'Optional. A saved history opens at once; the others load when you ask for a stock. Opening the site itself still needs the internet',
       ready: allSaved,
       badge: cachingShards
         ? `${Math.round((cachingShards.done / cachingShards.total) * 100)}% · ${cachingShards.shard}`
         : allSaved
-          ? `✓ ${ALL_SHARDS.length}/${ALL_SHARDS.length} Saved`
-          : `${savedLetters.length}/${ALL_SHARDS.length} Saved`,
+          ? `✓ ${ALL_SHARDS.length}/${ALL_SHARDS.length} saved`
+          : `${savedLetters.length}/${ALL_SHARDS.length} saved`,
       tone: allSaved ? 'up' : 'blue',
       progress: cachingShards ? Math.round((cachingShards.done / cachingShards.total) * 100) : undefined,
       etaText: cachingShards
@@ -329,19 +330,19 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
             return `${cachingShards.done}/${cachingShards.total} · ${formatElapsed(Date.now() - cachingShards.startedAt)} · ${formatEta(eta)}`;
           })()
         : undefined,
-      actionLabel: cachingShards ? `Saving ${cachingShards.shard}…` : allSaved ? '✓ All Saved' : `Save All ${ALL_SHARDS.length} Files`,
+      actionLabel: cachingShards ? `Saving ${cachingShards.shard}…` : allSaved ? '✓ All saved' : `Save all ${ALL_SHARDS.length} files`,
       onAction: handleCacheAllShards,
     },
     {
       id: 'knowledge',
       icon: <BookOpen size={16} className="tone-violet" />,
-      title: 'Strategy Knowledge Bank · 500 Screens + 25 Learn Playbooks',
-      size: `${kbCount} Indian market screens & ${PLAYBOOK_ENTRIES.length} investing playbooks`,
-      why: 'Search Screener rules by theme/formula and learn timeless strategies locally without downloading an LLM',
+      title: 'Stock screens and strategies',
+      size: `${kbCount} screens saved by people on Screener.in, and ${PLAYBOOK_ENTRIES.length} strategies explained`,
+      why: 'Search the screens by subject or rule, and read what each strategy looks for',
       ready: kbReady,
       badge: kbReady ? '✓ Ready' : 'Not loaded yet',
       tone: kbReady ? 'up' : 'blue',
-      actionLabel: 'Open 500 Screens',
+      actionLabel: 'Open the screens',
       onAction: () => {
         onClose();
         onOpenStrategies();
@@ -350,13 +351,13 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
     {
       id: 'web',
       icon: <Globe size={16} className="tone-blue" />,
-      title: 'Public NSE & BSE Feeds, AMFI Funds, IPO Books & News',
+      title: 'Funds, filings, deals, IPOs and news',
       size: `${(feeds?.amfiTop.length ?? 0).toLocaleString('en-IN')} AMFI funds · ${feeds?.bulkDeals.length ?? 0} bulk deals · ${feeds?.filings.length ?? 0} filings · ${feeds?.news.length ?? 0} headlines`,
       why: 'Fund values, exchange rates and headlines are refreshed from outside services (MFAPI, ExchangeRate API, RSS2JSON, publishers). Nothing about you is sent',
       ready: webOn,
-      badge: webOn ? '✓ Enabled' : 'This Site Only',
+      badge: webOn ? '✓ On' : 'This site only',
       tone: webOn ? 'up' : 'warn',
-      actionLabel: webOn ? 'Switch Off' : 'Switch On',
+      actionLabel: webOn ? 'Switch off' : 'Switch on',
       onAction: toggleWebLookups,
     },
   ];
@@ -378,9 +379,9 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Zap size={17} className="tone-up" />
             <div>
-              <div className="kp-modal-title">Setup, 3-Year NSE &amp; BSE Data &amp; On-Edge AI Models</div>
+              <div className="kp-modal-title">Market data and AI models</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-                11 LiteRT-LM &amp; Hugging Face ONNX models (WebGPU; 2 also run on CPU/WASM) · 3Y NSE &amp; BSE data · 0 backend servers
+                The data comes as plain files and everything runs in this browser. An AI model is optional
               </div>
             </div>
           </div>
@@ -392,12 +393,12 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
         <div style={{ padding: '10px 18px 0', borderBottom: '1px solid var(--kp-hairline)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button type="button" className={`kp-tab-btn ${tab === 'setup' ? 'active' : ''}`} onClick={() => setTab('setup')}>
             <Database size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
-            1-Tap Market Data ({readyCount}/{setupSteps.length})
+            Market data ({readyCount}/{setupSteps.length})
           </button>
           <button type="button" className={`kp-tab-btn ${tab === 'artifacts' ? 'active' : ''}`} onClick={() => setTab('artifacts')}>
             <Cpu size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
-            On-Browser AI Models ({MODEL_PRESET_LIST.length}){' '}
-            {modelReady ? '· Live' : llmStatus.state === 'downloading' ? `· ${llmStatus.pct}%` : '· Optional'}
+            AI models ({MODEL_PRESET_LIST.length}){' '}
+            {modelReady ? '· Running' : llmStatus.state === 'downloading' ? `· ${llmStatus.pct}%` : '· optional'}
           </button>
           <button type="button" className={`kp-tab-btn ${tab === 'schedule' ? 'active' : ''}`} onClick={() => setTab('schedule')}>
             <Clock size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
@@ -419,12 +420,11 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
               <div className="kp-verdict">
                 <div className="kp-verdict-head">
                   <div className="kp-verdict-title">
-                    {readyCount >= 3 ? '✓ Market Data Ready (0 MB AI Download Required)' : `One-Tap Market Data Setup (${readyCount}/${setupSteps.length} ready)`}
+                    {readyCount >= 3 ? '✓ The market data is ready' : `${readyCount} of ${setupSteps.length} ready`}
                   </div>
-                  <span className="kp-badge up">Data Only · Separate from AI</span>
                 </div>
                 <div className="kp-verdict-summary">
-                  Sync and verify your 3-year NSE &amp; BSE panel ({panel ? `${panel.days} sessions · ` : ''}{stockCountText(universe?.total)} tickers), 500 strategy screens &amp; live feeds. No AI model is downloaded here. The one recommended for this device, {recommended.shortName}, is {recommended.sizeMB.toLocaleString('en-IN')} MB and optional: see the <strong>On-Browser AI Models</strong> tab.
+                  No AI model is downloaded here. The one that suits this device, {recommended.shortName}, is {recommended.sizeMB.toLocaleString('en-IN')} MB and optional: see the <strong>AI models</strong> tab.
                 </div>
               </div>
 
@@ -516,10 +516,10 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button type="button" className="kp-btn-primary" disabled={Boolean(dataSyncProgress)} onClick={runSetupAllData}>
-                    <Zap size={15} /> {dataSyncProgress ? `Syncing Data (${dataSyncProgress.pct}%)…` : '1-Tap Verify & Sync Market Data'}
+                    <Zap size={15} /> {dataSyncProgress ? `Looking for newer data (${dataSyncProgress.pct}%)…` : 'Look for newer data'}
                   </button>
                   <button type="button" className="kp-subtle-btn" onClick={() => setTab('artifacts')}>
-                    <Cpu size={13} /> {modelReady ? `AI Live: ${MODEL_PRESETS[llmStatus.preset].shortName}` : 'Optional AI Models (11) →'}
+                    <Cpu size={13} /> {modelReady ? `${MODEL_PRESETS[llmStatus.preset].shortName} running` : 'AI models, optional →'}
                   </button>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -551,10 +551,10 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                       <Loader2 size={14} className="kp-spin tone-blue" />
                       {llmStatus.state === 'downloading'
                         ? `Downloading ${MODEL_PRESETS[llmStatus.preset].name} (${llmStatus.loadedMB}/${llmStatus.totalMB} MB)`
-                        : `Compiling local runtime for ${MODEL_PRESETS[llmStatus.preset].name}…`}
+                        : `Starting ${MODEL_PRESETS[llmStatus.preset].name}…`}
                     </span>
                     <span className="tabular tone-blue">
-                      {llmStatus.state === 'downloading' ? `${llmStatus.pct}%` : 'Warming up'}
+                      {llmStatus.state === 'downloading' ? `${llmStatus.pct}%` : 'Starting'}
                     </span>
                   </div>
                   {llmStatus.state === 'downloading' && (
@@ -563,7 +563,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                         <div className="kp-progress-fill" style={{ width: `${llmStatus.pct}%` }} />
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--kp-text-3)', marginTop: 5 }} className="tabular">
-                        {modelDlEta || 'Measuring download speed…'} · Instant Desk tools remain 100% usable while downloading.
+                        {modelDlEta || 'Measuring download speed…'} · Every command works meanwhile.
                       </div>
                     </>
                   )}
@@ -584,12 +584,12 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
               <div className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="kp-verdict-head">
                   <div className="kp-verdict-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Database size={15} className="tone-up" /> Market History · 3 Years (NSE &amp; BSE)
+                    <Database size={15} className="tone-up" /> Prices of the last three years
                   </div>
-                  {full && <span className="kp-badge up">Ready · {full.days}d</span>}
+                  {full && <span className="kp-badge up">{full.days} trading days</span>}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--kp-text-2)' }}>
-                  Daily closes &amp; volumes of {full ? <strong>{full.coreCount}</strong> : 'the'} leading NSE stocks, adjusted for splits, bonuses, consolidations &amp; demergers, {full ? <strong>{Object.keys(full.indices).length}</strong> : 'all'} official indices, delivery %, FII/DII OI, bulk/block deals &amp; BSE filings{full ? ` (${full.dates[0]} → ${full.asOf})` : ''}.
+                  Daily closes and volume of {full ? <strong>{full.coreCount}</strong> : 'the'} leading NSE stocks and {full ? <strong>{Object.keys(full.indices).length}</strong> : 'all'} NSE indices{full ? `, ${niceDate(full.dates[0])} to ${niceDate(full.asOf)}` : ''}. Prices are adjusted for splits, bonuses and demergers. Delivery, large deals and exchange filings come with them.
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                   Needed by: <span className="mono">/pulse  /bse  /tape  /minervini  /deepcompare  /dcf  /partoi</span>
@@ -603,7 +603,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                       onRunCommand('/sync');
                     }}
                   >
-                    <RefreshCw size={12} /> Verify &amp; Sync (/sync)
+                    <RefreshCw size={12} /> Look for newer (/sync)
                   </button>
                   <button
                     type="button"
@@ -613,16 +613,16 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                       onRunCommand('/pulse');
                     }}
                   >
-                    Open Market Pulse (/pulse)
+                    The market at the last close (/pulse)
                   </button>
                 </div>
               </div>
 
-              {/* 3. Strategy Knowledge Bank (500 Screens) */}
+              {/* 3. Stock screens and strategies */}
               <div className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="kp-verdict-head">
                   <div className="kp-verdict-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <BookOpen size={15} className="tone-violet" /> Strategy Knowledge Bank · {kbCount} Community Screens
+                    <BookOpen size={15} className="tone-violet" /> {kbCount} stock screens
                   </div>
                   {kbReady && <span className="kp-badge up">Ready</span>}
                 </div>
@@ -672,11 +672,11 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
 
                 <div className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div className="kp-verdict-head">
-                    <div className="kp-verdict-title">Your On-Device Memory</div>
+                    <div className="kp-verdict-title">Your notes</div>
                     <span className="kp-badge blue">{memories.length} notes</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--kp-text-2)' }}>
-                    Saved investor preferences, risk horizon &amp; chat notes stored privately in your browser.
+                    What you asked the chat to remember, and your profile. Kept in this browser.
                   </div>
                   <button
                     type="button"
@@ -687,7 +687,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                       onOpenMemory();
                     }}
                   >
-                    Manage Memory &amp; Profile
+                    See and edit them
                   </button>
                 </div>
               </div>

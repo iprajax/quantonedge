@@ -2,6 +2,7 @@ import type { LiveFeedsData, MarketPanelData } from '../types';
 import { getCachedKnowledgeBank, loadKnowledgeBank } from './knowledgeBank';
 import { panelStamp, putCachedJson } from './dataCache';
 import { plain } from './newsFeeds';
+import { niceDate } from './stockHistory';
 import { LocalStore } from './storage';
 
 /** When the prices of a trading day reach this site. NSE's own time is steady; the nightly build on GitHub usually starts hours late. */
@@ -170,10 +171,10 @@ export function describeDataFreshness(dataDateIso: string | undefined, nowMs: nu
   const expected = latestTradingDayIst(nowMs);
   const clean = (dataDateIso || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
-    return { dataDate: clean || 'unknown', expectedLatest: expected, fresh: false, weekdaysBehind: 0, label: 'Local snapshot' };
+    return { dataDate: clean || 'unknown', expectedLatest: expected, fresh: false, weekdaysBehind: 0, label: 'Saved data, with no date' };
   }
   if (clean >= expected) {
-    return { dataDate: clean, expectedLatest: expected, fresh: true, weekdaysBehind: 0, label: `Up to date (${clean})` };
+    return { dataDate: clean, expectedLatest: expected, fresh: true, weekdaysBehind: 0, label: `Up to date (${niceDate(clean)})` };
   }
   // Count weekdays between clean and expected
   const start = new Date(`${clean}T12:00:00Z`).getTime();
@@ -188,7 +189,7 @@ export function describeDataFreshness(dataDateIso: string | undefined, nowMs: nu
     expectedLatest: expected,
     fresh: behind === 0,
     weekdaysBehind: behind,
-    label: behind === 0 ? `Up to date (${clean})` : `Snapshot ${clean} (${behind}d behind ${expected})`,
+    label: behind === 0 ? `Up to date (${niceDate(clean)})` : `Prices of ${niceDate(clean)}, ${behind} trading day${behind === 1 ? '' : 's'} behind`,
   };
 }
 

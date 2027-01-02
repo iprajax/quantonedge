@@ -110,10 +110,10 @@ export function pillLabel(raw: string): string {
   if (t.startsWith('@@')) {
     const AT_MAP: Record<string, string> = {
       '@@open-ace': 'Edit the rules',
-      '@@open-models': '11 AI Models',
-      '@@open-data-setup': '1-Tap Data',
+      '@@open-models': 'AI models',
+      '@@open-data-setup': 'Market data',
       '@@open-profile': 'Profile',
-      '@@bare-minimum': '0 MB Instant Mode',
+      '@@bare-minimum': 'Go on without AI',
     };
     return AT_MAP[t.toLowerCase()] || t.slice(2).replace(/-/g, ' ');
   }

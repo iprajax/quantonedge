@@ -98,7 +98,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
               ]
             : [
               { label: 'Trend', title: `Technicals & Bands · ${sym}`, cmd: `/ta ${sym}`, icon: <TrendingUp size={17} /> },
-              { label: `${ALGO_COUNT} Algos`, title: `Run all ${ALGO_COUNT} anomaly checks on ${sym}`, cmd: `/anomalies ${sym}`, icon: <Radar size={17} /> },
+              { label: 'Anomalies', title: `Run all ${ALGO_COUNT} detectors on ${sym}`, cmd: `/anomalies ${sym}`, icon: <Radar size={17} /> },
               ...(fund
                 ? [
                     { label: 'Falls', title: `How deep its falls were · ${sym}`, cmd: `/drawdown ${sym}`, icon: <Target size={17} /> },

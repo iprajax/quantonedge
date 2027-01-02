@@ -35,7 +35,7 @@ import type { StockOntology } from '../core/stockOntology';
 import { type UniverseIndex } from '../core/universeLoader';
 import { NEEDS_HOLDINGS } from '../core/webCatalog';
 import { ALGO_LIBRARY } from '../core/algoLibrary';
-import { loadHistory } from './kit';
+import { loadHistory, niceDate } from './kit';
 
 export interface RunContext {
   catalog: CatalogData;
@@ -104,7 +104,7 @@ async function loadNamedStocks(id: string, arg: string, ctx: RunContext): Promis
   await Promise.all(stocksIn(arg, ctx).symbols.slice(0, 6).map((sym) => loadHistory(sym, ctx)));
 }
 
-/** 1:1 port of Android's Terminal.withSeeAlso — appends sibling view pills automatically. */
+/** Adds the commands of the same subject or market to what a card suggests next. */
 function attachSeeAlso(id: string, arg: string, card: CardPayload, catalog: CatalogData): CardPayload {
   if (card.error) return card;
   const a = arg.trim();
@@ -153,7 +153,7 @@ const ALGO_COMMANDS = new Set(['anomalies', 'anomaly', 'algo', 'algos', 'scan', 
 
 function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunContext, ms: number): CardPayload {
   if (card.provenance) return card;
-  const sources = card.sources?.length ? card.sources : ['QuantOnEdge'];
+  const sources = (card.sources?.length ? card.sources : ['QuantOnEdge']).map((s) => s.replace(/\b20\d\d-\d\d-\d\d\b/g, niceDate));
   // Only a card that really fetched something says so; a source's name is no proof of it.
   const live = Boolean(card._liveSync);
   const origin: AnswerOrigin = live ? 'live_web' : 'dataset';
@@ -207,14 +207,14 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
         ? `Fetched from ${sources.join(', ')}.`
         : sums && !usesPrices
           ? 'No market prices were needed.'
-          : `Figures from ${sources.join(', ')}, up to ${dataDate}${syncedAtIst ? `. This website last collected new data at ${syncedAtIst} IST` : ''}.`,
+          : `Figures from ${sources.join(', ')}, up to ${niceDate(dataDate)}${syncedAtIst ? `. This website last collected new data at ${syncedAtIst} IST` : ''}.`,
       'Every figure comes from that source or is calculated from it by a fixed rule.',
     ],
     sources,
     privacyNote: live ? 'Only what you asked about was sent' : 'Worked out in your browser',
     ms,
   };
-  return { ...card, provenance };
+  return { ...card, sources, provenance };
 }
 
 /** Runs one typed command and returns its card. */

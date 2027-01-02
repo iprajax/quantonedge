@@ -527,16 +527,16 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         <span>ACTIVE RUNTIME MODE · {runtimeMode.mode}</span>
                       </div>
                       <div className="kp-onboard-headline" style={{ fontSize: 15.5 }}>
-                        {runtimeMode.sidebarTitle} — {runtimeMode.sidebarSub}
+                        {runtimeMode.sidebarTitle}: {runtimeMode.sidebarSub}
                       </div>
                       <div className="kp-onboard-summary" style={{ marginTop: 4 }}>
-                        Default model: <strong>{runtimeMode.defaultPreset.name}</strong> ({runtimeMode.defaultPreset.sizeLabel}). Local AI is 100% optional — you can run in Instant Desk Mode (0 MB) anytime.
+                        Default model: <strong>{runtimeMode.defaultPreset.name}</strong> ({runtimeMode.defaultPreset.sizeLabel}). It is optional: every command works without AI.
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
                       {runtimeMode.isAiActive ? (
                         <button type="button" className="kp-subtle-btn" onClick={onUnloadModel}>
-                          <Zap size={12} /> Switch to Instant Desk (Unload)
+                          <Zap size={12} /> Stop the model
                         </button>
                       ) : !runtimeMode.isBusyLoading ? (
                         <button
@@ -553,21 +553,21 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     <div className="kp-cap-col ready">
                       <div className="kp-cap-col-head">
                         <CheckCircle2 size={12} className="tone-up" />
-                        <span>Always Active (Instant Desk · 0 MB)</span>
+                        <span>Works without AI</span>
                       </div>
                       <ul>
-                        <li>{stockCountText()} NSE/BSE stocks, {ALGO_COUNT} anomaly algos, IPO desk, 500 screens &amp; every chart</li>
-                        <li>25 learning playbooks, comparisons, DCF, FII/DII OI &amp; tax math</li>
+                        <li>Every command and chart, on {stockCountText()} NSE and BSE stocks</li>
+                        <li>{ALGO_COUNT} anomaly detectors, IPOs, funds and the calculators</li>
                       </ul>
                     </div>
                     <div className="kp-cap-col optional">
                       <div className="kp-cap-col-head">
                         <Sparkles size={12} className="tone-violet" />
-                        <span>Added by Local Browser AI ({runtimeMode.isAiActive ? 'Active' : 'Optional'})</span>
+                        <span>Added by an AI model ({runtimeMode.isAiActive ? 'running' : 'optional'})</span>
                       </div>
                       <ul>
-                        <li>Freeform finance Q&amp;A, plain-English tutoring &amp; memory-aware replies</li>
-                        <li>AI-chosen anomaly scans with NumberGuard grounding</li>
+                        <li>Written answers to open questions, with your notes taken into account</li>
+                        <li>Help choosing the anomaly detectors that fit a question</li>
                       </ul>
                     </div>
                   </div>

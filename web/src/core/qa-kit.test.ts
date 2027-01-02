@@ -335,8 +335,11 @@ describe('the chart library', () => {
     expect(missing).toEqual([]);
   });
 
-  it('asks the desks first, and they answer nothing until they are filled', async () => {
+  it('has a desk of its own for every command of the catalogue, and none for a word that is no command', async () => {
+    const nobody = [];
+    for (const { id } of catalog.commands) if (!NEEDS_HOLDINGS.has(id) && !(await deskCard(id, '', ctx))) nobody.push(id);
+    expect(nobody).toEqual([]);
     expect(await deskCard('zz-not-a-command', '', ctx)).toBeNull();
     expect(Object.keys(drawable).every((c) => c.startsWith('/'))).toBe(true);
-  });
+  }, 60_000);
 });

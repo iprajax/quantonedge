@@ -18,7 +18,6 @@ import {
 import type { IndexEntry } from '../types';
 import { CPU_MODEL_PRESET, MODEL_PRESETS, type ModelPresetId } from '../ai/litertEngine';
 import type { RuntimeModeSnapshot } from '../state/runtimeMode';
-import { ALGO_COUNT } from '../core/algoCount';
 import { stockCountText } from '../core/stockCount';
 
 interface InChatOnboardingProps {
@@ -45,21 +44,21 @@ const CURATED_PRESETS: { id: ModelPresetId; tag: string; pitch: string }[] = [
   {
     id: 'qwen35-0.8b',
     tag: 'Balanced',
-    pitch: 'Best finance reasoning & learning balance (WebGPU / WASM)',
+    pitch: 'Good answers for its size. Needs a graphics chip',
   },
   {
     id: 'smollm2-135m',
-    tag: 'Ultra-Light · Mobile Data',
-    pitch: 'Tiny 140 MB universal CPU/WASM fallback for any phone or laptop',
+    tag: 'Smallest',
+    pitch: 'For mobile data, or an older phone or computer. Simpler answers',
   },
   {
     id: 'gemma4-e2b',
-    tag: 'Deep Pro Analysis',
-    pitch: 'Google LiteRT-LM flagship for deepest multi-factor reasoning',
+    tag: 'Fullest answers',
+    pitch: 'Google’s model. For a computer with a good graphics chip',
   },
   {
     id: CPU_MODEL_PRESET,
-    tag: 'No GPU Needed',
+    tag: 'No graphics chip',
     pitch: 'Runs on the processor, for devices without WebGPU',
   },
 ];
@@ -144,24 +143,24 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
       <div>
         <h1 className="kp-home-title">{greetingTitle}</h1>
         <p className="kp-home-sub">
-          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, {ALGO_COUNT} anomaly detectors, an NSE IPO desk, ACE self-improving memory, and optional AI that runs on your device.
+          Prices, charts and plain answers on {stockCountText()} NSE and BSE stocks, IPOs and funds, worked out in your browser. Type a question, a stock or a /command.
         </p>
       </div>
 
       {watch}
 
       {/* Formal State-Machine Onboarding & Mode Card (Everything Inside Chat!) */}
-      <section className="kp-onboard-card" aria-label="Runtime mode and Day-0 onboarding">
+      <section className="kp-onboard-card" aria-label="What works now, and the optional AI model">
         <div className="kp-onboard-card-head">
           <div style={{ minWidth: 0 }}>
             <div className="kp-onboard-kicker">
               <span className={`kp-dot ${runtime.isAiActive ? 'up' : runtime.tone === 'amber' ? 'warn' : 'blue'}`} />
               <span>
                 {runtime.modeFamily === 'full_local_ai'
-                  ? 'FULL LOCAL AI + INSTANT DESK'
+                  ? 'AI MODEL RUNNING'
                   : runtime.modeFamily === 'loading_ai'
-                    ? 'LOADING LOCAL AI · INSTANT DESK LIVE'
-                    : 'INSTANT DESK MODE · BARE-MINIMUM READY (0 MB)'}
+                    ? 'AI MODEL ON ITS WAY'
+                    : 'READY TO USE'}
               </span>
             </div>
             <h2 className="kp-onboard-headline">{runtime.headline}</h2>
@@ -215,13 +214,13 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
           </div>
         )}
 
-        {/* Clear Separation: What Works Right Now (0 MB) vs What Local AI Adds */}
+        {/* What works now, and what an AI model adds */}
         {!runtime.isAiActive ? (
           <div className="kp-cap-split">
             <div className="kp-cap-col ready">
               <div className="kp-cap-col-head">
                 <CheckCircle2 size={13} className="tone-up" />
-                <span>Ready Now (No Download Needed)</span>
+                <span>Works now</span>
               </div>
               <ul>
                 {runtime.whatIsDone.map((item, i) => (
@@ -233,7 +232,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
             <div className="kp-cap-col optional">
               <div className="kp-cap-col-head">
                 <Sparkles size={13} className="tone-violet" />
-                <span>Unlocks With Optional Local AI</span>
+                <span>An AI model would add</span>
               </div>
               <ul>
                 {runtime.whatIsMissing.map((item, i) => (
@@ -246,20 +245,19 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
           <div className="kp-onboard-ready-strip">
             <ShieldCheck size={15} className="tone-up" />
             <span>
-              <strong>All Systems Live:</strong> Instant NSE &amp; BSE Desk +{' '}
-              <strong>{runtime.activePreset.name}</strong> running 100% locally in your browser. Ask anything in plain English or run any tool below.
+              <strong>{runtime.activePreset.name}</strong> is running in your browser. Ask in your own words, or use a command.
             </span>
             <button type="button" className="kp-try-chip" style={{ marginLeft: 'auto' }} onClick={onOpenModels}>
-              <Cpu size={12} /> Switch Model
+              <Cpu size={12} /> Change model
             </button>
           </div>
         )}
 
-        {/* Clear In-Chat Model Choice (Default Qwen3.5 0.8B + Ultra-Light + Pro + Bare-Minimum Skip) */}
+        {/* The choice of a model, or none */}
         {!runtime.isAiActive && !runtime.isBusyLoading && (
           <div className="kp-onboard-models">
             <div className="kp-onboard-models-head">
-              <span>Choose Local Browser AI (Optional · Cached Locally Once)</span>
+              <span>AI model, optional. Downloaded once</span>
               <button type="button" className="kp-entity-link" style={{ fontSize: 11.5 }} onClick={onOpenModels}>
                 Compare all 11 models →
               </button>
@@ -284,7 +282,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
                     <div className="kp-model-pick-top">
                       <strong>{spec.shortName}</strong>
                       <span className={`kp-badge ${cached ? 'up' : recommended ? 'blue' : ''}`}>
-                        {cached ? 'Cached' : recommended ? 'Recommended' : item.tag}
+                        {cached ? 'Saved' : recommended ? 'Recommended' : item.tag}
                       </span>
                     </div>
                     <div className="kp-model-pick-meta tabular">
@@ -309,7 +307,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
                 {isChosenCached ? <Play size={13} /> : <Download size={13} />}
                 <span>
                   {isChosenCached
-                    ? `Load ${chosenSpec.shortName} (Cached · 0 MB)`
+                    ? `Start ${chosenSpec.shortName}`
                     : `Download ${chosenSpec.shortName} (${chosenSpec.sizeMB} MB)`}
                 </span>
               </button>
@@ -321,7 +319,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
                 onClick={onContinueWithoutAi}
               >
                 <Zap size={13} />
-                <span>{bareMinimumChosen ? 'Instant Desk Active (0 MB)' : 'Skip Download · Use Instant Desk'}</span>
+                <span>{bareMinimumChosen ? 'Going on without AI' : 'Go on without AI'}</span>
               </button>
 
               <button
@@ -330,28 +328,28 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
                 style={{ padding: '7px 11px', fontSize: 12 }}
                 onClick={onOpenProfile}
               >
-                <Sliders size={12} /> Personalize
+                <Sliders size={12} /> Your profile
               </button>
             </div>
           </div>
         )}
 
-        {/* Quick In-Chat Flow Triggers (Zero Modals Needed) */}
+        {/* First things to open */}
         <div className="kp-onboard-quick-links">
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/ipo')}>
-            <Sparkles size={12} className="tone-blue" /> IPO Desk
+            <Sparkles size={12} className="tone-blue" /> IPOs
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/anomalies')}>
-            <Radar size={12} className="tone-up" /> {ALGO_COUNT} Anomaly Scan
+            <Radar size={12} className="tone-up" /> What is unusual today
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/ace')}>
-            <BookOpen size={12} className="tone-violet" /> ACE Playbook
+            <BookOpen size={12} className="tone-violet" /> Rules the chat follows
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/learn')}>
-            <BookOpen size={12} className="tone-up" /> Learn 25 Strategies
+            <BookOpen size={12} className="tone-up" /> Strategies explained
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/sync')}>
-            <Zap size={12} /> Data Recency &amp; Sync
+            <Zap size={12} /> How fresh the data is
           </button>
         </div>
       </section>

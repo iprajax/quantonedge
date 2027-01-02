@@ -109,7 +109,7 @@ function pickFund(id: string, typed: string, ctx: RunContext, command: (s: Schem
 /** Why there is no history to work from, with the one NAV the site does hold. `what` is empty when that NAV is half the answer. */
 function withoutHistory(what: string, schemes: Scheme[], command: string, notes: CardBlock[] = []): CardPayload {
   const off = !outsideCallsAllowed();
-  const missing = `${what} ${off ? 'needs past NAVs, which are switched off' : 'needs past NAVs, which did not load'}`;
+  const missing = `${what} cannot be shown: past NAVs ${off ? 'are switched off' : 'did not load'}`;
   const headline = what ? missing : `NAV ${navDay(schemes[0])}`;
   const why = off
     ? 'The site holds only the latest NAV of each fund. Older ones come from mfapi.in when a card is opened, and outside services are off. Type /web on to allow them.'
@@ -522,7 +522,7 @@ async function twoFunds(id: string, arg: string, ctx: RunContext): Promise<CardP
   const notes = [...p.notes, ...q.notes, ...(sides.length > 2 ? [note(`Two funds at a time: ${sides.slice(2).join(', ')} left out.`)] : [])];
   if (p.scheme === q.scheme) return askWhich(id, sides[1], { ...findSchemes(sides[1], ctx.feeds), only: null }, ctx, command(1));
   const [a, b] = await Promise.all([p, q].map(({ scheme }) => loadNavs(scheme.code, scheme)));
-  if (!a?.dates.length || !b?.dates.length) return withoutHistory('Comparing two funds', [p.scheme, q.scheme], `/${id} ${arg}`, notes);
+  if (!a?.dates.length || !b?.dates.length) return withoutHistory('This comparison', [p.scheme, q.scheme], `/${id} ${arg}`, notes);
   return id === 'mfvs' ? leadCard(a, b, notes) : compareCard(a, b, years ?? 3, notes);
 }
 
@@ -531,9 +531,9 @@ async function twoFunds(id: string, arg: string, ctx: RunContext): Promise<CardP
 const ONE_FUND: Record<string, { needs: string; card: (h: Navs, input: Inputs, s: Scheme | null) => CardPayload; suffix: (i: Inputs) => string }> = {
   fund: { needs: '', card: (h, _i, s) => fundCard(h, s), suffix: () => '' },
   sipreal: { needs: 'A past SIP', card: (h, i) => sipCard(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${i.years ?? 5}y` },
-  mfroll: { needs: 'The return of every past year', card: (h) => rollingCard(h), suffix: () => '' },
+  mfroll: { needs: 'Its return in every past year', card: (h) => rollingCard(h), suffix: () => '' },
   mfdd: { needs: 'The falls of this fund', card: (h) => fallsCard(h), suffix: () => '' },
-  mfsipx: { needs: 'Lump sum against SIP', card: (h, i) => lumpOrSip(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${i.years ?? 3}y` },
+  mfsipx: { needs: 'A lump sum against a SIP', card: (h, i) => lumpOrSip(h, i), suffix: (i) => ` ${i.amount ?? 10000} ${i.years ?? 3}y` },
 };
 
 export async function schemeCard(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {

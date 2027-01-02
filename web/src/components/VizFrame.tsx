@@ -412,9 +412,9 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
                         className="kp-try-chip"
                         style={{ padding: '4px 8px', fontSize: 10.5, whiteSpace: 'nowrap' }}
                         onClick={() => onAction(st.action || `/anomalies ${st.sym}`)}
-                        title={`Run all ${ALGO_COUNT} anomaly algos on ${st.sym}`}
+                        title={`Run all ${ALGO_COUNT} detectors on ${st.sym}`}
                       >
-                        <Radar size={11} /> {ALGO_COUNT} Algos
+                        <Radar size={11} /> {ALGO_COUNT} detectors
                       </button>
                     )}
                   </div>

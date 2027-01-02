@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { askDesk } from '../term/desks/askDesk';
+import { askDesk, clientName } from '../term/desks/askDesk';
 import { EVENT_COMMANDS, eventsDesk } from '../term/desks/events';
 import { dateIn, marketEvents, stories, termsOf } from '../term/desks/eventsData';
 import { snapOf } from '../term/kit';
@@ -208,6 +208,11 @@ describe('filings', () => {
 });
 
 describe('bulk and block deals', () => {
+  it('writes the names of clients without capitals and company endings', () => {
+    expect(clientName('JUMP TRADING FINANCIAL INDIA PRIVATE LIMITED')).toBe('Jump Trading Financial India');
+    expect(clientName('HRTI PVT LTD')).toBe('HRTI');
+  });
+
   const real = allDeals(feeds);
 
   it('tells clients who kept shares from those who bought and sold the same', async () => {

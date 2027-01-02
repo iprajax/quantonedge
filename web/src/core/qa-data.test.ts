@@ -167,10 +167,12 @@ describe('bulk and block deals', () => {
     expect(allDeals(both).map((d) => [d.client, d.buy, d.valueCr])).toEqual([['B', true, 9], ['B', false, 9], ['C', true, 5], ['A', true, 3]]);
   });
   it('/bulktape reads the bulk list only', async () => {
-    const sum = (buy: boolean) => feeds.bulkDeals.filter((d) => d.buy === buy).reduce((a, d) => a + d.valueCr, 0).toFixed(1);
+    const sum = (buy: boolean) => feeds.bulkDeals.filter((d) => d.buy === buy).reduce((a, d) => a + d.valueCr, 0);
     const card = await run('/bulktape');
     expect(card.card!.headline).toBe(`${feeds.bulkDeals.length} bulk deals`);
-    expect(card.card!.sub).toBe(`Buying ₹${sum(true)} Cr · Selling ₹${sum(false)} Cr`);
+    const [bought, sold] = [...card.card!.sub!.matchAll(/₹([\d,.]+) Cr/g)].map((m) => Number(m[1].replace(/,/g, '')));
+    expect(Math.abs(bought - sum(true))).toBeLessThan(0.51);
+    expect(Math.abs(sold - sum(false))).toBeLessThan(0.51);
     expect((await run('/tape deals')).card!.headline).toBe(`${allDeals(feeds).length} bulk and block deals`);
   });
 });
@@ -326,7 +328,7 @@ describe('the Setup window', () => {
     const boxes = [...html.matchAll(/role="checkbox" aria-checked="(true|false)"/g)].map((m) => m[1]);
     expect(boxes).toContain('false');
     expect(html).toContain(`${panel.coreCount} leading stocks × ${panel.days} sessions`);
-    expect(html).toContain(`All ${panel.nseCount!.toLocaleString('en-IN')} NSE Stocks`);
+    expect(html).toContain(`all ${panel.nseCount!.toLocaleString('en-IN')} NSE stocks`);
     expect(html).not.toMatch(/3,450|289 KB|Refresh\.kt|100% offline/i);
   });
 
@@ -337,8 +339,8 @@ describe('the Setup window', () => {
   });
 
   it('follows the app\'s own web switch', () => {
-    expect(show({ webOn: false })).toContain('This Site Only');
-    expect(show({ webOn: true })).toContain('✓ Enabled');
+    expect(show({ webOn: false })).toContain('This site only');
+    expect(show({ webOn: true })).toContain('✓ On');
   });
 });
 
