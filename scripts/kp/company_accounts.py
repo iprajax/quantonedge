@@ -133,6 +133,7 @@ class Filing(NamedTuple):
     id: int
     audited: int
     url: str
+    entered: int  # day NSE put it on its list, whose order follows it
 
 
 def compact_day(raw: str | None) -> int:
@@ -149,7 +150,8 @@ def listed_filing(r: dict) -> Filing | None:
     filed = next(filter(None, map(compact_day, (r.get(k) for k in ("broadcast_Date", "revised_Date", "creation_Date", "filingDate")))), 0)
     if not r.get("symbol") or not end or not filed or not re.match(r"https://nsearchives\.nseindia\.(com|in)/\S+\.xml$", url):
         return None
-    return Filing(r["symbol"], end, int(r.get("consolidated") == "Consolidated"), filed, int(r.get("seq_Id") or r["seqNumber"]), int(r.get("audited") == "Audited"), url)
+    return Filing(r["symbol"], end, int(r.get("consolidated") == "Consolidated"), filed, int(r.get("seq_Id") or r["seqNumber"]), int(r.get("audited") == "Audited"), url,
+                  compact_day(r.get("creation_Date")) or filed)
 
 
 def oldest_kept(today: datetime.date) -> int:
@@ -435,14 +437,15 @@ def wanted(filings: list[Filing], companies: Companies, unread: dict, oldest: in
     return list(best.values())
 
 
-def update(missing: list[str], today: datetime.date, changes: nse.CodeChanges, listed: dict[str, nse.Capital], ledger: dict, most: int = 300) -> int:
+def update(missing: list[str], today: datetime.date, changes: nse.CodeChanges, listed: dict[str, nse.Capital], ledger: dict, most: int = 300, older: bool = False) -> int:
     """
     Fetch the filings that are not stored yet, newest first, with at most `most` requests. Returns how many were stored. What
     arrived before NSE refused is kept, and `Company results` goes on the list of missing sources. `listed` is NSE's share list
     and `ledger` the corporate actions, to check each filing against; without the share list nothing is fetched.
 
-    Besides the newest pages of NSE's list each run reads on where the last one stopped further back. That fills the older
-    quarters over several days, and later finds the few filings NSE enters late under their original date.
+    The daily job takes only what was filed since ten days before its last complete run. With `older` a run also reads on where
+    the last one stopped further back, which fills the older quarters over many days. That is a large download: NSE blocked a
+    connection over one, so it is started by hand and never by the job.
     """
     if not listed:
         missing.append(SOURCE)
@@ -451,6 +454,7 @@ def update(missing: list[str], today: datetime.date, changes: nse.CodeChanges, l
     join_renamed(companies, changes)
     unread, splits = state.setdefault("unread", {}), split_dates(ledger)
     line, stored, page, back = Line(most), 0, 1, state.get("page", 2)
+    since = 0 if older else int(f"{datetime.date.fromisoformat(state.get('asOf') or today.isoformat()) - datetime.timedelta(days=10):%Y%m%d}")
     while line.open:
         _, raw = line.get(LIST_API.format(page, PAGE))
         try:
@@ -461,7 +465,8 @@ def update(missing: list[str], today: datetime.date, changes: nse.CodeChanges, l
         if not filings:
             line.stopped = line.stopped or "NSE's list did not arrive"
             break
-        todo = wanted(filings, companies, unread, oldest)
+        fresh = [f for f in filings if f.entered >= since]
+        todo = wanted(fresh, companies, unread, oldest)
         done = 0
         for f in todo:
             if not line.open:
@@ -474,9 +479,9 @@ def update(missing: list[str], today: datetime.date, changes: nse.CodeChanges, l
             elif row:
                 unread[str(f.id)] = f"{f.sym} {f.end}: {row}"
             done += row is not None
-        if page >= back and done == len(todo):
+        if older and page >= back and done == len(todo):
             back = 2 if last else page + 1
-        if last or (not todo and page >= state.get("page", 2)):
+        if last or len(fresh) < len(filings) or (not todo and page >= state.get("page", 2)):
             break
         page = page + 1 if todo else max(page + 1, state.get("page", 2))
     if line.stopped:

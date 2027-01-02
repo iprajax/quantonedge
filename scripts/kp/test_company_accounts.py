@@ -204,10 +204,10 @@ class DailyUpdate(unittest.TestCase):
         self.list.insert(0, line(sym, number, **more))
         self.files[self.list[0]["xbrl"]] = raw or xbrl(COMPANY, basis="Consolidated" if more.get("basis", "Consolidated") == "Consolidated" else "Standalone")
 
-    def run_job(self, most: int = 300, changes: dict | None = None, today: datetime.date = TODAY) -> list[str]:
+    def run_job(self, most: int = 300, changes: dict | None = None, today: datetime.date = TODAY, older: bool = True) -> list[str]:
         self.asked, self.waits, missing = [], [], []
         with contextlib.redirect_stdout(io.StringIO()):
-            ca.update(missing, today, changes or {}, self.listed, {}, most)
+            ca.update(missing, today, changes or {}, self.listed, {}, most, older)
         return missing
 
     def stored(self) -> dict[tuple[str, int], int]:
@@ -226,6 +226,19 @@ class DailyUpdate(unittest.TestCase):
         self.assertEqual(ca.load()["MADEUP"][202609]["revenue"], 101)
         self.run_job()
         self.assertEqual(self.fetched(), [])  # the original is still on the list, and stays replaced
+
+    def test_the_daily_job_leaves_the_older_quarters_alone(self):
+        for number in range(1, 8):  # three pages of the list, all but the two newest from long ago
+            self.listed[f"CO{number}"] = LISTED
+            self.file(f"CO{number}", number, day="05-Aug-2026" if number < 6 else "19-Nov-2026")
+        self.run_job(older=False)
+        self.assertEqual((sorted(self.fetched()), len(self.asked)), ([6, 7], 3))  # one page of the list and two filings
+        self.list[3].update(creation_Date="20-Nov-2026 10:00:00")  # results of August that NSE enters only now
+        self.list.insert(0, self.list.pop(3))
+        self.run_job(older=False)
+        self.assertEqual(len(self.fetched()), 1)
+        self.run_job(older=False)
+        self.assertEqual(self.fetched(), [])
 
     def test_consolidated_results_win_over_later_standalone_ones(self):
         self.file("MADEUP", 1, basis="Standalone")

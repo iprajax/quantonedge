@@ -20,10 +20,13 @@ import subprocess
 import sys
 import statistics
 import time
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import company_accounts
 import corporate_actions as ca
+import daily_details
 import nse_files as nse
 import stock_directory
 import stored_prices as store
@@ -636,6 +639,21 @@ def build_gov_series() -> None:
           f"makers={out['vehiclesByMaker'].get('makersCounted', 0) if out['vehiclesByMaker'] else 0}")
 
 
+def refresh_details(missing: list[str], today: datetime.date, panel: dict, shards: list[dict], ledger: dict) -> None:
+    """Candles, dividends, NSE's daily lists and newly filed results. A fault in one of them must not hold up the day's prices."""
+    changes = nse.code_changes(today.isoformat())
+    if not changes:  # a renamed stock would start again under its new code
+        missing.append("Session details")
+        return
+    for what, step in (("Session details", lambda: daily_details.update(missing, panel, shards, ledger, changes, today)),
+                       (company_accounts.SOURCE, lambda: company_accounts.update(missing, today, changes, nse.share_capital(panel["asOf"]), ledger, 150))):
+        try:
+            step()
+        except Exception:
+            traceback.print_exc()
+            missing.append(what)
+
+
 def main():
     if "--gov-only" in sys.argv:
         build_gov_series()
@@ -734,6 +752,7 @@ def main():
     except Exception:
         fx_obj = None
 
+    refresh_details(missing, today, panel, shards, ledger)
     bundle = {
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "deliveryDate": latest if delivery else prev_bundle.get("deliveryDate", ""),
