@@ -11,6 +11,8 @@ import {
 import { type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
 import type { RuntimeModeSnapshot } from '../state/runtimeMode';
 import { ModelCatalogList } from './ModelCatalogList';
+import { useDialog } from './useDialog';
+import { ALGO_COUNT } from '../core/algoCount';
 import { track } from '../core/telemetry';
 import { stockCountText } from '../core/stockCount';
 
@@ -72,6 +74,8 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const [newRuleTrigger, setNewRuleTrigger] = useState('stock');
   const [newRuleTool, setNewRuleTool] = useState('/dcf');
 
+  const box = useDialog('Personalization and AI settings');
+
   const toggleSector = (sec: string) => {
     const has = draft.preferredSectors.includes(sec);
     const next = has ? draft.preferredSectors.filter((s) => s !== sec) : [...draft.preferredSectors, sec];
@@ -85,7 +89,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
+      <div {...box} className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Sliders size={17} className="tone-blue" />
@@ -124,7 +128,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   <span>Your First Name</span>
                   <input
                     value={draft.name}
-                    placeholder="e.g. Pradeep"
+                    placeholder="What should we call you?"
                     onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                   />
                 </label>
@@ -295,7 +299,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   </div>
                 ) : (
                   <div className="kp-note">
-                    Mention your age, SIP, tax slab, or risk style naturally in chat (e.g. &ldquo;My name is Pradeep, I am 35, 30% tax slab&rdquo;) and QuantOnEdge will remember it locally.
+                    Mention your age, SIP, tax slab, or risk style naturally in chat (e.g. &ldquo;I am 35, in the 30% tax slab&rdquo;) and QuantOnEdge will remember it locally.
                   </div>
                 )}
               </div>
@@ -486,7 +490,8 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                           <button
                             type="button"
                             className="kp-icon-mini"
-                            title="Prune bullet"
+                            title="Remove this rule"
+                            aria-label="Remove this rule"
                             onClick={() => onCurateAce([{ op: 'PRUNE', bulletId: b.id, reason: 'Pruned by user' }])}
                           >
                             <Trash2 size={12} />
@@ -548,7 +553,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         <span>Always Active (Instant Desk · 0 MB)</span>
                       </div>
                       <ul>
-                        <li>{stockCountText()} NSE/BSE stocks, 652 anomaly algos, IPO valuation desk, 500 screens &amp; every chart</li>
+                        <li>{stockCountText()} NSE/BSE stocks, {ALGO_COUNT} anomaly algos, IPO valuation desk, 500 screens &amp; every chart</li>
                         <li>25 learning playbooks, comparisons, DCF, FII/DII OI &amp; tax math</li>
                       </ul>
                     </div>

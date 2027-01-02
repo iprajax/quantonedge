@@ -13,11 +13,15 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { OntologySeed } from '../types';
+import { ALGO_COUNT } from '../core/algoCount';
+import { useDialog } from './useDialog';
 
 interface TickerWheelProps {
   entity: OntologySeed;
   peerSymbol?: string;
   watched: boolean;
+  /** False when the stock has too few closes for a trend, risk or value figure. */
+  canAnalyse: boolean;
   anchor?: { x: number; y: number } | null;
   onRun: (cmd: string) => void;
   onToggleWatch: (sym: string) => void;
@@ -40,24 +44,19 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
   entity,
   peerSymbol,
   watched,
+  canAnalyse,
   anchor,
   onRun,
   onToggleWatch,
   onClose,
 }) => {
   const [openAnim, setOpenAnim] = useState(false);
+  const dialog = useDialog(`What to open for ${entity.name}`);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setOpenAnim(true));
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      cancelAnimationFrame(id);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const sym = entity.symbol || entity.shortName;
   const peer = peerSymbol && peerSymbol !== sym ? peerSymbol : sym === 'BSE' ? 'MCX' : 'BSE';
@@ -88,9 +87,15 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
               { label: 'News', title: 'Latest IPO Headlines', cmd: `/news ${entity.shortName}`, icon: <Newspaper size={17} /> },
               { label: 'Calendar', title: 'Market Calendar', cmd: '/calendar', icon: <Calendar size={17} /> },
             ]
-          : [
+          : !canAnalyse
+            ? [
+                { label: 'Quote', title: `Latest price · ${sym}`, cmd: `/quote ${sym}`, icon: <BarChart3 size={17} /> },
+                { label: 'News', title: `Latest Headlines & Filings · ${sym}`, cmd: `/news ${sym}`, icon: <Newspaper size={17} /> },
+                { label: 'What if', title: `What a 10% rise would mean · ${sym}`, cmd: `/move 10 ${sym}`, icon: <TrendingUp size={17} /> },
+              ]
+            : [
               { label: 'Trend', title: `Technicals & Bands · ${sym}`, cmd: `/ta ${sym}`, icon: <TrendingUp size={17} /> },
-              { label: '652 Algos', title: `Run all 652 time-series & valuation anomaly algos on ${sym}`, cmd: `/anomalies ${sym}`, icon: <Radar size={17} /> },
+              { label: `${ALGO_COUNT} Algos`, title: `Run all ${ALGO_COUNT} anomaly checks on ${sym}`, cmd: `/anomalies ${sym}`, icon: <Radar size={17} /> },
               { label: 'DCF', title: `2-Stage Valuation Football Field · ${sym}`, cmd: `/dcf ${sym}`, icon: <Target size={17} /> },
               { label: 'F-Score', title: `9-Point Quality F-Score · ${sym}`, cmd: `/fscore ${sym}`, icon: <BarChart3 size={17} /> },
               { label: `vs ${peer.slice(0, 5)}`, title: `Head-to-Head Compare vs ${peer}`, cmd: `/deepcompare ${sym} ${peer}`, icon: <Scale size={17} /> },
@@ -113,8 +118,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
     <div
       className={`kp-radial-backdrop ${openAnim ? 'open' : ''}`}
       onClick={onClose}
-      role="dialog"
-      aria-label={`${entity.name} radial menu`}
+      {...dialog}
     >
       {/* Frosted Circular Disc */}
       <div
@@ -180,7 +184,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
 
         {/* Floating Subtle Action Bar below disc for Entity Name + Watchlist Star */}
         <div className="kp-radial-caption">
-          <span>{entity.name}</span>
+          <span>{entity.name}{!canAnalyse && ' · no price history here, only the latest close'}</span>
           {entity.type === 'STOCK' && entity.symbol && (
             <button
               type="button"

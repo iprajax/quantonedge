@@ -2,6 +2,9 @@ import type { OntologySeed } from '../types';
 import type { StockOntology } from '../core/stockOntology';
 import type { ConversationContext } from '../state/conversationContext';
 
+/** Commands that compute from a stock's daily closes, so they have nothing to say about one without them. */
+const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|pivots|mtf|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery)$/i;
+
 /**
  * Follow-up suggestions under an answer. People ask questions; they do not think in commands. So the row is a small
  * mix, in this order, and never more than [limit]:
@@ -25,9 +28,11 @@ export function buildContextPills(opts: {
   freshTopic?: boolean;
   /** The question this answer is for: never offered back as the next one. */
   justAsked?: string;
+  /** False when a stock is known to have too few closes for any analysis. */
+  hasHistory?: (sym: string) => boolean | null;
   limit?: number;
 }): string[] {
-  const { cardPills = [], entities, ontology, context, lastCommand = '', trending = [], freshTopic = false, justAsked = '', limit = 5 } = opts;
+  const { cardPills = [], entities, ontology, context, lastCommand = '', trending = [], freshTopic = false, justAsked = '', hasHistory, limit = 5 } = opts;
   const askKey = (q: string) => q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const seen = new Set<string>(justAsked.trim() ? [justAsked.trim().toLowerCase()] : []);
   const asked = askKey(justAsked);
@@ -40,8 +45,10 @@ export function buildContextPills(opts: {
     const key = clean.toLowerCase();
     if (seen.has(key)) return false;
     if (clean.startsWith('/')) {
-      const cmdId = clean.slice(1).split(' ')[0].toLowerCase();
-      if (cmdId && cmdId === lastCmdId) return false;
+      const [cmdId, sym] = clean.slice(1).split(' ');
+      // The list after saving an alert and "forget all" after the list of notes are next steps, not repeats.
+      if (cmdId.toLowerCase() === lastCmdId && !/^(alert|forget)$/.test(lastCmdId)) return false;
+      if (sym && NEEDS_HISTORY.test(cmdId) && hasHistory?.(sym.toUpperCase()) === false) return false;
     }
     seen.add(key);
     out.push(clean);
@@ -67,6 +74,7 @@ export function buildContextPills(opts: {
       const sym = primary.symbol;
       const peer = primary.peers?.[0] || ontology.peersOf(primary)[0];
       push(`Latest news on ${name}`);
+      if (hasHistory?.(sym) === false) pushSome([`/quote ${sym}`, `/move 10 ${sym}`], deeper);
       pushSome([`/dcf ${sym}`, peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
     } else if (primary.type === 'SECTOR') {
       push(`Latest news on the ${primary.name} sector`);
@@ -138,6 +146,10 @@ export function pillLabel(raw: string): string {
     macro: () => 'India macro',
     fund: (a) => (a ? `${a} fund` : 'Mutual funds'),
     sync: () => 'Refresh data',
+    move: (a) => (/^[+-]?\d+%?\s+\S/.test(a) ? `If ${a.split(/\s+/).slice(1).join(' ')} moves ${a.split(/\s+/)[0].replace('%', '')}%` : 'What if it moves'),
+    alert: (a) => (!a ? 'My price alerts' : /^remove\b/i.test(a) ? 'Remove this alert' : `Alert me: ${a}`),
+    memory: () => 'My saved notes',
+    forget: (a) => (!a ? 'Forget a note' : /^all$/i.test(a) ? 'Forget all notes' : 'Forget this note'),
   };
   const MAP: Record<string, string> = {
     pairs: 'Pairs Spread',

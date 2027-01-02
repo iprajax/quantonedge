@@ -76,7 +76,7 @@ export interface ParsedToolRewire {
   ruleSummary: string;
 }
 
-const LS_ACE_KEY = 'kp_web_v1_ace_playbook';
+export const LS_ACE_KEY = 'kp_web_v1_ace_playbook';
 const MAX_BULLETS = 60;
 
 export const ACE_SECTION_LABELS: Record<AceSection, string> = {

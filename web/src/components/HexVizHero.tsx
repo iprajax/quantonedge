@@ -742,7 +742,7 @@ const VisualPreview: React.FC<{
   onLaunchTerminal: (cmd: string) => void;
   onTickerClick: HexVizHeroProps['onTickerClick'];
 }> = ({ visual, runCtx, theme, loadError, onRetry, onClose, onLaunchTerminal, onTickerClick }) => {
-  const dialogRef = useDialog<HTMLDivElement>(onClose);
+  const dialog = useDialog(visual.name, onClose);
   const [card, setCard] = useState<CardPayload | null>(null);
 
   useEffect(() => {
@@ -764,7 +764,7 @@ const VisualPreview: React.FC<{
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div ref={dialogRef} className="kp-modal wide" role="dialog" aria-modal="true" aria-labelledby="kp-hex-dialog-title" onClick={(e) => e.stopPropagation()}>
+      <div {...dialog} className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div>
             <div className="kp-kicker" style={{ marginBottom: 4 }}>
@@ -772,7 +772,7 @@ const VisualPreview: React.FC<{
               {visual.num > 0 && ` #${visual.num} ·`} {visual.familyShort} ·{' '}
               {visual.renderer.replace('block:', '').toUpperCase()}
             </div>
-            <div className="kp-modal-title" id="kp-hex-dialog-title">{visual.name}</div>
+            <div className="kp-modal-title">{visual.name}</div>
             <div style={{ fontSize: 12, color: 'var(--kp-text-2)', marginTop: 2 }}>
               {visual.decision && `${visual.decision} · `}
               <code className="mono">{visual.command}</code>
@@ -796,7 +796,7 @@ const VisualPreview: React.FC<{
             >
               Open<span className="kp-tablet-up"> in Terminal</span> <ArrowRight size={13} />
             </button>
-            <button type="button" className="kp-icon-btn" data-dialog-close onClick={onClose} aria-label="Close preview">
+            <button type="button" className="kp-icon-btn" onClick={onClose} aria-label="Close preview">
               <X size={16} />
             </button>
           </div>

@@ -38,6 +38,8 @@ export interface CardRow {
   badge?: string;
   badgeTone?: string;
   pinned?: boolean;
+  /** Command that removes what this row stands for, such as a price alert or a saved note. */
+  remove?: string;
 }
 
 export interface TableRow {
@@ -129,7 +131,10 @@ export interface PriceAlert {
   op: 'above' | 'below' | 'moves';
   value: number;
   createdAt: number;
-  triggered?: boolean;
+  /** The last close when it was saved, to notice later splits and to compare stocks without price history. */
+  saved?: { date: string; close: number };
+  /** Reached closes up to this date have been shown. */
+  seen?: string;
 }
 
 export interface MemoryBullet {
@@ -178,6 +183,8 @@ export interface ChatThread {
   title: string;
   pinned: boolean;
   updatedAt: number;
+  /** Its oldest messages were dropped to fit the browser's storage. */
+  cut?: boolean;
   turns: ChatTurn[];
 }
 

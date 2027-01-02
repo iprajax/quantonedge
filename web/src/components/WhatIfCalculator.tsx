@@ -35,7 +35,7 @@ interface WhatIfCalculatorProps {
 type CalcTab = 'move' | 'fd' | 'tax' | 'goal' | 'regret';
 
 export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({ panel, loadError, theme, onRunInTerminal, onClose }) => {
-  const dialogRef = useDialog<HTMLDivElement>(onClose);
+  const dialog = useDialog('What-If & Tax Calculator');
   const [tab, setTab] = useState<CalcTab>('move');
   const [tone, setTone] = useState<QuipTone>('MASALA');
   const [symbol, setSymbol] = useState('BSE');
@@ -398,19 +398,19 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({ panel, loadE
 
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div ref={dialogRef} className="kp-modal wide" role="dialog" aria-modal="true" aria-labelledby="kp-whatif-title" onClick={(e) => e.stopPropagation()}>
+      <div {...dialog} className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <Flame size={17} className="tone-warn" style={{ flexShrink: 0 }} />
             <div>
-              <div className="kp-modal-title" id="kp-whatif-title">QuantOnEdge · What-If &amp; Tax Calculator</div>
+              <div className="kp-modal-title">QuantOnEdge · What-If &amp; Tax Calculator</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                 Price moves, comparison with an FD, tax on selling, goal paths and buying earlier
               </div>
             </div>
           </div>
           {onClose && (
-            <button type="button" className="kp-icon-btn" data-dialog-close onClick={onClose} aria-label="Close calculator">
+            <button type="button" className="kp-icon-btn" onClick={onClose} aria-label="Close calculator">
               <X size={16} />
             </button>
           )}

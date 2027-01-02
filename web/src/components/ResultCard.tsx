@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, Maximize2, Pin, Sparkles, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react';
-import type { AnswerProvenance, CardPayload, ChatTurn } from '../types';
+import type { AnswerProvenance, CardPayload, ChatTurn, MarketPanelData } from '../types';
+import type { UniverseIndex } from '../core/universeLoader';
 import type { AceReflectionResult } from '../core/acePlaybook';
 import { NativeBlocks } from './NativeBlocks';
 import { ExplainToggleButton, ExplainabilityPanel, OriginBadges, TopRightFreshnessLabel, normalizeProvenance } from './ProvenanceBar';
+import { SinceLine } from './SinceLine';
 import { track } from '../core/telemetry';
 
 interface ResultCardProps {
@@ -15,6 +17,9 @@ interface ResultCardProps {
   onAction: (cmd: string) => void;
   onTickerClick: (ticker: string, anchor?: { x: number; y: number }, strict?: boolean) => void;
   resolveTicker?: (raw: string) => string | null;
+  /** Latest prices, for the line that says what has happened since an older answer. */
+  panel: MarketPanelData | null;
+  universe: UniverseIndex | null;
   onPin?: () => void;
   onExpand?: () => void;
   onSpeak?: (text: string) => void;
@@ -38,6 +43,8 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
   onAction,
   onTickerClick,
   resolveTicker,
+  panel,
+  universe,
   onPin,
   onExpand,
   onSpeak,
@@ -73,7 +80,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
         origin: 'dataset',
         originLabel: '3Y NSE & BSE Dataset',
         pulledFrom: 'Local 3-Year NSE & BSE Panel (market_panel.json)',
-        dataDate: '2026-12-11',
+        dataDate: 'unknown date',
         modelUsed: 'Instant Quant Engine (No LLM)',
         command: turn?.command,
         steps: ['Computed deterministically inside your browser from local NSE & BSE datasets.'],
@@ -111,13 +118,14 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
                 type="button"
                 className={`kp-foot-btn ${isPinned ? 'active' : ''}`}
                 onClick={onPin}
-                title={isPinned ? 'Pinned in Artifact Canvas' : 'Pin to Artifact Canvas'}
+                aria-pressed={Boolean(isPinned)}
+                title={isPinned ? 'Remove from your pinned answers' : 'Keep this answer in your pinned answers'}
               >
                 <Pin size={12} /> {isPinned ? 'Pinned' : 'Pin'}
               </button>
             )}
             {onExpand && (
-              <button type="button" className="kp-foot-btn" onClick={onExpand} title="Open full canvas">
+              <button type="button" className="kp-foot-btn" onClick={onExpand} aria-label="Open this answer on its own" title="Open this answer on its own">
                 <Maximize2 size={12} />
               </button>
             )}
@@ -126,6 +134,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
         <OriginBadges provenance={provenance} onRefreshClick={() => onAction('/sync')} />
         {c.headline && <h3 className={`kp-headline tabular ${c.tone === 'up' ? 'tone-up' : c.tone === 'down' ? 'tone-down' : ''}`}>{c.headline}</h3>}
         {c.sub && <div className="kp-card-sub">{c.sub}</div>}
+        <SinceLine card={card} command={turn?.command || provenance.command} dataDate={provenance.dataDate} panel={panel} universe={universe} />
       </header>
 
       <div className="kp-card-body">

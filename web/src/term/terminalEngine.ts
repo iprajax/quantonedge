@@ -30,9 +30,11 @@ import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
 import { notOnWebBlock } from './notOnWeb';
 import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
+import { SAVED_COMMANDS, buildSavedCard } from './savedCards';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
 import { fetchCachedJson } from '../core/dataCache';
 import { indexHistory, indexReturn } from '../core/indexHistory';
+import { MIN_CLOSES } from '../core/stockHistory';
 import { indexIn, similarStocks, splitIndex, stocksIn } from '../core/stockLookup';
 import { loadOptions } from '../core/optionsData';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
@@ -121,10 +123,12 @@ export interface RunContext {
   memories?: MemoryBullet[];
   liveRefresh?: LiveRefreshResult | null;
   onAddAlert?: (a: PriceAlert) => void;
+  onRemoveAlerts?: (ids: string[]) => void;
   onTrackWatch?: (sym: string) => void;
   onAddMemory?: (text: string) => void;
-  onForgetMemory?: (query: string) => number;
-  onClearChat?: () => void;
+  onForgetNotes?: (ids: string[]) => void;
+  /** Clears what the loaded AI model remembers of the chat; false when no model is loaded. */
+  onResetModelMemory?: () => boolean;
 }
 
 /** Forgets the recorded charts already loaded, when new data arrives. */
@@ -135,9 +139,6 @@ export function clearPackCache(): void {
 function cardErr(message: string, fix?: string): CardPayload {
   return { error: message, fix };
 }
-
-/** Below this, averages, RSI and charts say nothing, and the card gives the latest price instead. */
-const MIN_SESSIONS = 15;
 
 /** For a calculator given nothing, zero or less where only a positive amount makes sense. */
 const needsAmount = (example: string) => cardErr('This needs an amount above zero.', `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.`);
@@ -1330,7 +1331,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const symB = typed.subjects[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK');
     const subA = subjectOf(symA, ctx);
     const subB = subjectOf(symB, ctx);
-    const enough = (s: Subject | null): s is Subject => s != null && s.snap.sessions >= MIN_SESSIONS;
+    const enough = (s: Subject | null): s is Subject => s != null && s.snap.sessions >= MIN_CLOSES;
     if (!enough(subA) || !enough(subB)) return priceOnlyCard(enough(subA) ? symB : symA, ctx);
     for (const sub of [subA, subB]) if (!sub.isIndex) ctx.onTrackWatch?.(sub.code);
     const [sA, sB] = [subA.series, subB.series];
@@ -1544,7 +1545,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     // Company accounts are not in this data, so earnings are implied from the index P/E; the card says so.
     const sym = resolveStock(arg, ctx) || 'BSE';
     const snap = snapOf(sym, ctx);
-    if (!snap || snap.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
+    if (!snap || snap.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
     const typed = readInputs(arg, [['growth', 'percent'], ['wacc', 'percent']] as const);
     const gBase = (typed.growth ?? 12) / 100;
     const wacc = Math.max(0.08, Math.min(0.22, (typed.wacc ?? 11.5) / 100));
@@ -1628,7 +1629,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (id === 'fscore') {
     const sym = resolveStock(arg, ctx) || 'BSE';
     const s = snapOf(sym, ctx);
-    if (!s || s.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
+    if (!s || s.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
     const check = (label: string, value: number | null, pass: (v: number) => boolean, show: string): [string, boolean | null, string] => [
       label,
       value == null ? null : pass(value),
@@ -1786,7 +1787,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   if (['ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'scorecard'].includes(id)) {
     const sym = indexIn(arg, ctx.panel) || stocksIn(arg, ctx).subjects[0] || 'BSE';
     const subject = subjectOf(sym, ctx);
-    if (!subject || subject.snap.sessions < MIN_SESSIONS) return priceOnlyCard(sym, ctx);
+    if (!subject || subject.snap.sessions < MIN_CLOSES) return priceOnlyCard(sym, ctx);
     const { series: s, snap, isIndex, price } = subject;
     if (!isIndex) ctx.onTrackWatch?.(sym);
     const cl = s.close;
@@ -2870,43 +2871,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     }
   }
 
-  // ==================== 15. /alert & /sync ====================
-  if (id === 'alert') {
-    const m = /^@?([A-Za-z0-9&-]+)\s+(above|below|moves?)\s+([\d,.]+)%?$/i.exec(arg.trim());
-    if (m && ctx.onAddAlert) {
-      const sym = resolveStock(m[1], ctx) || m[1].toUpperCase();
-      const op = m[2].toLowerCase().startsWith('m') ? 'moves' : (m[2].toLowerCase() as 'above' | 'below');
-      const value = Number(m[3].replace(/,/g, ''));
-      ctx.onAddAlert({ id: `${Date.now()}`, symbol: sym, op, value, createdAt: Date.now() });
-      return {
-        card: {
-          kicker: 'Local Browser Price Alert Saved',
-          accent: 'green',
-          headline: `${sym} ${op} ${op === 'moves' ? `${value}%` : `₹${num(value)}`}`,
-          sub: 'Kept in this browser. Type /alert to see it next to the latest close',
-          tone: 'up',
-          blocks: [],
-        },
-        summary: `Saved local price alert: ${sym} ${op} ${value}.`,
-        sources: ['Local Alerts'],
-        pills: ['/alert', `/ta ${sym}`],
-      };
-    }
-    return {
-      card: {
-        kicker: `Local Price Alerts · ${ctx.alerts.length} Active`,
-        accent: 'blue',
-        headline: ctx.alerts.length ? `${ctx.alerts.length} local alerts` : 'No price alerts yet',
-        sub: 'Try /alert BSE above 4800 or /alert RELIANCE below 1200',
-        blocks: ctx.alerts.length
-          ? [{ type: 'table', title: 'Saved Alerts', headers: ['Stock', 'Condition', 'Current'], rows: ctx.alerts.map((a) => { const cur = seriesOf(ctx.panel, a.symbol)?.close.slice(-1)[0] ?? quoteOf(a.symbol, ctx)?.close; return { cells: [a.symbol, `${a.op} ${a.op === 'moves' ? `${a.value}%` : `₹${num(a.value)}`}`, cur ? `₹${num(cur)}` : '—'], action: `/ta ${a.symbol}` }; }) }]
-          : [],
-      },
-      summary: `${ctx.alerts.length} local browser price alerts saved.`,
-      sources: ['Local Alerts'],
-      pills: ['/alert BSE above 4800', '/alert RELIANCE below 1200', '/pulse'],
-    };
-  }
+  // ==================== 15. /alert, /remember, /memory, /forget, /compact, /clear & /sync ====================
+  if (SAVED_COMMANDS.has(id)) return buildSavedCard(id, arg, ctx);
 
   if (id === 'sync') {
     const coreCount = coreSymbols(ctx.panel).length;
@@ -3446,79 +3412,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // /remember, /memory, /forget — On-Device ACE Memory Playbook
-  if (id === 'remember' || id === 'memory' || id === 'forget') {
-    if (id === 'remember') {
-      const txt = arg.trim();
-      if (!txt) return cardErr('Tell me what to remember — e.g. /remember My goal is ₹1 crore by 2035.');
-      const blocked = /\b(password|otp|pin|cvv|aadhaar|pan\s*(number|no|card)|account number)\b/i.test(txt) || /\b[A-Z]{5}\d{4}[A-Z]\b|\b\d{9,}\b/.test(txt);
-      if (blocked) {
-        return cardErr('Refused for your safety: looks like a PAN, OTP, Aadhaar, or sensitive ID. Secrets and IDs are never stored.');
-      }
-      ctx.onAddMemory?.(txt);
-      return {
-        card: {
-          kicker: 'ACE Memory · Saved On-Device',
-          accent: 'green',
-          headline: 'Remembered locally',
-          sub: txt,
-          tone: 'up',
-          blocks: [{ type: 'note', text: 'Saved strictly in browser local storage and applied to personalized Gemma 4 chat. Never uploaded.' }],
-        },
-        summary: `Saved local memory: "${txt}".`,
-        sources: ['Local ACE Memory'],
-        pills: ['/memory', '/forget'],
-      };
-    }
-    if (id === 'forget') {
-      const removed = ctx.onForgetMemory ? ctx.onForgetMemory(arg.trim()) : 0;
-      return {
-        card: {
-          kicker: 'ACE Memory · Erase',
-          accent: 'saffron',
-          headline: removed > 0 ? `Forgot ${removed} note(s)` : 'Memory cleared / no match',
-          sub: arg.trim() ? `Matched query "${arg.trim()}"` : 'Cleared all saved personal memories',
-          blocks: [],
-        },
-        summary: `Removed ${removed} local memory note(s).`,
-        sources: ['Local ACE Memory'],
-        pills: ['/memory', '/remember Prefer direct index funds'],
-      };
-    }
-    const mems = ctx.memories || [];
-    return {
-      card: {
-        kicker: `ACE Memory Playbook · ${mems.length} Saved On-Device`,
-        accent: 'blue',
-        headline: mems.length ? `${mems.length} remembered notes` : 'No saved notes yet',
-        sub: 'Try /remember My goal is ₹1 crore by 2035 or mention your age/SIP naturally in chat',
-        blocks: mems.length
-          ? [{ type: 'rows', title: 'Stored Locally (Zero Cloud)', rows: mems.map((m) => ({ title: m.text, sub: `Source: ${m.source}`, badge: m.source, badgeTone: 'blue' })) }]
-          : [{ type: 'note', text: 'Your personalization profile & chat memories stay strictly in browser local storage.' }],
-      },
-      summary: `${mems.length} on-device memory notes stored.`,
-      sources: ['Local ACE Memory'],
-      pills: ['/remember Prefer concise bullet points', '/forget'],
-    };
-  }
-
-  // /compact, /clear, /help, /deskindex
-  if (id === 'compact' || id === 'clear') {
-    if (id === 'clear') ctx.onClearChat?.();
-    return {
-      card: {
-        kicker: id === 'clear' ? 'Session Cleared' : 'Context Compacted',
-        accent: 'blue',
-        headline: id === 'clear' ? 'Started a clean desk thread' : 'Working context compacted cleanly',
-        sub: 'Conversation history trimmed while keeping your local profile, watchlist & entity graph intact',
-        blocks: [],
-      },
-      summary: id === 'clear' ? 'Cleared current chat session.' : 'Compacted active conversation context.',
-      sources: ['Local Session'],
-      pills: ['/pulse', '/partoi', '/artifacts'],
-    };
-  }
-
+  // /help, /deskindex
   if (id === 'help' || id === 'deskindex') {
     const byGroup = new Map<string, number>();
     for (const c of ctx.catalog.commands) byGroup.set(c.groupTitle, (byGroup.get(c.groupTitle) || 0) + 1);

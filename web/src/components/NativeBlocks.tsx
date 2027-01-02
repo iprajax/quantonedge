@@ -1,7 +1,8 @@
 import React from 'react';
-import { Disc3 } from 'lucide-react';
+import { Disc3, X } from 'lucide-react';
 import type { CardBlock, MoverRow } from '../types';
 import { VizFrame } from './VizFrame';
+import { rowButton } from './rowButton';
 
 interface NativeBlocksProps {
   blocks: CardBlock[];
@@ -71,6 +72,21 @@ function badgeToneClass(tone?: string): string {
       return '';
   }
 }
+
+const RemoveButton: React.FC<{ command: string; label: string; onAction: (cmd: string) => void }> = ({ command, label, onAction }) => (
+  <button
+    type="button"
+    className="kp-icon-mini"
+    aria-label={`Remove ${label}`}
+    title="Remove"
+    onClick={(e) => {
+      e.stopPropagation();
+      onAction(command);
+    }}
+  >
+    <X size={13} />
+  </button>
+);
 
 const Sparkline: React.FC<{ data?: number[]; positive?: boolean }> = ({ data, positive = true }) => {
   if (!data || data.length < 2) return <div style={{ width: 70, height: 22 }} />;
@@ -201,7 +217,7 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                       <tr
                         key={ri}
                         className={`${r.action ? 'clickable' : ''} ${r.highlight ? 'highlight' : ''}`}
-                        onClick={() => r.action && onAction(r.action)}
+                        {...rowButton(r.action && (() => onAction(r.action!)))}
                       >
                         {r.cells.map((cell, ci) => {
                           const t = r.tones?.[ci];
@@ -402,7 +418,10 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                     <span
                       key={ti}
                       style={{ fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center', cursor: tapeTicker ? 'pointer' : 'default' }}
+                      {...rowButton(ti < b.items.length && tapeTicker && ((at) => onTickerClick(tapeTicker, at, false)))}
                       onClick={tapeTicker ? (e) => onTickerClick(tapeTicker, { x: e.clientX, y: e.clientY }, false) : undefined}
+                      role={ti < b.items.length && tapeTicker ? 'button' : undefined}
+                      aria-hidden={ti >= b.items.length}
                       title={tapeTicker ? `Open 360° Radial Wheel for ${tapeTicker}` : undefined}
                     >
                       <strong>{it.label}</strong>
@@ -439,24 +458,14 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                   // A row whose action is a command about something else ("/usemodel …") is not a stock row, even if a
                   // word of its title resembles a company name; the chip would swallow the tap meant for the action.
                   const rowTicker = foundTicker && r.action?.startsWith('/') && !r.action.toUpperCase().includes(String(foundTicker).toUpperCase()) ? null : foundTicker;
+                  const run = r.action ? () => onAction(r.action!) : rowTicker ? (at?: { x: number; y: number }) => onTickerClick(rowTicker, at, false) : null;
                   return (
                     <div
                       key={ri}
-                      role="button"
-                      tabIndex={0}
+                      role={run ? 'button' : undefined}
                       className="kp-row-item"
-                      onClick={(e) => {
-                        if (r.action) onAction(r.action);
-                        else if (rowTicker) onTickerClick(rowTicker, { x: e.clientX, y: e.clientY }, false);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          if (r.action) onAction(r.action);
-                          else if (rowTicker) onTickerClick(rowTicker, undefined, false);
-                        }
-                      }}
-                      style={{ cursor: r.action || rowTicker ? 'pointer' : 'default' }}
+                      {...rowButton(run)}
+                      style={{ cursor: run ? 'pointer' : 'default' }}
                     >
                       <div style={{ minWidth: 0 }}>
                         <div className="kp-row-title">
@@ -482,6 +491,7 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                         {r.sub && <div className="kp-row-sub">{r.sub}</div>}
                       </div>
                       {r.value && <div className={`kp-row-val tabular ${toneClass(r.tone)}`}>{r.value}</div>}
+                      {r.remove && <RemoveButton command={r.remove} label={r.title} onAction={onAction} />}
                     </div>
                   );
                 })}

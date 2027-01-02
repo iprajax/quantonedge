@@ -16,17 +16,22 @@ import {
   Zap,
 } from 'lucide-react';
 import type { IndexEntry } from '../types';
-import { MODEL_PRESETS, type ModelPresetId } from '../ai/litertEngine';
+import { CPU_MODEL_PRESET, MODEL_PRESETS, type ModelPresetId } from '../ai/litertEngine';
 import type { RuntimeModeSnapshot } from '../state/runtimeMode';
+import { ALGO_COUNT } from '../core/algoCount';
 import { stockCountText } from '../core/stockCount';
 
 interface InChatOnboardingProps {
   greetingTitle: string;
   runtime: RuntimeModeSnapshot;
+  /** What suits this device best. The person's own choice may differ and is the one that is selected. */
+  recommendedPreset: ModelPresetId;
   cachedMap: Partial<Record<ModelPresetId, boolean>>;
   nifty?: IndexEntry;
   bankNifty?: IndexEntry;
   starters: { label: string; prompt: string; badge: string }[];
+  /** The watched stocks at the latest close. */
+  watch?: React.ReactNode;
   bareMinimumChosen: boolean;
   onSelectDefaultPreset: (preset: ModelPresetId) => void;
   onDownloadOrLoadModel: (preset: ModelPresetId) => void;
@@ -39,7 +44,7 @@ interface InChatOnboardingProps {
 const CURATED_PRESETS: { id: ModelPresetId; tag: string; pitch: string }[] = [
   {
     id: 'qwen35-0.8b',
-    tag: 'Recommended Default',
+    tag: 'Balanced',
     pitch: 'Best finance reasoning & learning balance (WebGPU / WASM)',
   },
   {
@@ -52,15 +57,22 @@ const CURATED_PRESETS: { id: ModelPresetId; tag: string; pitch: string }[] = [
     tag: 'Deep Pro Analysis',
     pitch: 'Google LiteRT-LM flagship for deepest multi-factor reasoning',
   },
+  {
+    id: CPU_MODEL_PRESET,
+    tag: 'No GPU Needed',
+    pitch: 'Runs on the processor, for devices without WebGPU',
+  },
 ];
 
 export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
   greetingTitle,
   runtime,
+  recommendedPreset,
   cachedMap,
   nifty,
   bankNifty,
   starters,
+  watch,
   bareMinimumChosen,
   onSelectDefaultPreset,
   onDownloadOrLoadModel,
@@ -69,7 +81,9 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
   onOpenProfile,
   onRunQuery,
 }) => {
-  const [pickedPreset, setPickedPreset] = useState<ModelPresetId>(runtime.defaultPreset.id);
+  // Until the person picks one it follows the recommendation, which is settled only after the device has been checked.
+  const [picked, setPicked] = useState<ModelPresetId | null>(null);
+  const pickedPreset = picked ?? runtime.defaultPreset.id;
   const [showChecklist, setShowChecklist] = useState(false);
 
   const chosenSpec = MODEL_PRESETS[pickedPreset] || runtime.defaultPreset;
@@ -130,9 +144,11 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
       <div>
         <h1 className="kp-home-title">{greetingTitle}</h1>
         <p className="kp-home-sub">
-          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, 652 anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional on-device AI with zero server uploads.
+          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, {ALGO_COUNT} anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional on-device AI with zero server uploads.
         </p>
       </div>
+
+      {watch}
 
       {/* Formal State-Machine Onboarding & Mode Card (Everything Inside Chat!) */}
       <section className="kp-onboard-card" aria-label="Runtime mode and Day-0 onboarding">
@@ -250,24 +266,25 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
             </div>
 
             <div className="kp-model-pick-grid">
-              {CURATED_PRESETS.map((item) => {
+              {CURATED_PRESETS.filter((c) => (recommendedPreset === CPU_MODEL_PRESET ? !MODEL_PRESETS[c.id].requiresWebGpu : c.id !== CPU_MODEL_PRESET)).map((item) => {
                 const spec = MODEL_PRESETS[item.id];
                 const selected = pickedPreset === item.id;
                 const cached = Boolean(cachedMap[item.id]);
+                const recommended = item.id === recommendedPreset;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     className={`kp-model-pick ${selected ? 'selected' : ''}`}
                     onClick={() => {
-                      setPickedPreset(item.id);
+                      setPicked(item.id);
                       onSelectDefaultPreset(item.id);
                     }}
                   >
                     <div className="kp-model-pick-top">
                       <strong>{spec.shortName}</strong>
-                      <span className={`kp-badge ${cached ? 'up' : item.id === 'qwen35-0.8b' ? 'blue' : ''}`}>
-                        {cached ? 'Cached' : item.tag}
+                      <span className={`kp-badge ${cached ? 'up' : recommended ? 'blue' : ''}`}>
+                        {cached ? 'Cached' : recommended ? 'Recommended' : item.tag}
                       </span>
                     </div>
                     <div className="kp-model-pick-meta tabular">
@@ -325,7 +342,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
             <Sparkles size={12} className="tone-blue" /> IPO Valuation Desk
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/anomalies')}>
-            <Radar size={12} className="tone-up" /> 652 Anomaly Scan
+            <Radar size={12} className="tone-up" /> {ALGO_COUNT} Anomaly Scan
           </button>
           <button type="button" className="kp-try-chip" onClick={() => onRunQuery('/ace')}>
             <BookOpen size={12} className="tone-violet" /> ACE Playbook

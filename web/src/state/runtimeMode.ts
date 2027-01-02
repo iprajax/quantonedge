@@ -22,6 +22,7 @@ import {
   type WebGpuProbe,
 } from '../ai/litertEngine';
 import type { PersonalizationProfile } from '../types';
+import { ALGO_COUNT } from '../core/algoCount';
 import { stockCountText } from '../core/stockCount';
 
 export type RuntimeModeId =
@@ -85,13 +86,16 @@ export interface RuntimeModeInput {
   profile?: PersonalizationProfile;
   memoriesCount?: number;
   bareMinimumChosen?: boolean;
+  /** From the catalogue, once it has loaded. */
+  commandCount?: number;
+  visualCount?: number;
 }
 
-const WORKING_WITHOUT_MODEL: string[] = [
-  `${stockCountText()} NSE & BSE stocks — live closes, 3Y charts & 360° Ticker Wheel`,
-  '652 anomaly detectors (/anomalies scans the market, /anomalies BSE runs all on one stock) & IPO desk (/ipo)',
+const workingWithoutModel = (commands: string, visuals: string): string[] => [
+  `${stockCountText()} NSE & BSE stocks — latest closes, 3-year charts & 360° Ticker Wheel`,
+  `${ALGO_COUNT} anomaly detectors (/anomalies scans the market, /anomalies BSE runs all on one stock) & IPO desk (/ipo)`,
   '500 Indian strategy screens & 25 investing playbooks (/screens, /learn)',
-  'Every command and chart, stock compares, DCF, FII/DII OI & tax math',
+  `${commands}, ${visuals}, stock compares, DCF, FII/DII OI & tax math`,
 ];
 
 const NEEDS_LOCAL_AI: string[] = [
@@ -103,11 +107,13 @@ const NEEDS_LOCAL_AI: string[] = [
 export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot {
   const defaultId: ModelPresetId = input.defaultPresetId || DEFAULT_MODEL_PRESET;
   const defaultPreset = MODEL_PRESETS[defaultId] || MODEL_PRESETS[DEFAULT_MODEL_PRESET];
+  const commands = input.commandCount ? `${input.commandCount.toLocaleString('en-IN')} commands` : 'All commands';
+  const visuals = input.visualCount ? `${input.visualCount.toLocaleString('en-IN')} charts` : 'every chart';
+  const working = workingWithoutModel(commands, visuals);
   const cachedMap = input.cachedMap || {};
   const cachedIds = (Object.keys(cachedMap) as ModelPresetId[]).filter((k) => Boolean(cachedMap[k]));
   const cachedCount = cachedIds.length;
   const isDefaultCached = Boolean(cachedMap[defaultId]);
-  const panelDate = input.panelAsOf || '2026-12-16';
   const stockCountLabel = stockCountText(input.universeCount);
   const profilePersonalized = Boolean(
     input.profile &&
@@ -197,9 +203,9 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
   const checklist: OnboardingChecklistStep[] = [
     {
       id: 'market_data',
-      title: `NSE & BSE Data Ready (${stockCountLabel} Stocks)`,
-      status: 'done',
-      detail: `3-year daily history & exchange feeds synced through ${panelDate}`,
+      title: input.panelAsOf ? `NSE & BSE Data Ready (${stockCountLabel} Stocks)` : `Loading NSE & BSE Data (${stockCountLabel} Stocks)`,
+      status: input.panelAsOf ? 'done' : 'active',
+      detail: input.panelAsOf ? `3-year daily history & exchange feeds synced through ${input.panelAsOf}` : '3-year daily history & exchange feeds are on their way',
       actionLabel: 'Check Sync',
       actionToken: '/sync',
     },
@@ -207,7 +213,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
       id: 'instant_desk',
       title: 'Bare-Minimum Setup (0 MB Download)',
       status: 'done',
-      detail: '652 anomaly detectors, IPO valuation desk, 500 screens, 25 playbooks & every chart active now',
+      detail: `${ALGO_COUNT} anomaly detectors, IPO valuation desk, 500 screens, 25 playbooks & ${visuals} active now`,
     },
     aiStep,
     {
@@ -233,13 +239,13 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         isBusyLoading: false,
         shortBadge: 'Instant Desk · No AI Model',
         sidebarTitle: 'Instant Desk Mode',
-        sidebarSub: `No AI downloaded · 652 algos & all tools active`,
+        sidebarSub: `No AI downloaded · ${ALGO_COUNT} algos & ${commands} active`,
         topbarLabel: 'Instant Desk',
         headline: input.bareMinimumChosen
           ? 'Bare-Minimum Mode Active (0 MB Downloaded)'
           : 'Ready to Explore — No Model Download Required',
-        summary: `All ${stockCountLabel} NSE & BSE stocks, 652 anomaly detectors, IPO valuation desk, 500 strategy screens & every chart work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
-        whatIsDone: WORKING_WITHOUT_MODEL,
+        summary: `All ${stockCountLabel} NSE & BSE stocks, ${ALGO_COUNT} anomaly detectors, IPO valuation desk, 500 strategy screens & ${visuals} work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
+        whatIsDone: working,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [
           `Download default ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB · WebGPU/WASM) for full private AI chat`,
@@ -272,7 +278,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         headline: `${activePreset.shortName} Is Cached Offline — Ready in 1 Tap`,
         summary: `Instant Desk tools are live now, and ${activePreset.shortName} is already cached in your browser (0 MB network needed). Tap Load to activate full local AI chat.`,
         whatIsDone: [
-          ...WORKING_WITHOUT_MODEL.slice(0, 3),
+          ...working.slice(0, 3),
           `${activePreset.shortName} weights cached locally in browser (${cachedCount} model${cachedCount === 1 ? '' : 's'} saved)`,
         ],
         whatIsMissing: [
@@ -309,12 +315,12 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         headline: `Downloading ${activePreset.shortName} Locally (${downloadPct ?? 0}%)`,
         summary: `Caching ${activePreset.shortName} into your browser storage once. You can already run stock prices, anomalies, comparisons & strategy screens while it finishes.`,
         whatIsDone: [
-          ...WORKING_WITHOUT_MODEL.slice(0, 3),
+          ...working.slice(0, 3),
           `Downloading ${activePreset.shortName} (${downloadPct ?? 0}% complete)`,
         ],
         whatIsMissing: ['Freeform AI prose unlocks automatically as soon as download & warm-up finish'],
         whatCanBeDone: [
-          'Keep running live NSE/BSE commands, 652 anomaly scans & 500 screens while downloading',
+          `Keep running NSE/BSE commands, ${ALGO_COUNT} anomaly scans & 500 screens while downloading`,
           'Any freeform question will answer automatically once ready',
         ],
         primaryAction: {
@@ -344,7 +350,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         headline: `Warming Up ${activePreset.shortName} on Your Device`,
         summary: 'Weights are cached locally; initializing browser GPU / WASM shaders (usually takes a few seconds).',
         whatIsDone: [
-          ...WORKING_WITHOUT_MODEL.slice(0, 3),
+          ...working.slice(0, 3),
           `${activePreset.shortName} weights verified in local browser cache`,
         ],
         whatIsMissing: ['Finishing local runtime warm-up before first AI token'],
@@ -374,9 +380,9 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         sidebarSub: `${activePreset.shortName} · ${dev} Live · 0 Cloud`,
         topbarLabel: `${activePreset.shortName} Live`,
         headline: `Full Local Finance AI Active (${activePreset.shortName})`,
-        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, 652 algos, IPO desk, 500 screens, every chart) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
+        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, ${ALGO_COUNT} algos, IPO desk, 500 screens, ${visuals}) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
         whatIsDone: [
-          ...WORKING_WITHOUT_MODEL,
+          ...working,
           `On-browser ${activePreset.shortName} (${dev}) live for open-ended finance Q&A, learning & AI-chosen anomaly scans`,
           'NumberGuard grounding active — blocks unverified ₹ figures automatically',
         ],
@@ -407,13 +413,13 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         isBusyLoading: false,
         shortBadge: 'Instant Desk · AI Fallback',
         sidebarTitle: 'Instant Desk (AI Fallback)',
-        sidebarSub: 'Local AI paused · 652 algos & all tools active',
+        sidebarSub: `Local AI paused · ${ALGO_COUNT} algos & ${commands} active`,
         topbarLabel: 'Instant Desk',
         headline: 'Instant Desk Active — Local AI Model Paused',
         summary:
           errorMessage ||
-          'Your browser could not start that AI model (WebGPU memory or network interrupted), so you are safely running in Instant Desk Mode where all commands, 652 anomaly algos & 500 screens work without an LLM.',
-        whatIsDone: WORKING_WITHOUT_MODEL,
+          `Your browser could not start that AI model (WebGPU memory or network interrupted), so you are safely running in Instant Desk Mode where ${commands.replace('All', 'all')}, ${ALGO_COUNT} anomaly algos & 500 screens work without an LLM.`,
+        whatIsDone: working,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [
           `Retry ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB)`,
