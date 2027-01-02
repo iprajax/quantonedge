@@ -197,6 +197,10 @@ const LISTS: [RegExp, string, string][] = [
   [/\bhow many\b.*\b(?:stocks?|shares?|companies)\b.*\b(?:rose|fell|up|down|gained|lost|green|red|advanced?|declined?)\b|\badvance(?:s|rs)?\b.*\bdeclines?\b/i, 'breadth', 'How many stocks rose and fell'],
   [/\b(?:upper|lower)\s+(?:circuits?|price limits?|limits?)\b|\bcircuits?\b.*\b(?:stocks?|shares?|hit|today|list)\b|\b(?:stocks?|shares?)\b.*\bcircuits?\b/i, 'circuits', 'Stocks at a price limit'],
   [/\b(?:high(?:est)?|heavy|most|top) delivery\b|\bdelivery leaders?\b/i, 'delivleaders', 'Stocks that rose with high delivery'],
+  [/\bgap(?:ped|s)?[- ]?ups?\b|\bopened\b.*\bgap\b/i, 'gapup', 'Stocks that opened with a gap up'],
+  [/\bnr\s?7\b|\bnarrow(?:est)? (?:range|day)s?\b/i, 'narrowrange', 'Uptrends with a narrow day'],
+  [/\b(?:trade|ticket) sizes?\b|\b(?:largest|biggest) trades\b/i, 'tradesize', 'Size of trades'],
+  [/\bstocks?\b.*\bbreak(?:ing|s)?[- ]?outs?\b|\bbreak(?:ing|s)?[- ]?outs?\b.*\btoday\b/i, 'turtle20', 'Stocks above their 20-session high'],
   [/\bgolden cross(?:over)?\b/i, 'golden', 'Stocks with a fresh golden cross'],
   [/\bdeath cross(?:over)?\b/i, 'deathcross', 'Stocks with a fresh death cross'],
   [/\b(?:above|over|below|under)\b.*\b(?:200|50)[- ]?(?:day|dma|sma|ema|d\b)|\b(?:200|50)[- ]?(?:dma|sma|day (?:average|moving average))\b.*\b(?:above|below|stocks?)\b/i, 'above200', 'Stocks above their averages'],
@@ -228,12 +232,12 @@ export function marketAsk(t: string, ontology: StockOntology): Plan | null {
   const movers = moversPlan(t, ontology);
   if (movers) return movers;
   const hit = LISTS.find(([re]) => re.test(t));
-  return hit ? one(hit[2], hit[2], `/${hit[1]}${['active', 'circuits', 'golden', 'deathcross', 'delivleaders'].includes(hit[1]) ? scope() : ''}`) : null;
+  return hit ? one(hit[2], hit[2], `/${hit[1]}${['active', 'circuits', 'golden', 'deathcross', 'delivleaders', 'gapup', 'narrowrange', 'tradesize', 'turtle20'].includes(hit[1]) ? scope() : ''}`) : null;
 }
 
 const FILLER = stemSet('show list give tell please what which are the now today latest current stock stocks share shares companies nse india indian market all me my of in on for is a an and top');
 /** Commands whose plain name leaves out that they need a stock. */
-const NEEDS_STOCK = new Set('mtf fib drawdown chart straddle volatility returns levels rsi macd tailrisk breakout trendage liquidity winrate streaks monthheat volprofile obv sortino volcone dowstats volclusters rangestats squeeze zscore skew volregime ace playbook mode artifacts screen algos runalgo results delivery'.split(' '));
+const NEEDS_STOCK = new Set('mtf fib drawdown chart straddle volatility returns levels rsi macd tailrisk breakout trendage liquidity winrate streaks monthheat volprofile obv sortino volcone dowstats volclusters rangestats squeeze zscore skew volregime ace playbook mode artifacts screen algos runalgo results delivery mfi supertrend pivots heikin candlestats gapcheck gapstats atr stoch cci adx rangeexp avwap swingmap history'.split(' '));
 const bare = (s: string) => [...stemSet(s)].filter((w) => !FILLER.has(w)).sort().join(' ');
 let named: Map<string, string> | null = null;
 

@@ -641,7 +641,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="kp-limits">
-            QuantOnEdge works with one closing price per trading day. It has no prices from during the day, no daily open, high or low, and no company accounts such as sales, profit or
+            QuantOnEdge works with the open, high, low and close of each trading day. It has no prices of single minutes or hours, and no company accounts such as sales, profit or
             shareholding. A card that needs one of these says so.
           </p>
 

@@ -4,17 +4,18 @@ Where the figures on [prajax.com/quantonedge](https://prajax.com/quantonedge/) c
 
 ## Where the prices come from
 
-Two scripts in `scripts/kp/` write the price files. Both read only official daily files, and neither runs in the browser.
+Three scripts in `scripts/kp/` write the price files. They read only official daily files, and none runs in the browser.
 
 | Script | Does | Runs |
 |---|---|---|
 | `build-web-data.py` | Adds each missing session, changed stock codes, listings, splits and the day's feeds to the stored files | The GitHub job `web-data.yml`, at the times below |
+| `daily_details.py` | Called by the job above. Each day's opens, highs, lows, trades and delivery (`candles/`, `index_days/`), and `day_ranges.json`: the ranges of the last 61 sessions that the stock screens read, so none has to load every candle. Its opening comment lists every file | With the job; `build-details-3y.py` writes them all again from saved files |
 | `build-universe-3y.py` | Builds the whole price history again from the original files. About 2,300 downloads; `QOE_NSE_FILES=<folder>` keeps them for the next run | By hand, when the history itself has to be corrected |
 
 | Source (`nsearchives.nseindia.com` unless given) | Gives |
 |---|---|
-| `products/content/sec_bhavdata_full_DDMMYYYY.csv` | Every NSE stock's close, previous close, volume, value and delivery |
-| `content/indices/ind_close_all_DDMMYYYY.csv` | Index closes, P/E, P/B and dividend yield |
+| `products/content/sec_bhavdata_full_DDMMYYYY.csv` | Every NSE stock's open, high, low, close, previous close, volume, value, number of trades and delivery |
+| `content/indices/ind_close_all_DDMMYYYY.csv` | Index opens, highs, lows, closes, P/E, P/B and dividend yield |
 | `archives/equities/bhavcopy/pr/PRDDMMYY.zip` | Corporate actions, board meetings, announcements, and each company's shares and face value |
 | `nseindia.com/api/corporates-corporateActions` | Splits, bonuses, demergers, rights and dividends |
 | `content/equities/symbolchange.csv`, `namechange.csv` | Old codes and names, so a renamed stock keeps its history |
@@ -31,7 +32,7 @@ What the prices are and are not:
 - **A day is stored whole or not at all.** The job waits for the next run while NSE's price file is shorter than 90% of the last one, while the index file has not arrived, or while the records that would explain a jump in a price (a split, a bonus) are missing. Each run also reads the newest stored day again and corrects it if NSE has changed its file.
 - If a source does not answer, the data job keeps what is stored, names the source under `missing` in `live_feeds.json` and tries again at the next run. The full rebuild stops and writes nothing.
 
-What the site does not hold: company accounts and quarterly results, shareholding, the P/E of single companies, each day's open, high and low, prices from during the day, overseas index levels and bond yields of today.
+What the site does not hold: company accounts and quarterly results, shareholding, the P/E of single companies, prices of single minutes or hours, overseas index levels and bond yields of today.
 
 ### When the files are rebuilt
 

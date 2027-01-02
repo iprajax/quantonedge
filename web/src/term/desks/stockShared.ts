@@ -1,12 +1,13 @@
+import { candlesOf, indexCandles, type Candle } from '../../core/dataFiles';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr, num, pct, r2, toneOf } from '../format';
 import {
-  coreSnaps, crore, cutPeriod, MONTHS, niceDate, olderPrice, plural, readNumbers, readPeriod,
+  coreSnaps, crore, cutPeriod, listed, MONTHS, niceDate, olderPrice, plural, readNumbers, readPeriod,
   shortHistory, type CorporateAction, type PeriodCut, type PeriodKey, type Series, type Snap,
 } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { spaced } from './stockMath';
-import { median } from '../quantMath';
+import { later, spaced } from './stockMath';
+import { mean, median } from '../quantMath';
 
 /** One question about one stock or index, with everything its card is worked out from. */
 export interface Ask {
@@ -35,7 +36,12 @@ export interface Ask {
   /** True when nothing was typed and the card is about an index the command falls back on. */
   assumed: boolean;
   actions: CorporateAction[];
+  /** Its daily candles, oldest first, for a command that asks for them. Null when they are not held or did not load. */
+  bars: Candle[] | null;
 }
+
+/** A question answered from daily candles: `s` and `cut` count only the sessions that have one. */
+export type BarAsk = Ask & { bars: Candle[] };
 
 export interface StockCommand {
   /** What is asked, as in "needs one stock to work out {what}": "its 14-day RSI". */
@@ -54,7 +60,9 @@ export interface StockCommand {
   sized?: boolean;
   /** True when it can answer for a day, a month or a year of the past. */
   dated?: boolean;
-  card: (a: Ask) => CardPayload;
+  /** Daily candles to load first: those of the period with enough before it for the averages to settle, those of the past year, or all. */
+  bars?: 'period' | 'year' | 'all';
+  card: (a: Ask) => CardPayload | Promise<CardPayload>;
 }
 
 export interface Answer {
@@ -73,7 +81,58 @@ export interface Answer {
 }
 
 /** Commands an index has no answer to: NSE publishes no volume or delivery for one. */
-const NEEDS_VOLUME = new Set(['liquidity', 'delivtrend', 'obv', 'mfi', 'volprofile', 'avwap', 'fscore', 'dcf', 'delivery']);
+const NEEDS_VOLUME = new Set(['liquidity', 'delivtrend', 'tradesize', 'obv', 'mfi', 'volprofile', 'avwap', 'fscore', 'dcf', 'delivery']);
+
+/** Candles loaded before the period, so an average that starts from nothing has settled when it is first drawn. */
+const LEAD = 200;
+
+export async function loadBars(a: Ask, of: 'period' | 'year' | 'all'): Promise<Candle[] | null> {
+  const { panel } = a.ctx;
+  const back = (from: string) => panel.dates.length - panel.dates.indexOf(from);
+  if (!a.isIndex) return candlesOf(a.sym, panel, of === 'all' ? undefined : of === 'year' ? back(cutPeriod('1Y', a.s.dates, a.s.close).from) + 20 : back(a.cut.from) + Math.max(LEAD, 14 * (a.size ?? 0)));
+  return indexCandles(a.sym, panel);
+}
+
+/** The same question with its prices cut to the sessions that have a candle, so every list on the card lines up. */
+function onBars(a: Ask & { bars: Candle[] }): BarAsk {
+  const { bars } = a;
+  const at = new Map(a.s.dates.map((d, i) => [d, i]));
+  const dates = bars.map((b) => b.date);
+  const late = dates[0] > a.cut.from;
+  const close = bars.map((b) => b.close);
+  const cut = late
+    ? { start: 0, from: dates[0], label: `since ${niceDate(dates[0])}`, note: `Its daily opens, highs and lows are held from ${niceDate(dates[0])}, so this starts there.`, change: (close[close.length - 1] / close[0] - 1) * 100 }
+    : { ...a.cut, start: dates.filter((d) => d <= a.cut.from).length - 1 };
+  return { ...a, s: { ...a.s, dates, close, vol: bars.map((b) => b.volume), valCr: dates.map((d) => a.s.valCr[at.get(d)!]) }, cut, span: late ? cut.label : a.span };
+}
+
+/** The question on its candles when they reach back to the start of the period, for a card that can also be drawn from closes. */
+export const candled = (a: Ask): BarAsk | null => (a.bars?.length && a.bars[0].date <= a.cut.from ? onBars({ ...a, bars: a.bars }) : null);
+
+/** For a card that is nothing without candles: it gets them, or the reader is told why there are none. */
+export const withBars = (cmd: Omit<StockCommand, 'card'> & { bars: 'period' | 'all' }, card: (a: BarAsk) => CardPayload | Promise<CardPayload>): StockCommand => ({
+  ...cmd,
+  card: (a) => (a.bars && a.bars.length >= (cmd.needs ?? 15) ? card(onBars({ ...a, bars: a.bars })) : noBars(a, cmd)),
+});
+
+function noBars(a: Ask, cmd: Pick<StockCommand, 'what' | 'needs'>): CardPayload {
+  const why = !a.bars
+    ? 'The file with its daily opens, highs and lows did not load'
+    : !a.isIndex
+      ? `It traded on only ${plural(a.bars.length, 'day')} of the sessions held, and this needs ${cmd.needs}`
+      : a.bars.length
+        ? `NSE has given this index a daily open, high and low only since ${niceDate(a.bars[0].date)}`
+        : 'NSE publishes only the close of this index, with no daily open, high or low';
+  return answer({ ...a, cut: { ...a.cut, note: '' } }, {
+    about: 'No daily highs and lows',
+    headline: `There are no daily highs and lows to show ${cmd.what}`,
+    sub: `${why}. It closed at ${a.price(a.snap.last)} on ${a.on}`,
+    tone: 'warn',
+    blocks: [priceLine(a, 190)],
+    summary: `${why}, so ${cmd.what} cannot be shown for ${a.name}. It closed at ${a.price(a.snap.last)} on ${a.on}.`,
+    next: ['chart', 'ta', 'rsi', 'levels'],
+  });
+}
 
 const SPAN_WORDS: Record<string, string> = {
   '1W': 'over the past week', '1M': 'over the past month', '3M': 'over the past 3 months', '6M': 'over the past 6 months', YTD: 'this year so far',
@@ -153,7 +212,7 @@ export function answer(a: Ask, c: Answer): CardPayload {
       blocks: [...(notes.length ? [{ type: 'note' as const, text: notes.join(' ') }] : []), ...c.blocks.filter((b): b is CardBlock => Boolean(b))],
     },
     summary: `${c.summary}${notes.length ? ` ${notes.join(' ')}` : ''}`,
-    sources: [a.isIndex ? 'NSE index closes' : 'NSE daily closing prices'],
+    sources: [a.isIndex ? (a.bars ? 'NSE daily index file' : 'NSE index closes') : a.bars ? 'NSE daily price file' : 'NSE daily closing prices'],
     pills: a.other ? [`/deepcompare ${a.sym} ${a.other}`, ...pills] : pills,
     ...(c.method ? { method: c.method } : {}),
     ...(a.isIndex ? { _index: a.sym } : { symbols: [a.sym] }),
@@ -235,6 +294,64 @@ export function priceLine(a: Ask, height = 215): CardBlock {
     caption: marks.length ? `${caption} ${marks.map((m, i) => `${i + 1}: ${actionLine(a, m)}`).join(' ')}` : caption,
   };
 }
+
+export const signed = (v: number, digits = 2) => `${v < 0 ? '−' : '+'}${num(Math.abs(v), digits)}`;
+/** The look-back typed, kept to one that can be worked out. */
+export const look = (a: Ask, usual: number, most = 100) => Math.max(2, Math.min(a.size ?? usual, most, a.s.close.length - 2));
+/** "on 3 Dec 2026, 20 sessions ago" */
+export const ago = (a: Ask, i: number) => {
+  const n = a.s.close.length - 1 - i;
+  return n === 0 ? `on ${a.on}` : `on ${niceDate(a.s.dates[i])}, ${plural(n, 'session')} ago`;
+};
+export const lastWhere = (a: Ask, test: (i: number) => boolean) => {
+  for (let i = a.s.close.length - 1; i >= a.cut.start; i--) if (test(i)) return i;
+  return -1;
+};
+
+/** What the price did n sessions after certain days, next to what it did after any day. */
+export function afterwards(a: Ask, at: number[], n: number): string {
+  const then = later(a.s.close, at, n);
+  const any = later(a.s.close, a.s.close.map((_, i) => i), n);
+  if (then.length < 5) return `That has happened too few times here (${then.length}) to say what came next.`;
+  return `${n} sessions after each of ${then.length} such times it was ${pct(mean(then))} on average and higher in ${then.filter((v) => v > 0).length}, against ${pct(mean(any))} after any day.`;
+}
+
+/** The close alone, drawn under an indicator so both can be read on the same days. */
+export function closeUnder(a: Ask, w: ReturnType<typeof windowOf>, lines: { name: string; color: string; v: (number | null)[] }[] = []): CardBlock {
+  return { type: 'viz', viz: 'overlay', height: 185, data: { t: w.t, price: w.price, name: a.sym, unit: unitOf(a), yLabel: axisOf(a), xLabel: 'Date', lines }, caption: lines.length ? `The close, with ${listed(lines.map((l) => l.name))}.` : 'The close on the same days.' };
+}
+
+/** A candle for each bar: a grey one closed below its open. */
+export const candleChart = (a: Ask, bars: Pick<Candle, 'date' | 'open' | 'high' | 'low' | 'close'>[], height: number, caption: string, labelPrefix?: string): CardBlock => ({
+  type: 'viz', viz: 'candles', height, caption,
+  data: { unit: unitOf(a), ...(labelPrefix ? { labelPrefix } : {}), points: bars.map((b) => ({ t: b.date, o: r2(b.open), h: r2(b.high), l: r2(b.low), c: r2(b.close) })) },
+});
+
+/** Highest and lowest price traded in the period, at any time of the day, with their days. */
+export const dayExtremes = (a: BarAsk) => barExtremes(a.bars, a.cut.start);
+
+export function barExtremes(bars: Candle[], from: number) {
+  let [hi, lo] = [from, from];
+  for (let i = from; i < bars.length; i++) {
+    if (bars[i].high > bars[hi].high) hi = i;
+    if (bars[i].low < bars[lo].low) lo = i;
+  }
+  return { hi: bars[hi].high, hiOn: niceDate(bars[hi].date), hiAt: hi, lo: bars[lo].low, loOn: niceDate(bars[lo].date), loAt: lo };
+}
+
+const hasVolume = (a: Ask) => !a.isIndex && mean(a.s.vol.slice(-60)) > 0;
+
+/** For a card that weighs each day by the shares traded: an index has none, so the reader is told that first. */
+export const withVolume = (cmd: StockCommand, about: string, next: string[]): StockCommand => ({
+  ...cmd,
+  card: (a) =>
+    hasVolume(a)
+      ? cmd.card(a)
+      : answer(a, {
+          about, headline: a.isIndex ? 'An index has no volume of its own' : 'No volume is held for it', sub: `${about} weighs each day by the shares traded. Type a stock, such as /${a.id} SBIN`, tone: 'warn',
+          blocks: [], summary: `${about} weighs each day by the shares traded, and none are held for ${a.sym}. It works for a stock, such as /${a.id} SBIN.`, next: [...next, `/${a.id} SBIN`],
+        }),
+});
 
 /** Takes the first number of a kind out of the words typed beside the stock: "7%" or "2 lakh". Undefined when there is none. */
 export function takeNumber(a: Ask, kind: 'percent' | 'amount'): { value: number | undefined; a: Ask } {

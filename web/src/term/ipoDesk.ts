@@ -622,7 +622,7 @@ function latestListings({ ipo, listed, board, notes }: Desk): CardPayload {
           caption: `From the first day's close (ring) to the close of ${niceDate(ipo.pricesAsOf)} (dot), both against issue price.`,
         },
         listingsTable(`The latest ${latest.length} of ${listed.length} listings in 180 days`, latest),
-        { type: 'note', text: 'The price a share opened at on its first day is not in the data here, only closes, so a gain at the opening bell is not shown.' },
+        { type: 'note', text: `These are closes. For the first day's open, high and low, type the day after the stock: /price ${x.symbol} ${niceDate(x.listed)}` },
       ],
       summary: `The newest listing is ${plain(x)} (${niceDate(x.listed)}): issue price ${inr(x.issue)}, first close ${inr(x.firstClose)} (${pct(x.firstGain)}), ${inr(x.last)} on ${niceDate(ipo.pricesAsOf)} (${pct(x.gain)}). Of the latest ${latest.length}, ${up} closed day one above issue price.`,
       pills: [`/ipo ${x.symbol}`, '/ipogains', '/listings sme', '/listings mainboard'],

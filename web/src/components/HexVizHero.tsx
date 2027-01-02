@@ -53,7 +53,7 @@ export const FIRST_VISUALS: VisualSpec[] = (
     ['minervini_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/minervini', 'Steady uptrend near the high: one year against three months'],
     ['golden_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/golden', 'Fresh golden cross: one year against three months'],
     ['newhighs_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/newhighs', 'Within 3% of the 52-week high: one year against three months'],
-    ['chart_history', 'TECHNICAL', 'Technical', 'history', '/chart BSE 1y', 'Price history line'],
+    ['chart_candles', 'TECHNICAL', 'Technical', 'candles', '/chart BSE 3m', 'Candles, by session or week'],
     ['ta_overlay', 'TECHNICAL', 'Technical', 'overlay', '/ta BSE', 'Price with 20/50/200-day averages'],
     ['volprofile_butterfly', 'TECHNICAL', 'Technical', 'butterfly', '/volprofile RELIANCE', 'Up-day against down-day volume by price'],
     ['var_histogram', 'QUANT_RISK', 'Risk', 'histogram', '/var BSE', 'Daily return distribution with VaR tail'],

@@ -1,8 +1,9 @@
 /**
  * Stock screens over the leading stocks. A screen is a list of tests, each with its number: the same list filters the stocks, writes
- * the rule on the card and explains one stock, so the three cannot drift apart. Prices are closes only: nothing here knows a day's
- * open, high or low.
+ * the rule on the card and explains one stock, so the three cannot drift apart. Prices are closes, apart from the screens marked
+ * `days`: those read each stock's opens, highs and lows of the last sessions from one small file.
  */
+import { dayRanges, rangeOf, type DayRange, type DayRangesFile } from '../../core/dataFiles';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, toneOf } from '../format';
 import { CASH_RATE, coreSnaps, count, crore, loadHistory, membersOf, niceDate, sectorSpread, seriesOf, shortHistory, snapOf, type Snap } from '../kit';
@@ -14,6 +15,7 @@ interface Row extends Snap {
   dates: string[];
   close: number[];
   vol: number[];
+  day: DayRange | null;
 }
 
 interface Test {
@@ -41,6 +43,8 @@ interface Screen {
   read: string;
   /** The index whose members are checked, instead of all leading stocks. */
   index?: string;
+  /** Reads the day's open, high and low, and the ranges of the last sessions. */
+  days?: true;
   /** For a ranking everybody is in: the headline names the first stock instead of counting. */
   lead?: (x: Row) => string;
 }
@@ -71,15 +75,14 @@ const sinceCross = once('cross', (x) => {
   return above(last) ? sessions : -sessions;
 });
 
-/** Distance between the highest and lowest of `n` closes ending `back` sessions ago, in % of the lowest. */
-function closeRange(close: number[], n: number, back = 0): number | null {
-  const part = close.slice(close.length - back - n, close.length - back);
-  return part.length === n ? (Math.max(...part) / Math.min(...part) - 1) * 100 : null;
-}
-const threeRanges = (x: Row) => [40, 20, 0].map((back) => closeRange(x.close, 20, back));
-
-/** The highest close of the `n` sessions before the last one. */
-const highBefore = (x: Row, n: number) => (x.close.length > n ? Math.max(...x.close.slice(-n - 1, -1)) : null);
+const spells = (x: Row) => [x.day?.spell3, x.day?.spell2, x.day?.spell1];
+/** The close against the highest price of the sessions before, in %. */
+const overHigh = (x: Row, k: 'high20' | 'high55') => (x.day?.[k] ? (x.last / x.day[k]! - 1) * 100 : null);
+/** The day's highest price over its lowest, in %. */
+const dayRange = (x: Row) => (x.day ? (x.day.high / x.day.low - 1) * 100 : null);
+/** The opening price against the close before, in %. */
+const openGap = (x: Row) => (x.day && x.close.length > 1 ? (x.day.open / x.close[x.close.length - 2] - 1) * 100 : null);
+const gapWords = (x: Row) => `${pct(openGap(x), 2)}, ${x.day!.low > x.close[x.close.length - 2] ? 'kept' : 'filled'}`;
 
 /** How many of the 12 complete calendar months before this one ended higher than they began. */
 const goodMonths = once('months', (x) => {
@@ -106,14 +109,6 @@ const straightness = once('straight', (x) => {
 
 const aboveYear = (x: Row) => (x.r1y == null || x.r1m == null ? null : ((1 + x.r1y / 100) / (1 + x.r1m / 100) - 1) * 100);
 const volume20v60 = (x: Row) => (x.vol.length >= 60 ? mean(x.vol.slice(-20)) / mean(x.vol.slice(-60)) : null);
-/** Whether the last seven closes sit in the narrowest band of any seven in a row over three months: that band against the narrowest before it. */
-const tightest = once('tight', (x) => {
-  if (x.close.length < 70) return null;
-  const now = closeRange(x.close, 7)!;
-  let best = Infinity;
-  for (let back = 1; back <= 63; back++) best = Math.min(best, closeRange(x.close, 7, back)!);
-  return now / best;
-});
 const gap = (x: Row, k: 'sma50' | 'sma200') => (x[k] == null ? null : (x.last / x[k]! - 1) * 100);
 const avgGap = (x: Row, a: 'sma50' | 'sma150', b: 'sma150' | 'sma200') => (x[a] == null || x[b] == null ? null : (x[a]! / x[b]! - 1) * 100);
 
@@ -149,6 +144,18 @@ function screensFor(rows: Row[]): Record<string, Screen> {
     signal: ['6 months', (x) => pct(x.r6m)],
     spread: { label: 'Change over 6 months', unit: '%', of: (x) => x.r6m, marks: [] },
     read: `Only the members in NSE's own ${index} list are ranked.`,
+  });
+  const breakout = (n: number, k: 'high20' | 'high55', which: string): Screen => ({
+    title: `Above the ${n}-session high`,
+    finds: `closed above the highest price of the ${n} sessions before`,
+    tone: 'up',
+    days: true,
+    tests: [{ says: `the close is above the highest price traded in the ${n} sessions before`, of: (x) => overHigh(x, k), ok: (v) => v > 0, show: (v) => pct(v, 2) }],
+    rank: (x) => overHigh(x, k)!,
+    order: 'furthest above the old high first',
+    signal: ['Above', (x) => pct(overHigh(x, k), 2)],
+    spread: { label: `Close against the highest price of the ${n} sessions before`, unit: '%', of: (x) => overHigh(x, k), marks: [{ x: 0, label: 'Old high' }] },
+    read: `The ${which} of two breakout rules from the 1980s Turtle traders. They bought as soon as the price passed the old high; this list waits for the close.`,
   });
   return {
     minervini: {
@@ -242,48 +249,29 @@ function screensFor(rows: Row[]): Record<string, Screen> {
       title: 'Calming down near the high',
       finds: 'are near their high with price swings and volume shrinking',
       tone: 'up',
+      days: true,
       tests: [
         aboveAverage(50),
         figure('distHi52', 'the close is within 15% of its 52-week high', (v) => v >= -15),
         {
-          says: 'each of the last three 20-session spells had a narrower range of closes than the one before',
+          says: 'each of the last three 20-session spells had a narrower range, lowest to highest price, than the one before',
           of: (x) => {
-            const [a, b, c] = threeRanges(x);
+            const [a, b, c] = spells(x);
             return a == null || b == null || c == null ? null : Number(a > b && b > c);
           },
           ok: (v) => v === 1,
-          show: (_, x) => threeRanges(x).map((v) => level(v)).join(' → '),
+          show: (_, x) => spells(x).map((v) => level(v)).join(' → '),
         },
         { says: 'average volume over 20 sessions is below that over 60', of: volume20v60, ok: (v) => v < 1, show: (v) => `${num(v)}×` },
       ],
-      rank: (x) => -closeRange(x.close, 20)!,
+      rank: (x) => -x.day!.spell1!,
       order: 'narrowest range first',
-      signal: ['20-day', (x) => level(closeRange(x.close, 20))],
-      spread: { label: 'Highest over lowest close, last 20 sessions', unit: '%', of: (x) => closeRange(x.close, 20), marks: [] },
-      read: 'Traders call this a volatility contraction pattern. Ranges are between closes, as the website holds no daily highs and lows.',
+      signal: ['20-day', (x) => level(x.day?.spell1)],
+      spread: { label: 'Highest over lowest price, last 20 sessions', unit: '%', of: (x) => x.day?.spell1 ?? null, marks: [] },
+      read: 'Traders call this a volatility contraction pattern.',
     },
-    turtle20: {
-      title: 'Highest close in 20 sessions',
-      finds: 'closed above every close of the 20 sessions before',
-      tone: 'up',
-      tests: [{ says: 'the close is above the highest close of the 20 sessions before', of: (x) => (highBefore(x, 20) ? (x.last / highBefore(x, 20)! - 1) * 100 : null), ok: (v) => v > 0, show: (v) => pct(v, 2) }],
-      rank: (x) => x.last / highBefore(x, 20)!,
-      order: 'furthest above the old high first',
-      signal: ['Above', (x) => pct((x.last / highBefore(x, 20)! - 1) * 100, 2)],
-      spread: { label: 'Close against the highest of the 20 before', unit: '%', of: (x) => (highBefore(x, 20) ? (x.last / highBefore(x, 20)! - 1) * 100 : null), marks: [{ x: 0, label: 'Old high' }] },
-      read: "The shorter of two breakout rules from the 1980s Turtle traders. They used each day's high; only closes are held here.",
-    },
-    turtle55: {
-      title: 'Highest close in 55 sessions',
-      finds: 'closed above every close of the 55 sessions before',
-      tone: 'up',
-      tests: [{ says: 'the close is above the highest close of the 55 sessions before', of: (x) => (highBefore(x, 55) ? (x.last / highBefore(x, 55)! - 1) * 100 : null), ok: (v) => v > 0, show: (v) => pct(v, 2) }],
-      rank: (x) => x.last / highBefore(x, 55)!,
-      order: 'furthest above the old high first',
-      signal: ['Above', (x) => pct((x.last / highBefore(x, 55)! - 1) * 100, 2)],
-      spread: { label: 'Close against the highest of the 55 before', unit: '%', of: (x) => (highBefore(x, 55) ? (x.last / highBefore(x, 55)! - 1) * 100 : null), marks: [{ x: 0, label: 'Old high' }] },
-      read: "The longer of two breakout rules from the 1980s Turtle traders. They used each day's high; only closes are held here.",
-    },
+    turtle20: breakout(20, 'high20', 'shorter'),
+    turtle55: breakout(55, 'high55', 'longer'),
     newhighs: {
       title: 'Within 3% of the 52-week high',
       finds: 'closed within 3% of their 52-week high',
@@ -481,30 +469,37 @@ function screensFor(rows: Row[]): Record<string, Screen> {
       read: 'Half of all stocks are above the middle one by definition, so this asks for a clear lead.',
     },
     narrowrange: {
-      title: 'Unusually quiet week in an uptrend',
-      finds: 'are in an uptrend and had their quietest seven closes in three months',
+      title: 'Narrowest day in seven, in an uptrend',
+      finds: 'are in an uptrend and had their narrowest day in seven',
       tone: 'blue',
+      days: true,
       tests: [
-        { says: 'the last seven closes lie in a narrower band than any seven in a row over the 63 sessions before', of: tightest, ok: (v) => v <= 1, show: (v, x) => `${level(closeRange(x.close, 7))} now, ${level(closeRange(x.close, 7)! / v)} at the narrowest before` },
+        {
+          says: 'the day had the smallest distance from low to high of the last seven sessions',
+          of: (x) => (x.day?.narrowest6 == null ? null : x.day.high - x.day.low - x.day.narrowest6),
+          ok: (v) => v < 0,
+          show: (_, x) => `${inr(x.day!.high - x.day!.low)} now, ${inr(x.day!.narrowest6)} at the narrowest before`,
+        },
         aboveAverage(50),
         aboveAverage(200),
       ],
-      rank: (x) => -closeRange(x.close, 7)!,
-      order: 'narrowest band first',
-      signal: ['7 days', (x) => level(closeRange(x.close, 7))],
-      spread: { label: 'Highest over lowest of the last 7 closes', unit: '%', digits: 1, of: (x) => closeRange(x.close, 7), marks: [] },
-      read: 'The band is between closes. The classic version of this screen needs daily highs and lows, which the website does not hold.',
+      rank: (x) => -dayRange(x)!,
+      order: 'narrowest day first',
+      signal: ['Range', (x) => level(dayRange(x), 2)],
+      spread: { label: 'Highest over lowest price of the day', unit: '%', digits: 1, of: dayRange, marks: [] },
+      read: 'Traders call such a day NR7. It says the price has gone quiet, not which way it goes next.',
     },
     gapup: {
-      title: 'Up more than 3% on heavy volume',
-      finds: 'rose more than 3% on above-average volume, above their 50-day average',
+      title: 'Opened with a gap up',
+      finds: 'opened 1% or more above the close before',
       tone: 'up',
-      tests: [figure('r1d', 'the stock rose more than 3% on the day', (v) => v > 3, (v) => pct(v, 2)), figure('volRatio', 'volume was above the average of the 20 sessions before', (v) => v > 1, times), aboveAverage(50)],
-      rank: (x) => x.r1d!,
-      order: 'biggest rise first',
-      signal: ['On the day', (x) => pct(x.r1d, 2)],
-      spread: { label: 'Change on the day', unit: '%', digits: 1, of: (x) => x.r1d, marks: [{ x: 3, label: '3% up' }] },
-      read: 'Measured close to close. Opening prices are not held here, so the card cannot say whether a stock opened with a gap.',
+      days: true,
+      tests: [{ says: 'the opening price was 1% or more above the close of the session before', of: openGap, ok: (v) => v >= 1, show: (v, x) => (v > 0 ? gapWords(x) : pct(v, 2)) }],
+      rank: (x) => openGap(x)!,
+      order: 'biggest gap first',
+      signal: ['Gap', gapWords],
+      spread: { label: 'Opening price against the close before', unit: '%', digits: 1, of: openGap, marks: [{ x: 1, label: '1% up' }] },
+      read: 'A gap is “filled” when the price came back to the close before during the day, and “kept” when it did not. /gapstats with a stock counts how often each happens.',
     },
     steadytrend: {
       title: 'Smoothest six-month rises',
@@ -520,26 +515,34 @@ function screensFor(rows: Row[]): Record<string, Screen> {
   };
 }
 
-const IDS = new Set(Object.keys(screensFor([])));
+const ALL = Object.entries(screensFor([]));
+const IDS = new Set(ALL.map(([id]) => id));
+const DAYS = new Set(ALL.flatMap(([id, s]) => (s.days ? [id] : [])));
 export const isMarketScreen = (id: string) => IDS.has(id);
 
 // ─── Cards ──────────────────────────────────────────────────────────────────
 
-const rowsOf = (snaps: Snap[], ctx: RunContext): Row[] =>
+const rowsOf = (snaps: Snap[], ctx: RunContext, days: DayRangesFile | null): Row[] =>
   snaps.flatMap((s) => {
     const series = s.stale ? null : seriesOf(ctx.panel, s.sym);
-    return series ? [{ ...s, dates: series.dates, close: series.close, vol: series.vol }] : [];
+    return series ? [{ ...s, dates: series.dates, close: series.close, vol: series.vol, day: days && rangeOf(s.sym, days) }] : [];
   });
+/** The days' ranges, when they are those of the latest close. */
+async function latestRanges(ctx: RunContext): Promise<DayRangesFile | null> {
+  const { dates, panelBuiltAt, asOf } = ctx.panel;
+  const file = await dayRanges(panelBuiltAt || asOf);
+  return file?.dates[file.dates.length - 1] === dates[dates.length - 1] ? file : null;
+}
 
 const passes = (x: Row, tests: Test[]) => tests.every((t) => t.ok(t.of(x) ?? NaN));
 const known = (x: Row, tests: Test[]) => tests.every((t) => t.of(x) != null);
 const ruleOf = (s: Screen) => `${s.tests.map((t) => t.says).join('; ')}.`;
 
 /** One stock against every test of a screen. */
-function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, scope: Scope, leading: Row[]): CardPayload {
+function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, scope: Scope, leading: Row[], days: DayRangesFile | null): CardPayload {
   const snap = snapOf(sym, ctx);
   const name = plainName(ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
-  const x = snap && rowsOf([snap], ctx)[0];
+  const x = snap && rowsOf([snap], ctx, days)[0];
   if (!x) {
     const why = snap ? `${sym} last traded on ${niceDate(snap.date)}` : `The website holds only the latest price of ${sym}, no price history`;
     return {
@@ -558,13 +561,13 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
   const listed = leading.filter((l) => !outside && (!screen.index || membersOf(screen.index, ctx)!.includes(l.sym)) && known(l, screen.tests) && passes(l, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
   const place = listed.findIndex((l) => l.sym === sym) + 1;
   const would = listed.filter((l) => screen.rank(l) > screen.rank(x)).length + 1;
-  const headline = outside ? `${sym} is not in the ${screen.index}, so it cannot be on this list` : all ? (place ? `${sym} is ${screen.lead ? '' : 'on this list: '}number ${count(place)} of ${count(listed.length)}, ${screen.order}` : `${sym}${screen.lead ? `: ${screen.signal[0].toLowerCase()} ${screen.signal[1](x)}` : ' passes'}. Among the ${count(listed.length)} leading stocks on this list it would be number ${count(would)}, ${screen.order}`) : unknown ? `${sym} has too little price history for this screen` : `${sym} is not on this list${results.length > 1 ? `: ${ok} of ${results.length} tests passed` : ''}`;
+  const headline = outside ? `${sym} is not in the ${screen.index}, so it cannot be on this list` : all ? (place ? `${sym} is ${screen.lead ? '' : 'on this list: '}number ${count(place)} of ${count(listed.length)}, ${screen.order}` : `${sym}${screen.lead ? `: ${screen.signal[0].toLowerCase()} ${screen.signal[1](x)}` : ' passes'}. Among the ${count(listed.length)} leading stocks on this list it would be number ${count(would)}, ${screen.order}`) : unknown ? (screen.days && !x.day ? `The high and low of ${sym} on ${closeDay(ctx)} are not held here` : `${sym} has too little price history for this screen`) : `${sym} is not on this list${results.length > 1 ? `: ${ok} of ${results.length} tests passed` : ''}`;
   return {
     card: {
       kicker: `${sym} · ${screen.title}`,
       accent: all && !outside ? ACCENT[screen.tone] : 'blue',
       headline,
-      sub: `${name} closed at ${inr(x.last)} on ${closeDay(ctx)} (${pct(x.r1d, 2)})${unknown ? `. Its ${shortHistory(x)}` : ''}`,
+      sub: `${name} closed at ${inr(x.last)} on ${closeDay(ctx)} (${pct(x.r1d, 2)})${unknown && shortHistory(x) ? `. Its ${shortHistory(x)}` : ''}`,
       blocks: [
         ...unknownNote(scope, 'it was left out', ctx),
         {
@@ -578,7 +581,7 @@ function stockAgainst(screen: Screen, sym: string, ctx: RunContext, id: string, 
       ],
     },
     summary: `${headline} ("${screen.title}", close of ${closeDay(ctx)}). Tests: ${results.map(({ t, v }) => `${t.says}: ${v == null ? 'too little history' : `${t.ok(v) ? 'yes' : 'no'} (${t.show(v, x)})`}`).join('; ')}.`,
-    sources: ['NSE History'],
+    sources: [screen.days ? 'NSE daily price file' : 'NSE History'],
     pills: [`/${id}`, `/ta ${sym}`, `/quote ${sym}`],
     symbols: [sym],
   };
@@ -598,19 +601,20 @@ function rowsAsked(arg: string): { rows: number; rest: string } {
 /** The card of one screen, for all leading stocks, one sector or index, or one stock. */
 export async function screenCard(id: string, typed: string, ctx: RunContext): Promise<CardPayload> {
   const { rows, rest: arg } = rowsAsked(typed.trim());
-  const leading = rowsOf(coreSnaps(ctx), ctx);
+  const days = DAYS.has(id) ? await latestRanges(ctx) : null;
+  const leading = rowsOf(coreSnaps(ctx), ctx, days);
   const screen = screensFor(leading)[id];
   const scope = await readScope(arg, ctx);
   if (scope.kind === 'nolist') return noListCard(id, scope.name, ctx);
   if (scope.kind === 'stock') {
     await loadHistory(scope.name, ctx);
-    return stockAgainst(screen, scope.name, ctx, id, scope, leading);
+    return stockAgainst(screen, scope.name, ctx, id, scope, leading, days);
   }
   const group = screen.index ? new Set(membersOf(screen.index, ctx) || []) : scope.members;
   // Members and named stocks are checked even when they are not among the leading ones.
   const more = [...(group || [])].filter((m) => !leading.some((x) => x.sym === m));
   await Promise.all(more.map((m) => loadHistory(m, ctx)));
-  const pool = [...leading, ...rowsOf(more.flatMap((m) => snapOf(m, ctx) ?? []), ctx)].filter((x) => (!group || group.has(x.sym)) && (!screen.index || !scope.members || scope.members.has(x.sym)));
+  const pool = [...leading, ...rowsOf(more.flatMap((m) => snapOf(m, ctx) ?? []), ctx, days)].filter((x) => (!group || group.has(x.sym)) && (!screen.index || !scope.members || scope.members.has(x.sym)));
   const noun = screen.index && scope.members ? `${groupNoun(scope.name)} that are in the ${screen.index}` : screen.index || scope.members ? groupNoun(screen.index || scope.name) : 'leading stocks';
   const checked = pool.filter((x) => known(x, screen.tests));
   const hits = checked.filter((x) => passes(x, screen.tests)).sort((a, b) => screen.rank(b) - screen.rank(a) || a.sym.localeCompare(b.sym));
@@ -620,7 +624,7 @@ export async function screenCard(id: string, typed: string, ctx: RunContext): Pr
   const mine = watched(ctx);
   const day = closeDay(ctx);
   const young = pool.length - checked.length;
-  const headline = !pool.length ? `There are no ${noun}` : !checked.length ? `Too little price history for the ${noun}` : !hits.length ? `None of ${scope.name === 'stocks typed' ? 'the' : count(checked.length)} ${noun} ${screen.finds}` : screen.lead ? screen.lead(hits[0]) : `${count(hits.length)} of ${count(checked.length)} ${noun} ${screen.finds}`;
+  const headline = !pool.length ? `There are no ${noun}` : !checked.length && screen.days && !days ? `The opens, highs and lows of ${day} have not arrived yet` : !checked.length ? `Too little price history for the ${noun}` : !hits.length ? `None of ${scope.name === 'stocks typed' ? 'the' : count(checked.length)} ${noun} ${screen.finds}` : screen.lead ? screen.lead(hits[0]) : `${count(hits.length)} of ${count(checked.length)} ${noun} ${screen.finds}`;
   const picked = new Set((screen.index || screen.lead ? shown : hits).map((x) => x.sym));
   const typical = middle(checked.flatMap((x) => screen.spread.of(x) ?? []));
   const marks = [...screen.spread.marks.map((m) => ({ ...m, color: 'saffron' })), ...(screen.spread.marks.length > 1 ? [] : [{ x: typical, label: 'Middle stock' }])];
@@ -667,7 +671,7 @@ export async function screenCard(id: string, typed: string, ctx: RunContext): Pr
       blocks,
     },
     summary: `${headline} at the close of ${day}.${shown.length ? ` ${screen.order[0].toUpperCase()}${screen.order.slice(1)}: ${shown.slice(0, 5).map((x) => `${x.sym} (${(screen.ranked || screen.signal[1])(x)})`).join(', ')}.` : ''}${screen.lead ? '' : ` Rule: ${ruleOf(screen)}`}`,
-    sources: ['NSE History'],
+    sources: [screen.days ? 'NSE daily price file' : 'NSE History'],
     pills: ['/breadth', ...(['golden', 'deathcross'].includes(id) ? [id === 'golden' ? '/deathcross' : '/golden'] : ['/newhighs', '/nearlows'].filter((p) => p !== `/${id}`)), ...(shown[0] ? [`/ta ${shown[0].sym}`] : []), '/screen'],
     ...(hits.length ? {} : { nothingToday: true }),
   };

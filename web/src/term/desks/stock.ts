@@ -7,13 +7,14 @@ import type { RunContext } from '../terminalEngine';
 import { RETURN_COMMANDS } from './stockReturns';
 import { RISK_COMMANDS, cmvoltMarketCard } from './stockRisk';
 import { TREND_COMMANDS } from './stockTrend';
-import { NOT_HELD_COMMANDS } from './stockNotHeld';
-import { PRICE_COMMANDS, deliveryMarketCard } from './stockPrice';
-import { readWords, tooShort, whichStock, type Ask, type StockCommand } from './stockShared';
+import { DAY_COMMANDS } from './stockDays';
+import { INDICATOR_COMMANDS } from './stockIndicators';
+import { PRICE_COMMANDS } from './stockPrice';
+import { VOLUME_COMMANDS, deliveryMarketCard } from './stockVolume';
+import { datedIn, loadBars, readWords, tooShort, whichStock, type Ask, type StockCommand } from './stockShared';
 
-/** Every card about the price of one stock or index, each worked out from daily closes and the value traded. */
-const COMMANDS = new Map<string, StockCommand>(Object.entries({ ...PRICE_COMMANDS, ...RETURN_COMMANDS, ...RISK_COMMANDS, ...TREND_COMMANDS, ...NOT_HELD_COMMANDS }));
-
+/** Every card about the price of one stock or index, each worked out from daily prices and the value traded. */
+const COMMANDS = new Map<string, StockCommand>(Object.entries({ ...PRICE_COMMANDS, ...RETURN_COMMANDS, ...RISK_COMMANDS, ...TREND_COMMANDS, ...INDICATOR_COMMANDS, ...DAY_COMMANDS, ...VOLUME_COMMANDS }));
 
 /** Whether a command is answered here, from current prices. */
 export const isStockDesk = (id: string): boolean => COMMANDS.has(id);
@@ -57,9 +58,13 @@ export async function stockDesk(id: string, arg: string, ctx: RunContext): Promi
   const { series: s, snap, name, isIndex, price } = subject;
   const a: Ask = {
     id, ctx, sym: code, name, isIndex, s, snap, price, on: niceDate(snap.date), other: typed.other, assumed: !typed.code,
-    actions: isIndex ? [] : ((await shareChangesOf(code, ctx)) || []).reverse(), ...readWords(typed.words, cmd, s),
+    actions: isIndex ? [] : ((await shareChangesOf(code, ctx)) || []).reverse(), bars: null, ...readWords(typed.words, cmd, s),
   };
-  const card = snap.sessions < (cmd.needs ?? MIN_CLOSES) ? tooShort(a, cmd) : cmd.card(a);
+  const enough = snap.sessions >= (cmd.needs ?? MIN_CLOSES);
+  // A day or a month of the past, asked of /price too, is answered by the history card.
+  const past = (cmd.bars || id === 'price') && cmd.dated && datedIn(a.words, snap.date);
+  if (enough && (past || cmd.bars)) a.bars = await loadBars(a, past ? 'all' : cmd.bars!);
+  const card = enough ? await cmd.card(a) : tooShort(a, cmd);
   const answers = (pill: string) => {
     const [next, about] = pill.slice(1).split(' ');
     return about !== code || snap.sessions >= (COMMANDS.get(next)?.needs ?? MIN_CLOSES);

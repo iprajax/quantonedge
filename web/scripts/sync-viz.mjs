@@ -43,7 +43,13 @@ const WEB_EDITS = {
   // On a phone every second mark of a crowded scale is left out, so its labels do not run together.
   'r_dotplot.js': ['ticks = x.ticks(w < 400 ? 4 : 5);', 'ticks = x.ticks(w < 400 ? 4 : 5); while (ticks.length > 3 && x(ticks[1]) - x(ticks[0]) < 36) ticks = ticks.filter(t => Math.round(t / (ticks[1] - ticks[0])) % 2 === 0);'],
   // This palette's "blue" is nearly the colour of the price line, so a second line in blue takes the theme's sky blue (.kp-mode-online).
-  'r_overlay.js': ['const col = k => C[k] || k || C.blue;', 'const col = k => k === "blue" ? (document.body.classList.contains("light") ? "#0284C7" : "#5CC8FF") : C[k] || k || C.blue;'],
+  // A line with `gaps` stops where it has no value, where others run straight on to the next one: Supertrend changes sides there.
+  'r_overlay.js': [
+    'const col = k => C[k] || k || C.blue;', 'const col = k => k === "blue" ? (document.body.classList.contains("light") ? "#0284C7" : "#5CC8FF") : C[k] || k || C.blue;',
+    'c: col(l.color), v: l.v || [] }))', 'c: col(l.color), v: l.v || [], gaps: l.gaps }))',
+    'datum(pts.filter(p => l.v[p.i] != null))', 'datum(l.gaps ? pts : pts.filter(p => l.v[p.i] != null))',
+    'd3.line().x(p => x(p.t)).y(p => y(l.v[p.i]))', 'd3.line().defined(p => l.v[p.i] != null).x(p => x(p.t)).y(p => y(l.v[p.i]))',
+  ],
   // The label under the lowest spoke sits one pixel past the edge of the chart, so the circle is drawn 10 px smaller.
   'r_duel.js': ['(h - topPad) / 2 - 36', '(h - topPad) / 2 - 46'],
   // The low and the high are written inside the bar only when both fit there without touching.
@@ -197,7 +203,7 @@ window.inkOn = function (color, opacity) {
     if (typeof C === "object") Object.assign(C, light ? LIGHT_PAL : DARK_PAL);
   };
 
-  // Bespoke HyperLend-signature Rounded Capsule Candlestick renderer with dot ticks & glowing chartreuse-lime crosshair pill!
+  // Candles — data: { points: [{ t, o, h, l, c }], unit?: "₹" | "" (index levels), labelPrefix?: "Week to" }. Filled light where the close is at or above the open, grey where it is below.
   if (typeof R === "object") {
     R.candles = function (d, h) {
       var pts = (d.points || []).map(function (p) {
@@ -210,93 +216,67 @@ window.inkOn = function (color, opacity) {
       var dnCol = light ? "#8EA19B" : "#62736F";
       var wickCol = light ? "rgba(25,43,37,0.34)" : "rgba(226,246,242,0.38)";
       var lime = light ? "#6D9414" : "#E6FA94";
-      var ml = 54, mr = 16, mt = 14, mb = 30;
-      var x = d3.scaleBand().domain(pts.map(function (_, i) { return i; })).range([ml, W() - mr]).padding(0.38);
+      var unit = d.unit == null ? "₹" : d.unit;
+      var money = function (v) { var dg = Math.abs(v) >= 100000 ? 0 : 2; return unit + (+v).toLocaleString("en-IN", { minimumFractionDigits: dg, maximumFractionDigits: dg }); };
+      var ml = 54, mr = 8, mt = 46, mb = 30;
+      var x = d3.scaleBand().domain(pts.map(function (_, i) { return i; })).range([ml, W() - mr]).padding(pts.length > 45 ? 0.24 : 0.38);
       var lo = d3.min(pts, function (p) { return p.l; });
       var hi = d3.max(pts, function (p) { return p.h; });
-      var pad = (hi - lo) * 0.08 || 1;
+      var pad = (hi - lo) * 0.06 || 1;
       var y = d3.scaleLinear().domain([lo - pad, hi + pad]).range([h - mb, mt]);
+      var bw = Math.max(2, Math.min(10, x.bandwidth()));
+      var mid = function (i) { return x(i) + x.bandwidth() / 2; };
 
-      // Minimal HyperLend dot-marked Y-axis ticks (no harsh axis spine or box grid)
-      var yTicks = y.ticks(5);
-      var yg = s.append("g");
+      // Minimal dot-marked axes (no spine or box grid)
+      var yTicks = y.ticks(5), step = yTicks.length > 1 ? yTicks[1] - yTicks[0] : 1;
       yTicks.forEach(function (tv) {
-        var yy = y(tv);
-        yg.append("text").attr("class", "lbl").attr("x", ml - 14).attr("y", yy + 3.5).attr("text-anchor", "end").text(px(tv));
-        yg.append("circle").attr("cx", ml - 7).attr("cy", yy).attr("r", 1.6).attr("fill", C.muted).attr("opacity", 0.75);
+        s.append("text").attr("class", "lbl").attr("x", ml - 14).attr("y", y(tv) + 3.5).attr("text-anchor", "end").text(unit + tv.toLocaleString("en-IN", { minimumFractionDigits: step < 1 ? Math.min(2, -Math.floor(Math.log10(step) + 1e-9)) : 0 }));
+        s.append("circle").attr("cx", ml - 7).attr("cy", y(tv)).attr("r", 1.6).attr("fill", C.muted).attr("opacity", 0.75);
       });
-
-      // Minimal dot-marked X-axis dates
-      var fmt = d3.timeFormat("%d %b");
-      var xCount = Math.min(4, Math.max(2, Math.floor((W() - ml) / 130)));
-      var xg = s.append("g");
+      var fmt = d3.timeFormat((pts[pts.length - 1].t - pts[0].t) / 864e5 > 300 ? "%b '%y" : "%d %b");
+      var xCount = Math.min(5, pts.length, Math.max(2, Math.floor((W() - ml) / 78)));
       for (var k = 0; k < xCount; k++) {
-        var idx = Math.round((k + 0.12) * (pts.length - 1) / Math.max(1, xCount - 0.5));
-        idx = Math.max(0, Math.min(pts.length - 1, idx));
-        var xx = x(idx) + x.bandwidth() / 2;
-        xg.append("circle").attr("cx", xx).attr("cy", h - mb + 8).attr("r", 1.6).attr("fill", C.muted).attr("opacity", 0.75);
-        xg.append("text").attr("class", "lbl").attr("x", xx).attr("y", h - 5).attr("text-anchor", "middle").text(fmt(pts[idx].t));
+        var idx = Math.round((k + 0.5) * pts.length / xCount - 0.5);
+        s.append("circle").attr("cx", mid(idx)).attr("cy", h - mb + 8).attr("r", 1.6).attr("fill", C.muted).attr("opacity", 0.75);
+        s.append("text").attr("class", "lbl").attr("x", mid(idx)).attr("y", h - 5).attr("text-anchor", "middle").text(fmt(pts[idx].t));
       }
 
-      var bw = Math.max(3, Math.min(10, x.bandwidth()));
-      var rx = bw / 2;
-
       var g = s.selectAll("g.hc").data(pts).join("g").attr("class", "hc")
-        .attr("transform", function (p, i) { return "translate(" + (x(i) + (x.bandwidth() - bw) / 2) + ",0)"; })
+        .attr("transform", function (p, i) { return "translate(" + (mid(i) - bw / 2) + ",0)"; })
         .style("opacity", 0);
       g.transition().duration(360).delay(function (_, i) { return Math.min(360, i * 8); }).style("opacity", 1);
-
-      // Thin vertical wick stem
       g.append("line")
         .attr("x1", bw / 2).attr("x2", bw / 2)
         .attr("y1", function (p) { return y(p.h); })
         .attr("y2", function (p) { return y(p.l); })
         .attr("stroke", wickCol).attr("stroke-width", 1.15);
-
-      // Pill-rounded capsule body
+      // The body is as tall as the distance from open to close, so a day that ended where it began is a thin bar.
+      var tall = function (p) { return Math.max(1.5, Math.abs(y(p.o) - y(p.c))); };
       g.append("rect")
-        .attr("width", bw).attr("rx", rx).attr("ry", rx)
-        .attr("y", function (p) { return y(Math.max(p.o, p.c)); })
-        .attr("height", function (p) { return Math.max(bw, Math.abs(y(p.o) - y(p.c))); })
+        .attr("width", bw).attr("rx", function (p) { return Math.min(bw, tall(p)) / 2; })
+        .attr("y", function (p) { return Math.min(y(p.o), y(p.c)); })
+        .attr("height", tall)
         .attr("fill", function (p) { return p.c >= p.o ? upCol : dnCol; });
 
-      // Default focal marker + interactive dashed lime crosshair with frosted pill tooltip
-      var focusIdx = Math.max(0, Math.min(pts.length - 1, Math.round(pts.length * 0.62)));
-      var vline = s.append("line").attr("y1", mt).attr("y2", h - mb).attr("stroke", C.muted).attr("stroke-opacity", 0.45).attr("stroke-dasharray", "3 4");
-      var pin = s.append("circle").attr("r", 3.5).attr("fill", lime).attr("stroke", C.bg).attr("stroke-width", 1.5);
-      var pillG = s.append("g");
-      var pillBg = pillG.append("rect").attr("rx", 9).attr("height", 28).attr("fill", light ? "rgba(255,255,255,0.95)" : "rgba(48,57,54,0.92)").attr("stroke", light ? "rgba(20,29,26,0.12)" : "rgba(255,255,255,0.14)");
-      var pillDot = pillG.append("circle").attr("cx", 13).attr("cy", 14).attr("r", 2.8).attr("fill", lime);
-      var pillTxt = pillG.append("text").attr("x", 22).attr("y", 18).attr("fill", C.text).style("font-size", "11.5px").style("font-weight", "600");
-
-      function fmtVal(v) {
-        if (!isFinite(v)) return "";
-        if (Math.abs(v) >= 1000) return "₹" + (+v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        return "₹" + (+v).toFixed(2);
+      // The four prices of the last candle, or of the one pointed at, stand above the chart.
+      var day = d3.timeFormat("%d %b %Y");
+      var vline = s.append("line").attr("y1", mt).attr("y2", h - mb).attr("stroke", lime).attr("stroke-opacity", 0.7).attr("stroke-dasharray", "3 4").style("opacity", 0);
+      var head = s.append("text").attr("class", "val").attr("x", 2).attr("y", 13);
+      var line = s.append("text").attr("class", "lbl").attr("x", 2).attr("y", 30);
+      function show(i, on) {
+        var p = pts[i], v = [["Open", p.o], ["High", p.h], ["Low", p.l], ["Close", p.c]];
+        vline.attr("x1", mid(i)).attr("x2", mid(i)).style("opacity", on ? 1 : 0);
+        head.text((d.labelPrefix ? d.labelPrefix + " " : "") + day(p.t).replace(/^0/, ""));
+        for (var size = 12; size >= 9; size -= 1) {
+          line.style("font-size", size + "px").text(v.map(function (q) { return q[0] + " " + money(q[1]); }).join("  "));
+          if (line.node().getComputedTextLength() <= W() - 4) return;
+        }
+        line.style("font-size", "10.5px").text(v.map(function (q) { return q[0][0] + " " + money(q[1]); }).join("  "));
       }
-
-      function focusAt(i) {
-        var p = pts[i];
-        var cx = x(i) + x.bandwidth() / 2;
-        var cy = y(p.c);
-        vline.attr("x1", cx).attr("x2", cx);
-        pin.attr("cx", cx).attr("cy", cy);
-        var label = (d.labelPrefix ? d.labelPrefix + " " : "Close ") + fmtVal(p.c);
-        pillTxt.text(label);
-        var tw = Math.max(108, pillTxt.node().getComputedTextLength() + 34);
-        pillBg.attr("width", tw);
-        var pxPos = cx + tw + 18 < W() ? cx + 10 : Math.max(ml, cx - tw - 10);
-        var pyPos = Math.max(mt, Math.min(h - mb - 32, cy - 14));
-        pillG.attr("transform", "translate(" + pxPos + "," + pyPos + ")");
-      }
-      focusAt(focusIdx);
-
+      show(pts.length - 1, false);
       s.append("rect").attr("width", W()).attr("height", h).attr("fill", "transparent")
-        .on("pointermove pointerdown", function (e) {
-          var mx = d3.pointer(e)[0];
-          var i = Math.max(0, Math.min(pts.length - 1, Math.floor((mx - ml) / x.step())));
-          focusAt(i);
-        });
+        .on("pointermove pointerdown", function (e) { show(Math.max(0, Math.min(pts.length - 1, Math.floor((d3.pointer(e)[0] - ml) / x.step()))), true); })
+        .on("pointerleave", function () { show(pts.length - 1, false); });
     };
   }
 

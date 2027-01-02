@@ -108,7 +108,7 @@ describe('the mark on an answer', () => {
 describe('chart colours', () => {
   it('draws a second line in blue that cannot be taken for the price line', () => {
     const script = fs.readFileSync(path.join(web, 'scripts/sync-viz.mjs'), 'utf8');
-    const overlay = script.slice(script.indexOf("'r_overlay.js'")).split('\n')[0];
+    const overlay = script.slice(script.indexOf("'r_overlay.js'"));
     const [light, dark] = overlay.match(/#[0-9A-F]{6}/g)!;
     const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const far = (a: string, b: string) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));

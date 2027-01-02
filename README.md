@@ -34,7 +34,7 @@
 | | **In the browser** | **On Android** |
 |---|---|---|
 | Where | [prajax.com/quantonedge](https://prajax.com/quantonedge/), nothing to install | An APK. [Releases](https://github.com/iprajax/quantonedge/releases) has none under this package name, so the app is [built from source](#build-from-source) |
-| Commands | 404 commands; 717 charts and tables in its gallery | 429 commands; 1,012 visuals |
+| Commands | 404 commands; 740 charts and tables in its gallery | 429 commands; 1,012 visuals |
 | Market data | Files the site publishes, rebuilt several times on a trading day | The phone's own copy of NSE's daily files, plus public feeds when Web is on |
 | The AI | Optional. 11 models that run in the browser tab; the suggested one is Gemma 4 E2B on a desktop with WebGPU and 8 GB of memory | Optional. Gemma 4 E2B on the phone |
 | Without the AI | Every command works | Commands work before the model arrives |
@@ -61,9 +61,9 @@ QuantOnEdge in the browser is a page of static files. There is no backend: price
 
 Plain questions work too: "Which IPOs are open?" opens the IPO card, and a question with several parts becomes a short plan.
 
-**Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with volume and traded value for about 520 leading stocks, and the latest close of more than 6,000 NSE and BSE listings. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
+**Its data.** Daily opens, highs, lows and closes of the NSE stocks and 169 NSE indices since December 2023, with volume, trades and delivery, and the latest close of more than 6,000 NSE and BSE listings. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
 
-**What it does not have.** Company accounts (sales, profit, balance sheets), shareholding, each day's open, high and low, and prices from during the day. A command that needs one of these says so and shows what the closes can tell.
+**What it does not have.** Company accounts (sales, profit, balance sheets), shareholding, and prices of single minutes or hours. A command that needs one of these says so and shows what the closes can tell.
 
 **Refresh.** A timer starts the data job four times around each trading day: 7:15 pm, 9:15 pm, 12:15 am and 10:15 am IST ([how it works](web/DATA_SOURCES.md#when-the-files-are-rebuilt)).
 

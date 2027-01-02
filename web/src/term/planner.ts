@@ -90,6 +90,7 @@ const ABOUT_ONE: [RegExp, string, string][] = [
   [/\binsider\b/i, 'insider', 'Insider trades'],
   [/\b(?:results?|earnings|quarterly|q[1-4]|profits?|revenue)\b/i, 'results', 'Quarterly results'],
   [/\b(?:dividends?|bonus|split|record date|ex[- ]date|agm)\b/i, 'events', 'Dividends, splits and other events'],
+  [/\bdelivery\b.*\b(?:trend|history|over time|by (?:day|session|month))\b|\b(?:trend|history) (?:of|in) (?:the )?delivery\b/i, 'delivtrend', 'Delivery over time'],
   [/\bdelivery\b/i, 'delivery', 'Delivery share'],
   [/\b(?:share ?holding|promoters?|who owns|owner of|stake)\b/i, 'shareholding', 'Who owns it'],
   [/\b52[- ]?(?:week|w|wk)\b|\b(?:year|yearly) (?:high|low)\b/i, 'wk52', '52-week high and low'],
@@ -99,9 +100,27 @@ const ABOUT_ONE: [RegExp, string, string][] = [
 
 /** Questions about the price of one stock or index, most specific first. */
 const ABOUT_PRICE: [RegExp, string, string][] = [
+  [/\bsuper\s?trend\b/i, 'supertrend', 'Supertrend'],
+  [/\bpivots?\b/i, 'pivots', 'Pivot points'],
+  [/\batr\b|\b(?:average )?true range\b/i, 'atr', 'Average True Range'],
+  [/\badx\b|\btrend strength\b/i, 'adx', 'How strong its trend is'],
+  [/\bstochastics?\b/i, 'stoch', 'Place in its recent range'],
+  [/\bcci\b|\bcommodity channel\b/i, 'cci', 'Commodity Channel Index'],
+  [/\bmfi\b|\bmoney flow\b/i, 'mfi', 'Money Flow Index'],
+  [/\bheikin\b/i, 'heikin', 'Heikin-Ashi candles'],
+  [/\bcandle(?:stick)? patterns?\b|\b(?:inside|outside) days?\b|\bdoji\b/i, 'candlestats', 'Kinds of days'],
+  [/\bgap(?:s|ped|ping)?[- ]?(?:up|down)s?\b|\bopening gaps?\b/i, 'gapstats', 'Opening gaps'],
+  [/\bovernight\b/i, 'gapcheck', 'Overnight and daytime moves'],
+  [/\bvolume profile\b|\bvolume (?:by|at) (?:each )?price\b/i, 'volprofile', 'Volume by price'],
+  [/\bvwap\b/i, 'avwap', 'Average price paid'],
+  [/\b(?:trade|ticket) size\b|\b(?:number of|how many) trades\b/i, 'tradesize', 'Size of its trades'],
+  [/\bdonchian\b|\bbreak(?:ing|s)?[- ]?outs?\b|\bbroken? out\b|\b\d+[- ]?(?:day|session)s? (?:high|low)\b/i, 'breakout', 'Whether it left its recent range'],
+  [/\bbollinger\b|\bsqueeze\b/i, 'squeeze', 'Bollinger bands'],
+  [/\b(?:daily|usual|average|normal) range\b|\bhow (?:much|far) (?:does|do|can|did)\b.*\bmoves?\b.*\b(?:a|one|each|every) day\b/i, 'rangestats', 'How far it moves in a day'],
+  [/\bohlc\b|\bopen,? high,? (?:and )?low\b|\bday(?:'?s)? (?:high|low|range|open)\b|\btoday'?s? (?:high|low|range|open(?:ing)?)\b|\b(?:high|low|open(?:ing)?|range)\b.*\btoday\b/i, 'quote', 'Open, high, low and close'],
   [/\b(?:rsi|overbought|oversold)\b/i, 'rsi', 'RSI'],
   [/\bmacd\b/i, 'macd', 'MACD'],
-  [/\b(?:support|resistance|pivots?)\b/i, 'levels', 'Support and resistance'],
+  [/\b(?:support|resistance)\b/i, 'levels', 'Support and resistance'],
   [/\bfib(?:onacci)?\b/i, 'fib', 'Fibonacci levels'],
   [/\b(?:one|single)[- ]day (?:fall|rise|loss|gain|drop)\b|\b(?:worst|best|biggest) days?\b/i, 'tailrisk', 'Its biggest one-day moves'],
   [/\bdraw\s?downs?\b|\b(?:from|below|off) (?:its |the )?(?:high(?:est)?|peak|top)\b|\b(?:biggest|worst|deepest|maximum|max) (?:fall|crash|loss|drop)\b/i, 'drawdown', 'Falls from its high'],
@@ -109,13 +128,13 @@ const ABOUT_PRICE: [RegExp, string, string][] = [
   [/\b(?:in a row|streaks?|consecutive)\b/i, 'streaks', 'Closes in a row, up or down'],
   [/\bhad\b.*\b(?:invested|bought|put)\b|\b(?:invested|bought|put)\b.*\bago\b/i, 'cagrbench', 'What the money would have become'],
   [/\b(?:returns?|cagr|past performance|given|grown|beat(?:en)?|outperform\w*)\b|\bvs\.?\s+(?:the\s+)?nifty\b/i, 'returns', 'Past returns'],
-  [/\b(?:chart|graph)\b/i, 'chart', 'Price chart'],
+  [/\b(?:charts?|graph|candles?|candlesticks?)\b/i, 'chart', 'Price chart'],
   [/\b(?:volatility|volatile)\b/i, 'volatility', 'How widely it swings'],
   [/\b(?:risky|risks?)\b/i, 'var', 'How much it moves on a bad day'],
   [/\bbeta\b/i, 'stockbeta', 'How far it moves with the Nifty 50'],
   [/\b(?:volumes?|liquid\w*|value traded)\b/i, 'liquidity', 'How much of it is traded'],
   [/\b(?:moving averages?|dma|sma|ema|(?:up|down)?-?trend\w*|technicals?)\b/i, 'ta', 'Price, trend and averages'],
-  [/\bhistor\w+\b|\b(?:last|past|previous) (?:week|month)\b|\byesterday\b|\bpast prices?\b/i, 'history', 'Past closes'],
+  [/\bhistor\w+\b|\b(?:last|past|previous) (?:week|month)\b|\byesterday\b|\bpast prices?\b/i, 'history', 'Past prices'],
 ];
 /** Price commands that take a period or a date. */
 const TAKES_PERIOD = new Set(['returns', 'chart', 'history', 'drawdown', 'volatility', 'cagrbench']);
@@ -638,7 +657,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
 
   if (unclear.length) return one(`Which company is "${unclear[0].typed}"?`, 'Companies with that name', `/which ${unclear[0].typed}`);
   if (/^(?:mid\s?cap nifty|nifty mid\s?cap select)\b[?.! ]*$/i.test(t)) return one('Nifty Midcap Select', 'Last price', '/quote Nifty Midcap Select');
-  const index = /\b(?:bank\s?nifty|nifty\s?bank)\b/i.test(t) ? 'BANKNIFTY' : /\bnifty(?:\s?50)?(?=(?:\s+(?:in|for|over|last|past|of|the|this|one|\d{1,2}))*(?:\s*-?\s*(?:years?|yrs?|months?|mos?|weeks?|days?|ytd|[ymw]))?\s+(?:returns?|chart|graph|history|rsi|macd|volatility|drawdown|support|seasonality|moving)\b|$|\?)/i.test(t) ? 'NIFTY' : null;
+  const index = /\b(?:bank\s?nifty|nifty\s?bank)\b/i.test(t) ? 'BANKNIFTY' : /\bnifty(?:\s?50)?(?=(?:\s+(?:in|for|over|last|past|of|the|this|one|\d{1,2}))*(?:\s*-?\s*(?:years?|yrs?|months?|mos?|weeks?|days?|ytd|[ymw]))?\s+(?:returns?|chart|graph|history|rsi|macd|volatility|drawdown|support|seasonality|moving|pivots?|super\s?trend|atr|adx|stochastic|cci|heikin|candles?|candlesticks?|gap|daily range|day'?s? range|ohlc|breakout|bollinger)\b|$|\?)/i.test(t) ? 'NIFTY' : null;
   if (index) {
     const name = index === 'NIFTY' ? 'Nifty 50' : 'Nifty Bank';
     const about = pricePlan(index, name, t) ?? (/^(?:bank\s?nifty|nifty(?:\s?(?:50|bank))?)(?:\s+(?:kahan?|kidhar|where|hai|abhi|is|pe|par))*\s*\??$/i.test(t) ? one(name, 'Last price', `/quote ${index}`) : null);

@@ -3,7 +3,7 @@ import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
 import { coreSnaps, count, crore, industries, isFund, MAP_TILES, marketBreadth, niceDate, plural, quoteOf, readPeriod, type PeriodKey, type Snap } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { bigMoveBlocks, closeDay, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
+import { bigMoveBlocks, closeDay, firstOf, groupNoun, noListCard, plainName, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
 import { loadMembers, memberChange, memberFigures } from './sectorKit';
 
 const FLOOR = 5;
@@ -592,12 +592,13 @@ export async function preopenCard(ctx: RunContext): Promise<CardPayload> {
       kicker: 'Before the market opens',
       accent: 'blue',
       headline: 'This website has no opening-auction prices',
-      sub: `NSE matches orders from 9:00 to 9:08 am and shows the likely opening prices on its own site. Here there are closing prices only, the latest of ${day}`,
+      sub: `NSE matches orders from 9:00 to 9:08 am and shows the likely opening prices on its own site. Here there are the prices of whole days, the latest of ${day}`,
       blocks: [
         {
           type: 'rows',
           title: 'What you can see here instead',
           rows: [
+            { title: 'Stocks that opened with a gap up', sub: `By their opening prices of ${day}`, action: '/gapup' },
             { title: 'Is the market open today?', sub: 'Trading hours and the next holiday', action: '/status' },
             { title: 'Latest company filings', sub: 'Results, orders and board news after the close', action: '/bse' },
             { title: 'Latest headlines', sub: 'What came out since the last close', action: '/news' },
@@ -607,46 +608,9 @@ export async function preopenCard(ctx: RunContext): Promise<CardPayload> {
         { type: 'note', text: 'These are moves over the whole day, from one close to the next. They are not opening gaps.' },
       ],
     },
-    summary: `There are no opening-auction (9:00 to 9:08 am) prices on this website, so it cannot show gap-ups or gap-downs. It holds closing prices, the latest of ${day}: see /movers. NSE shows the auction on its own site.`,
+    summary: `There are no opening-auction (9:00 to 9:08 am) prices on this website, so it cannot show gaps before the market opens. /gapup lists the stocks that opened with a gap on ${day}. NSE shows the auction on its own site.`,
     sources: ['NSE Archives'],
     pills: ['/status', '/movers', '/bse', '/news'],
-  };
-}
-
-/** /tradesize: the number of trades is not in the data, so rupees per trade cannot be worked out. */
-export async function tradesizeCard(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const scope = await readScope(arg, ctx);
-  const day = closeDay(ctx);
-  const { list, whole } = sessionStocks(ctx);
-  const u = scope.kind === 'stock' ? list.find((x) => x.sym === scope.name) : null;
-  const sorted = [...list].sort(byValue);
-  const tiers = [[0, 100, 'The 100 most traded'], [100, 500, 'Ranks 101 to 500'], [500, sorted.length, 'All the others']] as const;
-  return {
-    card: {
-      kicker: u ? `${u.sym} · trade size` : 'Trade size',
-      accent: 'blue',
-      headline: 'The number of trades is not in the data here, so the average trade size is not known',
-      sub: u ? `For ${u.sym} there is the money and the shares traded on ${day}, but not in how many trades` : `There is the money traded in each stock on ${day}, but not in how many trades`,
-      blocks: [
-        ...unknownNote(scope, `this covers all ${nseNoun(whole)}`, ctx),
-        u
-          ? { type: 'kpis', items: [{ label: 'Money traded', value: crore(u.valCr), sub: day }, { label: 'Shares traded', value: shares(u.vol) }, { label: 'Average price paid', value: inr((u.valCr * 1e7) / u.vol), sub: 'money ÷ shares' }, { label: 'Delivered', value: u.delivPct ? level(u.delivPct) : '—' }] }
-          : {
-              type: 'table',
-              title: 'What is known: money traded and delivered, by size',
-              headers: ['Stocks', 'Middle stock', 'Together', 'Delivered'],
-              rows: tiers.flatMap(([from, to, label]) => {
-                const part = sorted.slice(from, to);
-                return part.length ? [{ cells: [label, crore(middle(part.map((x) => x.valCr)) ?? 0), crore(total(part)), level(middle(part.filter((x) => x.delivPct > 0).map((x) => x.delivPct)))] }] : [];
-              }),
-            },
-        { type: 'rows', title: 'Close to what you asked', rows: [{ title: 'Large single trades', sub: 'Bulk and block deals with the buyer and the seller', action: '/tape deals' }, { title: u ? `${u.sym}: how much was delivered` : 'Who was bought to keep', sub: 'Share of the day\'s trading that was delivered', action: u ? `/delivery ${u.sym}` : '/delivmap' }] },
-      ],
-    },
-    summary: `The average trade size cannot be worked out here: the daily files hold money and shares traded, not the number of trades.${u ? ` ${u.sym} traded ${crore(u.valCr)} in ${shares(u.vol)} shares on ${day}.` : ''} For large single trades, see /tape deals.`,
-    sources: ['NSE Archives'],
-    pills: ['/tape deals', '/turnovertop', '/delivmap'],
-    ...(u ? { symbols: [u.sym] } : {}),
   };
 }
 
