@@ -32,6 +32,8 @@ const WEB_EDITS = {
   'r_ladder.js': ['"9px").attr("fill", C.text)', '"9px").attr("fill", inkOn(sd === "left" ? cL : cR))'],
   // On a phone every second mark of a crowded scale is left out, so its labels do not run together.
   'r_dotplot.js': ['ticks = x.ticks(w < 400 ? 4 : 5);', 'ticks = x.ticks(w < 400 ? 4 : 5); while (ticks.length > 3 && x(ticks[1]) - x(ticks[0]) < 36) ticks = ticks.filter(t => Math.round(t / (ticks[1] - ticks[0])) % 2 === 0);'],
+  // This palette's "blue" is nearly the colour of the price line, so a second line in blue takes the theme's sky blue (.kp-mode-online).
+  'r_overlay.js': ['const col = k => C[k] || k || C.blue;', 'const col = k => k === "blue" ? (document.body.classList.contains("light") ? "#0284C7" : "#5CC8FF") : C[k] || k || C.blue;'],
   // The label under the lowest spoke sits one pixel past the edge of the chart, so the circle is drawn 10 px smaller.
   'r_duel.js': ['(h - topPad) / 2 - 36', '(h - topPad) / 2 - 46'],
   // The low and the high are written inside the bar only when both fit there without touching.

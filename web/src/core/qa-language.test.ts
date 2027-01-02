@@ -387,6 +387,7 @@ describe('Facts a person states about themselves', () => {
   it('takes only clear first-person statements', () => {
     expect(extractPersonalFacts('My name is Aarav').profilePatch).toEqual({ name: 'Aarav' });
     expect(extractPersonalFacts('I am 35 years old').profilePatch).toEqual({ age: 35 });
+    expect(extractPersonalFacts('i am 35 years and want to retire early').profilePatch).toEqual({ age: 35 });
     expect(extractPersonalFacts('I invest 15k a month').profilePatch).toEqual({ monthlySip: 15000 });
     expect(extractPersonalFacts('I am a conservative investor').profilePatch).toEqual({ riskStyle: 'conservative' });
     expect(extractPersonalFacts('I am 36, 30% tax slab, SIP of 45,000, growth investor').profilePatch).toEqual({ age: 36, taxSlab: 30, monthlySip: 45000, riskStyle: 'growth' });
@@ -395,6 +396,8 @@ describe('Facts a person states about themselves', () => {
   it('takes nothing from commands, questions and talk about the market', () => {
     for (const q of [
       '/sip 2000 12% 15y', 'Which smallcaps are high risk right now?', 'I am Indian, show me SBIN price', "I'm Not sure about TCS", 'What does aggressive growth investing mean?', 'best sip 2027', 'sip 5000 for 10 years',
+      'what if I invest 7000 a month in an index fund', 'if I invest 15000 per month for 10 years how much will I get', 'suppose i invest 60000 monthly',
+      "i'm 20 years away from retirement", 'i am 30 years from retirement', 'i am 25 years into my home loan',
       'nifty fell 30% in the crash', 'i am 50 percent in cash', 'call me later', '30% tax slab explained', 'conservative investor stocks',
     ]) {
       expect(extractPersonalFacts(q), q).toEqual({ profilePatch: {}, note: undefined });

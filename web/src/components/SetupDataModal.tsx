@@ -111,10 +111,10 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
 }) => {
   const dialog = useDialog('Setup, market data and AI models');
   // The landing page opens this with its small first-paint file, which must not pass for the full one.
-  const full = panel && !(panel as { _isLandingCore?: boolean })._isLandingCore ? panel : null;
+  const full = panel && !('_isLandingCore' in panel) ? panel : null;
   const [tab, setTab] = useState<SetupHubTab>(initialTab);
   const [selectedPreset, setSelectedPreset] = useState<ModelPresetId>(activePreset);
-  const [kbCount, setKbCount] = useState<number>(500);
+  const [kbCount, setKbCount] = useState<number | null>(null);
   const [kbReady, setKbReady] = useState<boolean>(false);
   const [chosen, setChosen] = useState<SetupStepId[]>(() =>
     readMap<SetupStepId[]>(LS_SETUP_CHOSEN, ['market', 'knowledge', 'web']),
@@ -337,7 +337,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       id: 'knowledge',
       icon: <BookOpen size={16} className="tone-violet" />,
       title: 'Stock screens and strategies',
-      size: `${kbCount} screens saved by people on Screener.in, and ${PLAYBOOK_ENTRIES.length} strategies explained`,
+      size: `${kbCount ?? 'Stock'} screens saved by people on Screener.in, and ${PLAYBOOK_ENTRIES.length} strategies explained`,
       why: 'Search the screens by subject or rule, and read what each strategy looks for',
       ready: kbReady,
       badge: kbReady ? '✓ Ready' : 'Not loaded yet',
@@ -622,7 +622,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
               <div className="kp-verdict" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="kp-verdict-head">
                   <div className="kp-verdict-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <BookOpen size={15} className="tone-violet" /> {kbCount} stock screens
+                    <BookOpen size={15} className="tone-violet" /> {kbCount ? `${kbCount} stock screens` : 'Stock screens'}
                   </div>
                   {kbReady && <span className="kp-badge up">Ready</span>}
                 </div>
@@ -655,7 +655,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
                     <span className="kp-badge up">{catalog?.counts.chartTypes} styles</span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--kp-text-2)' }}>
-                    In {catalog?.counts.families} groups, drawn by {catalog?.counts.commands} commands that run in this browser.
+                    In {catalog?.counts.families} groups, drawn by {new Set(catalog?.visuals.map((v) => v.cmd)).size} commands that run in this browser.
                   </div>
                   <button
                     type="button"

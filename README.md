@@ -57,11 +57,11 @@ QuantOnEdge in the browser is a page of static files. There is no backend: price
 | Flows and filings | `/fiidii`, `/deals`, `/filings SBIN` | FII and DII totals, bulk and block deals, exchange filings |
 | Funds and gold | `/help funds` | Fund values from AMFI, exchange-traded funds, gold bonds |
 | Calculators | `/tax`, `/goal`, `/move` | Each figure that went in, and where it came from |
-| Learning | `/learn`, `/screens` | 25 strategies explained, and 500 public stock screens to read |
+| Learning | `/learn`, `/screens` | 25 strategies explained, and hundreds of public stock screens to read |
 
 Plain questions work too: "Which IPOs are open?" opens the IPO card, and a question with several parts becomes a short plan.
 
-**Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with volume and traded value for about 520 leading stocks, and the latest close of more than 6,400 NSE and BSE listings. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
+**Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with volume and traded value for about 520 leading stocks, and the latest close of more than 6,000 NSE and BSE listings. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
 
 **What it does not have.** Company accounts (sales, profit, balance sheets), shareholding, each day's open, high and low, and prices from during the day. A command that needs one of these says so and shows what the closes can tell.
 

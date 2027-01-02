@@ -5,14 +5,18 @@ import { commandChoice, commandList } from '../term/commandList';
 import { useDialog } from './useDialog';
 
 interface CommandPaletteProps {
-  catalog: CatalogData;
+  /** Null while it is loading. */
+  catalog: CatalogData | null;
+  /** Set when it could not be downloaded; `onRetry` tries again. */
+  loadError: string | null;
+  onRetry: () => void;
   onRun: (cmd: string) => void;
   /** Puts a command in the message box for the person to finish. */
   onFill: (text: string) => void;
   onClose: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, onFill, onClose }) => {
+export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, loadError, onRetry, onRun, onFill, onClose }) => {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'commands' | 'visuals'>('commands');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -22,7 +26,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
 
   const dialog = useDialog('Commands and charts');
-  const visibleCommands = useMemo(() => commandList(catalog), [catalog]);
+  const visibleCommands = useMemo(() => (catalog ? commandList(catalog) : []), [catalog]);
 
   const groups = useMemo(() => {
     const map = new Map<string, string>();
@@ -55,7 +59,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
 
   const allFilteredVisuals = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return catalog.visuals
+    return (catalog?.visuals ?? [])
       .filter((v) => familyFilter === 'ALL' || v.family === familyFilter)
       .filter(
         (v) =>
@@ -121,9 +125,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
             <Sparkles size={17} className="tone-blue" />
             <div>
               <div className="kp-modal-title">Commands and charts</div>
-              <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-                {visibleCommands.length} commands · {catalog.visuals.length.toLocaleString('en-IN')} charts and tables of {catalog.counts.chartTypes} kinds
-              </div>
+              {catalog && (
+                <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
+                  {visibleCommands.length} commands · {catalog.visuals.length.toLocaleString('en-IN')} charts and tables of {catalog.counts.chartTypes} kinds
+                </div>
+              )}
             </div>
           </div>
           <button type="button" className="kp-icon-btn" onClick={onClose} aria-label="Close">
@@ -153,57 +159,68 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <div className="kp-insp-tabs">
-              <button type="button" className={`kp-tab-btn ${tab === 'visuals' ? 'active' : ''}`} onClick={() => { setTab('visuals'); setLimit(150); }}>
-                Charts ({catalog.visuals.length.toLocaleString('en-IN')})
-              </button>
-              <button type="button" className={`kp-tab-btn ${tab === 'commands' ? 'active' : ''}`} onClick={() => { setTab('commands'); setLimit(150); }}>
-                Commands ({visibleCommands.length})
-              </button>
-            </div>
-            {tab === 'commands' ? (
-              <div style={{ display: 'flex', gap: 5, overflowX: 'auto', maxWidth: '100%' }}>
-                {groups.map(([gid, label]) => (
-                  <button
-                    key={gid}
-                    type="button"
-                    className={`kp-pill ${groupFilter === gid ? 'nav' : ''}`}
-                    style={{ padding: '4px 9px', fontSize: 11 }}
-                    onClick={() => { setGroupFilter(gid); setLimit(200); }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', gap: 5, overflowX: 'auto', maxWidth: '100%' }}>
-                <button
-                  type="button"
-                  className={`kp-pill ${familyFilter === 'ALL' ? 'nav' : ''}`}
-                  style={{ padding: '4px 9px', fontSize: 11 }}
-                  onClick={() => { setFamilyFilter('ALL'); setLimit(150); }}
-                >
-                  All ({catalog.visuals.length.toLocaleString('en-IN')})
+          {catalog && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <div className="kp-insp-tabs">
+                <button type="button" className={`kp-tab-btn ${tab === 'visuals' ? 'active' : ''}`} onClick={() => { setTab('visuals'); setLimit(150); }}>
+                  Charts ({catalog.visuals.length.toLocaleString('en-IN')})
                 </button>
-                {catalog.families.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`kp-pill ${familyFilter === f.id ? 'nav' : ''}`}
-                    style={{ padding: '4px 9px', fontSize: 11 }}
-                    onClick={() => { setFamilyFilter(f.id); setLimit(200); }}
-                  >
-                    {f.short} ({f.total})
-                  </button>
-                ))}
+                <button type="button" className={`kp-tab-btn ${tab === 'commands' ? 'active' : ''}`} onClick={() => { setTab('commands'); setLimit(150); }}>
+                  Commands ({visibleCommands.length})
+                </button>
               </div>
-            )}
-          </div>
+              {tab === 'commands' ? (
+                <div style={{ display: 'flex', gap: 5, overflowX: 'auto', maxWidth: '100%' }}>
+                  {groups.map(([gid, label]) => (
+                    <button
+                      key={gid}
+                      type="button"
+                      className={`kp-pill ${groupFilter === gid ? 'nav' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: 11 }}
+                      onClick={() => { setGroupFilter(gid); setLimit(200); }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 5, overflowX: 'auto', maxWidth: '100%' }}>
+                  <button
+                    type="button"
+                    className={`kp-pill ${familyFilter === 'ALL' ? 'nav' : ''}`}
+                    style={{ padding: '4px 9px', fontSize: 11 }}
+                    onClick={() => { setFamilyFilter('ALL'); setLimit(150); }}
+                  >
+                    All ({catalog.visuals.length.toLocaleString('en-IN')})
+                  </button>
+                  {catalog.families.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`kp-pill ${familyFilter === f.id ? 'nav' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: 11 }}
+                      onClick={() => { setFamilyFilter(f.id); setLimit(200); }}
+                    >
+                      {f.short} ({f.total})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="kp-modal-body" style={{ paddingTop: 10 }}>
-          {tab === 'commands' ? (
+          {!catalog ? (
+            <div className="kp-note" role="status">
+              {loadError ? 'The commands could not load.' : 'Loading the commands…'}{' '}
+              {loadError && (
+                <button type="button" className="kp-try-chip" onClick={onRetry}>
+                  Try again
+                </button>
+              )}
+            </div>
+          ) : tab === 'commands' ? (
             <div className="kp-rows-list">
               {filteredCommands.map((c, idx) => (
                 <button

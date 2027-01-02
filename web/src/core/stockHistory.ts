@@ -10,6 +10,7 @@ export interface Series {
   dates: string[];
   close: number[];
   vol: number[];
+  /** Zero on every day while only the landing page's first prices are loaded, which carry no traded value. */
   valCr: number[];
 }
 
@@ -28,7 +29,7 @@ export function seriesOf(panel: MarketPanelData, sym: string): Series | null {
     out.dates.push(panel.dates[i]);
     out.close.push(c);
     out.vol.push(s.vol[i] || 0);
-    out.valCr.push(s.valCr[i] || 0);
+    out.valCr.push(s.valCr?.[i] || 0);
   }
   return out.close.length ? out : null;
 }

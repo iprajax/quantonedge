@@ -17,6 +17,7 @@ import { selectAlgosForQuery } from './algoRouter';
 import { dataTime } from './dataTime';
 import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, croreText, withWeekday, type LandingCore } from './landingData';
 import { setTradingHolidays } from './marketRefresher';
+import { withoutRepeats, type KnowledgeScreen } from './knowledgeBank';
 import { PLAYBOOK_ENTRIES } from './playbook';
 import { niceDate } from './stockHistory';
 import { DEFAULT_PROFILE } from './personalization';
@@ -109,7 +110,8 @@ describe('landing data file', () => {
       visuals: catalog.visuals.length,
       commands: catalog.commands.length,
       strategies: PLAYBOOK_ENTRIES.length,
-      screens: data<{ screens: unknown[] }>('knowledge_bank.json').screens.length,
+      // As the window and /screens count them: one of each rule.
+      screens: withoutRepeats(data<{ screens: KnowledgeScreen[] }>('knowledge_bank.json').screens).length,
     });
   });
 });
@@ -291,6 +293,7 @@ describe('hero charts before the catalogue arrives', () => {
       const real = catalog.visuals.find((v) => v.id === seed.id);
       expect(real, seed.id).toMatchObject({ family: seed.family, renderer: seed.renderer });
       const { card } = await runTerminalCommand(seed.command, ctx);
+      if (card.nothingToday) continue; // on a day without an open IPO the card says so and draws nothing
       expect((card.card?.blocks || []).map((b) => (b.type === 'viz' ? b.viz : b.type)), seed.command).toContain(seed.renderer);
     }
   });
@@ -345,13 +348,20 @@ describe('words a web search sends', () => {
       ['50 thousand rs in gold', 'in gold'],
       ['PAN abcde1234f refund', 'PAN refund'],
       ['mail a.b@example.com about TCS', 'mail about TCS'],
+      ['rupees 5000 in TCS', 'in TCS'],
+      ['fifty thousand rupees in sbi', 'in sbi'],
+      ['two and a half lakh in gold', 'in gold'],
+      ['5 lakh rupaye sbi mein', 'sbi mein'],
+      ['aadhaar 1234 5678 9012', 'aadhaar'],
+      ['card 4111-1111-1111-1111 declined', 'card declined'],
+      ['lost 6 lakh crore', 'lost'],
     ]) {
       expect(sanitizeWebQuery(typed), typed).toBe(sent);
     }
   });
 
   it('keeps ordinary numbers', () => {
-    for (const q of ['nifty 50 top 10 stocks 2026', 'SBIN results Q3 2026', '2000 rupee note news', 'TCS 3M return', 'IPO on 4 Jan 2027']) {
+    for (const q of ['nifty 50 top 10 stocks 2026', 'SBIN results Q3 2026', '2000 rupee note news', 'TCS 3M return', 'IPO on 4 Jan 2027', 'TCS results 2024 2025 2026', 'rupee 95 per dollar', 'six banks merge', 'nifty next fifty']) {
       expect(sanitizeWebQuery(q)).toBe(q);
     }
   });

@@ -12,6 +12,7 @@ import { DEFAULT_PROFILE } from './personalization';
 import { SavedList } from '../state/savedList';
 
 const KEY_PREFIX = 'kp_web_v1_';
+export const LS_CHATS_KEY = `${KEY_PREFIX}chats`;
 
 /** The browser gives a site about 5.2 million characters. Chats leave room for pins, notes, alerts and settings. */
 const CHATS_BUDGET = 4_000_000;
@@ -119,8 +120,8 @@ export function packChats(threads: ChatThread[], budget: number, openId = ''): {
 }
 
 /** The same chat was used in two tabs: both tabs' messages stay, in the order they were written. */
-export function mergeThread(mine: ChatThread, theirs: ChatThread, base: ChatThread): ChatThread {
-  const before = new Map(base.turns.map((m) => [m.id, m]));
+export function mergeThread(mine: ChatThread, theirs: ChatThread, base: ChatThread | null): ChatThread {
+  const before = new Map(base?.turns.map((m) => [m.id, m]));
   const mineById = new Map(mine.turns.map((m) => [m.id, m]));
   const theirIds = new Set(theirs.turns.map((m) => m.id));
   const turns = theirs.turns.flatMap((m) => {
@@ -131,8 +132,8 @@ export function mergeThread(mine: ChatThread, theirs: ChatThread, base: ChatThre
   turns.push(...mine.turns.filter((m) => !theirIds.has(m.id)));
   return {
     ...theirs,
-    title: mine.title !== base.title ? mine.title : theirs.title,
-    pinned: mine.pinned !== base.pinned ? mine.pinned : theirs.pinned,
+    title: mine.title !== base?.title ? mine.title : theirs.title,
+    pinned: mine.pinned !== base?.pinned ? mine.pinned : theirs.pinned,
     updatedAt: Math.max(mine.updatedAt, theirs.updatedAt),
     turns: turns.sort((a, b) => a.ts - b.ts),
   };
@@ -191,7 +192,7 @@ export const LocalStore = {
     writeJson('profile', p);
   },
   chats: new SavedList<ChatThread>({
-    key: `${KEY_PREFIX}chats`,
+    key: LS_CHATS_KEY,
     parse: parseChats,
     idOf: (t) => t.id,
     mergeItem: mergeThread,
@@ -208,7 +209,7 @@ export const LocalStore = {
     parse: (raw) =>
       Array.isArray(raw)
         ? Array.from(new Set(raw.filter((s): s is string => typeof s === 'string').map((s) => s.toUpperCase())))
-        : ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'SBIN'],
+        : [],
     idOf: (s) => s,
   }),
   /** The chat this tab has open. A new tab starts on the one used last. */

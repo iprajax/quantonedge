@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp, Copy, Maximize2, Pin, Sparkles, ThumbsDo
 import type { AnswerProvenance, CardPayload, ChatTurn, MarketPanelData } from '../types';
 import type { UniverseIndex } from '../core/universeLoader';
 import type { AceReflectionResult } from '../core/acePlaybook';
+import { Guard } from './Guard';
 import { NativeBlocks } from './NativeBlocks';
 import { ExplainToggleButton, ExplainabilityPanel, OriginBadges, TopRightFreshnessLabel, normalizeProvenance } from './ProvenanceBar';
 import { SinceLine } from './SinceLine';
@@ -17,7 +18,7 @@ interface ResultCardProps {
   onAction: (cmd: string) => void;
   onTickerClick: (ticker: string, anchor?: { x: number; y: number }, strict?: boolean) => void;
   resolveTicker?: (raw: string) => string | null;
-  /** Latest prices, for the line that says what has happened since an older answer. */
+  /** Latest prices, for the line that says what has happened since an older answer. Null until all of them have loaded. */
   panel: MarketPanelData | null;
   universe: UniverseIndex | null;
   onPin?: () => void;
@@ -34,7 +35,7 @@ function dotToneClass(accent?: string, tone?: string): string {
   return 'blue';
 }
 
-export const ResultCard: React.FC<ResultCardProps> = React.memo(({
+const CardBody: React.FC<ResultCardProps> = ({
   card,
   turn,
   theme,
@@ -242,4 +243,11 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
       )}
     </article>
   );
-});
+};
+
+/** One answer that cannot be drawn says so and leaves the others as they are. */
+export const ResultCard: React.FC<ResultCardProps> = React.memo((props) => (
+  <Guard fallback={<div className="kp-card kp-note">This answer could not be shown. Ask the question again to get a new one.</div>}>
+    <CardBody {...props} />
+  </Guard>
+));

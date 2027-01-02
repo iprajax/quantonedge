@@ -94,13 +94,13 @@ export const ModelCatalogList: React.FC<ModelCatalogListProps> = ({
   const handleMakeDefault = (m: ModelPreset) => {
     onSelectPreset(m.id);
     setSavedDefaultPreset(m.id);
-    onNotice?.(`Set ${m.name} as your default on-edge model.`);
+    onNotice?.(`Set ${m.name} as your default model.`);
   };
 
   const handleDownloadOnly = async (m: ModelPreset) => {
     const ok = await litertEngine.downloadToCache(m.id);
     refreshCached();
-    if (ok) onNotice?.(`Downloaded & cached ${m.name} locally — ready for instant switching.`);
+    if (ok) onNotice?.(`${m.name} is downloaded and kept in this browser.`);
   };
 
   const handleDeleteOne = async (m: ModelPreset) => {
@@ -109,14 +109,14 @@ export const ModelCatalogList: React.FC<ModelCatalogListProps> = ({
     }
     await deleteCachedModel(m.id);
     refreshCached();
-    onNotice?.(`Removed ${m.name} from browser cache (other cached models untouched).`);
+    onNotice?.(`Removed ${m.name} from this browser. The other models are still here.`);
   };
 
   const handleToggleAutoReuse = () => {
     const next = !autoReuse;
     setAutoReuse(next);
     setAutoReuseDefault(next);
-    onNotice?.(next ? 'Will automatically reuse your downloaded default model on return.' : 'Manual model load enabled.');
+    onNotice?.(next ? 'The default model will start by itself when you come back.' : 'Models start only when you press Start.');
   };
 
   const defaultSpec = MODEL_PRESETS[selectedPreset];
@@ -128,17 +128,17 @@ export const ModelCatalogList: React.FC<ModelCatalogListProps> = ({
       <div className="kp-verdict" style={{ padding: '12px 14px' }}>
         <div className="kp-verdict-head">
           <div className="kp-verdict-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Cpu size={15} className="tone-blue" /> Multi-Model On-Edge Hub · Default: {defaultSpec.name}
+            <Cpu size={15} className="tone-blue" /> AI models · Default: {defaultSpec.name}
           </div>
           <span className={`kp-badge ${gpuProbe?.supported ? 'up' : 'blue'}`}>
-            {gpuProbe?.supported ? 'WebGPU Ready' : 'CPU / WASM only'}
+            {gpuProbe?.supported ? 'Runs on the graphics chip' : 'Runs on the processor only'}
           </span>
         </div>
         <div className="kp-verdict-summary">
-          Download multiple models locally, switch instantaneously from cache, or set any model as default.{' '}
+          Models are optional. A downloaded one is kept in this browser and runs on this device.{' '}
           <strong>Downloaded: {downloadedCount}/{MODEL_PRESET_LIST.length}</strong>
-          {activeSpec ? ` · Active: ${activeSpec.name}` : ' · Active: Instant Quant Desk (no LLM required)'}
-          {gpuProbe?.supported ? ` · GPU: ${gpuProbe.adapterName}` : ' · SmolLM2 360M and 135M run here; the other models need WebGPU'}
+          {activeSpec ? ` · Running: ${activeSpec.name}` : ' · Running: none'}
+          {gpuProbe?.supported ? ` · Graphics chip: ${gpuProbe.adapterName}` : ' · SmolLM2 360M and 135M run here; the others need a browser that can use the graphics chip (WebGPU)'}
         </div>
       </div>
 
@@ -150,7 +150,7 @@ export const ModelCatalogList: React.FC<ModelCatalogListProps> = ({
             ['downloaded', `Downloaded (${downloadedCount})`],
             ['strong', `Strong (${MODEL_PRESET_LIST.filter((m) => m.quality === 'Strong').length})`],
             ['reasoning', `Reasoning (${MODEL_PRESET_LIST.filter((m) => m.reasoning).length})`],
-            ['wasm', `Works Without GPU (${MODEL_PRESET_LIST.filter((m) => !m.requiresWebGpu).length})`],
+            ['wasm', `Without a graphics chip (${MODEL_PRESET_LIST.filter((m) => !m.requiresWebGpu).length})`],
           ] as [ModelFilter, string][]
         ).map(([id, label]) => (
           <button

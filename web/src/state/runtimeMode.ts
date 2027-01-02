@@ -21,6 +21,7 @@ import {
 } from '../ai/litertEngine';
 import type { PersonalizationProfile } from '../types';
 import { ALGO_COUNT } from '../core/algoCount';
+import { PLAYBOOK_ENTRIES } from '../core/playbook';
 import { stockCountText } from '../core/stockCount';
 import { niceDate } from '../core/stockHistory';
 
@@ -88,13 +89,14 @@ export interface RuntimeModeInput {
   /** From the catalogue, once it has loaded. */
   commandCount?: number;
   visualCount?: number;
+  screenCount?: number;
 }
 
-const workingWithoutModel = (commands: string, visuals: string): string[] => [
+const workingWithoutModel = (commands: string, visuals: string, screens?: number): string[] => [
   `${stockCountText()} NSE and BSE stocks, with closing prices of the last three years`,
   `${commands}: ${visuals}, with IPOs, funds, futures and options, and tax sums`,
   `${ALGO_COUNT} anomaly detectors: /anomalies scans the market, /anomalies BSE checks one stock`,
-  '500 saved stock screens and 25 strategies explained: /screens and /learn',
+  `${screens ?? 'Public'} stock screens and ${PLAYBOOK_ENTRIES.length} strategies explained: /screens and /learn`,
 ];
 
 const NEEDS_LOCAL_AI: string[] = [
@@ -108,7 +110,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
   const defaultPreset = MODEL_PRESETS[defaultId] || MODEL_PRESETS[DEFAULT_MODEL_PRESET];
   const commands = input.commandCount ? `${input.commandCount.toLocaleString('en-IN')} commands` : 'All commands';
   const visuals = input.visualCount ? `${input.visualCount.toLocaleString('en-IN')} charts and tables` : 'every chart and table';
-  const working = workingWithoutModel(commands, visuals);
+  const working = workingWithoutModel(commands, visuals, input.screenCount);
   const cachedMap = input.cachedMap || {};
   const cachedIds = (Object.keys(cachedMap) as ModelPresetId[]).filter((k) => Boolean(cachedMap[k]));
   const cachedCount = cachedIds.length;

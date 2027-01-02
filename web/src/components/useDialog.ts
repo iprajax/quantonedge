@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
 
+/** The windows on screen, the last opened at the end. */
+const boxes: HTMLElement[] = [];
+
 /**
  * Spread the result on a dialog's box. Focus moves into it when it opens, Tab stays inside it, and closing it returns
  * focus to where it was. Escape is handled by the app for the windows it opens itself; a component that opens its own
@@ -15,13 +18,14 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(label: string,
   useEffect(() => {
     const box = ref.current;
     if (!box) return;
+    boxes.push(box);
     const cameFrom = document.activeElement as HTMLElement | null;
     const stops = () => Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
     if (!box.contains(cameFrom)) box.focus({ preventScroll: true });
 
     let backwards = false;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') escape.current?.();
+      if (e.key === 'Escape' && boxes.at(-1) === box) escape.current?.();
       if (e.key !== 'Tab') return;
       backwards = e.shiftKey;
       const list = stops();
@@ -39,6 +43,7 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(label: string,
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocus);
     return () => {
+      boxes.splice(boxes.indexOf(box), 1);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onFocus);
       if (cameFrom?.isConnected) cameFrom.focus({ preventScroll: true });

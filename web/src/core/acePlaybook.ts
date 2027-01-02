@@ -158,7 +158,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_anom',
       section: 'STRATEGY_HEURISTIC',
-      content: 'Look at whether the pace of a stock has changed (CUSUM) and how much of its volume was delivered, not at an average crossover alone.',
+      content: 'Look at whether the pace of a stock has changed and how much of its volume was delivered, not at an average crossover alone.',
       helpful: 3,
       harmful: 0,
       source: 'seed',
@@ -193,9 +193,14 @@ export function loadAcePlaybook(): AcePlaybookState {
     if (!Array.isArray(parsed.bullets) || parsed.bullets.length === 0) {
       return createSeedAcePlaybook();
     }
+    // A built-in rule follows the website's own wording and keeps the votes; one that was removed stays removed.
+    const builtIn = new Map(createSeedAcePlaybook().bullets.map((b) => [b.id, b]));
     return {
       version: parsed.version || 1,
-      bullets: parsed.bullets,
+      bullets: parsed.bullets.map((b) => {
+        const seed = b.source === 'seed' && builtIn.get(b.id);
+        return seed ? { ...b, section: seed.section, content: seed.content } : b;
+      }),
       reflectionsCount: parsed.reflectionsCount || 0,
       curationsCount: parsed.curationsCount || 0,
       lastUpdated: parsed.lastUpdated || Date.now(),

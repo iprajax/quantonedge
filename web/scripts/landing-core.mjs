@@ -56,11 +56,11 @@ function marketFacts(feeds, universe) {
 async function libraryCounts(previous) {
   const esbuild = await import('esbuild').catch(() => null);
   if (!esbuild) return previous;
-  const contents = "export { toWebCatalog } from './webCatalog'; export { PLAYBOOK_ENTRIES } from './playbook';";
+  const contents = "export { toWebCatalog } from './webCatalog'; export { PLAYBOOK_ENTRIES } from './playbook'; export { withoutRepeats } from './knowledgeBank';";
   const out = await esbuild.build({ stdin: { contents, resolveDir: path.resolve(webDir, 'src/core') }, bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'error' });
-  const { toWebCatalog, PLAYBOOK_ENTRIES } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].contents).toString('base64')}`);
+  const { toWebCatalog, PLAYBOOK_ENTRIES, withoutRepeats } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].contents).toString('base64')}`);
   const web = toWebCatalog(readJson('catalog.json'));
-  return { visuals: web.visuals.length, commands: web.commands.length, strategies: PLAYBOOK_ENTRIES.length, screens: readJson('knowledge_bank.json').screens.length };
+  return { visuals: web.visuals.length, commands: web.commands.length, strategies: PLAYBOOK_ENTRIES.length, screens: withoutRepeats(readJson('knowledge_bank.json').screens).length };
 }
 
 const panel = readJson('market_panel.json');

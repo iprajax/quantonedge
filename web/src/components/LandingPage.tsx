@@ -98,7 +98,7 @@ const ASK_PRESETS = [
   { label: 'Scan the market', cmd: '/anomalies' },
   { label: 'What the chat remembers', cmd: '/ace' },
   { label: 'RELIANCE vs HDFCBANK', cmd: 'Compare Reliance vs HDFC Bank for a long-term investor' },
-  { label: 'Run DCF + VaR together', cmd: 'rewire with /dcf BSE and /var BSE' },
+  { label: 'Run DCF + VaR together', cmd: 'Combine /dcf BSE and /var BSE' },
 ];
 
 const AI_MODELS = MODEL_PRESET_LIST.length;
@@ -131,7 +131,7 @@ const desksOf = (counts: LandingCore['counts']) => [
     desc: 'A like or dislike on an answer adds or changes a short written rule, kept in this browser. Every rule can be read, edited or deleted, and one message can run several commands together.',
     actions: [
       { label: 'See the rules', cmd: '/ace' },
-      { label: 'Run two tools together', cmd: 'rewire with /dcf BSE and /var BSE' },
+      { label: 'Run two tools together', cmd: 'Combine /dcf BSE and /var BSE' },
     ],
   },
   {

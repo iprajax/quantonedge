@@ -262,15 +262,27 @@ export function fdQuip(beatFd: boolean, tone: QuipTone): string | null {
     : 'FD wale uncle: "Maine kaha tha na?" 👴☝️';
 }
 
-/** Takes emails, PAN and phone numbers, rupee amounts and long numbers out of the words a web search sends. */
+const SUM_UNIT = String.raw`(?:hundred|thousand|haza+r|lakhs?|lacs?|lakhon|crores?|cr|million|mn|billion|bn|k|l|m)`;
+const RUPEES = String.raw`(?:rupees|rupa(?:ye|ya|iya|iye|y)|rs|inr)`;
+const NUMBER_WORD = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|half|ek|do|teen|chaar|paanch|das|bees|pachaas|sau)`;
+const BIG_UNIT = String.raw`(?:hundred|thousand|haza+r|lakhs?|lacs?|crores?|million|billion)`;
+/** Sums in words: "fifty thousand rupees", "two and a half lakh". */
+const SUM_IN_WORDS = new RegExp(String.raw`\b(?:a\s+)?${NUMBER_WORD}(?:[\s-]+(?:and|a|${NUMBER_WORD}|${BIG_UNIT}))*?[\s-]+(?:${BIG_UNIT}(?:[\s-]+(?:${NUMBER_WORD}|${BIG_UNIT}))*(?:\s+(?:of\s+)?${RUPEES})?|${RUPEES})\b`, 'gi');
+const SUM_AFTER_RUPEES = new RegExp(String.raw`(?:₹|\b${RUPEES}\.?)\s*\d[\d,]*(?:\.\d+)?(?:\s*${SUM_UNIT}\b)*(?:\/-)?`, 'gi');
+const SUM_BEFORE_RUPEES = new RegExp(String.raw`\b\d[\d,]*(?:\.\d+)?\s*(?:${SUM_UNIT}\s*)*${RUPEES}\b`, 'gi');
+
+/** Takes emails, PAN, Aadhaar, card and phone numbers, rupee amounts and long numbers out of the words a web search sends. */
 export function sanitizeWebQuery(q: string): string {
   return q
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
     .replace(/\b[a-z]{5}\d{4}[a-z]\b/gi, ' ')
     .replace(/(\+91[\s-]*|\b0|\b)[6-9]\d{4}[\s-]?\d{5}\b/g, ' ')
-    .replace(/(₹|\brs\.?|\binr)\s*\d[\d,]*(\.\d+)?(\s*(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn|k|l|m)\b)?(\/-)?/gi, ' ')
-    .replace(/\b\d[\d,]*(\.\d+)?\s*((lakhs?|lacs?|crores?|cr|thousand|million|billion|k|l)\s*)?(rupees|rs|inr)\b/gi, ' ')
-    .replace(/\b\d[\d,]*(\.\d+)?\s*(lakhs?|lacs?|crores?|cr|thousand|k|l)\b/gi, ' ')
+    // Twelve or sixteen digits in groups of four, unless they are years.
+    .replace(/\b(?!(?:(?:19|20)\d\d[\s-]){2})\d{4}([\s-])\d{4}\1\d{4}(?:\1\d{4})?\b/g, ' ')
+    .replace(SUM_AFTER_RUPEES, ' ')
+    .replace(SUM_BEFORE_RUPEES, ' ')
+    .replace(SUM_IN_WORDS, ' ')
+    .replace(/\b\d[\d,]*(\.\d+)?(\s*(lakhs?|lacs?|crores?|cr|thousand|k|l)\b)+/gi, ' ')
     .replace(/\b\d{1,2}(,\d{2})*,\d{3}\b/g, ' ')
     .replace(/\b[\d,]*\d{5,}[\d,]*\b/g, ' ')
     .replace(/["<>]/g, ' ')

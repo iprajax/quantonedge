@@ -3,12 +3,15 @@ import { Layers, Pin, Star, Trash2, X } from 'lucide-react';
 import type { CardPayload, LiveFeedsData, MarketPanelData, PinnedArtifact } from '../types';
 import type { UniverseIndex } from '../core/universeLoader';
 import { ResultCard } from './ResultCard';
+import { useDialog } from './useDialog';
 import { WatchRows } from './WatchRows';
 import { pillLabel } from '../term/contextPills';
 
 export type InspectorTab = 'live' | 'pinned' | 'watch';
 
 interface InspectorPaneProps {
+  /** There is room for it beside the chat. Without it, it is a window over the chat. */
+  beside: boolean;
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
   latestCard: { title: string; command: string; card: CardPayload; pills: string[] } | null;
@@ -26,7 +29,19 @@ interface InspectorPaneProps {
   onClose: () => void;
 }
 
+const LABEL = 'Side panel: latest answer, pinned answers and watchlist';
+
+const OverChat: React.FC<{ onClose: () => void; children: React.ReactNode }> = ({ onClose, children }) => (
+  <>
+    <div className="kp-inspector-backdrop" onClick={onClose} />
+    <div {...useDialog(LABEL)} className="kp-inspector">
+      {children}
+    </div>
+  </>
+);
+
 export const InspectorPane: React.FC<InspectorPaneProps> = ({
+  beside,
   tab,
   onTab,
   latestCard,
@@ -43,8 +58,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   onToggleWatch,
   onClose,
 }) => {
-  return (
-    <aside className="kp-inspector" aria-label="Side panel: latest answer, pinned answers and watchlist">
+  const content = (
+    <>
       <div className="kp-insp-head">
         <div className="kp-insp-tabs">
           <button type="button" className={`kp-tab-btn ${tab === 'live' ? 'active' : ''}`} onClick={() => onTab('live')}>
@@ -111,6 +126,13 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             <div className="kp-note">Nothing watched yet. Tap a stock code in an answer, then "Watch", to follow it here.</div>
           ))}
       </div>
+    </>
+  );
+  return beside ? (
+    <aside className="kp-inspector" aria-label={LABEL}>
+      {content}
     </aside>
+  ) : (
+    <OverChat onClose={onClose}>{content}</OverChat>
   );
 };

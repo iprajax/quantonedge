@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -73,7 +73,7 @@ import {
 import { parseIsoMs, resolveProvenanceState } from './state/provenanceState';
 import { resolveRuntimeMode } from './state/runtimeMode';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './core/playbook';
-import { coveredLocally, decideWebSearch, type WebIntentKind } from './core/webIntent';
+import { coveredLocally, decideWebSearch, webSwitch, type WebIntentKind } from './core/webIntent';
 import { StockOntology } from './core/stockOntology';
 import { parseUniverseData, type UniverseIndex } from './core/universeLoader';
 import {
@@ -158,6 +158,8 @@ import { ResultCard } from './components/ResultCard';
 import { MarkdownText } from './components/MarkdownText';
 import { TickerWheel } from './components/TickerWheel';
 import { Dialog } from './components/Dialog';
+import { lazyWindow, type WindowFailure } from './components/lazyWindow';
+import { WindowStack, isWindowStep } from './state/windowStack';
 import { WatchRows } from './components/WatchRows';
 import { rowButton } from './components/rowButton';
 import { useStockHistory } from './components/useStockHistory';
@@ -166,13 +168,13 @@ import type { SetupHubTab } from './components/SetupDataModal';
 import type { StrategyHubTab } from './components/StrategyHubModal';
 import type { AlgoLabTab } from './components/AlgoLabModal';
 
-const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
-const PersonalizationModal = lazy(() => import('./components/PersonalizationModal').then((m) => ({ default: m.PersonalizationModal })));
-const InspectorPane = lazy(() => import('./components/InspectorPane').then((m) => ({ default: m.InspectorPane })));
-const WhatIfCalculator = lazy(() => import('./components/WhatIfCalculator').then((m) => ({ default: m.WhatIfCalculator })));
-const SetupDataModal = lazy(() => import('./components/SetupDataModal').then((m) => ({ default: m.SetupDataModal })));
-const StrategyHubModal = lazy(() => import('./components/StrategyHubModal').then((m) => ({ default: m.StrategyHubModal })));
-const AlgoLabModal = lazy(() => import('./components/AlgoLabModal').then((m) => ({ default: m.AlgoLabModal })));
+const CommandPalette = lazyWindow(() => import('./components/CommandPalette').then((m) => m.CommandPalette));
+const PersonalizationModal = lazyWindow(() => import('./components/PersonalizationModal').then((m) => m.PersonalizationModal));
+const InspectorPane = lazyWindow(() => import('./components/InspectorPane').then((m) => m.InspectorPane));
+const WhatIfCalculator = lazyWindow(() => import('./components/WhatIfCalculator').then((m) => m.WhatIfCalculator));
+const SetupDataModal = lazyWindow(() => import('./components/SetupDataModal').then((m) => m.SetupDataModal));
+const StrategyHubModal = lazyWindow(() => import('./components/StrategyHubModal').then((m) => m.StrategyHubModal));
+const AlgoLabModal = lazyWindow(() => import('./components/AlgoLabModal').then((m) => m.AlgoLabModal));
 import { ExplainToggleButton, ExplainabilityPanel, OriginBadges, TopRightFreshnessLabel } from './components/ProvenanceBar';
 import {
   ChatInferenceProgressLine,
@@ -188,7 +190,22 @@ import { setAnimatedFaviconBusy, startAnimatedFavicon } from './core/animatedFav
 /** Queries, fetching and ranking are downloaded only when a search actually runs (a search needs the network anyway). */
 const loadWebSearch = () => import('./core/webSearch');
 /** From this width the canvas sits beside the chat; below it, it opens over the chat. Same value as in theme.css. */
-const canvasHasRoom = () => window.matchMedia('(min-width: 1260px)').matches;
+const ROOM_FOR_CANVAS = '(min-width: 1260px)';
+const canvasHasRoom = () => window.matchMedia(ROOM_FOR_CANVAS).matches;
+const onCanvasRoom = (changed: () => void) => {
+  const room = window.matchMedia(ROOM_FOR_CANVAS);
+  room.addEventListener('change', changed);
+  return () => room.removeEventListener('change', changed);
+};
+
+/** A step in the browser's history. An open window already made one, and going somewhere takes its place. */
+function visit(url: string) {
+  if (isWindowStep(window.history)) window.history.replaceState(null, '', url);
+  else window.history.pushState(null, '', url);
+}
+
+/** Seconds to wait before the data is asked for again after it could not be downloaded; then every minute. */
+const RETRY_SEC = [5, 15, 45];
 
 interface ChatRun {
   threadId: string;
@@ -274,6 +291,8 @@ export const App: React.FC = () => {
   const [universe, setUniverse] = useState<UniverseIndex | null>(null);
   const [packIndex, setPackIndex] = useState<Record<string, string[]>>({});
   const [bootError, setBootError] = useState<string | null>(null);
+  const [loadFails, setLoadFails] = useState(0);
+  const [noDirectory, setNoDirectory] = useState(false);
   const [landingCore, setLandingCore] = useState<LandingCore | null>(null);
 
   // Persisted browser-local user state
@@ -617,6 +636,7 @@ export const App: React.FC = () => {
   const ensureFullDatasets = useCallback(() => {
     if (fullHydrateRef.current) return fullHydrateRef.current;
     const t0 = performance.now();
+    setBootError(null);
     void dropOldCaches();
     // Saved copies are kept under the date or the build of the data, so newer files replace them.
     fullHydrateRef.current = loadCore()
@@ -632,7 +652,7 @@ export const App: React.FC = () => {
         ]);
       })
       .then(([cat, pan, fds, idx, univRaw]) => {
-        setBootError(null);
+        setLoadFails(0);
         setCatalog(toWebCatalog(cat));
         setPanel(pan);
         panelRef.current = pan;
@@ -641,6 +661,7 @@ export const App: React.FC = () => {
         feedsRef.current = fds;
         setPackIndex(idx);
         if (univRaw) setUniverse(parseUniverseData(univRaw));
+        else setNoDirectory(true);
         track('app_boot_ready', {
           ms: Math.round(performance.now() - t0),
           universe_count: pan?.universeCount ?? 0,
@@ -649,10 +670,41 @@ export const App: React.FC = () => {
       })
       .catch((e) => {
         fullHydrateRef.current = null;
-        setBootError(e instanceof Error ? e.message : 'Failed to load static market datasets.');
+        setLoadFails((n) => n + 1);
+        setBootError(e instanceof Error ? e.message : String(e));
       });
     return fullHydrateRef.current;
   }, [loadCore]);
+
+  useEffect(() => {
+    if (!bootError) return;
+    const again = () => {
+      if (document.visibilityState !== 'hidden') void ensureFullDatasets();
+    };
+    const timer = window.setTimeout(again, (RETRY_SEC[loadFails - 1] ?? 60) * 1000);
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [bootError, loadFails, ensureFullDatasets]);
+
+  // The stock directory alone did not arrive: the desk works on the leading stocks meanwhile.
+  useEffect(() => {
+    if (!noDirectory) return;
+    const timer = window.setInterval(() => {
+      fetchCachedJson<any>('./data/universe_latest.json', landingCore?.panelBuiltAt || landingCore?.asOf).then(
+        (raw) => {
+          setUniverse(parseUniverseData(raw));
+          setNoDirectory(false);
+        },
+        () => undefined,
+      );
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [noDirectory, landingCore]);
 
   // Trigger Stage-2 full dataset hydration immediately whenever user opens Terminal or Gallery
   const hasAlerts = alerts.length > 0;
@@ -759,6 +811,11 @@ export const App: React.FC = () => {
       lastAttemptMs = now;
       await ensureFullDatasets(); // otherwise this finds nothing loaded yet and downloads it all a second time
       if (!alive) return;
+      if (!feedsRef.current) {
+        lastAttemptMs = 0;
+        scheduleNext(45); // nothing to renew until the first download, which is tried again on its own
+        return;
+      }
       const curPanel = panelRef.current;
       const curFeeds = feedsRef.current;
       const beforeFresh = measureDynamicFreshness(curPanel, curFeeds, now);
@@ -832,6 +889,9 @@ export const App: React.FC = () => {
   const trendingRef = useRef(trending);
   trendingRef.current = trending;
 
+  // The landing page's first prices are a few closes of six stocks: enough for that page, too little for a window or a card.
+  const fullPanel = panel && !('_isLandingCore' in panel) ? panel : null;
+
   // Shared RunContext for both Landing Showcase live D3 previews and Live Terminal
   const sharedRunCtx = useMemo<RunContext | null>(() => {
     if (!catalog || !panel || !feeds) return null;
@@ -890,6 +950,7 @@ export const App: React.FC = () => {
     }
   }, [llmStatus]);
 
+  const screenCount = landingCore?.counts?.screens;
   const runtimeMode = useMemo(
     () =>
       resolveRuntimeMode({
@@ -904,8 +965,9 @@ export const App: React.FC = () => {
         bareMinimumChosen,
         commandCount: catalog?.commands.length,
         visualCount: catalog?.visuals.length,
+        screenCount,
       }),
-    [llmStatus, activePreset, cachedModelMap, gpuProbe, panel?.asOf, panel?.universeCount, universe?.total, profile, memories.length, bareMinimumChosen, catalog],
+    [llmStatus, activePreset, cachedModelMap, gpuProbe, panel?.asOf, panel?.universeCount, universe?.total, profile, memories.length, bareMinimumChosen, catalog, screenCount],
   );
 
   // Sync live GA4 context + SPA virtual page_view across Landing / Visual Gallery / Terminal
@@ -923,33 +985,55 @@ export const App: React.FC = () => {
     trackPageView(spaView);
   }, [viewMode, landingSection]);
 
-  // Keyboard shortcuts
+  /** What is open over the page, each with how to close it. The side panel counts only where it covers the chat. */
+  const canvasBeside = useSyncExternalStore(onCanvasRoom, canvasHasRoom, () => true);
+  const openWindows = Object.entries({
+    drawer: mobileDrawerOpen && (() => setMobileDrawerOpen(false)),
+    canvas: inspectorOpen && !canvasBeside && viewMode === 'terminal' && (() => setInspectorOpen(false)),
+    palette: paletteOpen && (() => setPaletteOpen(false)),
+    settings: settingsTab && (() => setSettingsTab(null)),
+    setup: setupHubTab && (() => setSetupHubTab(null)),
+    strategies: strategyHubTab && (() => setStrategyHubTab(null)),
+    detectors: algoLabTab && (() => setAlgoLabTab(null)),
+    whatIf: whatIfOpen && (() => setWhatIfOpen(false)),
+    answer: expandedCard && (() => setExpandedCard(null)),
+    questions: historyModalOpen && (() => setHistoryModalOpen(false)),
+    wheel: wheelEntity && (() => setWheelEntity(null)),
+  }).flatMap(([id, close]) => (close ? [{ id, close }] : []));
+  const openWindowsRef = useRef(openWindows);
+  openWindowsRef.current = openWindows;
+  const [windowStack] = useState(() => new WindowStack(window.history));
+  const openIds = openWindows.map((w) => w.id).join(' ');
   useEffect(() => {
+    windowStack.update(openWindowsRef.current.map((w) => w.id));
+    if (openIds) void ensureFullDatasets();
+  }, [openIds, windowStack, ensureFullDatasets]);
+
+  useEffect(() => {
+    const close = (id?: string) => openWindowsRef.current.find((w) => w.id === id)?.close();
+    const onBack = () => close(windowStack.popped());
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setPaletteOpen((v) => {
-          if (!v) track('command_palette_open', { via: 'kbd' });
-          return !v;
-        });
-      } else if (e.key === 'Escape') {
-        setPaletteOpen(false);
-        setPersonaMenuOpen(false);
-        setPlusSheetOpen(false);
-        setWheelEntity(null);
-        setWhatIfOpen(false);
-        setSetupHubTab(null);
-        setStrategyHubTab(null);
-        setAlgoLabTab(null);
-        setSettingsTab(null);
-        setExpandedCard(null);
-        setHistoryModalOpen(false);
-        if (!canvasHasRoom()) setInspectorOpen(false);
+        if (windowStack.top === 'palette') close('palette');
+        else if (!windowStack.top && !document.querySelector('[aria-modal="true"]')) {
+          track('command_palette_open', { via: 'kbd' });
+          setPaletteOpen(true);
+        }
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (personaMenuOpen || plusSheetOpen) {
+          setPersonaMenuOpen(false);
+          setPlusSheetOpen(false);
+        } else close(windowStack.top);
       }
     };
+    window.addEventListener('popstate', onBack);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [windowStack, personaMenuOpen, plusSheetOpen]);
 
   const latestCard = useMemo(() => {
     const turns = activeThread?.turns || [];
@@ -1004,7 +1088,7 @@ export const App: React.FC = () => {
 
   /** Opening the desk is a step in the browser's history, so Back returns to the home page. */
   const enterDesk = useCallback(() => {
-    if (window.location.hash !== '#terminal') window.history.pushState(null, '', '#terminal');
+    if (window.location.hash !== '#terminal') visit('#terminal');
     setViewMode('terminal');
     setMobileDrawerOpen(false);
   }, []);
@@ -1150,6 +1234,8 @@ export const App: React.FC = () => {
       const threadId = toChat ?? activeThreadId;
       if (!sharedRunCtx || !catalog) {
         setChatFlow((s) => reduceChatFlow(s, { type: 'Queue', text, threadId }));
+        scrollStreamToBottom(true);
+        void ensureFullDatasets();
         return;
       }
 
@@ -1794,10 +1880,39 @@ export const App: React.FC = () => {
           return;
         }
 
+        // /web on | off | <question>, or the same said in words: "turn off web search". A typed /web is itself the request
+        // to search, so it runs once even while auto search is off.
+        const webCmd = /^\/web(?:\s+([\s\S]+))?$/i.exec(text);
+        const said = webSwitch(text);
+        if (webCmd || said) {
+          const arg = said ? said.replace('about', '') : (webCmd![1] || '').trim();
+          if (/^(?:on|off)$/i.test(arg)) {
+            const on = arg.toLowerCase() === 'on';
+            setWebAuto(on);
+            webAutoRef.current = on;
+            track('web_search_setting', { state: on ? 'on' : 'off', via: 'command' });
+            appendDeskNote(
+              on
+                ? '**Auto web search is on.** When a question needs something the local data does not hold — news, why a share moved, a company fact, a current rate, what a trade deal or the Budget means for sectors — the desk searches DuckDuckGo, Wikipedia and the news (Google News, Bing News, and the CNBC TV18, News18 and Firstpost feeds), keeps the most relevant results and summarises them with their sources.\n\nOnly the cleaned search words are sent: no profile, watchlist, chat history or amounts. The three publisher feeds get no words at all — they are downloaded whole and searched here. Everything else still runs in this browser. Turn it off with `/web off`.'
+                : '**Auto web search is off.** Nothing you type is sent anywhere, and the news feeds are no longer downloaded. You can still run a single search with `/web` followed by your question.',
+              on ? ['/web off', '/news', '/pulse'] : ['/web on', '/news', '/pulse'],
+            );
+            return;
+          }
+          if (!arg) {
+            appendDeskNote(
+              `**Web search** — auto is ${webAutoRef.current ? 'on' : 'off'}.\n\n- Type \`/web\` and a question to search once: DuckDuckGo, Wikipedia and the news (Google News, Bing News, and the CNBC TV18, News18 and Firstpost feeds), the 5–8 most relevant results, summarised with sources.\n- Ask what an event means — a trade deal, the Budget, a scheme, a rate decision — and the desk plans it: finds the event, reads which sectors and companies the coverage names and why, and lines them up with the market data on this device.\n- \`/web on\` lets the desk search by itself when a question needs news or a fact the local data does not hold; \`/web off\` stops that.\n- Only the cleaned search words are sent — never your profile, watchlist, chat history or amounts. The three publisher feeds get no words at all: they are downloaded whole and searched here.`,
+              [webAutoRef.current ? '/web off' : '/web on', '/news', '/pulse'],
+            );
+            return;
+          }
+          const d = decideWebSearch(arg, { stockEntities: entitiesInQuestion(arg, ontology).filter((e) => e.type === 'STOCK').length });
+          await runWebTurn(arg, d.use && d.kind ? d.kind : 'explicit', 'You asked for a web search.', false);
+          return;
+        }
+
         // 2. Direct Slash Command
         if (text.startsWith('/')) {
-          // /web on | off | <question> — the web search. A typed /web is itself the request to search, so it runs once
-          // even while auto search is off.
           if (text.toLowerCase() === MODEL_TIP_USE_COMMAND) {
             LocalStore.setModelTip({ ...LocalStore.getModelTip(), dismissed: true });
             track('model_tip', { action: 'accepted', to: MODEL_TIP_TO });
@@ -1812,33 +1927,6 @@ export const App: React.FC = () => {
             LocalStore.setModelTip({ ...LocalStore.getModelTip(), dismissed: true });
             track('model_tip', { action: 'dismissed' });
             appendDeskNote('**Done — this suggestion will not appear again.** You can change models any time from AI Models.', ['@@open-models', '/pulse']);
-            return;
-          }
-          const webCmd = /^\/web(?:\s+([\s\S]+))?$/i.exec(text);
-          if (webCmd) {
-            const arg = (webCmd[1] || '').trim();
-            if (/^(?:on|off)$/i.test(arg)) {
-              const on = arg.toLowerCase() === 'on';
-              setWebAuto(on);
-              webAutoRef.current = on;
-              track('web_search_setting', { state: on ? 'on' : 'off', via: 'command' });
-              appendDeskNote(
-                on
-                  ? '**Auto web search is on.** When a question needs something the local data does not hold — news, why a share moved, a company fact, a current rate, what a trade deal or the Budget means for sectors — the desk searches DuckDuckGo, Wikipedia and the news (Google News, Bing News, and the CNBC TV18, News18 and Firstpost feeds), keeps the most relevant results and summarises them with their sources.\n\nOnly the cleaned search words are sent: no profile, watchlist, chat history or amounts. The three publisher feeds get no words at all — they are downloaded whole and searched here. Everything else still runs in this browser. Turn it off with `/web off`.'
-                  : '**Auto web search is off.** Nothing you type is sent anywhere, and the news feeds are no longer downloaded. You can still run a single search with `/web` followed by your question.',
-                on ? ['/web off', '/news', '/pulse'] : ['/web on', '/news', '/pulse'],
-              );
-              return;
-            }
-            if (!arg) {
-              appendDeskNote(
-                `**Web search** — auto is ${webAutoRef.current ? 'on' : 'off'}.\n\n- Type \`/web\` and a question to search once: DuckDuckGo, Wikipedia and the news (Google News, Bing News, and the CNBC TV18, News18 and Firstpost feeds), the 5–8 most relevant results, summarised with sources.\n- Ask what an event means — a trade deal, the Budget, a scheme, a rate decision — and the desk plans it: finds the event, reads which sectors and companies the coverage names and why, and lines them up with the market data on this device.\n- \`/web on\` lets the desk search by itself when a question needs news or a fact the local data does not hold; \`/web off\` stops that.\n- Only the cleaned search words are sent — never your profile, watchlist, chat history or amounts. The three publisher feeds get no words at all: they are downloaded whole and searched here.`,
-                [webAutoRef.current ? '/web off' : '/web on', '/news', '/pulse'],
-              );
-              return;
-            }
-            const d = decideWebSearch(arg, { stockEntities: entitiesInQuestion(arg, ontology).filter((e) => e.type === 'STOCK').length });
-            await runWebTurn(arg, d.use && d.kind ? d.kind : 'explicit', 'You asked for a web search.', false);
             return;
           }
           if (/^\/(?:welcome|mode|status)\b/i.test(text)) {
@@ -2035,8 +2123,9 @@ export const App: React.FC = () => {
               ms: cmdElapsedMs,
             });
           }
+          // Names in the answer choose the suggestions. Only names in the question count as something this chat was about.
           const foundEnts = ontology.findInText(`${text} ${res.card.summary || ''}`).map((s) => s.entity);
-          conv.recordTurn(foundEnts, text);
+          conv.recordTurn([], text);
           // ACE Generator: attach user-curated persistent tool-rewiring pills matching this command or stock/IPO domain
           const cmdKey = text.trim().slice(1).split(/\s+/)[0].toLowerCase();
           const firstSymForRewire = foundEnts.find((e) => e.type === 'STOCK' && e.symbol)?.symbol;
@@ -2259,7 +2348,7 @@ export const App: React.FC = () => {
           return;
         }
 
-        // 2.9. ACE Chat Tool Rewiring (e.g. "rewire with /dcf and /var", "always add /fscore when checking a stock")
+        // 2.9. ACE Chat Tool Rewiring (e.g. "combine /dcf BSE and /var BSE", "always add /fscore when checking a stock")
         const activeSymHint =
           entitiesInQuery.find((e) => e.type === 'STOCK' && e.symbol)?.symbol ||
           conv.active?.symbol ||
@@ -2278,24 +2367,29 @@ export const App: React.FC = () => {
             tools_count: baseCmds.length,
             trigger: ruleTrigger,
           });
-          setAcePlaybook((prev) =>
-            curateAceDeltas(prev, [
-              {
-                op: 'ADD',
-                section: 'TOOL_ROUTING',
-                content: rewireIntent.ruleSummary,
-                rewireTrigger: ruleTrigger,
-                rewireTools: baseCmds,
-                source: 'user_rewire',
-                reason: 'Chat tool-rewiring instruction',
-              },
-            ]),
-          );
+          // "Always …" is a rule to keep. Anything else asks for these commands now, and nothing is remembered.
+          const keep = rewireIntent.kind === 'persist_rule';
+          if (keep) {
+            setAcePlaybook((prev) =>
+              curateAceDeltas(prev, [
+                {
+                  op: 'ADD',
+                  section: 'TOOL_ROUTING',
+                  content: rewireIntent.ruleSummary,
+                  rewireTrigger: ruleTrigger,
+                  rewireTools: baseCmds,
+                  source: 'user_rewire',
+                  reason: 'Chat tool-rewiring instruction',
+                },
+              ]),
+            );
+          }
           const rewireTurns: ChatTurn[] = [];
           const rewireTrace: { label: string; ok: boolean; ms: number }[] = [];
           run.onStop = () => {
             appendTurns(threadId, rewireTurns);
-            sayStopped(`Stopped. The rule is saved: ${rewireIntent.ruleSummary}`, ['/ace']);
+            if (keep) sayStopped(`Stopped. The rule is saved: ${rewireIntent.ruleSummary}`, ['/ace']);
+            else sayStopped('Stopped before every command had run.', [text]);
           };
           for (const cmd of rewireIntent.commands.slice(0, 4)) {
             const rt0 = performance.now();
@@ -2322,6 +2416,14 @@ export const App: React.FC = () => {
               ts: Date.now(),
             });
           }
+          if (!keep) {
+            appendTurns(threadId, rewireTurns);
+            if (rewireIntent.needStock.length) {
+              const left = rewireIntent.needStock.join(' and ');
+              appendDeskNote(`**${left} left out.** Name a stock for ${rewireIntent.needStock.length > 1 ? 'them' : 'it'}, for example: also run ${left} for SBI.`, rewireIntent.needStock.map((c) => `${c} SBIN`));
+            } else flow({ type: 'Done' });
+            return;
+          }
           const rwNow = Date.now();
           const rwDate = sharedRunCtx.panel.asOf;
           const rwAnsIst = formatIstTimestamp(rwNow);
@@ -2338,7 +2440,7 @@ export const App: React.FC = () => {
           });
           const rwProv: AnswerProvenance = {
             origin: 'dataset',
-            originLabel: rewireIntent.kind === 'persist_rule' ? 'Your rule, saved' : 'Your commands, and a rule saved',
+            originLabel: 'Your rule, saved',
             connectivity: rwView.connectivity,
             dataAgeLabel: rwView.dataAgeText,
             pulledFrom: 'Your message',
@@ -2363,11 +2465,8 @@ export const App: React.FC = () => {
             card: {
               kicker: 'Your rule',
               accent: 'violet',
-              headline:
-                rewireIntent.kind === 'persist_rule'
-                  ? `Saved: ${baseCmds.join(' and ')} ${baseCmds.length > 1 ? 'come' : 'comes'} next to answers about ${ruleTrigger === 'ipo' ? 'an IPO' : `a ${ruleTrigger}`}`
-                  : `Ran ${rewireIntent.commands.join(' and ')}`,
-              sub: `${rewireIntent.ruleSummary}${rewireIntent.kind === 'chain_now' && rewireIntent.needStock.length ? ` · ${rewireIntent.needStock.join(' and ')} left out: name a stock` : ''}`,
+              headline: `Saved: ${baseCmds.join(' and ')} ${baseCmds.length > 1 ? 'come' : 'comes'} next to answers about ${ruleTrigger === 'ipo' ? 'an IPO' : `a ${ruleTrigger}`}`,
+              sub: rewireIntent.ruleSummary,
               tone: 'violet',
               blocks: [
                 {
@@ -2469,7 +2568,6 @@ export const App: React.FC = () => {
             if (run.live) setActivePlanProgress(null);
           }
 
-          conv.recordTurn(planEntities);
           const pills = pillsFor({
             cardPills: done[0]?.card?.pills,
             entities: planEntities,
@@ -2945,7 +3043,10 @@ export const App: React.FC = () => {
           {
             id: uid('err'),
             role: 'assistant',
-            text: `Something went wrong while running that request: ${msg}`,
+            text: /dynamically imported module|module script/i.test(msg)
+              ? 'This answer needs a part of the site that could not be loaded. Check your connection and ask again.'
+              : `Something went wrong while answering this: ${msg}`,
+            pills: [text],
             ts: Date.now(),
           },
         ]);
@@ -3292,9 +3393,27 @@ export const App: React.FC = () => {
     setLandingSection(sec);
     setViewMode('landing');
     setMobileDrawerOpen(false);
-    if (window.location.hash) window.history.pushState(null, '', window.location.pathname + window.location.search);
+    if (window.location.hash) visit(window.location.pathname + window.location.search);
     if (sec === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const closeFailed = (close: () => void) => (why: WindowFailure) => {
+    close();
+    showToast(
+      why === 'load'
+        ? 'This window could not be loaded. Check your connection and try again.'
+        : 'This window stopped working and was closed. Your chats are still saved.',
+    );
+  };
+
+  const dataNote = bootError && (
+    <div className="kp-note tone-down" role="status">
+      The market data did not load.{' '}
+      <button type="button" className="kp-try-chip" onClick={() => void ensureFullDatasets()}>
+        Try again
+      </button>
+    </div>
+  );
 
   const modals = (
     <>
@@ -3304,7 +3423,7 @@ export const App: React.FC = () => {
           peerSymbol={wheelEntity.peers?.[0] || ontology.peersOf(wheelEntity)[0]}
           watched={Boolean(wheelEntity.symbol && watchlist.includes(wheelEntity.symbol))}
           anchor={wheelAnchor}
-          canAnalyse={!wheelEntity.symbol || hasHistory(wheelEntity.symbol, panel, universe) !== false}
+          canAnalyse={!wheelEntity.symbol || hasHistory(wheelEntity.symbol, fullPanel, universe) !== false}
           fund={fundIn(wheelEntity.symbol)}
           onRun={(cmd) => {
             track('ticker_wheel_action', { command_id: cmd.replace(/^\//, '').split(/\s+/)[0].toLowerCase() });
@@ -3315,20 +3434,22 @@ export const App: React.FC = () => {
         />
       )}
 
-      <Suspense fallback={null}>
       {whatIfOpen && (
         <WhatIfCalculator
-          panel={panel}
+          panel={fullPanel}
           loadError={bootError}
           theme={effectiveTheme}
           onRunInTerminal={(cmd) => handleLaunchTerminal(cmd)}
           onClose={() => setWhatIfOpen(false)}
+          onFail={closeFailed(() => setWhatIfOpen(false))}
         />
       )}
 
-      {paletteOpen && catalog && (
+      {paletteOpen && (
         <CommandPalette
           catalog={catalog}
+          loadError={bootError}
+          onRetry={() => void ensureFullDatasets()}
           onRun={(cmd) => handleLaunchTerminal(cmd)}
           onFill={(text) => {
             enterDesk();
@@ -3336,13 +3457,14 @@ export const App: React.FC = () => {
             requestAnimationFrame(() => textareaRef.current?.focus());
           }}
           onClose={() => setPaletteOpen(false)}
+          onFail={closeFailed(() => setPaletteOpen(false))}
         />
       )}
 
       {setupHubTab && (
         <SetupDataModal
           initialTab={setupHubTab}
-          panel={panel}
+          panel={fullPanel}
           feeds={feeds}
           catalog={catalog}
           universe={universe}
@@ -3366,24 +3488,26 @@ export const App: React.FC = () => {
             if (res.feeds) setFeeds(res.feeds);
           }}
           onClose={() => setSetupHubTab(null)}
+          onFail={closeFailed(() => setSetupHubTab(null))}
         />
       )}
 
       {strategyHubTab && (
         <StrategyHubModal
-          panel={panel}
+          panel={fullPanel}
           feeds={feeds}
           universe={universe}
           catalog={catalog}
           initialTab={strategyHubTab}
           onRunCommand={(cmd) => handleLaunchTerminal(cmd)}
           onClose={() => setStrategyHubTab(null)}
+          onFail={closeFailed(() => setStrategyHubTab(null))}
         />
       )}
 
       {algoLabTab && (
         <AlgoLabModal
-          panel={panel}
+          panel={fullPanel}
           feeds={feeds}
           universe={universe}
           ontology={ontology}
@@ -3392,6 +3516,7 @@ export const App: React.FC = () => {
           initialTab={algoLabTab}
           onRunCommand={(cmd) => handleLaunchTerminal(cmd)}
           onClose={() => setAlgoLabTab(null)}
+          onFail={closeFailed(() => setAlgoLabTab(null))}
         />
       )}
 
@@ -3436,9 +3561,9 @@ export const App: React.FC = () => {
           }}
           onClearAllChats={handleClearAllChats}
           onClose={() => setSettingsTab(null)}
+          onFail={closeFailed(() => setSettingsTab(null))}
         />
       )}
-      </Suspense>
 
       {expandedCard && (
         <Dialog title={expandedCard.title} className="wide" onClose={() => setExpandedCard(null)}>
@@ -3446,7 +3571,7 @@ export const App: React.FC = () => {
             card={expandedCard.card}
             theme={effectiveTheme}
             resolveTicker={resolveTicker}
-            panel={panel}
+            panel={fullPanel}
             universe={universe}
             onAction={(cmd) => {
               setExpandedCard(null);
@@ -3544,7 +3669,7 @@ export const App: React.FC = () => {
                           aceNote={turnAceNotes[turn.id]}
                           theme={effectiveTheme}
                           isPinned={isPinned}
-                          panel={panel}
+                          panel={fullPanel}
                           universe={universe}
                           resolveTicker={resolveTicker}
                           onAction={(cmd) => sendQuery(cmd)}
@@ -3694,7 +3819,7 @@ export const App: React.FC = () => {
       pinned,
       turnAceNotes,
       effectiveTheme,
-      panel,
+      fullPanel,
       universe,
       activeInference,
       openExplainIds,
@@ -3866,7 +3991,7 @@ export const App: React.FC = () => {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
                       <BookOpen size={14} className="tone-violet" /> Strategy Screens
                     </span>
-                    <span style={{ fontSize: 10, color: 'var(--kp-text-3)', whiteSpace: 'nowrap' }}>500</span>
+                    <span style={{ fontSize: 10, color: 'var(--kp-text-3)', whiteSpace: 'nowrap' }}>{screenCount}</span>
                   </button>
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setStrategyHubTab('playbook'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
@@ -3944,7 +4069,7 @@ export const App: React.FC = () => {
                   )}
                   <button type="button" className="kp-side-link" onClick={() => { setMobileDrawerOpen(false); setSettingsTab('ace'); }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
-                      <Brain size={14} className="tone-violet" /> ACE Playbook
+                      <Brain size={14} className="tone-violet" /> Chat rules
                     </span>
                     <span className="kp-badge violet" style={{ fontSize: 9.5, whiteSpace: 'nowrap' }}>
                       {acePlaybook.bullets.length} rules
@@ -4200,13 +4325,13 @@ export const App: React.FC = () => {
                     }}
                   >
                     <div>
-                      <div className="kp-dd-title">AI Runtime &amp; All 11 Local Models</div>
-                      <div className="kp-dd-desc">Default: {runtimeMode.defaultPreset.name} · Switch or unload anytime</div>
+                      <div className="kp-dd-title">AI models (11)</div>
+                      <div className="kp-dd-desc">Default: {runtimeMode.defaultPreset.name}</div>
                     </div>
                   </button>
                   <div style={{ borderTop: '1px solid var(--kp-hairline)', margin: '6px 0' }} />
                   <div className="kp-side-sec-label" style={{ paddingTop: 2 }}>
-                    Learning &amp; Desk Style
+                    Style of answers
                   </div>
                   {(Object.keys(PERSONAS) as PersonaId[]).map((pid) => {
                     const p = PERSONAS[pid];
@@ -4253,7 +4378,7 @@ export const App: React.FC = () => {
                     }}
                   >
                     <div>
-                      <div className="kp-dd-title">ACE Memory Playbook ({acePlaybook.bullets.length} rules)</div>
+                      <div className="kp-dd-title">Chat rules ({acePlaybook.bullets.length})</div>
                       <div className="kp-dd-desc">The rules the chat follows, and those from your likes and dislikes</div>
                     </div>
                   </button>
@@ -4266,8 +4391,8 @@ export const App: React.FC = () => {
                     }}
                   >
                     <div>
-                      <div className="kp-dd-title">Strategy Screens (500) &amp; Playbook</div>
-                      <div className="kp-dd-desc">500 community rules + 25 investing playbooks</div>
+                      <div className="kp-dd-title">Stock screens and strategies</div>
+                      <div className="kp-dd-desc">{screenCount} screens that people have shared, and {PLAYBOOK_ENTRIES.length} strategies explained</div>
                     </div>
                   </button>
                   <button
@@ -4371,7 +4496,7 @@ export const App: React.FC = () => {
                 </button>
               </div>
             )}
-            {bootError && <div className="kp-note tone-down">Failed to load local datasets: {bootError}</div>}
+            {!chatFlow.queue.length && !activeThread?.turns.length && dataNote}
 
             {!activeThread || activeThread.turns.length === 0 ? (
               <InChatOnboarding
@@ -4455,6 +4580,7 @@ export const App: React.FC = () => {
                 </span>
               </div>
             )}
+            {(chatFlow.queue.length > 0 || Boolean(activeThread?.turns.length)) && dataNote}
 
             <div ref={streamEndRef} />
           </div>
@@ -4606,7 +4732,7 @@ export const App: React.FC = () => {
                     <Radar size={14} className="tone-up" /> {ALGO_COUNT} Anomaly Detectors
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setSettingsTab('ace'); }}>
-                    <Brain size={14} className="tone-violet" /> ACE Playbook
+                    <Brain size={14} className="tone-violet" /> Chat rules
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setSetupHubTab('setup'); }}>
                     <Database size={14} className="tone-up" /> Market data
@@ -4615,7 +4741,7 @@ export const App: React.FC = () => {
                     <Cpu size={14} className="tone-blue" /> AI models (11)
                   </button>
                   <button type="button" className="kp-desk-chip" onClick={() => { setPlusSheetOpen(false); setStrategyHubTab('screens'); }}>
-                    <BookOpen size={14} className="tone-violet" /> 500 Strategy Screens &amp; {PLAYBOOK_ENTRIES.length} Playbooks
+                    <BookOpen size={14} className="tone-violet" /> {screenCount} stock screens, {PLAYBOOK_ENTRIES.length} strategies
                   </button>
                   <button
                     type="button"
@@ -4743,28 +4869,28 @@ export const App: React.FC = () => {
       </main>
 
       {inspectorOpen && (
-        <Suspense fallback={null}>
-          <InspectorPane
-            tab={inspectorTab}
-            onTab={setInspectorTab}
-            latestCard={latestCard}
-            pinned={pinned}
-            watchlist={watchlist}
-            panel={panel}
-            universe={universe}
-            feeds={feeds}
-            theme={effectiveTheme}
-            resolveTicker={resolveTicker}
-            onRun={(cmd) => {
-              if (!canvasHasRoom()) setInspectorOpen(false);
-              sendQuery(cmd);
-            }}
-            onTickerClick={openTickerWheel}
-            onUnpin={(id) => removeWithUndo(pinned, setPinned, (p) => p.id === id, 'Unpinned')}
-            onToggleWatch={handleToggleWatch}
-            onClose={() => setInspectorOpen(false)}
-          />
-        </Suspense>
+        <InspectorPane
+          beside={canvasBeside}
+          tab={inspectorTab}
+          onTab={setInspectorTab}
+          latestCard={latestCard}
+          pinned={pinned}
+          watchlist={watchlist}
+          panel={fullPanel}
+          universe={universe}
+          feeds={feeds}
+          theme={effectiveTheme}
+          resolveTicker={resolveTicker}
+          onRun={(cmd) => {
+            if (!canvasHasRoom()) setInspectorOpen(false);
+            sendQuery(cmd);
+          }}
+          onTickerClick={openTickerWheel}
+          onUnpin={(id) => removeWithUndo(pinned, setPinned, (p) => p.id === id, 'Unpinned')}
+          onToggleWatch={handleToggleWatch}
+          onClose={() => setInspectorOpen(false)}
+          onFail={closeFailed(() => setInspectorOpen(false))}
+        />
       )}
 
       {modals}

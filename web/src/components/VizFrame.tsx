@@ -256,6 +256,10 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
           style={{ height: `${measuredH}px`, display: activeBucket ? 'none' : 'block' }}
           sandbox="allow-scripts allow-same-origin"
           onLoad={() => {
+            // A chart that was clicked has the keyboard. Escape closes the window it is in, as everywhere else.
+            iframeRef.current?.contentWindow?.addEventListener('keydown', (e) => {
+              if (e.key === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            });
             setLoaded(true);
             setTimeout(pushSpec, 25);
           }}

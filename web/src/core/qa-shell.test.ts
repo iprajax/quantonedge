@@ -85,12 +85,14 @@ describe('saved lists in the browser', () => {
     expect(saved<ChatThread[]>('chats')[0].turns).toEqual(old.chats[0].turns);
   });
 
-  it('starts empty, or with the default watchlist, when what is stored cannot be read', async () => {
+  it('starts empty when what is stored cannot be read, with no stocks nobody chose', async () => {
     store.set('kp_web_v1_chats', '{broken');
     store.set('kp_web_v1_watchlist', '5');
     const { LocalStore } = await openTab();
     expect(LocalStore.chats.load()).toEqual([]);
-    expect(LocalStore.watchlist.load().length).toBeGreaterThan(0);
+    expect(LocalStore.watchlist.load()).toEqual([]);
+    store.clear();
+    expect((await openTab()).LocalStore.watchlist.load()).toEqual([]);
   });
 
   it('keeps the work of two open tabs', async () => {
@@ -127,6 +129,27 @@ describe('saved lists in the browser', () => {
     two.chats.save(mineTwo.map((t) => (t.id === 'b' ? { ...t, turns: [...t.turns, ...ask('more')] } : t)));
     const merged = one.chats.pull()!([]);
     expect(merged.map((t) => t.id)).toEqual(['b']);
+  });
+
+  it('loses nothing to a tab that still runs the version before this one', async () => {
+    const mine = (await openTab()).LocalStore;
+    const [a, b] = [chat('a', ask('/pulse')), chat('b', ask('/breadth'))];
+    mine.chats.save([a, b]);
+    mine.watchlist.save(['TCS']);
+    // That version wrote its whole list over whatever was there.
+    store.set('kp_web_v1_chats', JSON.stringify([chat('old', ask('/quote ITC')), { ...a, turns: [...a.turns, ...ask('from the old tab')] }]));
+    store.set('kp_web_v1_watchlist', JSON.stringify(['ITC']));
+
+    const chats = mine.chats.pull()!([a, b]);
+    expect(chats.map((t) => t.id).sort()).toEqual(['a', 'b', 'old']);
+    expect(questions(chats.find((t) => t.id === 'a'))).toEqual(['/pulse', 'from the old tab']);
+    expect([...mine.watchlist.pull()!(['TCS'])].sort()).toEqual(['ITC', 'TCS']);
+    mine.chats.save(chats);
+    expect(saved<ChatThread[]>('chats')).toHaveLength(3);
+    // Two new tabs still see each other's deletions.
+    const two = (await openTab()).LocalStore;
+    two.chats.save(two.chats.load().filter((t) => t.id !== 'old'));
+    expect(mine.chats.pull()!(chats).map((t) => t.id).sort()).toEqual(['a', 'b']);
   });
 
   it('keeps every chat and question while there is room', async () => {
@@ -184,6 +207,16 @@ describe('questions and their chats', () => {
     expect(contextOf(ask('/quote SBIN'), ontology).active?.symbol).toBe('SBIN');
     expect(contextOf([], ontology).active).toBeFalsy();
   });
+
+  it('offers to go back only to what the person asked about', () => {
+    const back = (turns: ChatTurn[], now: string) =>
+      buildContextPills({ cardPills: [], entities: [ontology.resolveExact(now)!], ontology, context: contextOf(turns, ontology), lastCommand: 'why', limit: 8 }).filter((p) => p.includes('Back to'));
+    // The answer about TCS also names its sector and the Nifty.
+    const why = ask('/why TCS', { provenance: { entities: ['TCS', 'IT', 'NIFTY'] } as never });
+    expect(back(why, 'TCS')).toEqual([]);
+    expect(back([...why, ...ask('/quote SBIN')], 'SBIN').join()).toMatch(/TCS|Tata Consultancy/);
+    expect(back(ask('/anomalies'), 'SBIN')).toEqual([]);
+  });
 });
 
 describe('commands typed and chosen', () => {
@@ -211,6 +244,7 @@ describe('commands typed and chosen', () => {
     const at = (over: object) => resolveRuntimeMode({ llmStatus: { state: 'idle', cached: false }, defaultPresetId: 'qwen35-0.8b', commandCount: 12, visualCount: 34, ...over });
     expect(JSON.stringify(at({}))).toContain('12 commands');
     expect(JSON.stringify(at({}))).toContain('34 charts');
+    expect(JSON.stringify(at({ screenCount: 56 }))).toContain('56');
     const done = (s: ReturnType<typeof at>) => s.checklist.filter((c) => c.status === 'done').length;
     expect(done(at({ panelAsOf: panel.asOf }))).toBeGreaterThan(done(at({})));
   });

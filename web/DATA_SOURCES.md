@@ -63,7 +63,7 @@ How browser access was checked: one GET per URL with an `Origin` header from a n
 | CNBC TV18 feeds, `/commonfeeds/v1/cne/rss/{market,economy,business}.xml` | 200 articles each with a 150–240 character summary, minutes old | Directly (`*`) | **None.** Downloaded whole, searched on the device |
 | News18 business feed, `/commonfeeds/v1/eng/rss/business.xml` | Same shape | Directly (`*`) | None |
 | Firstpost business feed, `/commonfeeds/v1/mfp/rss/business.xml` | Same shape | Directly (`*`) | None |
-| PIB, RBI, SEBI releases | The announcement itself, as fresh as the last data build | From `live_feeds.json` (built by the GitHub Action) | **None.** No request at all |
+| Official releases (PIB, RBI, SEBI) | The announcement itself, as fresh as the last data build. An answer names only the bodies whose releases it has | From `live_feeds.json` (built by the GitHub Action) | **None.** No request at all |
 | Bing News search | Dated articles with a line of text | Through `api.rss2json.com` | Cleaned words |
 | Google News search | Dated headlines (no text) | Through `api.rss2json.com` | Cleaned words |
 | Wikipedia search | Background | Directly (`origin=*`) | Cleaned words |

@@ -1,5 +1,6 @@
 import type { StockOntology } from '../core/stockOntology';
-import type { ChatTurn, OntologySeed } from '../types';
+import type { ChatTurn } from '../types';
+import { entitiesInQuestion } from '../core/sentenceStocks';
 import { ConversationContext } from './conversationContext';
 import { PageStack } from './pageStack';
 
@@ -33,11 +34,8 @@ function pageTitle(question: string, answer: ChatTurn): string {
 export function contextOf(turns: ChatTurn[], ontology: StockOntology): ConversationContext {
   const context = new ConversationContext();
   for (const t of turns) {
-    const about =
-      t.role === 'user'
-        ? ontology.findInText(t.text).map((m) => m.entity)
-        : (t.provenance?.entities ?? t.card?.symbols ?? []).map((name) => ontology.resolveExact(name)).filter((e): e is OntologySeed => Boolean(e));
-    context.recordTurn(about, t.command);
+    // What was asked about. The names in an answer are other companies it mentions.
+    context.recordTurn(t.role === 'user' ? entitiesInQuestion(t.text, ontology) : [], t.command);
   }
   return context;
 }

@@ -314,7 +314,8 @@ describe('the impact brief, on the recorded India–EU trade deal coverage', () 
     expect(table.headers).toEqual(['Sector', 'Read', 'Number cited', 'Companies named', 'Since 16 Dec', '1M']);
     // No date, or a date after the last session held: no such column, nothing guessed.
     expect(readImpact(out.results, deps).since).toBeUndefined();
-    expect(readImpact(out.results, { ...deps, eventDate: '2027-01-05' }).since).toBeUndefined();
+    const dayAfter = new Date(Date.parse(panel.asOf) + 86_400_000).toISOString().slice(0, 10);
+    expect(readImpact(out.results, { ...deps, eventDate: dayAfter }).since).toBeUndefined();
     expect(statedEventDate('A trade agreement is a pact between states.', NOW)).toBeNull();
     expect(statedEventDate('To be signed on 3 March 2027.', NOW)).toBeNull();
     expect(statedEventDate('Presented on February 1, 2026.', NOW)).toBe('2026-02-01');
@@ -397,8 +398,17 @@ describe('official releases (PIB, RBI, SEBI) from the synced data', () => {
     expect(hit!.title).toMatch(/India.United States Interim Bilateral Trade Agreement/);
     // No host beyond the search and feed hosts is contacted: the releases were already on the device.
     for (const u of calls) expect([WEB_SEARCH_HOSTS.wikipedia, WEB_SEARCH_HOSTS.rssReader, ...NEWS_FEED_HOSTS]).toContain(new URL(u).host);
-    expect(webPrivacyNote(out)).toContain('PIB, RBI, SEBI releases → nothing — ');
+    const bodies = [...new Set(official.map((o) => o.source))];
+    expect(bodies).toHaveLength(3);
+    expect(webPrivacyNote(out)).toContain(`${bodies.join(', ')} releases → nothing — `);
     expect(buildWebResultsCard(out, NOW, {}).sources).toContain('Official releases');
+  });
+
+  it('names only the bodies whose releases are there', async () => {
+    const some = official.filter((o) => o.source !== 'RBI');
+    const out = await searchWeb(buildWebQueries('India UK trade deal impact on sectors', 'impact'), 'impact', { fetchImpl: recordedFetch(), nowMs: NOW, official: some });
+    expect(webPrivacyNote(out)).toContain('releases → nothing');
+    expect(webPrivacyNote(out)).not.toContain('RBI');
   });
 
   it('without synced releases the source is simply absent', async () => {

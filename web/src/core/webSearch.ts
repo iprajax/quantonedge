@@ -92,6 +92,8 @@ export interface WebResult {
 
 export interface WebSourceRun {
   source: WebSourceId;
+  /** For official releases: whose releases are on this device. */
+  bodies?: string[];
   sent: string;
   got: number;
   ok: boolean;
@@ -748,7 +750,7 @@ export async function searchWeb(
       (a): RawResult => ({ title: a.title, url: a.url, site: a.publisher, snippet: clip(a.summary, 320), source: 'official', part: 'article', publishedMs: a.publishedMs }),
     );
     asked.push({ source: 'official', sent: OFFICIAL_SENT, done: true });
-    runs.push({ source: 'official', sent: OFFICIAL_SENT, got: got.length, ok: true });
+    runs.push({ source: 'official', bodies: [...new Set(list.map((o) => o.source))], sent: OFFICIAL_SENT, got: got.length, ok: true });
     raw.push(...got);
   };
   /** Waits for every source — but once five results are in, a straggler gets only [softWaitMs] more. */
@@ -1046,7 +1048,7 @@ const SENT_TO: Record<WebSourceId, string> = {
   news: 'Google News (through the rss2json reader)',
   bing: 'Bing News (through the rss2json reader)',
   feeds: `${NEWS_FEED_PUBLISHERS.join(', ')} feeds`,
-  official: 'PIB, RBI, SEBI releases',
+  official: 'Official releases',
 };
 
 export function webSourceName(source: WebSourceId): string {
@@ -1059,7 +1061,7 @@ export function sourcesUsed(outcome: WebSearchOutcome): string[] {
 
 /** The line that says exactly what left the browser. What was not sent is claimed only after looking at what was. */
 export function webPrivacyNote(outcome: WebSearchOutcome): string {
-  const sent = outcome.runs.map((r) => `${SENT_TO[r.source]} → ${r.sent}`).filter((v, i, a) => a.indexOf(v) === i);
+  const sent = outcome.runs.map((r) => `${r.bodies ? `${r.bodies.join(', ')} releases` : SENT_TO[r.source]} → ${r.sent}`).filter((v, i, a) => a.indexOf(v) === i);
   const words = outcome.runs.map((r) => r.sent.replace(/, last \d+ days$/, ''));
   // Three digits or more: a short number is part of a name ("One 97", "Q3"), not a sum of money.
   const numbers = [...new Set(words.flatMap((w) => w.match(/(?<![A-Za-z\d.,])\d[\d,.]*\d/g) || []))].filter((n) => n.replace(/\D/g, '').length > 2 && !/^(?:19|20)\d\d$/.test(n));

@@ -87,6 +87,32 @@ export const MOVE_STEMS = new Set(
 
 const EXPLICIT_RE =
   /\b(?:search\s+(?:the\s+)?(?:web|internet|online)|web\s+search|google(?:\s+(?:it|for))?|look\s*up|find\s+online|on\s+the\s+(?:web|internet)|from\s+the\s+(?:web|internet)|duckduckgo|ddg)\b/i;
+const WEB_SWITCH_NOUN = String.raw`(?:the\s+|your\s+)?(?:auto(?:matic)?\s+)?(?:web|internet|online)(?:\s*(?:search(?:es|ing)?|access|look\s*ups?))?`;
+const WEB_OFF_RE = new RegExp(
+  String.raw`^(?:(?:turn|switch)\s+off\s+${WEB_SWITCH_NOUN}|(?:turn|switch)\s+${WEB_SWITCH_NOUN}\s+off|(?:disable|deactivate|stop|no)\s+${WEB_SWITCH_NOUN}|${WEB_SWITCH_NOUN}\s+off` +
+    String.raw`|(?:stop|no)\s+(?:searching|looking|using|going)(?:\s+(?:things?|stuff|it)?\s*up)?\s*(?:on(?:to)?\s+|in\s+)?(?:the\s+)?(?:web|internet|online)` +
+    String.raw`|(?:do\s*n[o'’]?t|never)\s+(?:search|look|use|go)(?:\s+(?:things?|stuff|it|anything)?\s*up)?\s*(?:on(?:to)?\s+|in\s+)?(?:the\s+)?(?:web|internet|online)(?:\s+search)?)$`,
+  'i',
+);
+const WEB_ON_RE = new RegExp(
+  String.raw`^(?:(?:turn|switch)\s+(?:back\s+)?on\s+${WEB_SWITCH_NOUN}|(?:turn|switch)\s+${WEB_SWITCH_NOUN}\s+(?:back\s+)?on|(?:enable|activate|allow)\s+${WEB_SWITCH_NOUN}|${WEB_SWITCH_NOUN}\s+on)$`,
+  'i',
+);
+
+/** "turn off web search", "do not search online": the setting itself, not something to search for. 'about' asks how to change it. */
+export function webSwitch(text: string): 'on' | 'off' | 'about' | null {
+  const t = text
+    .trim()
+    .replace(/[.!?\s]+$/, '')
+    .replace(/\s+/g, ' ');
+  const how = /^how\s+(?:do|can|to|would)\s+(?:(?:i|you|we)\s+)?/i.exec(t);
+  if (how) return webSwitch(t.slice(how[0].length)) && 'about';
+  const order = t
+    .replace(/^(?:(?:please|pls|plz|ok(?:ay)?|can you|could you|i want (?:you )?to|you should)[,\s]+)+/i, '')
+    .replace(/[,\s]+(?:please|pls|plz|now|again|anymore|any more|for me|from now on|automatically|by yourself)$/i, '');
+  return WEB_OFF_RE.test(order) ? 'off' : WEB_ON_RE.test(order) ? 'on' : null;
+}
+
 /** Words that make a question about the asker's own money, in English and in Hinglish. */
 const PERSONAL_RE =
   /\b(?:my|mine|our|i\s+(?:am|have|had|own|hold|held|put|lost|made|paid|earn(?:ed)?|sold|bought|invest(?:ed)?)|i['’]?(?:m|ve)|mer[aei]|maine|mujhe|hamar[aei]|humne)\b|₹|\brs\.?\s*\d/i;

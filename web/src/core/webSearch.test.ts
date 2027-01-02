@@ -24,6 +24,7 @@ import {
   webPrivacyNote,
 } from './webSearch';
 import { NEWS_FEED_HOSTS } from './newsFeeds';
+import { webSwitch } from './webIntent';
 
 /** Real responses, recorded on 17 Dec 2026 from the three endpoints the browser calls. Nothing here is made up. */
 const FIX = path.resolve(__dirname, '__fixtures__/web');
@@ -129,6 +130,22 @@ describe('when to use the web', () => {
 
   it('an explicit ask wins even when the text is personal — the query builder strips the personal parts', () => {
     expect(decideWebSearch('search the web for my bank HDFC Bank news').kind).toBe('explicit');
+  });
+});
+
+describe('switching the web search on and off in words', () => {
+  it('takes an order about the setting', () => {
+    for (const q of ['turn off web search', 'do not search online', 'disable auto web search', 'stop searching the web', 'switch off the web', 'Please turn web search off', "don't look things up online", 'no web search']) {
+      expect(webSwitch(q), q).toBe('off');
+    }
+    for (const q of ['turn on web search', 'switch the web search back on', 'enable web search', 'web search on']) expect(webSwitch(q), q).toBe('on');
+    expect(webSwitch('how do I turn off web search?')).toBe('about');
+  });
+
+  it('leaves questions alone', () => {
+    for (const q of ['search the web for SBI results', 'why did SBI turn off web search', 'web search for the repo rate', 'which internet stocks are on a run', 'internet companies in India', 'turn off the fan']) {
+      expect(webSwitch(q), q).toBeNull();
+    }
   });
 });
 

@@ -28,21 +28,21 @@ export const PERSONAS: Record<PersonaId, PersonaSpec> = {
   ANALYST: {
     id: 'ANALYST',
     title: 'Analyst',
-    tagline: 'Bloomberg-style institutional desk & visual maths',
+    tagline: 'Short answers with tables and charts',
     systemFocus:
       'Act like a senior Bloomberg Terminal desk analyst for Indian markets: NEVER write walls of text. Lead with a razor-sharp 1-sentence Quick Take, use concise Markdown comparison tables for side-by-side figures, and close with at most 3 tight bullets on Risks & Watchpoints. Educational only, never buy/sell calls.',
   },
   PLANNER: {
     id: 'PLANNER',
     title: 'Financial planner',
-    tagline: 'Goals, SIPs, asset glidepath, tax & FIRE',
+    tagline: 'Goals, SIPs, tax and retirement',
     systemFocus:
       'Act like a fiduciary Indian financial planner: frame answers around the user horizon, tax slab, emergency buffer, asset allocation, and real post-inflation compounding. Explain trade-offs objectively; never prescribe specific buy/sell calls.',
   },
   ADVISOR: {
     id: 'ADVISOR',
     title: 'Research',
-    tagline: 'Deep equity risk, concentration & scenarios',
+    tagline: 'The business, its risks and both sides',
     systemFocus:
       'Act like a fundamental equity researcher: analyze business quality, drawdowns, relative valuation, volatility, and sector concentration objectively. Present both bull and bear angles cleanly without buy/sell recommendations.',
   },
@@ -99,6 +99,9 @@ const NOT_A_NAME = /^(?:later|back|when|if|at|on|in|by|not|a|an|the|now|today|to
 
 const unitOf = (unit = '') => (/^(?:k|thousand)$/i.test(unit) ? 1_000 : unit ? 100_000 : 1);
 
+/** A made-up case to work out, not something the person does. */
+const SUPPOSED_RE = /^(?:and\s+|but\s+|so\s+)?(?:if|agar)\b|\b(?:what\s+if|what\s+happens|suppose|supposing|assume|assuming|imagine|let['’]?s\s+say|how\s+much|how\s+many|kitn[aei])\b/i;
+
 /**
  * Facts a person states about themselves in chat ("my name is Aarav", "I am 35 years old", "my SIP is 5000"), kept in this
  * browser. Commands, questions and talk about the market or other people state none: "best sip 2027" is not anyone's SIP.
@@ -107,7 +110,7 @@ export function extractPersonalFacts(text: string): { profilePatch: Partial<Pers
   const patch: Partial<PersonalizationProfile> = {};
   const notes: string[] = [];
   const t = text.trim();
-  if (t.startsWith('/') || t.endsWith('?')) return { profilePatch: patch };
+  if (t.startsWith('/') || t.endsWith('?') || SUPPOSED_RE.test(t)) return { profilePatch: patch };
 
   const name = /\b(?:my name is|mera naam|call me)\s+([a-z]{2,18})\b/i.exec(t)?.[1];
   if (name && !NOT_A_NAME.test(name)) {
@@ -115,7 +118,7 @@ export function extractPersonalFacts(text: string): { profilePatch: Partial<Pers
     notes.push(`Name: ${patch.name}`);
   }
   const age = Number(
-    (/\b(?:i am|i['’]?m|my age is)\s+(\d{2})\s*(?:years?|yrs?)(?:\s+old|\s+of\s+age)?\b/i.exec(t) ||
+    (/\b(?:i am|i['’]?m|my age is)\s+(\d{2})\s*(?:years?|yrs?)(?:\s+old|\s+of\s+age|\s*(?=$|[.,;!]|and\b))/i.exec(t) ||
       /\b(?:i am|i['’]?m|my age is)\s+(\d{2})\s*(?=$|[.!;]|,(?!\d)|and\s+(?:i|my|want|would|plan|have|earn|retir)\b)/i.exec(t))?.[1],
   );
   if (age >= 18 && age <= 80) {

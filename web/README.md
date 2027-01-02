@@ -46,12 +46,12 @@ The files under `public/data/` are built from public sources, listed with their 
 | `landing_core.json` | The few figures the landing page shows before anything else loads, with the same date and time |
 | `market_panel.json` | Daily closes, volume and traded value of about 520 leading stocks, and the levels of 169 NSE indices, since December 2023 |
 | `history/*.json` | Daily closes of the NSE stocks over the same days, split by first letter |
-| `universe_latest.json` | The latest close of more than 6,400 listings on NSE and BSE, with the codes and names that have changed |
+| `universe_latest.json` | The latest close of more than 6,000 listings on NSE and BSE, with the codes and names that have changed |
 | `corporate_actions.json` | Splits, bonuses, consolidations and demergers the price history is adjusted for, with the ratio used, and the jumps left as they are, with the reason |
 | `options.json` | Open interest, max pain and put-call ratio for every F&O underlying, from NSE's end-of-day file |
 | `live_feeds.json` | Delivery, bulk and block deals, FII and DII totals, IPOs, trading holidays, participant open interest, F&O ban list, news, exchange filings, official releases, fund values, exchange rates |
 | `gov_series.json` | Government series from data.gov.in: petroleum consumption, crude processed and produced, foreign investment by sector, vehicles by maker |
-| `knowledge_bank.json` | 500 public stock screens from Screener.in, each with its link |
+| `knowledge_bank.json` | 500 public stock screens from Screener.in, each with its link. The website shows each rule once, so its count is lower |
 | `catalog.json` | The command and chart catalogue, exported from the Android app's code. `src/core/webCatalog.ts` keeps the part the website offers |
 | `packs/`, `pack_index.json` | Charts recorded with their date from the Android app's tests. A card that shows one calls it an archived reference |
 

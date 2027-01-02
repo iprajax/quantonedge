@@ -310,7 +310,7 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help' | 'meth
 const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse' | 'decision' | 'command'>>> = {
   move: { name: 'What a rise or fall would do', whenToUse: 'See what a share would be worth after a rise or fall of any percent', decision: 'How much a fall or a rise would matter', command: '/move 15 SBIN' },
   fd: { name: 'Fixed deposit vs other ways to keep money', whenToUse: 'Compare what a fixed deposit pays with the other choices over the same years', decision: 'Whether the risk taken has paid more than a deposit' },
-  deepcompare_duel: { name: 'Two stocks on six measures', whenToUse: 'Put two stocks side by side on growth, the past year, steadiness, deepest fall, trend and delivery', decision: 'Where each of the two is stronger' },
+  deepcompare_duel: { name: 'Two stocks side by side', whenToUse: 'Put two stocks side by side on growth, the past year, steadiness, deepest fall, trend and delivery', decision: 'Where each of the two is stronger' },
   deepcompare_table: { name: 'Two stocks, measure by measure', whenToUse: 'Check every figure behind a comparison of two stocks' },
   deepcompare_verdict: { name: 'Do two stocks move together?', whenToUse: 'See how alike the daily moves of two stocks were over the past year', decision: 'Whether holding both spreads the risk' },
   why_netbars: { name: 'Why it moved: market, sector, stock' },

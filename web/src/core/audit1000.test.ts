@@ -1161,15 +1161,16 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       expect(pulseTree).toBeDefined();
       expect(pulseTree && pulseTree.type === 'viz' ? pulseTree.caption : '').toContain(niceDate(panel.asOf));
 
-      // /partoi when mocked stale (2026-12-15 vs 2026-12-16) -> OFFLINE_STALE_DATASET + canSync!
+      // /partoi when its file is one session behind -> OFFLINE_STALE_DATASET + canSync!
+      const dayBefore = panel.dates.at(-2)!;
       const stalePartoiRes = await runTerminalCommand('/partoi', {
         ...ctx,
-        feeds: { ...ctx.feeds, participantDate: '2026-12-15' },
+        feeds: { ...ctx.feeds, participantDate: dayBefore },
       });
       const stalePartoiView = viewFromProvenance(stalePartoiRes.card.provenance!, refNow);
       expect(stalePartoiView.state).toBe('OFFLINE_STALE_DATASET');
       expect(stalePartoiView.canSync).toBe(true);
-      expect(stalePartoiView.topRightBadge).toContain('Last updated: 15 Dec, 3:30 pm');
+      expect(stalePartoiView.topRightBadge).toContain(`Last updated: ${niceDate(dayBefore, false)}, 3:30 pm`);
 
       // /circuits is now computed dynamically on live panel.asOf (NO stale 2026-12-11 archive fallback!)
       const circRes = await runTerminalCommand('/circuits', ctx);

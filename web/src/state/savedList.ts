@@ -3,6 +3,9 @@
  *
  * Each tab remembers the list as it was when it last read or wrote it. When another tab has written since, the two
  * sets of changes are put together item by item, so a tab never replaces the other's work with its own older copy.
+ *
+ * A tab that was opened before this existed writes its own copy over everything. Beside every list there is a mark of
+ * its text, which such a tab does not know about: a list without its mark is added to, and nothing counts as deleted.
  */
 export type SaveResult = 'saved' | 'trimmed' | 'full' | 'unchanged';
 
@@ -14,8 +17,8 @@ interface SavedListOptions<T> {
   key: string;
   parse: (raw: unknown) => T[];
   idOf: (item: T) => string;
-  /** Both tabs changed the same item: `base` is how this tab last saw it. Without this, this tab's version wins. */
-  mergeItem?: (mine: T, theirs: T, base: T) => T;
+  /** Both tabs changed the same item: `base` is how this tab last saw it, or null if it cannot be relied on. Without this, this tab's version wins. */
+  mergeItem?: (mine: T, theirs: T, base: T | null) => T;
   order?: (a: T, b: T) => number;
   /** Items that are not worth storing (an empty chat) stay in this tab only. */
   worthSaving?: (item: T) => boolean;
@@ -23,6 +26,13 @@ interface SavedListOptions<T> {
   pack?: (items: T[], budget: number) => { packed: Map<string, string>; trimmed: boolean };
   /** Characters this list may take; the whole site gets about 5.2 million. */
   budget?: number;
+}
+
+/** Short text that changes when `raw` does (FNV-1a). */
+function markOf(raw: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i++) h = Math.imul(h ^ raw.charCodeAt(i), 0x01000193);
+  return `${raw.length}:${h >>> 0}`;
 }
 
 export class SavedList<T> {
@@ -64,7 +74,7 @@ export class SavedList<T> {
       return was && was.stored === stored.get(idOf(i)) ? was.held : i;
     });
     this.remember(raw, fresh, stored);
-    return (mine) => this.merge(before, mine, fresh);
+    return this.readMark() === markOf(raw!) ? (mine) => this.merge(before, mine, fresh) : (mine) => this.addTo(mine, fresh);
   }
 
   /** Call `pull()` first: what is in storage is replaced. */
@@ -111,6 +121,21 @@ export class SavedList<T> {
     return order ? all.sort(order) : all;
   }
 
+  /** Both lists together, for a list written by a tab that did not look at what was there. */
+  private addTo(mine: T[], theirs: T[]): T[] {
+    const { idOf, mergeItem, order } = this.opts;
+    const theirsById = new Map(theirs.map((i) => [idOf(i), i]));
+    const mineIds = new Set(mine.map(idOf));
+    const all = [
+      ...theirs.filter((i) => !mineIds.has(idOf(i))),
+      ...mine.map((i) => {
+        const other = theirsById.get(idOf(i));
+        return other && other !== i && mergeItem ? mergeItem(i, other, null) : i;
+      }),
+    ];
+    return order ? all.sort(order) : all;
+  }
+
   private remember(raw: string | null, items: T[], stored: Map<string, string>): void {
     this.raw = raw;
     this.known = new Map(items.map((i) => [this.opts.idOf(i), { held: i, stored: stored.get(this.opts.idOf(i)) ?? '' }]));
@@ -135,11 +160,23 @@ export class SavedList<T> {
     }
   }
 
-  private write(raw: string): boolean {
+  private readMark(): string | null {
     try {
+      return localStorage.getItem(`${this.opts.key}_mark`);
+    } catch {
+      return null;
+    }
+  }
+
+  private write(raw: string): boolean {
+    const before = this.readMark();
+    try {
+      // First, so a tab that hears of the new list finds its mark.
+      localStorage.setItem(`${this.opts.key}_mark`, markOf(raw));
       localStorage.setItem(this.opts.key, raw);
       return true;
     } catch {
+      if (before !== null) localStorage.setItem(`${this.opts.key}_mark`, before);
       return false;
     }
   }

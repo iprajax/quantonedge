@@ -30,9 +30,12 @@ export interface LandingCore {
   universeCount?: number;
   dates: string[];
   indices: Record<string, IndexEntry>;
-  stocks: MarketPanelData['stocks'];
+  /** A year of closes and volumes only; the full price file has the rest. */
+  stocks: Record<string, Pick<MarketPanelData['stocks'][string], 'close' | 'vol'>>;
   facts?: MarketFacts;
   counts?: { visuals?: number; commands?: number; strategies?: number; screens?: number; scanStocks?: number };
+  /** Tells this file from the full one where either can be the prices in hand. */
+  _isLandingCore: true;
 }
 
 export type PriceWindow = '1M' | '3M' | '6M' | '1Y';

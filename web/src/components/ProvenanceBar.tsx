@@ -192,7 +192,7 @@ export const TopRightFreshnessLabel: React.FC<{
 
 /**
  * Compact mobile-first single-bar telemetry strip under every card kicker:
- *   [OFFLINE] Source: NSE and BSE prices · Data fetched: 16 Dec, 11:49 pm · Worked out: 17 Dec, 10:02 am · 14ms
+ *   [ON DEVICE] Source: NSE and BSE prices · Data fetched: 16 Dec, 11:49 pm · Worked out: 17 Dec, 10:02 am · 14ms
  * Fits on 1 slim row on desktop and 2 razor-tight micro-lines on mobile (375px–440px).
  */
 export const OriginBadges: React.FC<{

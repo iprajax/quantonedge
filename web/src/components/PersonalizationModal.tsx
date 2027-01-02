@@ -96,7 +96,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Sliders size={17} className="tone-blue" />
             <div>
-              <div className="kp-modal-title">Personalization &amp; On-Device AI</div>
+              <div className="kp-modal-title">Personal settings and AI models</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
                 Kept in this browser, and left out of every web search
               </div>
@@ -114,7 +114,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
           </button>
           <button type="button" className={`kp-tab-btn ${tab === 'ace' ? 'active' : ''}`} onClick={() => setTab('ace')}>
             <Brain size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
-            ACE Playbook ({acePlaybook?.bullets.length || 0})
+            Chat rules ({acePlaybook?.bullets.length || 0})
           </button>
           <button type="button" className={`kp-tab-btn ${tab === 'ai' ? 'active' : ''}`} onClick={() => setTab('ai')}>
             <Cpu size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
@@ -136,7 +136,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                 </label>
 
                 <label className="kp-field">
-                  <span>Default Persona</span>
+                  <span>Style of answers</span>
                   <select
                     value={draft.persona}
                     onChange={(e) => setDraft({ ...draft, persona: e.target.value as PersonaId })}
@@ -150,20 +150,20 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                 </label>
 
                 <label className="kp-field">
-                  <span>Risk Profile</span>
+                  <span>Risk you accept</span>
                   <select
                     value={draft.riskStyle}
                     onChange={(e) => setDraft({ ...draft, riskStyle: e.target.value as RiskStyle })}
                   >
-                    <option value="conservative">Conservative (Capital protection)</option>
-                    <option value="balanced">Balanced (Core compounder)</option>
-                    <option value="growth">Growth (High equity tolerance)</option>
-                    <option value="trader">Active Trader (Momentum & F&O)</option>
+                    <option value="conservative">Conservative</option>
+                    <option value="balanced">Balanced</option>
+                    <option value="growth">Growth</option>
+                    <option value="trader">Active trader</option>
                   </select>
                 </label>
 
                 <label className="kp-field">
-                  <span>Age (Equity Glidepath)</span>
+                  <span>Age</span>
                   <input
                     type="number"
                     min={18}
@@ -174,7 +174,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                 </label>
 
                 <label className="kp-field">
-                  <span>Horizon (Years)</span>
+                  <span>Years you plan to invest</span>
                   <input
                     type="number"
                     min={1}
@@ -185,14 +185,14 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                 </label>
 
                 <label className="kp-field">
-                  <span>Income Tax Slab</span>
+                  <span>Income tax slab</span>
                   <select
                     value={draft.taxSlab}
                     onChange={(e) => setDraft({ ...draft, taxSlab: Number(e.target.value) as 10 | 20 | 30 })}
                   >
-                    <option value={10}>10% Slab</option>
-                    <option value={20}>20% Slab</option>
-                    <option value={30}>30% Slab</option>
+                    <option value={10}>10%</option>
+                    <option value={20}>20%</option>
+                    <option value={30}>30%</option>
                   </select>
                 </label>
 
@@ -208,7 +208,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                 </label>
 
                 <label className="kp-field">
-                  <span>Monthly Living Expense (₹ · FIRE)</span>
+                  <span>Monthly spending (₹)</span>
                   <input
                     type="number"
                     min={10000}
@@ -220,7 +220,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
               </div>
 
               <div>
-                <div className="kp-block-title">Focus Sectors (Adapts Home Starters & Context)</div>
+                <div className="kp-block-title">Sectors you follow</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {SECTORS.map((sec) => {
                     const active = draft.preferredSectors.includes(sec);
@@ -239,22 +239,23 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
               </div>
 
               <label className="kp-field">
-                <span>Custom Chat Instructions (Applied to Local Browser AI)</span>
+                <span>Instructions for the AI model</span>
                 <textarea
                   rows={2}
                   value={draft.customInstructions}
-                  placeholder="e.g. Always show post-tax yields at 30% slab and highlight drawdown risk first."
+                  placeholder="e.g. Show returns after tax at the 30% slab, and the largest fall first."
                   onChange={(e) => setDraft({ ...draft, customInstructions: e.target.value })}
                 />
               </label>
 
               <div>
-                <div className="kp-block-title">Chat Memory ({memories.length} Saved On-Device)</div>
+                <div className="kp-block-title">Your notes ({memories.length} saved in this browser)</div>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                   <input
                     value={newMem}
                     onChange={(e) => setNewMem(e.target.value)}
-                    placeholder="Add a memory (e.g. Prefer direct index funds over thematic NFOs)..."
+                    placeholder="Add a note, for example: I prefer index funds"
+                    aria-label="Your note"
                     style={{
                       flex: 1,
                       padding: '8px 11px',
@@ -293,7 +294,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                             {m.source}
                           </span>
                         </div>
-                        <button type="button" className="kp-icon-mini" onClick={() => onDeleteMemory(m.id)} aria-label="Delete memory">
+                        <button type="button" className="kp-icon-mini" onClick={() => onDeleteMemory(m.id)} aria-label="Delete note">
                           <Trash2 size={13} />
                         </button>
                       </div>
@@ -373,6 +374,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   <div style={{ fontSize: 12, fontWeight: 700 }}>Add a rule</div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <select
+                      aria-label="Kind of rule"
                       value={newRuleSection}
                       onChange={(e) => setNewRuleSection(e.target.value as AceSection)}
                       style={{ padding: '7px 10px', borderRadius: 9, border: '1px solid var(--kp-hairline-strong)', background: 'var(--kp-well)', fontSize: 12 }}
@@ -386,6 +388,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     {newRuleSection === 'TOOL_ROUTING' && (
                       <>
                         <select
+                          aria-label="When it applies"
                           value={newRuleTrigger}
                           onChange={(e) => setNewRuleTrigger(e.target.value)}
                           style={{ padding: '7px 10px', borderRadius: 9, border: '1px solid var(--kp-hairline-strong)', background: 'var(--kp-well)', fontSize: 12 }}
@@ -395,6 +398,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                           <option value="sector">When checking a sector</option>
                         </select>
                         <input
+                          aria-label="Command to offer"
                           value={newRuleTool}
                           onChange={(e) => setNewRuleTool(e.target.value)}
                           placeholder="/fscore"
@@ -405,6 +409,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
+                      aria-label="The rule"
                       value={newRuleContent}
                       onChange={(e) => setNewRuleContent(e.target.value)}
                       placeholder="For example: say how far it is below its high"
@@ -524,7 +529,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     <div style={{ minWidth: 0 }}>
                       <div className="kp-onboard-kicker">
                         <span className={`kp-dot ${runtimeMode.isAiActive ? 'up' : runtimeMode.tone === 'amber' ? 'warn' : 'blue'}`} />
-                        <span>ACTIVE RUNTIME MODE · {runtimeMode.mode}</span>
+                        <span>AI on this device</span>
                       </div>
                       <div className="kp-onboard-headline" style={{ fontSize: 15.5 }}>
                         {runtimeMode.sidebarTitle}: {runtimeMode.sidebarSub}
@@ -575,7 +580,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
               )}
 
               <div>
-                <div className="kp-block-title">Appearance Theme</div>
+                <div className="kp-block-title">Colours</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                   {(['dark', 'light', 'system'] as ThemeMode[]).map((m) => (
                     <button
@@ -585,7 +590,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                       onClick={() => onThemeMode(m)}
                       style={{ textTransform: 'capitalize', padding: 10 }}
                     >
-                      {m === 'dark' ? 'Executive Slate (Dark)' : m === 'light' ? 'Executive Paper (Light)' : 'Match System'}
+                      {m === 'dark' ? 'Dark' : m === 'light' ? 'Light' : 'Same as the device'}
                     </button>
                   ))}
                 </div>
