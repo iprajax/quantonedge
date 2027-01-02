@@ -172,6 +172,8 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
 
   const shortSource = compactSourceName(pulledFrom, origin, isArchived);
   const staleSuffix = `${recency.ageText}${recency.weekdaysBehind > 0 ? ` · ${recency.weekdaysBehind}d behind` : ''}`;
+  // A figure from another year needs its year, and is not waiting for a sync.
+  const staleBadge = recency.weekdaysBehind >= 20 ? `Last updated: ${recency.shortDate} ${(input.dataDate || '').slice(0, 4)} (${recency.ageText})` : `Last updated: ${recency.shortDate}, 3:30 pm (${staleSuffix})`;
 
   // 4. State-specific visual tokens & copy (every timestamp has an explicit label + date & time!)
   switch (state) {
@@ -202,11 +204,11 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
         tone: 'emerald',
         modeChip: 'OFFLINE',
         modeDesc: 'Computed locally in your browser from synced NSE & BSE EOD dataset (0 live API calls)',
-        topRightBadge: `Market Close: ${recency.shortDate}, 3:30 pm (${recency.ageText})`,
+        topRightBadge: recency.afterClose ? `Data of ${recency.shortDate}` : `Market Close: ${recency.shortDate}, 3:30 pm (${recency.ageText})`,
         shortSource,
         syncedLabel,
         computeLabel,
-        dataAgeText: `${recency.shortDate}, 3:30 pm EOD (${recency.ageText})`,
+        dataAgeText: recency.afterClose ? recency.shortDate : `${recency.shortDate}, 3:30 pm EOD (${recency.ageText})`,
         isLatest: true,
         canSync: false,
         cssModeClass: 'kp-mode-offline',
@@ -220,7 +222,7 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
         tone: 'amber',
         modeChip: 'OFFLINE',
         modeDesc: 'Computed locally from synced dataset that is behind the latest NSE/BSE close — tap to sync',
-        topRightBadge: `Last updated: ${recency.shortDate}, 3:30 pm (${staleSuffix})`,
+        topRightBadge: staleBadge,
         shortSource,
         syncedLabel,
         computeLabel,
@@ -238,7 +240,7 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
         tone: 'amber',
         modeChip: 'ARCHIVE',
         modeDesc: 'Loaded from an archived static snapshot pack (live exchange endpoint blocks browser CORS)',
-        topRightBadge: `Last updated: ${recency.shortDate}, 3:30 pm (${staleSuffix})`,
+        topRightBadge: staleBadge,
         shortSource,
         syncedLabel,
         computeLabel,
@@ -274,11 +276,11 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
         tone: 'lime',
         modeChip: 'AI + DATA',
         modeDesc: 'Synced NSE & BSE dataset synthesized locally by your on-edge browser AI + NumberGuard (0 API calls)',
-        topRightBadge: `Market Close: ${recency.shortDate}, 3:30 pm (${recency.ageText})`,
+        topRightBadge: recency.afterClose ? `Data of ${recency.shortDate}` : `Market Close: ${recency.shortDate}, 3:30 pm (${recency.ageText})`,
         shortSource,
         syncedLabel,
         computeLabel,
-        dataAgeText: `${recency.shortDate}, 3:30 pm EOD (${recency.ageText})`,
+        dataAgeText: recency.afterClose ? recency.shortDate : `${recency.shortDate}, 3:30 pm EOD (${recency.ageText})`,
         isLatest: true,
         canSync: false,
         cssModeClass: 'kp-origin-hybrid',
@@ -292,7 +294,7 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
         tone: 'amber',
         modeChip: 'AI + DATA',
         modeDesc: 'Local AI synthesized over a dataset behind the latest NSE/BSE close — tap to sync',
-        topRightBadge: `Last updated: ${recency.shortDate}, 3:30 pm (${staleSuffix})`,
+        topRightBadge: staleBadge,
         shortSource,
         syncedLabel,
         computeLabel,

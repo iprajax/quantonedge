@@ -14,6 +14,8 @@ export interface AnswerProvenance {
   computedAtMs?: number;
   pulledFrom: string;
   dataDate: string;
+  /** The latest close that was loaded when the card was made. */
+  panelAsOf?: string;
   answeredAtIst: string;
   isLatest: boolean;
   freshnessBadge: string;
