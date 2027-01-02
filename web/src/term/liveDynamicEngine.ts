@@ -2,7 +2,7 @@ import type { CardBlock, CardPayload } from '../types';
 import type { RunContext } from './terminalEngine';
 import { betaVsIndex } from '../core/indexHistory';
 import { allDeals } from '../core/deals';
-import { describeDataFreshness, formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../core/marketRefresher';
+import { formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../core/marketRefresher';
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
 import { inr } from './format';
