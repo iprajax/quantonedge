@@ -5,7 +5,7 @@
 import { allDeals } from '../../core/deals';
 import { indexHistory } from '../../core/indexHistory';
 import { formatIsoDate, formatNewsTime, getMarketSessionPhase, toIstParts } from '../../core/marketRefresher';
-import { stocksInSentence } from '../../core/sentenceStocks';
+import { closeNames, NOT_LISTED, stocksInSentence } from '../../core/sentenceStocks';
 import { indexIn, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, KpiItem, UniverseStock } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
@@ -14,6 +14,7 @@ import { priceOnlyCard } from '../plainCards';
 import { MIN_CLOSES } from '../../core/stockHistory';
 import { spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
+import { answerCard } from './answers';
 import { filingWords, wireAbout } from './companyWire';
 
 const DAY_MS = 86_400_000;
@@ -348,12 +349,40 @@ const byTurnover = (a: UniverseStock, b: UniverseStock) => b.valCr - a.valCr;
 const fullName = (u: UniverseStock, ctx: RunContext) => (/[a-z]/.test(u.name) ? plainName(u.name) : nameOf(u.sym, ctx));
 const stockRow = (u: UniverseStock, ctx: RunContext, action: string, sub = ''): CardRow => ({ title: fullName(u, ctx), sub: [u.sym, u.sector, sub].filter(Boolean).join(' · '), value: `₹${num(u.close)}`, badge: pct(u.chg, 2), badgeTone: toneOf(u.chg) || 'blue', action });
 
+/** The companies a name may mean, each with its price. */
+const closest = (headline: string, sub: string, list: UniverseStock[], ctx: RunContext): CardPayload => ({
+  card: {
+    kicker: 'Which company?',
+    accent: 'blue',
+    headline,
+    sub,
+    tone: 'blue',
+    blocks: list.length ? [{ type: 'rows', title: `Closes on ${niceDate(ctx.universe?.asOf || ctx.panel.asOf)}`, rows: list.slice(0, 10).map((u) => stockRow(u, ctx, `/quote ${u.sym}`)) }] : [],
+  },
+  summary: `${headline}${headline.endsWith('?') ? '' : '.'} ${sub}${list.length > 1 || headline.endsWith('?') ? ` ${list.slice(0, 5).map((u) => `${fullName(u, ctx)} (${u.sym})`).join(', ')}.` : ''}`,
+  sources: ['NSE and BSE directory'],
+  pills: list.length ? list.slice(0, 5).map((u) => `/quote ${u.sym}`) : ['/ipo', '/movers'],
+});
+
 function whichCard(typed: string, ctx: RunContext): CardPayload {
   const named = stocksInSentence(`${typed} share price`, ctx.ontology);
   const codes = [...new Set([...named.stocks.map((s) => s.sym), ...named.unclear.flatMap((x) => x.options)])];
   const found = codes.flatMap((c) => ctx.universe?.bySymbol.get(c) || []).sort(byTurnover);
-  if (!found.length) return { error: `No NSE or BSE company is called "${typed}".`, fix: 'Check the spelling, or use its NSE code, for example /quote SBIN.' };
-  const exact = found.some((f) => f.name.toLowerCase().startsWith(typed.toLowerCase()));
+  const parent = NOT_LISTED[typed.toLowerCase()];
+  if (!found.length && parent === undefined) {
+    const close = closeNames(typed, ctx.ontology).flatMap((c) => ctx.universe?.bySymbol.get(c) || []).filter((u) => !isFund(u.sym, ctx));
+    return close.length
+      ? closest(`No listed company is called "${typed}"`, `Did you mean ${close.map((u) => fullName(u, ctx)).join(', ').replace(/, ([^,]*)$/, ' or $1')}?`, close, ctx)
+      : { error: `No NSE or BSE company is called "${typed}".`, fix: 'Check the spelling, or use its NSE code, for example /quote SBIN.' };
+  }
+  const words = typed.toLowerCase();
+  if (parent !== undefined && !found.some((f) => f.name.toLowerCase().startsWith(words))) {
+    const own = found.filter((f) => f.sym === parent);
+    return closest(own.length ? `${typed} is not listed on its own` : `${typed} is not listed on NSE or BSE`, own.length ? `It is part of ${fullName(own[0], ctx)}, which is.` : `No share has this name in the directory of ${niceDate(ctx.universe?.asOf || ctx.panel.asOf)}, so there is no share price.`, own, ctx);
+  }
+  const starts = found.filter((f) => f.name.toLowerCase().startsWith(words)).length;
+  if (starts && starts < found.length) return closest(`Which company do you mean by "${typed}"?`, 'Pick one. Most traded first.', found, ctx);
+  const exact = starts > 0;
   return {
     card: {
       kicker: 'Which company?',
@@ -484,6 +513,7 @@ export async function askDesk(id: string, arg: string, ctx: RunContext, nowMs = 
   if (id === 'marketopen' || id === 'status') return marketOpenCard(arg || 'today', ctx, nowMs);
   if (id === 'holidays') return marketOpenCard(`holidays ${arg}`.trim(), ctx, nowMs);
   if (id === 'sensex') return sensexCard(ctx);
+  if (id === 'answer') return answerCard(arg, ctx);
   if (id === 'whatif') return whatIfCard(arg, ctx);
   if (id === 'under') return Number(arg) > 0 ? underCard(Number(arg), ctx) : { error: 'Name a price, for example /under 50.', fix: 'It lists the shares that closed under that price.' };
   if (id === 'which') return arg.trim() ? whichCard(arg.trim(), ctx) : { error: 'Type part of a company name, for example /which Tata.', fix: 'It lists the companies with that name.' };

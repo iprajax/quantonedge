@@ -6,6 +6,7 @@ import { THEMES, type Plan } from './planner';
 
 const EXPLAIN_RE = /^(?:what(?:'s| is| are)|explain|define|meaning of|how (?:does|do))\b/i;
 const NOW_RE = /\b(?:today|now|current|currently|latest|next|upcoming|open|this|aaj)\b/i;
+const IPO_NEWEST = /\b(?:how many|recent|last month|this month|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/i;
 const CAUSE_RE = /\b(?:impact|effect|benefit|breakout|because|due to|news|headlines?|why)\b/i;
 
 const plan = (goal: string, title: string, command: string, caution?: string): Plan => ({ goal, steps: [{ title, command }], ...(caution ? { caution } : {}) });
@@ -14,7 +15,7 @@ const IPO_TOPICS: [RegExp, string, string][] = [
   [/\bgmp\b|\bgr[ae]y[- ]?market\b/i, 'gmp', 'No grey-market prices, but what NSE does publish'],
   [/\b(?:over\s?)?subscri\w*|\bdemand\b|\bbids?\b/i, 'ipodemand', 'How many times each IPO is subscribed'],
   [/\b(?:calendar|dates?|schedule|allotment|timeline)\b/i, 'ipocal', 'When bids close and shares are due to list'],
-  [/\blisting (?:gains?|day|returns?)\b|\b(?:returns?|perform\w*|gains?)\b|\b(?:best|worst|top)\b.*\blist(?:ings?|ed)\b/i, 'ipogains', 'How the IPOs of the last 180 days have done'],
+  [/\blisting (?:gains?|day|returns?)\b|\b(?:returns?|perform\w*|gain(?:s|ed)?|debut|doubled|flop\w*|successful)\b|\b(?:below|above|under|over) (?:the |their |its )?issue\b|\blo(?:ss(?:es)?|st|se)\b|\bhow (?:did|have|are|were)\b.*\bipos?\b|\b(?:best|worst|top)\b.*\blist(?:ings?|ed)\b/i, 'ipogains', 'How the IPOs of the last 180 days have done'],
   [/\b(?:latest|recent|new|newly|just) (?:ipo )?list(?:ings?|ed)\b/i, 'listings', 'The newest listings'],
   [/\bsme\b/i, 'smeipo', 'SME IPOs: issues in play and past listings'],
 ];
@@ -30,6 +31,7 @@ export function ipoQuestion(t: string): Plan | null {
     const id = topic && ['gmp', 'ipodemand'].includes(topic[1]) ? topic[1] : 'ipo';
     return plan(`IPO · ${name}`, `What NSE lists for ${name}`, `/${id} ${name}`, caution);
   }
+  if (!topic && IPO_NEWEST.test(t)) return plan('Latest listings', 'The newest listings, with their dates', '/listings', caution);
   return topic ? plan('IPOs', topic[2], `/${topic[1]}${topic[1] === 'ipogains' && /\bsme\b/i.test(t) ? ' sme' : ''}`, caution) : plan('IPOs', 'IPOs open now, coming up and just listed', '/ipo', caution);
 }
 
@@ -46,7 +48,7 @@ function indexIn(t: string): string | null {
 
 const UNITS: Record<string, string> = { w: 'w', m: 'm', y: 'y' };
 /** The period in a question, as the commands take it: "last 6 months" gives " 6m", "this month" " 1m". */
-function periodIn(t: string): string {
+export function periodIn(t: string): string {
   const n = /\b(\d{1,2})\s*-?\s*(week|month|year|yr|[wmy])s?\b/i.exec(t);
   if (n) return ` ${n[1]}${UNITS[n[2][0].toLowerCase()]}`;
   const unit = /\b(week|month|quarter|year)(?:ly)?\b/i.exec(t)?.[1].toLowerCase();
@@ -58,7 +60,7 @@ export function indexQuestion(t: string): Plan | null {
   const index = indexIn(t);
   if (!index || CAUSE_RE.test(t) || /\bbees\b|\betfs?\b|\bfunds?\b|\boptions?\b|\bfutures?\b/i.test(t) || (EXPLAIN_RE.test(t) && !NOW_RE.test(t) && !/\d|\bbank\b/i.test(index))) return null;
   if (/\bbank\s*nifty\b.*\b(?:vs\.?|versus|or|and)\b.*\bnifty\b|\bnifty(?:\s*50)?\b.*\b(?:vs\.?|versus|or|and)\b.*\bbank\s*nifty\b/i.test(t)) return plan('Nifty Bank against the Nifty 50', 'Both over every period', `/sector Nifty Bank${periodIn(t)}`);
-  if (/\b(?:constituents?|members?)\b|\b(?:companies|stocks|shares)\b.*\b(?:in|of|list)\b|\blist\b.*\b(?:companies|stocks|shares)\b|\bcompanies\b/i.test(t)) return plan(`Companies in the ${index}`, 'The members of the index', `/constituents ${index}`);
+  if (/\b(?:constituents?|members?)\b|\b(?:companies|stocks|shares)\b.*\b(?:in|of|list)\b|\blist\b.*\b(?:companies|stocks|shares)\b|\bcompanies\b|^what(?:'s| is| are)\s+(?:in|inside)\b|^nifty\b.*\d\s+(?:stocks|shares)[?.! ]*$/i.test(t)) return plan(`Companies in the ${index}`, 'The members of the index', `/constituents ${index}`);
   if (COST_RE.test(t)) return plan(`P/E of ${index}`, 'What the index costs against its earnings', `/indexpe ${index}`);
   if (/\b(?:risky|risks?|drawdown|volatile)\b/i.test(t)) return plan(`How far ${index} has fallen`, 'Its falls and its swings', `/indexrisk ${index}`);
   return null;
@@ -73,6 +75,17 @@ function sectorsIn(t: string, ontology: StockOntology): string[] {
   ];
   if (/\bbank(?:s|ing)?\b/i.test(t) && !found.some((n) => /bank/i.test(n))) found.push('Bank');
   return [...new Set(found)];
+}
+
+const CAPS: [RegExp, string][] = [[/\bmid\s?-?caps?\b/i, 'Nifty Midcap 150'], [/\bsmall\s?-?caps?\b/i, 'Nifty Smallcap 250']];
+
+/** The index or sector a list of stocks is asked for, as a command takes it: " Nifty 50", " Pharma". Empty for the whole market. */
+export function scopeIn(t: string, ontology: StockOntology): string {
+  const index = indexIn(t);
+  // "Losers in pharma": one word is enough here, where the question is already about a list.
+  const word = () => (t.match(/[a-z]{4,}/gi) || []).map((w) => sectorsIn(`${w} stocks`, ontology)[0]).find(Boolean);
+  const name = index ?? CAPS.find(([re]) => re.test(t))?.[1] ?? (/\boil\b/i.test(t) ? 'Nifty Oil & Gas' : undefined) ?? sectorsIn(t, ontology)[0] ?? word();
+  return name ? ` ${name}` : '';
 }
 
 /** "Cheapest sector", "IT or bank sector", "metal stocks this month". */

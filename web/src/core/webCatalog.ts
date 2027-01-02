@@ -17,7 +17,7 @@ export const NEEDS_HOLDINGS: ReadonlySet<string> = new Set([
 ]);
 
 /** Short forms that the Android app points at a holdings command, and the public command that answers them here. */
-const ALIASES: Record<string, string> = { playbook: 'ace', score: 'scorecard', beta: 'stockbeta', mutual_funds: 'amfi', map: 'heatmap' };
+const ALIASES: Record<string, string> = { playbook: 'ace', score: 'scorecard', beta: 'stockbeta', mutual_funds: 'amfi', map: 'heatmap', watchlist: 'watch', alerts: 'alert', notes: 'memory' };
 
 /** An example command, or help text, with an allowed company in place of Infosys. For examples only: never for what a user typed. */
 export function webExample(text: string): string {

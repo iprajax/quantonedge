@@ -25,7 +25,7 @@ export function shortInr(v: Maybe): string {
   if (missing(v)) return '—';
   const sign = v < 0 ? '−₹' : '₹';
   const a = Math.abs(v);
-  if (a >= 1e7) return `${sign}${(a / 1e7).toFixed(2).replace(/\.00$/, '')} Cr`;
+  if (a >= 1e7) return `${sign}${(a / 1e7).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\.00$/, '')} Cr`;
   if (a >= 1e5) return `${sign}${(a / 1e5).toFixed(2).replace(/\.00$/, '')} L`;
   return `${sign}${Math.round(a).toLocaleString('en-IN')}`;
 }

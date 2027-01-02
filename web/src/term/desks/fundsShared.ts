@@ -110,6 +110,12 @@ const noChain = (id: string, headline: string, sub: string): { none: CardPayload
 
 export const loadChains = (ctx: RunContext): Promise<OptionsData | null> => loadOptions(buildTag(ctx));
 
+/** The closing price every other card shows. NSE's F&O file carries a slightly different price for some shares, so it is used only when the close is of another day. */
+export function closeOf(code: string, data: OptionsData, ctx: RunContext): number {
+  const held = ctx.panel.asOf === data.asOf ? ctx.panel.stocks[code]?.close : undefined;
+  return held?.[held.length - 1] ?? data.chains[code].spot;
+}
+
 /** The option chain of the index or stock typed (Nifty when nothing is), or a card saying why there is none. */
 export async function chainFor(id: string, arg: string, ctx: RunContext): Promise<Chain | { none: CardPayload }> {
   const data = await loadChains(ctx);
@@ -143,7 +149,7 @@ export async function chainFor(id: string, arg: string, ctx: RunContext): Promis
     code,
     name: SAID_AS[code] || code,
     history: Object.keys(CHAIN_OF).find((k) => CHAIN_OF[k] === code) || code,
-    spot: chain.spot,
+    spot: closeOf(code, data, ctx),
     expiries: chain.expiries,
     dates: chain.expiryDates?.length ? chain.expiryDates : chain.expiries.map((x) => x.expiry),
     e,

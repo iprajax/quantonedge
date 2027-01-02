@@ -36,6 +36,11 @@ const WEB_EDITS = {
   'r_duel.js': ['(h - topPad) / 2 - 36', '(h - topPad) / 2 - 46'],
   // The low and the high are written inside the bar only when both fit there without touching.
   'r_football.js': ['if (bw > 48)', 'if (bw > 14 + 5.6 * (fmt(+r.low) + fmt(+r.high)).length)'],
+  // A name that is too long for its tile is written smaller, and only then cut, with a mark that it was. Fewer than four letters say nothing.
+  'r_treemap.js': [
+    '.text(n => { const w = n.x1 - n.x0, hh = n.y1 - n.y0, t = (n.data.mine ? "★" : "") + n.data.label; return hh > 17 && w > 30 ? t.slice(0, Math.max(2, Math.floor((w - 8) / 6.4))) : ""; });',
+    '.each(function (n) { const w = n.x1 - n.x0 - 8, t = (n.data.mine ? "★" : "") + n.data.label, px = Math.max(8, Math.min(10.5, w / t.length / .63)), fit = Math.floor(w / (px * .63)); d3.select(this).style("font-size", px + "px").text(n.y1 - n.y0 <= 17 ? "" : t.length <= fit ? t : fit > 4 ? t.slice(0, fit - 1) + "…" : ""); });',
+  ],
 };
 
 let count = 0;

@@ -51,6 +51,16 @@ export function wallsOf(q: Chain, e: OptionExpiry, added = 0): { put: Rung; call
   if (!below.length || !above.length) return null;
   return { put: most(below, (r) => r.put - added * r.putAdded), call: most(above, (r) => r.call - added * r.callAdded) };
 }
+/** The same two strikes over every strike NSE lists. The file counts all of them, but holds the contracts only of strikes near the price. */
+function wallStrikes(q: Chain, e: OptionExpiry, held: { put: Rung; call: Rung }) {
+  return { put: e.putWall <= q.spot ? e.putWall : held.put.strike, call: e.callWall >= q.spot ? e.callWall : held.call.strike };
+}
+/** Says so when a strike named in the headline is not among those whose contracts are held. */
+function farNote(e: OptionExpiry, strikes: number[]): CardBlock[] {
+  const at = e.strikes.map((s) => s[0]);
+  const far = [...new Set(strikes)].filter((s) => !at.includes(s));
+  return far.length ? [note(`The ${far.map(plain).join(' and ')} strike${far.length > 1 ? 's are' : ' is'} far from the price, so ${far.length > 1 ? 'their' : 'its'} prices and contracts are not held here. Strikes from ${plain(Math.min(...at))} to ${plain(Math.max(...at))} are.`)] : [];
+}
 const fromSpot = (q: Chain, strike: number) => `${Math.abs((strike / q.spot - 1) * 100).toFixed(1)}% ${strike >= q.spot ? 'above' : 'below'}`;
 const expiryLabel = (q: Chain, e = q.e) => `${shortDate(e.expiry)} expiry`;
 const optionPrice = (v: number | null) => num(v);
@@ -66,11 +76,8 @@ const byExpiry = (q: Chain, title: string, headers: string[], cells: (e: OptionE
 
 function chain(q: Chain): Answer {
   const rows = around(q, 15);
-  const all = rungs(q, q.e);
-  const call = most(all, (r) => r.call);
-  const put = most(all, (r) => r.put);
   return {
-    headline: `${q.name}: most open calls at ${plain(call.strike)}, most open puts at ${plain(put.strike)}`,
+    headline: `${q.name}: most open calls at ${plain(q.e.callWall)}, most open puts at ${plain(q.e.putWall)}`,
     sub: `For the ${expiryLabel(q)}. ${q.name} closed at ${price(q, q.spot)}.`,
     usesStrike: true,
     blocks: [
@@ -81,6 +88,7 @@ function chain(q: Chain): Answer {
         headers: ['Strike', 'Call ₹', 'Call open', 'Put ₹', 'Put open'],
         rows: rows.map((r) => ({ cells: [plain(r.strike), optionPrice(r.callPrice), count(r.call), optionPrice(r.putPrice), count(r.put)], tones: ['blue'], highlight: r.strike === (q.strike ?? straddleOf(q.e, q.spot)?.strike) })),
       },
+      ...farNote(q.e, [q.e.callWall, q.e.putWall]),
       note(`${WHAT_IS_OPEN} One contract is ${count(q.lot)} ${perShare(q)}s. "—" means it did not trade that day.`),
     ],
   };
@@ -227,12 +235,13 @@ function oiWall(q: Chain): Answer {
   const rows = rungs(q, q.e).sort((a, b) => b.call + b.put - a.call - a.put).slice(0, 17).sort((a, b) => a.strike - b.strike);
   const boxes = q.expiries.flatMap((e) => {
     const x = wallsOf(q, e);
-    return x ? [{ e, ...x }] : [];
+    return x ? [{ e, ...x, at: wallStrikes(q, e, x) }] : [];
   });
+  const at = wallStrikes(q, q.e, w);
   const top = rungs(q, q.e).flatMap((r) => [{ r, side: 'Call', open: r.call, added: r.callAdded }, { r, side: 'Put', open: r.put, added: r.putAdded }]).sort((a, b) => b.open - a.open).slice(0, 8);
   return {
-    headline: `${q.name} sits between ${plain(w.put.strike)} and ${plain(w.call.strike)}`,
-    sub: `The most open puts below the price are at ${plain(w.put.strike)} (${fromSpot(q, w.put.strike)}), the most open calls above it at ${plain(w.call.strike)} (${fromSpot(q, w.call.strike)}). ${expiryLabel(q)}.`,
+    headline: `${q.name} sits between ${plain(at.put)} and ${plain(at.call)}`,
+    sub: `The most open puts below the price are at ${plain(at.put)} (${fromSpot(q, at.put)}), the most open calls above it at ${plain(at.call)} (${fromSpot(q, at.call)}). ${expiryLabel(q)}.`,
     blocks: [
       chart(
         'ladder',
@@ -240,14 +249,15 @@ function oiWall(q: Chain): Answer {
         {
           left: 'Puts', right: 'Calls', unit: 'contracts', spot: q.spot, yLabel: 'Strike', xLabel: 'Open contracts', added: 'added that day', removed: 'closed that day',
           rows: rows.map((r) => ({ strike: r.strike, left: Math.round(r.put), right: Math.round(r.call), dLeft: Math.round(r.putAdded), dRight: Math.round(r.callAdded) })),
-          tags: [{ strike: w.put.strike, side: 'left', text: 'Most' }, { strike: w.call.strike, side: 'right', text: 'Most' }].filter((t) => rows.some((r) => r.strike === t.strike)),
+          tags: [{ strike: at.put, side: 'left', text: 'Most' }, { strike: at.call, side: 'right', text: 'Most' }].filter((t) => rows.some((r) => r.strike === t.strike)),
         },
         `The ${rows.length} strikes with the most open contracts, in price order. The bright end of a bar was added in the day; a dashed outline was closed.`,
       ),
       ...(boxes.length > 1
-        ? [chart('termcurve', 230, { unit: '', digits: 0, shape: 'range', name: 'Max pain', band: 'Most puts below to most calls above', yLabel: `${q.name} level`, xLabel: 'Expiry', start: { value: q.spot, label: `Close ${plain(q.spot)}` }, points: boxes.map((b) => ({ days: daysBetween(q.asOf, b.e.expiry), label: shortDate(b.e.expiry), value: b.e.maxPain, low: b.put.strike, high: b.call.strike, note: `${count(b.put.put)} puts · ${count(b.call.call)} calls` })) }, 'One bar per expiry, from the strike with the most open puts below the price to the one with the most open calls above it. The dot is max pain.')]
+        ? [chart('termcurve', 230, { unit: '', digits: 0, shape: 'range', name: 'Max pain', band: 'Most puts below to most calls above', yLabel: `${q.name} level`, xLabel: 'Expiry', start: { value: q.spot, label: `Close ${plain(q.spot)}` }, points: boxes.map((b) => ({ days: daysBetween(q.asOf, b.e.expiry), label: shortDate(b.e.expiry), value: b.e.maxPain, low: b.at.put, high: b.at.call, note: b.at.put === b.put.strike && b.at.call === b.call.strike ? `${count(b.put.put)} puts · ${count(b.call.call)} calls` : '' })) }, 'One bar per expiry, from the strike with the most open puts below the price to the one with the most open calls above it. The dot is max pain.')]
         : []),
-      { type: 'table', title: `Strikes with the most open contracts, ${expiryLabel(q)}`, headers: ['Strike', 'Open', 'In the day', 'From close'], rows: top.map((t) => ({ cells: [oneLine(`${plain(t.r.strike)} ${t.side.toLowerCase()}`), count(t.open), signedCount(t.added), pct((t.r.strike / q.spot - 1) * 100)], tones: ['blue'], highlight: (t.side === 'Put' && t.r === w.put) || (t.side === 'Call' && t.r === w.call) })) },
+      { type: 'table', title: `Strikes with the most open contracts, ${expiryLabel(q)}`, headers: ['Strike', 'Open', 'In the day', 'From close'], rows: top.map((t) => ({ cells: [oneLine(`${plain(t.r.strike)} ${t.side.toLowerCase()}`), count(t.open), signedCount(t.added), pct((t.r.strike / q.spot - 1) * 100)], tones: ['blue'], highlight: (t.side === 'Put' && t.r.strike === at.put) || (t.side === 'Call' && t.r.strike === at.call) })) },
+      ...farNote(q.e, [at.put, at.call]),
       note(`Traders call these strikes walls and watch them as possible floors and ceilings. Prices do go through them. ${WHAT_IS_OPEN}`),
     ],
   };
@@ -273,15 +283,17 @@ function oiShift(q: Chain): Answer {
     ['Average put', centre(rows, (r) => before(r.put, r.putAdded)), centre(rows, (r) => r.put)],
   ];
   const went = (a: number, b: number) => (a === b ? `stay at ${plain(b)}` : `moved from ${plain(a)} to ${plain(b)}`);
+  const listed = wallNow && wallStrikes(q, q.e, wallNow);
   const held = levels.filter(([, a, b]) => Number.isFinite(a) && Number.isFinite(b));
   const share = (added: number, total: number) => (before(total, added) > 0 ? r2((added / before(total, added)) * 100) : 0);
   return {
-    headline: wallNow && wallThen ? `${q.name}: most open puts ${went(wallThen.put.strike, wallNow.put.strike)}, most open calls ${went(wallThen.call.strike, wallNow.call.strike)}` : `${q.name}: ${signedCount(x.putAdded)} open puts and ${signedCount(x.callAdded)} open calls in a day`,
+    headline: wallNow && wallThen ? `${q.name}: most open puts below the price ${went(wallThen.put.strike, wallNow.put.strike)}, most open calls above it ${went(wallThen.call.strike, wallNow.call.strike)}` : `${q.name}: ${signedCount(x.putAdded)} open puts and ${signedCount(x.callAdded)} open calls in a day`,
     sub: `From the day before to ${niceDate(q.asOf)}, ${expiryLabel(q)}. Open puts ${signedCount(x.putAdded)}, open calls ${signedCount(x.callAdded)}.`,
     blocks: [
       chart('divbars', 90 + 44 * sums.length, { unit: '%', digits: 1, xLabel: 'Change in open contracts (%)', yLabel: 'Expiry', legend: ['Added', 'Closed'], items: sums.flatMap((s) => [{ label: `${shortDate(s.e.expiry)} calls`, value: share(s.callAdded, s.calls), note: `${signedCount(s.callAdded)}, now ${count(s.calls)}` }, { label: `${shortDate(s.e.expiry)} puts`, value: share(s.putAdded, s.puts), note: `${signedCount(s.putAdded)}, now ${count(s.puts)}` }]) }, 'How much the open calls and puts of each expiry grew or shrank in the day.'),
       chart('netbars', 190, { unit: '', horizontal: true, signed: true, color: 'saffron', yLabel: 'Now at', xLabel: 'Moved in the day (points)', items: held.map(([label, a, b]) => ({ label: `${label} ${plain(Math.round(b))}`, value: r2(b - a), note: `${plain(Math.round(a))} a day earlier` })) }, 'How far the heaviest strikes and the average strike of all open contracts moved in the day. The number beside each name is where it is now.'),
       { type: 'table', title: `A day earlier and now, ${expiryLabel(q)}`, headers: ['Level', 'Earlier', 'Now'], rows: [[`Puts per call, ${q.e.strikes.length} strikes held`, then, now], ...held.map(([label, a, b]) => [label, plain(Math.round(a)), plain(Math.round(b))])].map((cells) => ({ cells, tones: ['blue'] })) },
+      ...(listed && (listed.put !== wallNow.put.strike || listed.call !== wallNow.call.strike) ? [note(`This compares the strikes from ${plain(rows[0].strike)} to ${plain(rows[rows.length - 1].strike)}, the ones held for both days. Over every strike NSE lists, the most open puts below the price are at ${plain(listed.put)} and the most open calls above it at ${plain(listed.call)}.`)] : []),
       note(WHAT_IS_OPEN),
     ],
   };
@@ -303,14 +315,14 @@ function strikeHeat(q: Chain): Answer {
   const open = (e: OptionExpiry) => (e.callOi + e.putOi) / q.lot;
   const all = q.expiries.reduce((a, e) => a + open(e), 0);
   const heavy = [...q.expiries].sort((a, b) => open(b) - open(a))[0];
-  const [call, put] = [most(rungs(q, heavy), (r) => r.call), most(rungs(q, heavy), (r) => r.put)];
   return {
     headline: q.expiries.length > 1 ? `${q.name}: the ${shortDate(heavy.expiry)} expiry holds ${level((open(heavy) / all) * 100, 0)} of open contracts` : `${q.name}: ${count(all)} contracts are open for ${shortDate(heavy.expiry)}`,
-    sub: `Most calls at ${plain(call.strike)} and most puts at ${plain(put.strike)}. ${q.expiries.length > 1 ? `Of the ${q.expiries.length} expiries whose prices are held.` : 'Strike prices of later expiries are not held.'}`,
+    sub: `Most calls at ${plain(heavy.callWall)} and most puts at ${plain(heavy.putWall)}. ${q.expiries.length > 1 ? `Of the ${q.expiries.length} expiries whose prices are held.` : 'Strike prices of later expiries are not held.'}`,
     blocks: [
       chart('surface', 300, { ...shared, rows: board('put', 'call') }, `Each cell holds the open puts (left) and calls (right) of a band of strikes. A stronger colour means more, compared within its own expiry. The dashed line is the close.`),
       chart('surface', 300, { ...shared, mode: 'change', rows: board('putAdded', 'callAdded') }, 'The same board for the change in the day: green was added, red was closed.'),
       byExpiry(q, 'By expiry', ['Open', 'Share', 'Ratio', 'Max pain'], (e) => [count(open(e)), level((open(e) / all) * 100, 0), e.pcr.toFixed(2), plain(e.maxPain)]),
+      ...farNote(heavy, [heavy.callWall, heavy.putWall]),
       note(WHAT_IS_OPEN),
     ],
   };

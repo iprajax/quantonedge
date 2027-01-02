@@ -29,9 +29,12 @@ async function moveCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const s = await subject((sym || index)!, ctx);
   const quote = sym ? quoteOf(sym, ctx) : null;
   const newer = quote && (!s || (quote.traded && quote.date > s.snap.date));
-  const now = newer ? quote.close : s?.snap.last;
-  if (!now) return { error: `There is no price for ${sym} in this data.`, fix: 'Use another NSE code, for example /move 10 SBIN.' };
-  const day = niceDate(newer ? quote.date : s!.snap.date);
+  // Some indices have a level here and no past closes.
+  const level = index && !s ? ctx.panel.indices[index] : null;
+  const now = newer ? quote.close : (s?.snap.last ?? level?.close);
+  if (!now) return { error: `There is no price for ${sym || index} in this data.`, fix: 'Use another NSE code, for example /move 10 SBIN.' };
+  const on = newer ? quote.date : (s?.snap.date ?? level!.date);
+  const day = niceDate(on);
   const at = newer && !quote.traded ? `at its last price (it did not trade on ${day})` : `at the close on ${day}`;
   const then = now * (1 + movePct / 100);
   const name = sym || index!;
@@ -48,11 +51,11 @@ async function moveCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     return `${name} has never closed ${movePct > 0 ? 'that high' : 'that low'} in the prices held here, which begin on ${niceDate(dates[0])}. Its ${movePct > 0 ? 'highest' : 'lowest'} close was ${price(edge)} on ${niceDate(dates[close.indexOf(edge)])}.`;
   })();
   const before: CardBlock[] = seen ? [{ type: 'note', text: seen }] : [];
-  const data = { sources: [`NSE and BSE closing prices, ${day}`, MATHS], _dataDate: newer ? quote.date : s!.snap.date };
+  const data = { sources: [`NSE and BSE closing prices, ${day}`, MATHS], _dataDate: on };
 
   if (index) {
     const fund = index === 'Nifty 50' ? 'NIFTYBEES' : index === 'Nifty Bank' ? 'BANKBEES' : 'SBIN';
-    const points = `${then >= now ? '+' : '−'}${num(Math.abs(then - now))} points`;
+    const points = `${then >= now ? '+' : '−'}${num(Math.abs((now * movePct) / 100))} points`;
     return {
       card: {
         kicker: `If ${index} ${goes(movePct)}`,
@@ -73,7 +76,7 @@ async function moveCard(arg: string, ctx: RunContext): Promise<CardPayload> {
       },
       summary: `If ${index} ${goes(movePct)}, it goes from ${num(now)} to ${num(then)} (${points}). ${seen || ''}`.trim(),
       ...data,
-      pills: [`/move ${movePct} ${fund}`, `/returns ${index}`, `/drawdown ${index}`, `/chart ${index}`],
+      pills: [`/move ${movePct} ${fund}`, ...(s ? [`/returns ${index}`, `/drawdown ${index}`, `/chart ${index}`] : [`/quote ${index}`, `/constituents ${index}`])],
       _index: index,
     };
   }
@@ -84,13 +87,16 @@ async function moveCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const proj = projectMove({ qty, avgPrice: avg, ltp: now, movePct });
   const change = `${proj.vsNow >= 0 ? '+' : '−'}${shortInr(Math.abs(proj.vsNow))}`;
   const overall = `${proj.profit >= 0 ? '+' : '−'}${shortInr(Math.abs(proj.profit))}`;
+  // No move: the question is what the shares are worth against what was paid.
+  const held = own && movePct === 0 ? `${qty} shares of ${name} bought at ₹${num(avg)} are ${proj.profit ? `${shortInr(Math.abs(proj.profit))} ${proj.profit > 0 ? 'up' : 'down'}` : 'worth what was paid'}` : '';
+  const paid = held && `They cost ${shortInr(proj.cost)} and are worth ${shortInr(proj.now)} ${at} (${pct((now / avg - 1) * 100)}), before tax and charges`;
   return {
     card: {
-      kicker: `If ${name} ${goes(movePct)}`,
-      accent: movePct >= 0 ? 'green' : 'red',
-      headline: `₹${num(now)} would become ${proj.price ? `₹${num(proj.price)}` : 'nothing'}`,
-      sub: `${typedMove < -100 ? 'A share price cannot fall by more than 100%. ' : ''}${qty} shares${own ? ` bought at ₹${num(avg)}` : ''}: ${shortInr(proj.now)} ${at} would become ${shortInr(proj.value)} (${change}${own ? `, and ${overall} on what was paid` : ''})`,
-      tone: toneOf(movePct),
+      kicker: held ? `${name} against your price` : `If ${name} ${goes(movePct)}`,
+      accent: (held ? proj.profit : movePct) >= 0 ? 'green' : 'red',
+      headline: held || `₹${num(now)} would become ${proj.price ? `₹${num(proj.price)}` : 'nothing'}`,
+      sub: paid || `${typedMove < -100 ? 'A share price cannot fall by more than 100%. ' : ''}${qty} shares${own ? ` bought at ₹${num(avg)}` : ''}: ${shortInr(proj.now)} ${at} would become ${shortInr(proj.value)} (${change}${own ? `, and ${overall} on what was paid` : ''})`,
+      tone: toneOf(held ? proj.profit : movePct),
       blocks: [
         { type: 'viz', viz: 'scenario', height: 215, data: { today: proj.now, cost: proj.cost, move: movePct, value: proj.value, from_avg: false }, caption: `What ${qty} shares would be worth after any move. ${own ? `"Invested" is ${qty} shares at ₹${num(avg)}.` : `"Invested" is what ${qty} shares cost ${at}.`} Drag across it to read a value.` },
         ...before,
@@ -103,7 +109,7 @@ async function moveCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         ...(own && !notSet.length ? [] : [{ type: 'note' as const, text: [...notSet, own ? '' : `100 shares is an example. Type your own count and price paid: /move ${movePct} ${name} 50 ${Math.round(now)}.`].filter(Boolean).join(' ') }]),
       ],
     },
-    summary: `If ${name} ${goes(movePct)}, from ₹${num(now)} ${at} to ₹${num(proj.price)}, ${qty} shares go from ${shortInr(proj.now)} to ${shortInr(proj.value)} (${change}). ${seen || ''}`.trim(),
+    summary: held ? `${held}. ${paid}.` : `If ${name} ${goes(movePct)}, from ₹${num(now)} ${at} to ₹${num(proj.price)}, ${qty} shares go from ${shortInr(proj.now)} to ${shortInr(proj.value)} (${change}). ${seen || ''}`.trim(),
     symbols: [name],
     ...data,
     pills: [`/move ${Math.abs(movePct) <= 50 && movePct ? -movePct : -10} ${name}`, `/breakeven ${name}`, `/var ${name}`, `/quote ${name}`],
@@ -187,7 +193,7 @@ async function fdCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const notes = [
     cut ? `The prices of ${lead!.name} here begin on ${niceDate(cut.from)}, so every row covers ${spanText(held)}, not ${spanText(years.v)}.` : '',
     !real.length ? `Share and gold prices here begin on ${niceDate(ctx.panel.dates[0])}, so they cannot be compared over ${spanText(years.v)}.` : 'Shares and gold are real closing prices, without dividends or costs.',
-    `The deposit, PPF and savings rows use today's rates for the whole time. A deposit opened earlier had the rate of its own day.`,
+    `The deposit, PPF and savings rows use the rates listed under Figures used for the whole time. A deposit opened earlier had the rate of its own day.`,
     `Deposit interest is taxed every year at your slab: in the 30% slab ${rate(fdPct)} leaves about ${level(fdPct * (1 - 0.3 * (1 + CESS / 100)))}. PPF is tax-free but locks money for 15 years.`,
   ];
   return {

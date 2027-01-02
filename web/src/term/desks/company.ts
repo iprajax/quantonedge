@@ -89,7 +89,8 @@ export function splitLine(sym: string, ctx: RunContext): string {
 
 /** The split of the day and the day's large deals, for cards of one stock that do not work them out themselves. */
 export function withDayOf(id: string, arg: string, card: CardPayload, ctx: RunContext): CardPayload {
-  if (!card.card || !/^(ta|quote|price|chart)$/.test(id)) return card;
+  // "/chart metal" is the Nifty Metal index, and METAL is also the code of a fund that follows it.
+  if (!card.card || !/^(ta|quote|price|chart)$/.test(id) || card._index || indexIn(arg, ctx.panel)) return card;
   const { symbols, subjects } = stocksIn(arg, ctx);
   if (subjects.length !== 1 || !symbols.length) return card;
   const line = splitLine(symbols[0], ctx);

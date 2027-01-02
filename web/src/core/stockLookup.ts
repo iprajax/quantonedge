@@ -20,7 +20,8 @@ const INDEX_WORDS: Record<string, string> = {
   nifty: 'Nifty 50', banknifty: 'Nifty Bank', bank: 'Nifty Bank', banks: 'Nifty Bank', banking: 'Nifty Bank',
   finnifty: 'Nifty Financial Services', niftyfin: 'Nifty Financial Services', financialservices: 'Nifty Financial Services',
   midcapnifty: 'Nifty Midcap Select', midcpnifty: 'Nifty Midcap Select', midcap: 'Nifty Midcap 150', smallcap: 'Nifty Smallcap 250',
-  juniornifty: 'Nifty Next 50', next50: 'Nifty Next 50', vix: 'India VIX',
+  niftymidcap: 'Nifty Midcap 150', niftysmallcap: 'Nifty Smallcap 250', microcap: 'Nifty Microcap 250', niftymicrocap: 'Nifty Microcap 250',
+  juniornifty: 'Nifty Next 50', next50: 'Nifty Next 50', niftynext: 'Nifty Next 50', vix: 'India VIX',
   it: 'Nifty IT', metal: 'Nifty Metal', metals: 'Nifty Metal', auto: 'Nifty Auto', autos: 'Nifty Auto', pharma: 'Nifty Pharma', fmcg: 'Nifty FMCG',
   energy: 'Nifty Energy', realty: 'Nifty Realty', realestate: 'Nifty Realty', media: 'Nifty Media', psubank: 'Nifty PSU Bank', psubanks: 'Nifty PSU Bank',
   pvtbank: 'Nifty Private Bank', privatebank: 'Nifty Private Bank', privatebanks: 'Nifty Private Bank', niftypvtbank: 'Nifty Private Bank',
@@ -43,7 +44,9 @@ function exactIndex(phrase: string, panel: MarketPanelData): string | null {
     indexNames.set(panel.indices, names);
   }
   const key = indexKey(phrase);
-  return names.get(key) || names.get(indexKey(phrase.replace(/\b(index|sector|stocks?)\b/gi, ' '))) || null;
+  // "midcap 100" is the Nifty Midcap 100: the number is part of the name.
+  const numbered = /[a-z]{3}.*\d/i.test(phrase) ? names.get(`nifty${key}`) : undefined;
+  return names.get(key) || numbered || names.get(indexKey(phrase.replace(/\b(index|sector|stocks?)\b/gi, ' '))) || null;
 }
 
 /** A stock whose code, BSE number, name or usual short name is exactly this. */

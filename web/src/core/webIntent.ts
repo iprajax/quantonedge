@@ -85,8 +85,11 @@ export const MOVE_STEMS = new Set(
 
 // ------------------------------------------------------------------------------------------- when to use the web
 
+/** "Google sebi rules" is an order; "google share price" is about the company. Group 1 is what comes before the word. */
+export const GOOGLE_ORDER_RE =
+  /^((?:(?:please|kindly|hey|ok|okay|can you|could you)\s+)*)google\s+(?!(?:shares?|stocks?|prices?|results?|earnings|dividends?|q[1-4]|ltd|inc|ka|ki|ke|pay|vs|valuation|market\s*cap)\b)(?:(?:it|for)\b\s*)?|()\bgoogle\s+(?:it|for)\b/i;
 const EXPLICIT_RE =
-  /\b(?:search\s+(?:the\s+)?(?:web|internet|online)|web\s+search|google(?:\s+(?:it|for))?|look\s*up|find\s+online|on\s+the\s+(?:web|internet)|from\s+the\s+(?:web|internet)|duckduckgo|ddg)\b/i;
+  /\b(?:search\s+(?:the\s+)?(?:web|internet|online)|web\s+search|look\s*up|find\s+online|on\s+the\s+(?:web|internet)|from\s+the\s+(?:web|internet)|duckduckgo|ddg)\b/i;
 /** Words that make a question about the asker's own money, in English and in Hinglish. */
 const PERSONAL_RE =
   /\b(?:my|mine|our|i\s+(?:am|have|had|own|hold|held|put|lost|made|paid|earn(?:ed)?|sold|bought|invest(?:ed)?)|i['’]?(?:m|ve)|mer[aei]|maine|mujhe|hamar[aei]|humne)\b|₹|\brs\.?\s*\d/i;
@@ -132,7 +135,7 @@ export function decideWebSearch(
   const no = (reason: string, score = 0): WebDecision => ({ use: false, kind: null, score, reason });
   if (!t || t.startsWith('/') || t.startsWith('@@')) return no('Not a free-text question.');
 
-  if (EXPLICIT_RE.test(t)) {
+  if (EXPLICIT_RE.test(t) || GOOGLE_ORDER_RE.test(t)) {
     return { use: true, kind: 'explicit', score: 10, reason: 'You asked for a web search.' };
   }
   if (PERSONAL_RE.test(t)) return no('Mentions your own money or details, so it stays on this device.', -10);

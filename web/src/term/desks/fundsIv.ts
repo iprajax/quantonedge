@@ -92,9 +92,10 @@ function smile(q: Chain) {
   if (!s) return nothing(q);
   const side = (call: boolean) => s.points.filter((p) => p.call === call).map((p) => [p.strike, r2(p.iv)]);
   const [low, high] = [s.points[0], s.points[s.points.length - 1]];
+  const goes = (p: { strike: number; iv: number }) => (level(p.iv) === level(s.atm) ? `It is the same at ${plain(p.strike)}` : `It ${p.iv > s.atm ? 'rises' : 'falls'} to ${level(p.iv)} at ${plain(p.strike)}`);
   return {
     headline: `${q.name} options assume ${level(s.atm)} yearly volatility for the ${shortDate(q.e.expiry)} expiry`,
-    sub: `At the ${plain(s.strike)} strike, nearest the close. It rises to ${level(low.iv)} at ${plain(low.strike)} and ${level(high.iv)} at ${plain(high.strike)}.`,
+    sub: `At the ${plain(s.strike)} strike, nearest the close. ${goes(low)} and ${goes(high).replace(/^It /, '')}.`,
     blocks: [
       chart('curve', 230, { xLabel: 'Strike', yLabel: 'Implied volatility (% a year)', yFmt: 'pct', series: [{ name: 'Puts', color: 'saffron', points: side(false) }, { name: 'Calls', color: 'blue', points: side(true) }], markers: [{ x: q.spot, label: 'Close' }] }, 'Puts are drawn below the price and calls above it, where they trade most. A line that turns up at both ends is called the smile.'),
       ...(all.length > 1 ? [chart('netbars', 180, { unit: '%', color: 'violet', yLabel: 'Implied volatility (% a year)', xLabel: 'Expiry', items: all.map((x) => ({ label: shortDate(x.e.expiry), value: r2(x.atm) })) }, 'Implied volatility at the strike nearest the price, for each expiry whose prices are held.')] : []),

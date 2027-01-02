@@ -137,12 +137,11 @@ describe('calculators against sums worked out here', () => {
     near((await run('/grow 1 lakh 12% 10y')).card!.headline, 1e5 * 1.12 ** 10);
     const c = await run('/goal 50 lakh 5 lakh 12%');
     expect(c.card!.headline).toContain((Math.log(10) / Math.log(1.12)).toFixed(1));
-    // The monthly amounts in the table really do reach the goal, and none is needed once the money alone gets there.
+    // The monthly amounts in the table really do reach the goal: the saving grows as in /sip, the money there now as in /grow.
     const need = Number(rowsOf(c)[1].cells[1].replace(/[₹,]/g, ''));
-    const i = 1.12 ** (1 / 12) - 1;
-    let v = 5e5;
-    for (let m = 0; m < 120; m++) v = (v + need) * (1 + i);
-    expect(Math.abs(v - 5e6)).toBeLessThan(200);
+    let v = 0;
+    for (let m = 0; m < 120; m++) v = (v + need) * 1.01;
+    expect(Math.abs(v + 5e5 * 1.12 ** 10 - 5e6)).toBeLessThan(200);
     expect(rowsOf(c)[3].cells[1]).not.toMatch(/Nothing/);
   });
 

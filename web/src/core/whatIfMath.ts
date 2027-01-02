@@ -33,7 +33,7 @@ export function formatIndian(v: number, decimals = 0): string {
 export function formatInrCompact(v: number): string {
   const a = Math.abs(v);
   const sign = v < 0 ? '−₹' : '₹';
-  if (a >= 1e7) return `${sign}${(a / 1e7).toFixed(2).replace(/\.00$/, '')} Cr`;
+  if (a >= 1e7) return `${sign}${formatIndian(a / 1e7, 2).replace(/\.00$/, '')} Cr`;
   if (a >= 1e5) return `${sign}${(a / 1e5).toFixed(2).replace(/\.00$/, '')} L`;
   return `${sign}${formatIndian(a, 0)}`;
 }
@@ -94,11 +94,13 @@ export function projectMove(opts: {
  * What every calculator assumes until a figure is typed, in one place so all cards agree. Shares and inflation are round guesses; the
  * others are published rates, each with its date. Update the date with the rate.
  */
+/** The newest monthly consumer inflation here: that month's prices against the same month a year before. Update all of it together. */
+export const LATEST_CPI = { rate: 6.17, month: 'Nov 2026', year: 2026, source: 'MoSPI' };
 export const ASSUMED = { shares: 12, mixed: 8, inflation: 6, ppf: 7.1, savings: 2.5 };
 export const ASSUMED_WHY = {
   shares: 'A round guess, not a forecast',
   mixed: 'A round guess for a mix of shares and deposits',
-  inflation: 'A round guess: it was 6.17% in the year to Nov 2026 (MoSPI)',
+  inflation: `A round guess: it was ${LATEST_CPI.rate}% in the year to ${LATEST_CPI.month} (${LATEST_CPI.source})`,
   ppf: 'Government rate, Oct to Dec 2026',
   savings: 'SBI rate since 15 Jun 2025',
   fd: 'SBI rate for this length, from 15 Dec 2026',

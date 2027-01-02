@@ -32,8 +32,17 @@ export interface SentenceStocks {
 const EVERYDAY_NAMES: Record<string, string> = {
   'mahindra finance': 'M&MFIN', 'm&m finance': 'M&MFIN', 'adani wilmar': 'AWL', vodafone: 'IDEA', voda: 'IDEA', vi: 'IDEA', 'sbi bank': 'SBIN', boi: 'BANKINDIA', axis: 'AXISBANK', iocl: 'IOC',
   hpcl: 'HINDPETRO', rec: 'RECLTD', nalco: 'NATIONALUM', zee: 'ZEEL', 'zee tv': 'ZEEL', mdl: 'MAZDOCK', 'hindustan lever': 'HINDUNILVR',
-  'icici prudential life': 'ICICILIFE', 'icici pru life': 'ICICILIFE', 'icici pru': 'ICICILIFE', 'icici pru amc': 'ICICIAMC', 'icici amc': 'ICICIAMC', 'national stock exchange': 'NSE', 'bombay stock exchange': 'BSE', ltimindtree: 'LTM', mindtree: 'LTM',
+  'icici prudential life': 'ICICILIFE', 'icici pru life': 'ICICILIFE', 'icici pru': 'ICICILIFE', 'icici pru amc': 'ICICIAMC', 'icici amc': 'ICICIAMC', 'national stock exchange': 'NSE', 'bombay stock exchange': 'BSE', mamaearth: 'HONASA', 'mama earth': 'HONASA', oyo: 'PRISMOYO', ltimindtree: 'LTM', mindtree: 'LTM',
 };
+
+/** Well-known businesses with no share of their own, and the listed company they belong to, if any. Used only while the directory has no such name. */
+export const NOT_LISTED: Record<string, string> = {
+  'reliance retail': 'RELIANCE', phonepe: '', 'phone pe': '', flipkart: '', zepto: '', zerodha: '', 'tata sons': '', razorpay: '', amul: '', haldiram: '', haldirams: '', byjus: '', "byju's": '',
+};
+const NOT_LISTED_RE = new RegExp(`\\b(?:${Object.keys(NOT_LISTED).join('|')})\\b`, 'gi');
+
+/** A family or a group people ask for as if it were one company. */
+const GROUPS: Record<string, string[]> = { ambani: ['RELIANCE', 'JIOFIN', 'JPL', 'RPOWER', 'RELINFRA', 'AMBANIORGO'] };
 
 /** Phrases that contain a company's words but mean something else. Each is a whole-word match in lower case. */
 const NOT_COMPANIES = [
@@ -66,6 +75,10 @@ interface NameIndex {
   exact: Map<string, Entry>;
   codes: Map<string, Entry>;
   byFirst: Map<string, Entry[]>;
+  /** One-word names that are only what is left of a longer one: "birla" of Birla Corporation. */
+  cut: Set<string>;
+  /** The everyday names of more than one word, which the directory spells in another way. */
+  spoken: Entry[];
 }
 
 const CONNECTORS = new Set(['and', '&', 'of', 'the']);
@@ -92,7 +105,7 @@ function nameIndex(ontology: StockOntology): NameIndex {
   const all = ontology.all();
   const saved = indexes.get(ontology);
   if (saved && saved.size === all.length) return saved;
-  const index: NameIndex = { size: all.length, exact: new Map(), codes: new Map(), byFirst: new Map() };
+  const index: NameIndex = { size: all.length, exact: new Map(), codes: new Map(), byFirst: new Map(), cut: new Set(), spoken: [] };
   const current = (sym: string) => ontology.resolveExact(sym)?.symbol || sym;
   const stocks = all.filter((e) => e.type === 'STOCK' && e.symbol);
   const aliases = new Map<string, Entry>();
@@ -108,8 +121,12 @@ function nameIndex(ontology: StockOntology): NameIndex {
       const code = codeKey(e.symbol!);
       if (known || !index.exact.has(code)) index.exact.set(code, entry);
       if (words.length && !FUND.test(e.name)) {
-        if (ENDINGS.has(words[words.length - 1])) index.exact.set(keyOf(words.slice(0, -1)), entry);
+        if (ENDINGS.has(words[words.length - 1])) {
+          index.exact.set(keyOf(words.slice(0, -1)), entry);
+          if (words.length === 2) index.cut.add(words[0]);
+        }
         index.exact.set(keyOf(words), entry);
+        if (words.length === 1) index.cut.delete(words[0]);
         const list = index.byFirst.get(words[0]) || [];
         if (!list.some((x) => x.sym === sym)) index.byFirst.set(words[0], [...list, entry]);
       }
@@ -123,7 +140,9 @@ function nameIndex(ontology: StockOntology): NameIndex {
   for (const [key, entry] of aliases) index.exact.set(key, entry);
   for (const [name, sym] of Object.entries(EVERYDAY_NAMES)) {
     const e = index.codes.get(sym);
-    if (e) index.exact.set(keyOf(wordsOf(name)), { ...e, known: true });
+    if (!e) continue;
+    index.exact.set(keyOf(wordsOf(name)), { ...e, known: true });
+    if (name.includes(' ')) index.spoken.push({ ...e, words: wordsOf(name), known: true });
   }
   indexes.set(ontology, index);
   return index;
@@ -179,11 +198,18 @@ const COMPANY_TALK = /\b(?:shares?|stocks?|prices?|quote|vs|versus|compare|why|k
 export function stocksInSentence(text: string, ontology: StockOntology): SentenceStocks {
   const index = nameIndex(ontology);
   // Same length as the text, so positions still match.
-  const masked = text.replace(NOT_COMPANY_RE, (m, at: number) => (/exchange$/i.test(m) && OWN_SHARE.test(text.slice(at + m.length)) ? m : ' '.repeat(m.length)));
+  const out: SentenceStocks = { stocks: [], unclear: [] };
+  const masked = text
+    .replace(NOT_COMPANY_RE, (m, at: number) => (/exchange$/i.test(m) && OWN_SHARE.test(text.slice(at + m.length)) ? m : ' '.repeat(m.length)))
+    .replace(NOT_LISTED_RE, (m, at: number) => {
+      if (index.exact.has(keyOf(wordsOf(m))) || !(COMPANY_TALK.test(text) || /\b(?:or|ipo|listed)\b/i.test(text))) return m;
+      const parent = NOT_LISTED[m.toLowerCase()];
+      out.unclear.push({ typed: m, options: parent ? [parent] : [], start: at, end: at + m.length });
+      return ' '.repeat(m.length);
+    });
   const tokens = tokensOf(masked);
   const shouting = !/[a-z]/.test(text);
   const titled = tokens.length > 2 && tokens.every((t) => /^[@A-Z0-9&]/.test(t.raw));
-  const out: SentenceStocks = { stocks: [], unclear: [] };
   let product = false;
 
   for (let i = 0; i < tokens.length; i++) {
@@ -220,7 +246,19 @@ export function stocksInSentence(text: string, ontology: StockOntology): Sentenc
         if (ordinary(word)) break;
         const capsCode = code && !shouting && raw === raw.toUpperCase() && /[A-Z]/.test(raw) ? code : null;
         if (!cue && !capsCode && (everyday(word) || word.length <= 2)) break;
+        const group = GROUPS[word]?.flatMap((s) => index.codes.get(s) ?? []);
+        if (group?.length && cue) {
+          ask(group);
+          break;
+        }
         const same = index.byFirst.get(words[0]) || [];
+        if (cue && !capsCode && index.cut.has(words[0]) && !index.exact.get(words[0])?.known) {
+          const family = [...new Map([...index.codes.values()].filter((e) => e.words.includes(words[0])).map((e) => [e.sym, e])).values()];
+          if (family.length > 1) {
+            ask(family);
+            break;
+          }
+        }
         // Last, a code the company used before, which the directory of names still knows ("LTIM").
         const earlier = () => (cue || (!shouting && /^[A-Z0-9&-]{3,}$/.test(raw)) ? index.codes.get(ontology.resolveExact(raw)?.symbol || '') : undefined);
         const one = capsCode || index.exact.get(keyOf(words)) || (same.length === 1 ? same[0] : null) || (same.length ? null : earlier());
@@ -251,8 +289,10 @@ export function stocksInSentence(text: string, ontology: StockOntology): Sentenc
       }
 
       const key = keyOf(words);
+      // "Nifty 1 year return": the number belongs to the time after it, not to a fund called Nifty 1.
+      if (/^\d+$/.test(part[part.length - 1].word) && /^\s*-?\s*(?:years?|yrs?|months?|mos?|weeks?|days?|sessions?|saal|[ymwd]|lakhs?|crores?|%|percent)\b/i.test(after)) continue;
       const exact = index.exact.get(key);
-      const hits = exact ? [exact] : (index.byFirst.get(words[0]) || []).filter((x) => startsWith(x.words, words));
+      const hits = exact ? [exact] : [...new Map([...(index.byFirst.get(words[0]) || []), ...index.spoken].filter((x) => startsWith(x.words, words)).map((x) => [x.sym, x])).values()];
       if (!hits.length) continue;
       const leading = hits.some((h) => h.known && startsWith(h.words, words));
       if (!exact && !(cue && leading) && (asking(part[0].word) || asking(part[part.length - 1].word))) continue;
@@ -280,7 +320,7 @@ function nearestName(tokens: Token[], index: NameIndex, text: string, fewest = 1
   for (let n = 3; n >= fewest; n--) {
     for (let i = 0; i + n <= tokens.length && (fewest === 1 || i === 0); i++) {
       const part = tokens.slice(i, i + n);
-      if (part.some((t, k) => ordinary(t.word) || /\d/.test(t.word) || (k > 0 && !t.joined)) || (n === 1 && everyday(part[0].word))) continue;
+      if (part.some((t, k) => asking(t.word) || /\d/.test(t.word) || (k > 0 && !t.joined)) || part.every((t) => ordinary(t.word)) || (n === 1 && everyday(part[0].word))) continue;
       const key = keyOf(part.map((t) => clean(t.word)));
       if (key.length < 6) continue;
       const max = key.length >= 9 ? 2 : 1;
@@ -302,6 +342,22 @@ function nearestName(tokens: Token[], index: NameIndex, text: string, fewest = 1
     }
   }
   return null;
+}
+
+/** Leading companies whose name or code is a letter or two from what was typed: "wirpo" is close to Wipro. Nearest first. */
+export function closeNames(typed: string, ontology: StockOntology): string[] {
+  const tokens = tokensOf(typed);
+  if (!tokens.length || tokens.every((t) => ordinary(t.word) || everyday(t.word))) return [];
+  const key = keyOf(tokens.map((t) => clean(t.word)));
+  const max = key.length >= 8 ? 2 : 1;
+  if (key.length < 4) return [];
+  const near = new Map<string, number>();
+  for (const [name, e] of nameIndex(ontology).exact) {
+    if (!e.known || name.length < 4) continue;
+    const d = typoDistance(key, name, max);
+    if (d > 0 && d <= max && d < (near.get(e.sym) ?? 9)) near.set(e.sym, d);
+  }
+  return [...near].sort((a, b) => a[1] - b[1]).slice(0, 5).map(([sym]) => sym);
 }
 
 /** Everything a question names: the companies above, and the indices, sectors and unlisted names the ontology knows, in order. */

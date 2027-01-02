@@ -28,8 +28,16 @@ const FIRST = ['pulse', 'ta', 'anomalies', 'deepcompare', 'ipo', 'news', 'alert'
 /** These save or need what the person types, so a sample must never be run for them. */
 const WANTS_WORDS = new Set(['alert', 'remember', 'which', 'under']);
 
+/** Savings and tax calculators that the phone app keeps in its Chat group. Here they stand with the other calculators. */
+const MONEY_TOOLS = new Set(['fd', 'goal', 'grow', 'move', 'tax']);
+
 export function commandList(catalog: CatalogData): CommandMeta[] {
-  return catalog.commands.map((c) => (HELP[c.id] ? { ...c, help: HELP[c.id] } : c));
+  const tools = catalog.commands.find((c) => c.groupTitle === 'Tools');
+  return catalog.commands.map((c) => ({
+    ...c,
+    ...(HELP[c.id] ? { help: HELP[c.id] } : {}),
+    ...(tools && MONEY_TOOLS.has(c.id) ? { group: tools.group, groupTitle: tools.groupTitle } : {}),
+  }));
 }
 
 /** What choosing a command in a list does: run a clean sample, or put the command in the box for the person to finish. */

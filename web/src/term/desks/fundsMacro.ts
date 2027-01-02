@@ -1,5 +1,6 @@
 /** The rupee, and India's yearly economic figures. */
 import { outsideCallsAllowed } from '../../core/marketRefresher';
+import { LATEST_CPI } from '../../core/whatIfMath';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
 import { count, niceDate, note, readNumbers } from '../kit';
@@ -171,6 +172,16 @@ async function yearly(kind: 'gdp' | 'cpi', ctx: RunContext): Promise<{ rows: Yea
   return { rows: sorted((reply?.[1] ?? []).flatMap((r) => (r.value == null ? [] : [{ year: r.date, value: r2(r.value) }]))), fetched: true };
 }
 
+/** The newest month of inflation, as long as the yearly figures do not reach that year yet. */
+const newerCpi = (lastYear: number) => (LATEST_CPI.year > lastYear ? LATEST_CPI : null);
+const CPI_MIX = 'The first figure compares one month with the same month a year before. The second, and the chart, are the average of a whole calendar year, and the newest year is not out yet.';
+
+/** On cards of yearly figures: inflation is known to a later month. */
+const cpiNote = (lastYear: number): CardBlock[] => {
+  const c = newerCpi(lastYear);
+  return c ? [note(`Inflation is known to a later month than these yearly figures: in ${c.month} prices were ${rate(c.rate)} higher than a year before (${c.source}). /inflation shows both.`)] : [];
+};
+
 async function growthCard(id: 'gdp' | 'inflation', arg: string, ctx: RunContext): Promise<CardPayload> {
   const gdp = id === 'gdp';
   const { rows, fetched } = await yearly(gdp ? 'gdp' : 'cpi', ctx);
@@ -186,8 +197,10 @@ async function growthCard(id: 'gdp' | 'inflation', arg: string, ctx: RunContext)
   const start = rows[0].year - 1;
   let size = 100;
   const index = [[start, 100], ...rows.map((r) => [r.year, r2((size *= 1 + r.value / 100))])];
-  const headline = gdp ? `India's economy ${moved(at.value, 'grew', 'shrank')} in ${at.year}, after inflation` : `Prices in India ${moved(at.value, 'rose', 'fell')} in ${at.year}`;
-  const sub = `${at === last ? `${before.year}: ${rate(before.value)}` : `The latest year, ${last.year}: ${rate(last.value)}`}. Average of the ten years ${ten[0].year} to ${last.year}: ${rate(avg)}.${gdp ? '' : ' This is consumer price inflation (CPI).'}`;
+  const newer = gdp ? null : newerCpi(last.year);
+  const yearWords = `Prices in India ${moved(at.value, 'rose', 'fell')} in ${at.year}`;
+  const headline = gdp ? `India's economy ${moved(at.value, 'grew', 'shrank')} in ${at.year}, after inflation` : newer && !typed.year ? `Prices in India were ${rate(newer.rate)} higher in ${newer.month} than a year before` : yearWords;
+  const sub = `${newer ? (typed.year ? `The latest month, ${newer.month}: ${rate(newer.rate)} over a year before. ` : `${yearWords} as a whole. `) : ''}${at === last ? `${before.year}: ${rate(before.value)}` : `The latest year, ${last.year}: ${rate(last.value)}`}. Average of the ten years ${ten[0].year} to ${last.year}: ${rate(avg)}.${gdp ? '' : ' This is consumer price inflation (CPI).'}`;
   const top = rows.reduce((a, b) => (b.value > a.value ? b : a));
   const low = rows.reduce((a, b) => (b.value < a.value ? b : a));
   return {
@@ -198,6 +211,7 @@ async function growthCard(id: 'gdp' | 'inflation', arg: string, ctx: RunContext)
       sub,
       tone: '',
       blocks: [
+        ...(newer ? [{ type: 'kpis' as const, items: [{ label: `Year to ${newer.month}`, value: rate(newer.rate), sub: `${newer.source}, one month` }, { label: `${last.year} as a whole`, value: rate(last.value), sub: `${WORLD_BANK}, the average of the year` }] }, note(CPI_MIX)] : []),
         chart('yearbars', 210, { unit: '%', yLabel: gdp ? 'Growth (% a year)' : 'Inflation (% a year)', xLabel: 'Year', avg: r2(avg), avgLabel: '10-year average', items: rows.map((r) => ({ label: String(r.year), value: r.value })) }, `${gdp ? 'Growth in what the economy makes, with price rises taken out' : 'Rise in the prices people pay, over the year before'}. Dashed: average of the last ten years.`),
         chart('balance', 210, { x: 'year', unit: 'num', yLabel: `${start} = 100`, xLabel: 'Year', series: [{ name: gdp ? 'Size of the economy' : 'Price level', color: gdp ? 'green' : 'saffron', points: index }] }, `The same yearly rates added up, with ${start} set to 100: ${gdp ? 'the economy is now' : 'what cost ₹100 then costs'} ${gdp ? num(size / 100, 2) + ' times as large' : inr(Math.round(size))}.`),
         { type: 'stats', items: [{ label: `Highest, ${top.year}`, value: rate(top.value) }, { label: `Lowest, ${low.year}`, value: rate(low.value) }, { label: '10-year average', value: rate(avg) }, { label: 'Last 5 years', value: rate(mean(rows.slice(-5).map((r) => r.value))) }] },
@@ -207,7 +221,7 @@ async function growthCard(id: 'gdp' | 'inflation', arg: string, ctx: RunContext)
       ],
     },
     summary: `${headline}. ${sub}`,
-    sources: [WORLD_BANK],
+    sources: [WORLD_BANK, ...(newer ? [newer.source] : [])],
     pills: [gdp ? '/inflation' : '/gdp', '/macroclock IN', '/macroboard', '/reserves'],
     _dataDate: savedOn(ctx),
     ...(fetched ? { _liveSync: true } : {}),
@@ -290,6 +304,7 @@ async function macroBoard(arg: string, ctx: RunContext): Promise<CardPayload> {
         chart('smallmult', 110 * Math.ceil(panels.length / 2) + 20, { cols: 2, shared: false, x: 'year', yLabel: 'Yearly · dashed = 10-year average', xLabel: 'Year', items: panels }, 'Each panel has its own scale. Current account is what India earns abroad less what it spends, as % of GDP.'),
         { type: 'table', title: 'Latest year against the ten-year average', headers: ['Figure', 'Latest', '10-year average'], rows: panels.map((p) => ({ cells: [FULL[p.label] ?? p.label, lastOf(p), avgOf(p)] })) },
         note(`${old.length ? 'Growth and inflation are from the last data update. The other four were saved in late 2026 and are not updated here. ' : ''}${LAG_NOTE} ${FISCAL_NOTE}`),
+        ...cpiNote(Math.max(0, ...sorted(ctx.feeds.worldBank?.cpi).map((r) => r.year))),
         ...unread([arg.replace(/\bindia\b/i, '')]),
       ],
     },
@@ -333,6 +348,7 @@ async function indiaWorld(arg: string, ctx: RunContext): Promise<CardPayload> {
         note(`The other countries' figures were saved in late 2026 and are not updated here.${revised ? ` The World Bank has since changed India's growth for ${now.year} from ${level(old.y)} to ${level(now.g)}; the charts still show the first figure.` : ''}`),
         ...charts,
         note(`${LAG_NOTE} ${FISCAL_NOTE}`),
+        ...cpiNote(now.year),
         ...unread([asked ? '' : arg.replace(/\bindia\b|\bvs\b/gi, '')]),
       ],
     },

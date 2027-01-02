@@ -8,7 +8,7 @@ import { recordedCharts } from '../recorded';
 import { annualizedVol, dailyReturns, mean, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { smileOf } from './fundsIv';
-import { chainFor, chart, impliedMove, loadChains, lotOf, oneLine, sessionsBetween, shortDate, signedCount, straddleOf, unread } from './fundsShared';
+import { chainFor, chart, closeOf, impliedMove, loadChains, lotOf, oneLine, sessionsBetween, shortDate, signedCount, straddleOf, unread } from './fundsShared';
 
 const WHO: Record<string, string> = { FII: 'FIIs', DII: 'DIIs', Pro: 'Brokers', Client: 'Clients' };
 const ORDER = ['FII', 'DII', 'Pro', 'Client'];
@@ -212,7 +212,7 @@ async function spurts(arg: string, ctx: RunContext): Promise<CardPayload> {
     const lot = lotOf(c.expiries[0]);
     const open = rows.reduce((a, s) => a + s[1] + s[4], 0);
     const added = rows.reduce((a, s) => a + s[2] + s[5], 0);
-    return { code, open: open / lot, added: added / lot, worth: (open * c.spot) / 1e7, change: open > added ? (added / (open - added)) * 100 : null };
+    return { code, open: open / lot, added: added / lot, worth: (open * closeOf(code, data, ctx)) / 1e7, change: open > added ? (added / (open - added)) * 100 : null };
   });
   const known = all.filter((x): x is typeof x & { change: number } => x.change != null);
   const big = known.filter((x) => x.worth >= MIN_OPEN_CR).sort((a, b) => b.change - a.change);
@@ -266,7 +266,8 @@ async function lots(arg: string, ctx: RunContext): Promise<CardPayload> {
     const lot = lotOf(c.expiries[0]);
     const close = subjectOf(names[code] || code, ctx)?.series.close.slice(-21) ?? [];
     const swing = close.length > 20 ? mean(dailyReturns(close).map(Math.abs)) * 100 : null;
-    return { code, lot, spot: c.spot, worth: lot * c.spot, swing, open: c.expiries[0].callOi + c.expiries[0].putOi, index: Boolean(names[code]) };
+    const spot = closeOf(code, data, ctx);
+    return { code, lot, spot, worth: lot * spot, swing, open: c.expiries[0].callOi + c.expiries[0].putOi, index: Boolean(names[code]) };
   });
   const stocks = all.filter((x) => !x.index).sort((a, b) => a.worth - b.worth);
   const mid = stocks[Math.floor(stocks.length / 2)];
@@ -404,8 +405,10 @@ async function vix(ctx: RunContext): Promise<CardPayload> {
   if (close.length < 2 || start == null) return noVix;
   const year = close.slice(start);
   const now = close[close.length - 1];
-  const day = (now / close[close.length - 2] - 1) * 100;
   const date = dates[dates.length - 1];
+  // NSE's own change for the day, as on every other index card.
+  const given = ctx.panel.indices['India VIX'];
+  const day = given?.date === date && given.chg != null ? given.chg : (now / close[close.length - 2] - 1) * 100;
   const [lo, hi] = [Math.min(...year), Math.max(...year)];
   const under = (year.filter((v) => v < now).length / year.length) * 100;
   const daily = now / Math.sqrt(252);

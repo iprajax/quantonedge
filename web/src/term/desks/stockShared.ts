@@ -194,6 +194,10 @@ export function extremes(a: Pick<Ask, 's' | 'cut'>) {
   return { hi: close[hi], hiOn: niceDate(dates[hi]), hiAt: hi, lo: close[lo], loOn: niceDate(dates[lo]), loAt: lo };
 }
 
+/** Fewer shares than before: every 10 old shares became 1. */
+const merged = (x: CorporateAction) => x.kind !== 'demerger' && x.ratio > 1;
+const markName = (x: CorporateAction) => (x.kind === 'demerger' ? 'Demerger' : merged(x) ? 'Consolidation' : 'Split or bonus');
+
 const RATIO = /BONUS\s+(\d+)\s*:\s*(\d+)/i;
 const FACE = /(?:FVSPLT|SPLIT).*?(\d+)(?:\/-)?\s*(?:TO|-)\s*(?:RS?\.?E?\s*)*(\d+)/i;
 
@@ -203,6 +207,7 @@ export function actionLine(a: Ask, x: CorporateAction): string {
   const before = a.s.close[a.s.dates.findIndex((d) => d >= x.exDate) - 1];
   const was = before ? ` The close before it was ${inr(before / x.ratio)} then, which is ${inr(before)} in today's shares.` : '';
   if (x.kind === 'demerger') return `Demerger on ${day}: part of the business became a separate company. Older prices here are scaled down so the change is not read as a fall.${was}`;
+  if (merged(x)) return `Consolidation on ${day}: every ${num(x.ratio, Number.isInteger(Math.round(x.ratio * 1e4) / 1e4) ? 0 : 2)} shares became 1.${was}`;
   const bonus = RATIO.exec(x.text);
   const face = FACE.exec(x.text);
   const what = [bonus && `bonus shares ${bonus[1]} for every ${bonus[2]}`, face && `share split, face value ₹${face[1]} to ₹${face[2]}`].filter(Boolean).join(' and ') || 'split or bonus';
@@ -225,7 +230,7 @@ export function priceLine(a: Ask, height = 215): CardBlock {
     height: height + 15,
     data: {
       t: w.t, v: w.price, unit: unitOf(a), yLabel: axisOf(a), hi: { t: a.s.dates[x.hiAt], v: x.hi }, lo: { t: a.s.dates[x.loAt], v: x.lo },
-      events: marks.map((m, i) => ({ t: m.exDate, n: i + 1, label: m.kind === 'demerger' ? 'Demerger' : 'Split or bonus', text: actionLine(a, m).split(':')[0], color: 'saffron' })),
+      events: marks.map((m, i) => ({ t: m.exDate, n: i + 1, label: markName(m), text: actionLine(a, m).split(':')[0], color: 'saffron' })),
     },
     caption: marks.length ? `${caption} ${marks.map((m, i) => `${i + 1}: ${actionLine(a, m)}`).join(' ')}` : caption,
   };

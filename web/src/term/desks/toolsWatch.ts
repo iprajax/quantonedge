@@ -1,7 +1,8 @@
 /** The stocks a visitor follows, and how healthy a price looks. */
 import { stocksIn } from '../../core/stockLookup';
+import { MAX_WATCH } from '../../core/storage';
 import type { CardPayload, TableRow } from '../../types';
-import { inr, level, pct, r2, toneOf } from '../format';
+import { inr, level as rate, num, pct, r2, toneOf } from '../format';
 import { indexFor, niceDate, olderPrice, quoteOf, shortHistory, type Subject } from '../kit';
 import { priceOnlyCard } from '../plainCards';
 import { annualizedVol, dailyReturns, smaSeries, spanStart } from '../quantMath';
@@ -34,7 +35,77 @@ const emptyList = (what: string, example: string): CardPayload => ({
   nothingToday: true,
 });
 
+const CHANGE_RE = /^(add|save|follow|include|remove|delete|drop|unfollow|clear)\b\s*(.*)$/i;
+const ADDS_RE = /^(?:add|save|follow|include)$/i;
+const NOT_CHANGED = 'Your watchlist was not changed.';
+
+/** "/watch add ITC", "/watch remove TCS", "/watch remove all": changes the saved list, or says that it did not. */
+function changeWatch(adding: boolean, rest: string, ctx: RunContext): CardPayload {
+  const list = ctx.watchlist.map((w) => w.toUpperCase());
+  const words = rest.replace(/\b(?:to|from|in|my|the|watch\s?list)\b/gi, ' ').trim();
+  const all = !adding && /^(?:all|everything)$/i.test(words);
+  const found = stocksIn(all ? '' : words, ctx);
+  const codes = all ? list : found.symbols;
+  const how = adding ? '/watch add SBIN' : '/watch remove SBIN';
+  if (!codes.length) {
+    if (all) return emptyList('Your watchlist', '/watch SBIN TCS ITC');
+    if (!words) return { error: `Name the stock to ${adding ? 'add' : 'take off'}, for example ${how}.`, fix: NOT_CHANGED };
+    return indexFor(words, ctx) ? { error: 'A watchlist holds stocks, not an index.', fix: `${NOT_CHANGED} Use a stock, for example ${how}.` } : noStock(found.unknown[0] || words, how, ctx);
+  }
+  const changed = codes.filter((c) => list.includes(c) !== adding);
+  const said = (of: string[]) => (of.length > 4 ? `${of.length} stocks` : of.join(', ').replace(/, ([^,]*)$/, ' and $1'));
+  const room = MAX_WATCH - list.length;
+  if (adding && changed.length > room) return { error: `You watch ${list.length} stocks, and this site keeps at most ${MAX_WATCH}.`, fix: `${NOT_CHANGED} Take one off first: ${how.replace('add', 'remove')}.` };
+  const done = changed.length > 0 && Boolean(ctx.onWatch);
+  if (done) ctx.onWatch!(changed, adding);
+  const now = !done ? list : adding ? [...changed, ...list] : list.filter((c) => !changed.includes(c));
+  const are = (of: string[]) => (of.length === 1 ? 'is' : 'are');
+  const headline = done
+    ? `${said(changed)} ${adding ? 'added to' : 'taken off'} your watchlist`
+    : changed.length
+      ? 'Your watchlist was not changed'
+      : `${said(codes)} ${are(codes)} ${adding ? 'already' : 'not'} in your watchlist`;
+  const sub = done
+    ? `You now watch ${now.length === 1 ? '1 stock' : `${now.length} stocks`}. The list is kept in this browser only.`
+    : changed.length
+      ? adding
+        ? `To add ${said(changed)}, tap the stock's name in a card and then Watch.`
+        : `To take off ${said(changed)}, open the Watch tab in the side panel and press remove beside it.`
+      : NOT_CHANGED;
+  const shown = now.slice(0, 10);
+  return {
+    card: {
+      kicker: `Your watchlist · ${now.length} saved`,
+      accent: done ? 'green' : 'blue',
+      headline,
+      sub,
+      tone: done ? 'up' : 'blue',
+      blocks: [
+        ...(shown.length
+          ? [
+              {
+                type: 'rows' as const,
+                title: now.length > shown.length ? `${shown.length} of ${now.length}` : 'On it now',
+                rows: shown.map((c) => {
+                  const q = quoteOf(c, ctx);
+                  return { title: c, sub: q ? `${q.name} · ${niceDate(q.date)}` : 'No price here', value: q ? inr(q.close) : undefined, badge: q?.traded ? pct(q.chg, 2) : undefined, badgeTone: toneOf(q?.chg ?? null) || 'blue', action: `/quote ${c}`, ...(ctx.onWatch ? { remove: `/watch remove ${c}` } : {}) };
+                }),
+              },
+            ]
+          : []),
+        ...strayNote(found.unknown),
+      ],
+    },
+    summary: `${headline}. ${sub}`,
+    sources: ['Your watchlist, kept in this browser'],
+    symbols: codes,
+    pills: now.length ? ['/watch', `/health ${now[0]}`, '/alert'] : ['/movers', '/active'],
+  };
+}
+
 async function watchCard(arg: string, ctx: RunContext): Promise<CardPayload> {
+  const change = CHANGE_RE.exec(arg.trim());
+  if (change) return changeWatch(ADDS_RE.test(change[1]), change[2], ctx);
   const { codes, typed, unknown } = followed(arg, ctx);
   if (!codes.length) return typed ? noStock(unknown[0] || arg, '/watch SBIN TCS', ctx) : emptyList('Your watchlist', '/watch SBIN TCS ITC');
   const shown = codes.slice(0, WATCH_MAX);
@@ -43,15 +114,17 @@ async function watchCard(arg: string, ctx: RunContext): Promise<CardPayload> {
       const s = await subject(code, ctx);
       const q = s?.isIndex ? null : quoteOf(code, ctx);
       // The directory is ahead of a stock's history file for a few hours on some days.
+      // Some indices have a level here and no past closes.
+      const level = s ? undefined : ctx.panel.indices[code];
       const newer = q && (!s || (q.traded && q.date > s.snap.date));
       return {
         code,
         s,
-        last: newer ? q.close : (s?.snap.last ?? null),
-        day: newer ? (q.traded ? q.chg : null) : (s?.snap.r1d ?? null),
-        date: newer ? q.date : (s?.snap.date ?? ''),
+        last: newer ? q.close : (s?.snap.last ?? level?.close ?? null),
+        day: newer ? (q.traded ? q.chg : null) : (s?.snap.r1d ?? level?.chg ?? null),
+        date: newer ? q.date : (s?.snap.date ?? level?.date ?? ''),
         idle: Boolean(newer && !q.traded),
-        price: (v: number | null) => (s ? s.price(v) : inr(v)),
+        price: (v: number | null) => (s ? s.price(v) : level ? num(v) : inr(v)),
       };
     }),
   );
@@ -234,7 +307,7 @@ async function healthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
             { label: '1 month', value: pct(snap.r1m) },
             { label: '3 months', value: pct(snap.r3m) },
             { label: snap.r1y == null ? `Since ${niceDate(snap.since)}` : '1 year', value: pct(snap.r1y ?? snap.sinceReturn) },
-            { label: 'Swings, 60 days', value: level(vol60), sub: `a year · ${level(snap.volAnn)} over ${snap.r1y == null ? 'all its history' : '1 year'}` },
+            { label: 'Swings, 60 days', value: rate(vol60), sub: `a year · ${rate(snap.volAnn)} over ${snap.r1y == null ? 'all its history' : '1 year'}` },
           ].filter((k) => k.value !== '—'),
         },
         {
@@ -258,7 +331,7 @@ async function healthCard(arg: string, ctx: RunContext): Promise<CardPayload> {
         ...strayNote(unknown),
       ],
     },
-    summary: `${headline} (${sub}) at the ${day} close of ${s.price(snap.last)}.${snap.r1y == null ? ` ${pct(snap.sinceReturn)} since ${niceDate(snap.since)}.` : ` 1 month ${pct(snap.r1m)}, 1 year ${pct(snap.r1y)}, yearly swings ${level(vol60)}.`}`,
+    summary: `${headline} (${sub}) at the ${day} close of ${s.price(snap.last)}.${snap.r1y == null ? ` ${pct(snap.sinceReturn)} since ${niceDate(snap.since)}.` : ` 1 month ${pct(snap.r1m)}, 1 year ${pct(snap.r1y)}, yearly swings ${rate(vol60)}.`}`,
     sources: [`NSE closing prices to ${day}`],
     ...(s.isIndex ? { _index: s.code } : { symbols: [s.code] }),
     _dataDate: snap.date,

@@ -9,6 +9,7 @@ import type { CardBlock, CardPayload, CardRow, CommandMeta, FamilyMeta, TableRow
 import { commandChoice, commandList, suggestCommands } from '../commandList';
 import { count, niceDate, plural } from '../kit';
 import type { RunContext } from '../terminalEngine';
+import { schemesOf } from './fundsNav';
 
 
 // ─── Commands ───────────────────────────────────────────────────────────────
@@ -104,12 +105,11 @@ function helpCard(arg: string, ctx: RunContext): CardPayload {
       pills: groups.filter((g) => g !== group).slice(0, 4).map((g) => `/help ${g.title.toLowerCase()}`),
     };
   }
-  // The commands that match most of the words come first, then the better match.
+  // Only a command about every word typed: one that shares "loss" with "stop loss" is about something else.
   const words = q.split(/[^a-z0-9&]+/).filter((w) => w.length > 2 && !SMALL_WORDS.has(w)).map((w) => w.replace(/s$/, ''));
   const seen = new Map<string, { c: CommandMeta; n: number }>();
   for (const w of words) for (const c of suggestCommands(ctx.catalog, w, 200)) seen.set(c.id, { c, n: (seen.get(c.id)?.n ?? 0) + 1 });
-  const most = Math.max(0, ...[...seen.values()].map((x) => x.n));
-  const hits = [...seen.values()].filter((x) => x.n === most).map((x) => x.c);
+  const hits = [...seen.values()].filter((x) => x.n === words.length).map((x) => x.c);
   return {
     card: {
       kicker: 'Help',
@@ -427,7 +427,7 @@ function layersOf(ctx: RunContext): { layers: Layer[]; expected: string; behind:
       { what: 'Delivery and big deals', holds: `${count(feeds.delivery.length)} delivery figures, ${plural(deals, 'bulk or block deal')}`, when: daysText(feeds.deliveryDate), state: state(feeds.deliveryDate) },
       { what: 'FII and DII positions in futures and options', holds: plural(feeds.participantOi.length, 'kind of trader').replace('kind of traders', 'kinds of trader'), when: daysText(feeds.participantDate), state: state(feeds.participantDate) },
       { what: 'Headlines and notices', holds: `${feeds.news.length} headlines, ${feeds.filings.length} exchange notices`, when: ageText, state: age != null && age < 1440 ? ['Recent', 'up'] : ['Older', 'warn'] },
-      { what: 'Mutual fund prices', holds: `${count(feeds.amfiTop.length)} direct growth plans`, when: daysText(nav), state: state(nav) },
+      { what: 'Mutual fund prices', holds: `${count(schemesOf(feeds).length)} direct growth plans`, when: daysText(nav), state: state(nav) },
       { what: 'Exchange rates', holds: fx ? `1 US dollar is ₹${fx.usdInr.toFixed(2)}` : 'not loaded', when: Number.isFinite(fxMs) ? formatIstTimestamp(fxMs).split(',')[0] : '–', state: Number.isFinite(fxMs) ? (Date.now() - fxMs < 2 * 86_400_000 ? ['Recent', 'up'] : ['Older', 'warn']) : ['Not loaded', 'warn'] },
     ],
   };
@@ -539,7 +539,7 @@ function setupCard(ctx: RunContext): CardPayload {
             { cells: ['Prices', layers[0].holds, ready(ctx.panel.days > 0)[0]], tones: ['', '', ready(ctx.panel.days > 0)[1]] },
             { cells: ['All listed stocks', layers[1].holds, ready(Boolean(ctx.universe))[0]], tones: ['', '', ready(Boolean(ctx.universe))[1]] },
             { cells: ['Other price histories', 'Each loads when you first ask for a stock with that letter', 'When asked'], tones: ['', '', 'blue'] },
-            { cells: ['News, deals and funds', `${ctx.feeds.news.length} headlines, ${plural(allDeals(ctx.feeds).length, 'deal')}, ${count(ctx.feeds.amfiTop.length)} fund prices`, ready(ctx.feeds.news.length > 0)[0]], tones: ['', '', ready(ctx.feeds.news.length > 0)[1]] },
+            { cells: ['News, deals and funds', `${ctx.feeds.news.length} headlines, ${plural(allDeals(ctx.feeds).length, 'deal')}, ${count(schemesOf(ctx.feeds).length)} fund prices`, ready(ctx.feeds.news.length > 0)[0]], tones: ['', '', ready(ctx.feeds.news.length > 0)[1]] },
             { cells: ['AI model', 'Puts answers into fuller sentences, on your own device', 'Optional'], tones: ['', '', 'violet'], action: '@@open-models' },
           ],
         },
