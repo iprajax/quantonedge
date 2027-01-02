@@ -76,6 +76,8 @@ function movesChart(now: Quarter, then: Quarter): CardBlock {
 
 // ─── /flow ──────────────────────────────────────────────────────────────────
 
+/** Names short enough for the room beside the flow. The table below it has the full ones. */
+const BESIDE: Record<string, string> = { materials: 'Materials', afterTax: 'After-tax items', rest: 'Claims and costs' };
 function flowCard(a: Asked, r: Results): CardPayload {
   const q = r.last;
   const lines = linesOf(q).filter((l) => r2(l.effect));
@@ -93,13 +95,13 @@ function flowCard(a: Asked, r: Results): CardPayload {
     tone: profit < 0 ? 'down' : 'blue',
     blocks: [
       {
-        type: 'viz', viz: 'sankey', height: 150 + Math.max(into.length, out.length) * 28,
+        type: 'viz', viz: 'sankey', height: 150 + Math.max(into.length, out.length) * 36,
         data: {
           unit: '₹ Cr',
           nodes: [
-            ...into.map((l) => ({ id: `in-${l.key}`, label: l.label, col: 0, color: l.key === 'loss' ? 'red' : l.key === 'revenue' ? 'blue' : 'violet' })),
+            ...into.map((l) => ({ id: `in-${l.key}`, label: BESIDE[l.key] ?? l.label, col: 0, color: l.key === 'loss' ? 'red' : l.key === 'revenue' ? 'blue' : 'violet' })),
             { id: 'all', label: 'Money in', col: 1, color: 'blue' },
-            ...out.map((l) => ({ id: `out-${l.key}`, label: l.label, col: 2, color: l.key === 'profit' ? 'green' : l.key === 'tax' ? 'red' : 'saffron' })),
+            ...out.map((l) => ({ id: `out-${l.key}`, label: BESIDE[l.key] ?? l.label, col: 2, color: l.key === 'profit' ? 'green' : l.key === 'tax' ? 'red' : 'saffron' })),
           ],
           links: [...into.map((l) => ({ from: `in-${l.key}`, to: 'all', value: r2(l.effect) })), ...out.map((l) => ({ from: 'all', to: `out-${l.key}`, value: r2(-l.effect) }))],
         },
@@ -108,7 +110,7 @@ function flowCard(a: Asked, r: Results): CardPayload {
       ...(history.length > 1
         ? [{
             type: 'viz' as const, viz: 'combo', height: 215,
-            data: { unit: '₹ Cr', yLabel: '₹ Cr', xLabel: sentence(spanWord(q)), bars: [incomeName(q), 'Net profit'], barColors: ['blue', 'green'], lines: [], items: history.map((c) => ({ label: quarterName(c.end, q.months), bars: [r2(incomeOf(c.q!)), r2(profitOf(c.q!))], lines: [] })) },
+            data: { unit: '₹ Cr', yLabel: '₹ Cr', xLabel: sentence(spanWord(q)), bars: [incomeName(q), 'Net profit'], barColors: ['blue', history.every((c) => profitOf(c.q!) < 0) ? 'red' : 'green'], lines: [], items: history.map((c) => ({ label: quarterName(c.end, q.months), bars: [r2(incomeOf(c.q!)), r2(profitOf(c.q!))], lines: [] })) },
             caption: `${incomeName(q)} and the profit left of it, in each ${spanWord(q)} held.`,
           }]
         : []),
@@ -136,7 +138,7 @@ function sideBySide(r: Results, gap: number, when: string): CardBlock[] {
       ? [{
           type: 'viz' as const, viz: 'combo', height: 235,
           data: {
-            unit: '₹ Cr', yLabel: '₹ Cr', xLabel: sentence(spanWord(r.last)), bars: [salesWord(r.last), 'Net profit'], barColors: ['blue', 'green'],
+            unit: '₹ Cr', yLabel: '₹ Cr', xLabel: sentence(spanWord(r.last)), bars: [salesWord(r.last), 'Net profit'], barColors: ['blue', cal.every((c) => !c.q || profitOf(c.q) < 0) ? 'red' : 'green'],
             ...(lines ? { lineUnit: '%', lineLabel: 'Change', lines: [`${salesWord(r.last)}, change`], lineColors: ['saffron'] } : { lines: [] }),
             items: cal.filter((c) => c.q).map((c) => ({ label: quarterName(c.end, r.last.months), bars: [r2(salesOf(c.q!)), r2(profitOf(c.q!))], lines: lines ? [grew(c.q!, salesOf) == null ? null : r2(grew(c.q!, salesOf)!)] : [] })),
           },
