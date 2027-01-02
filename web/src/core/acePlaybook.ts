@@ -112,13 +112,23 @@ function jaccardSim(a: string, b: string): number {
   return union > 0 ? inter / union : 0;
 }
 
+const ORIGIN: Record<AceBullet['source'], string> = {
+  seed: 'Built in',
+  user_rewire: 'Written by you',
+  user_feedback: 'From an answer you liked',
+  reflector: 'From an answer you disliked',
+  curator: 'Learned from you',
+};
+/** Where a rule came from. Its `helpful` figure starts above zero, so it is a weight and not a number of likes. */
+export const ruleOrigin = (b: AceBullet): string => ORIGIN[b.source];
+
 export function createSeedAcePlaybook(): AcePlaybookState {
   const now = Date.now();
   const seeds: AceBullet[] = [
     {
       id: 'ace_seed_val',
       section: 'VALUATION_RULE',
-      content: 'Always pair Indian stock price moves with 52W drawdown, valuation margin-of-safety (/dcf) and 9-point F-Score (/fscore) before framing conviction.',
+      content: 'When a stock has moved, also show how far it is below its 52-week high and how many of the nine price and risk checks it passes (/fscore).',
       helpful: 3,
       harmful: 0,
       source: 'seed',
@@ -233,13 +243,14 @@ export function curateAceDeltas(state: AcePlaybookState, deltas: AceDeltaOp[]): 
       const existing = bullets.find(
         (b) =>
           b.section === d.section &&
-          (jaccardSim(b.content, cleanContent) >= 0.62 ||
-            (d.rewireTrigger && b.rewireTrigger === d.rewireTrigger && JSON.stringify(b.rewireTools) === JSON.stringify(d.rewireTools))),
+          // Rules that offer commands read alike ("Offer /var after …"), so only the same commands make them the same rule.
+          (d.rewireTools?.length
+            ? b.rewireTrigger === d.rewireTrigger && JSON.stringify(b.rewireTools) === JSON.stringify(d.rewireTools)
+            : !b.rewireTools?.length && jaccardSim(b.content, cleanContent) >= 0.62),
       );
       if (existing) {
         existing.helpful += 1;
         existing.updatedAt = now;
-        if (d.rewireTools?.length) existing.rewireTools = d.rewireTools;
       } else {
         bullets.unshift({
           id: makeId('ace'),
@@ -328,8 +339,8 @@ export function reflectOnTurn(
       deltas.push({ op: 'INCREMENT_HELPFUL', bulletId: b.id, reason: 'User liked turn using this heuristic' });
     }
     const content = cmd
-      ? `User validated ${cmd} (${turn.card?.card?.headline ? 'visual decision card' : 'reply'}) — keep prioritizing this tool & visual depth for similar queries.`
-      : `User liked concise local AI synthesis (${turn.via || 'desk'}) grounded with exact ₹ numbers and recency badges.`;
+      ? `You liked the answer of /${cmdId}: use it again for similar questions.`
+      : 'You liked a short written answer with exact ₹ figures and their dates.';
     deltas.push({
       op: 'ADD',
       section: cmd ? 'TOOL_ROUTING' : 'USER_PREFERENCE',
@@ -343,8 +354,8 @@ export function reflectOnTurn(
     return {
       sentiment: 'up',
       diagnosis: cmd
-        ? `ACE Reflector reinforced ${cmd} (+1 helpful) in your evolving Playbook.`
-        : 'ACE Reflector recorded this answer style (+1 helpful) in your evolving Playbook.',
+        ? `Saved: /${cmdId} will be used more for questions like this.`
+        : 'Saved: more answers will be written like this one.',
       deltas,
       rewireSuggestions: [],
     };
@@ -355,7 +366,7 @@ export function reflectOnTurn(
     deltas.push({ op: 'INCREMENT_HARMFUL', bulletId: b.id, reason: 'User disliked turn' });
   }
 
-  let diagnosis = 'User flagged this answer as incomplete — curating a corrective tool-rewiring rule.';
+  let diagnosis = 'Saved as an answer that was not complete.';
   const rewireSuggestions: { label: string; command: string; why: string }[] = [];
   const wholeMarket = [
     { label: '↻ Market pulse', command: '/pulse', why: `Breadth and sector map for ${ctx.asOf}` },
@@ -364,59 +375,59 @@ export function reflectOnTurn(
   ];
 
   if (isArchived) {
-    diagnosis = `Reply relied on an archived snapshot (${turn.provenance?.dataDate}). Rewiring toward tools that use the ${ctx.asOf} data.`;
+    diagnosis = `This answer used older data (${turn.provenance?.dataDate}). These use the data of ${ctx.asOf}.`;
     deltas.push({
       op: 'ADD',
       section: 'AVOID_PITFALL',
-      content: `Avoid relying solely on archived pack ${cmd || 'snapshot'} without offering tools that use the latest NSE data (/anomalies, /pulse, /sync).`,
+      content: `When ${cmdId ? `/${cmdId}` : 'an answer'} uses older data, also offer what uses the latest NSE data (/anomalies, /pulse, /sync).`,
       source: 'reflector',
       reason: 'Disliked stale archive snapshot',
     });
     rewireSuggestions.push(
-      { label: '↻ Sync Live Data (/sync)', command: '/sync', why: 'Check fresh post-market & MFAPI feeds' },
+      { label: '↻ Refresh the data', command: '/sync', why: 'Check for newer prices' },
       { label: '↻ Anomaly scan', command: '/anomalies', why: `Worked out from the ${ctx.asOf} NSE data` },
       { label: '↻ Market pulse', command: '/pulse', why: `Breadth and sector map for ${ctx.asOf}` },
     );
   } else if (isProseOnly) {
-    diagnosis = 'Text-only AI reply lacked structured decision charts & valuation tables. Rewiring toward visual quant cards.';
+    diagnosis = 'This answer was text only. These show a chart or a table.';
     deltas.push({
       op: 'ADD',
       section: 'AVOID_PITFALL',
-      content: 'When answering finance questions, pair text reasoning with chart and table cards (/ta, /dcf, /anomalies, /ipo) instead of prose alone.',
+      content: 'Answer questions about money with a chart or a table as well as text (/ta, /anomalies, /ipo).',
       source: 'reflector',
       reason: 'Disliked prose-only output',
     });
     rewireSuggestions.push(
       ...(sym
         ? [
-            { label: `↻ Rewire: Technicals · ${sym}`, command: `/ta ${sym}`, why: 'Price chart with its averages' },
-            { label: `↻ Rewire: Valuation · ${sym}`, command: `/dcf ${sym}`, why: 'The growth its price already assumes' },
-            { label: `↻ Rewire: ${ALGO_COUNT} Algos · ${sym}`, command: `/anomalies ${sym}`, why: 'Every anomaly detector on this stock' },
+            { label: `↻ Chart · ${sym}`, command: `/ta ${sym}`, why: 'Price chart with its averages' },
+            { label: `↻ Value · ${sym}`, command: `/dcf ${sym}`, why: 'The growth its price already assumes' },
+            { label: `↻ ${ALGO_COUNT} detectors · ${sym}`, command: `/anomalies ${sym}`, why: 'Every anomaly detector on this stock' },
           ]
         : wholeMarket),
     );
   } else if (cmdId === 'ipo' || cmdId === 'gmp') {
-    diagnosis = 'Rewiring IPO analysis toward demand by investor group and how recent listings have done.';
+    diagnosis = 'Saved: after an IPO, its demand by investor group and how recent listings have done come next.';
     deltas.push({
       op: 'ADD',
       section: 'VALUATION_RULE',
-      content: 'When inspecting IPOs, follow /ipo with /ipodemand and /ipogains to cross-check institutional demand and post-listing median returns.',
+      content: 'After /ipo, show the demand by investor group (/ipodemand) and how recent listings have done (/ipogains).',
       rewireTrigger: 'ipo',
       rewireTools: ['/ipo', '/ipogains'],
       source: 'reflector',
       reason: 'Deepen IPO valuation flow',
     });
     rewireSuggestions.push(
-      { label: '↻ Live Demand Book (/ipodemand)', command: '/ipodemand', why: 'QIB vs Retail subscription split' },
-      { label: '↻ Recent IPO Gains (/ipogains)', command: '/ipogains', why: 'Every listing of the last 180 days against issue price' },
-      { label: '↻ SME IPOs (/smeipo)', command: '/smeipo', why: 'SME listings separately from Mainboard' },
+      { label: '↻ IPO demand', command: '/ipodemand', why: 'Large institutions against small investors' },
+      { label: '↻ Recent listings', command: '/ipogains', why: 'Every listing of the last 180 days against issue price' },
+      { label: '↻ SME IPOs', command: '/smeipo', why: 'SME listings separately from Mainboard' },
     );
   } else {
-    diagnosis = `Reflector noted ${cmd || 'this view'} missed the angle you wanted — saved a corrective bullet and suggested deeper tools below.`;
+    diagnosis = `Saved: ${cmd || 'this answer'} was not what you wanted. These look at it from another side.`;
     deltas.push({
       op: 'ADD',
       section: 'TOOL_ROUTING',
-      content: `After ${cmd || 'initial check'}, offer complementary valuation (/dcf), tail risk (/var), or the anomaly scan (/anomalies) for full decision depth.`,
+      content: `After ${cmdId ? `/${cmdId}` : 'an answer'}, offer ${(cmdId === 'dcf' ? ['/fscore', '/var'] : ['/dcf', '/anomalies']).join(' and ')}.`,
       rewireTrigger: cmdId || undefined,
       rewireTools: cmdId === 'dcf' ? ['/fscore', '/var'] : ['/dcf', '/anomalies'],
       source: 'reflector',
@@ -425,9 +436,9 @@ export function reflectOnTurn(
     rewireSuggestions.push(
       ...(sym
         ? [
-            { label: `↻ Rewire: DCF Valuation · ${sym}`, command: `/dcf ${sym}`, why: 'Add intrinsic valuation angle' },
-            { label: `↻ Rewire: ${ALGO_COUNT}-Algo Audit · ${sym}`, command: `/anomalies ${sym}`, why: `Run all ${ALGO_COUNT} anomaly detectors` },
-            { label: `↻ Rewire: Tail Risk VaR · ${sym}`, command: `/var ${sym}`, why: 'Inspect 95%/99% downside risk' },
+            { label: `↻ Value · ${sym}`, command: `/dcf ${sym}`, why: 'The growth its price already assumes' },
+            { label: `↻ ${ALGO_COUNT} detectors · ${sym}`, command: `/anomalies ${sym}`, why: `Run all ${ALGO_COUNT} anomaly detectors` },
+            { label: `↻ Worst days · ${sym}`, command: `/var ${sym}`, why: 'How much it lost on its worst days' },
           ]
         : wholeMarket),
     );
@@ -441,12 +452,16 @@ export function reflectOnTurn(
   };
 }
 
-const STOCK_TOOLS = new Set([
+/** The commands that are about one stock. */
+export const STOCK_TOOLS = new Set([
   'ta', 'chart', 'quote', 'rsi', 'macd', 'pivots', 'mtf', 'dcf', 'fscore', 'var', 'fib', 'drawdown', 'delivery', 'anomalies', 'why', 'news', 'returns', 'peers', 'optionchain', 'pcr',
   'deals', 'events', 'results', 'shareholding', 'insider', 'wk52',
 ]);
 /** Words that follow a command in a sentence without being its argument. */
 const NOT_AN_ARGUMENT = /^(?:and|with|then|or|on|for|when|whenever|if|before|after|to|too|also|while|plus|please|now|again|it|this|that|as|in|by|at|next|first|instead|together)$/i;
+
+/** The sentence of a rule that offers commands after an answer about a stock, an IPO or a sector. */
+export const offerAfter = (tools: string[], trigger: string): string => `Offer ${tools.join(' and ')} after an answer about ${trigger === 'ipo' ? 'an IPO' : `a ${trigger}`}.`;
 
 /** What was typed for a command that needs no stock: "5000 12% 15y" in "/sip 5000 12% 15y and /pulse". */
 function argumentIn(span: string): string {
@@ -497,7 +512,7 @@ export function parseToolRewireIntent(text: string, ontology: StockOntology, act
       add(id, stockFor(0));
     }
     const trigger = /\bipo\b/i.test(t) ? 'ipo' : /\bsector\b/i.test(t) ? 'sector' : 'stock';
-    return { kind: 'persist_rule', commands, tools, needStock, trigger, ruleSummary: `Always chain ${tools.join(' + ')} when analyzing ${trigger} queries.` };
+    return { kind: 'persist_rule', commands, tools, needStock, trigger, ruleSummary: offerAfter(tools, trigger) };
   }
 
   // Tools meant but not typed as commands ("also add valuation and risk").
@@ -514,7 +529,7 @@ export function parseToolRewireIntent(text: string, ontology: StockOntology, act
     for (const [re, id] of meant) if (re.test(t) && tools.length < 4) add(id, stockFor(0));
     if (!tools.length) return null;
   }
-  return { kind: 'chain_now', commands, tools, needStock, ruleSummary: `Rewired tool chain: ${(commands.length ? commands : tools).join(' → ')}` };
+  return { kind: 'chain_now', commands, tools, needStock, ruleSummary: offerAfter(tools, 'stock') };
 }
 
 /** Looks up any user-persisted ACE TOOL_ROUTING bullets that want to append extra tool(s) to a query. */

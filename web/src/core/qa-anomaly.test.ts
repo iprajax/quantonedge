@@ -5,9 +5,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AlgoLabModal } from '../components/AlgoLabModal';
 import { StrategyHubModal } from '../components/StrategyHubModal';
+import { aceCard } from '../term/desks/anomalyAce';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import type { CardPayload, CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
 import { ALGO_BY_ID, ALGO_FAMILIES, ALGO_LIBRARY, inExpiryWeek, type AlgoContext } from './algoLibrary';
+import { createSeedAcePlaybook, curateAceDeltas, parseToolRewireIntent, reflectOnTurn } from './acePlaybook';
 import { buildSeriesView, viewUpTo, type SeriesView } from './algoMath';
 import { QUERY_SYNONYMS, STANDARD_SCAN, buildAlgoContext, getPanelSeriesViews, matchAlgos, runMarketAnomalyScan } from './algoRouter';
 import { findScreens, loadKnowledgeBank, type KnowledgeScreen } from './knowledgeBank';
@@ -406,6 +408,25 @@ describe('/screens, /ace and the two windows', () => {
 
   it('lists the rules the chat keeps', async () => {
     expect(await headline('/ace')).toMatch(/learned from you, and \d+ built in/);
+  });
+
+  it('keeps rules about different commands apart, and says where each came from', () => {
+    const turn = (command: string) => ({ id: command, role: 'assistant' as const, text: '', command, ts: 0 });
+    const aceCtx = { ontology, asOf: panel.asOf };
+    let book = createSeedAcePlaybook();
+    const builtIn = book.bullets.length;
+    for (const liked of ['/ta SBIN', '/var SBIN', '/ta RELIANCE']) book = curateAceDeltas(book, reflectOnTurn(book, turn(liked), 'up', aceCtx).deltas);
+    for (const rule of ['always add /fscore when checking a stock', 'always add /delivery when checking a stock']) {
+      const asked = parseToolRewireIntent(rule, ontology)!;
+      book = curateAceDeltas(book, [{ op: 'ADD', section: 'TOOL_ROUTING', content: asked.ruleSummary, rewireTrigger: asked.trigger, rewireTools: asked.tools, source: 'user_rewire' }]);
+    }
+    const learned = book.bullets.filter((b) => b.source !== 'seed');
+    expect(learned).toHaveLength(4);
+    for (const b of learned) for (const tool of b.rewireTools!) expect(b.content).toContain(tool);
+    const card = aceCard('', book);
+    expect(card.card!.headline).toBe(`4 rules learned from you, and ${builtIn} built in`);
+    expect(words(card)).toContain('Written by you');
+    expect(words(card)).not.toMatch(/liked \d/);
   });
 
   it('claims only what runs here', () => {

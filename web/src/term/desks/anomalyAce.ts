@@ -1,4 +1,4 @@
-import { ACE_SECTION_LABELS, loadAcePlaybook, type AcePlaybookState } from '../../core/acePlaybook';
+import { ACE_SECTION_LABELS, loadAcePlaybook, ruleOrigin, type AcePlaybookState } from '../../core/acePlaybook';
 import type { CardPayload } from '../../types';
 
 /** /ace: the rules the chat follows, those it came with apart from those learned from the reader. */
@@ -21,7 +21,7 @@ export function aceCard(typed = '', { bullets }: AcePlaybookState = loadAcePlayb
             .filter((b) => b.section === section)
             .map((b) => ({
               title: b.content,
-              sub: [b.source === 'seed' ? 'Built in' : `Learned from you · liked ${b.helpful}, disliked ${b.harmful}`, b.rewireTools?.length && `also runs ${b.rewireTools.join(', ')}`].filter(Boolean).join(' · '),
+              sub: [ruleOrigin(b), b.rewireTools?.length && `offers ${b.rewireTools.join(', ')}`].filter(Boolean).join(' · '),
             })),
         })),
         {

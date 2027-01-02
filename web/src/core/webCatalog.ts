@@ -42,8 +42,8 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help' | 'meth
   fscore: { help: 'Nine checks on one stock: price trend, risk and how much is bought for delivery' },
   regime: { help: "The market's state today: how many stocks are in an uptrend, new highs and lows, and volatility" },
   anomalies: {
-    help: 'Leading NSE stocks that did something unusual for themselves in the last session, or name one stock or a kind of signal',
-    method: `Ten detectors run over the leading NSE stocks: unusual moves, a change of pace, heavy volume, high delivery and moves the Nifty 50 does not explain, each for rises and for falls. Words such as "volatility squeeze" run the detectors that fit them instead, and a stock's name runs all ${ALGO_COUNT} on it. Only closes, volume and delivery are used.`,
+    help: 'Leading NSE stocks that did something unusual for themselves in the last session. Name one stock, an index or sector, or a kind of signal to narrow it',
+    method: `Ten detectors run over the leading NSE stocks: unusual moves, a change of pace, heavy volume, high delivery and moves the Nifty 50 does not explain, each for rises and for falls. Words such as "volatility squeeze" run the detectors that fit them instead, and a stock's name runs all ${ALGO_COUNT} on it. The name of an index or sector keeps to its stocks. Only closes, volume and delivery are used.`,
   },
   strategies: {
     help: 'The strategies in the playbook: how the ones that use prices did over the past year, and the stocks each picks now',
@@ -96,7 +96,7 @@ const ANOMALY_LAB = { group: 'ALGO_LAB', groupTitle: `${ALGO_COUNT}-Algo Lab`, n
 const WEB_COMMANDS: CommandMeta[] = [
   { id: 'algos', usage: '/algos catalog', help: `The ${ALGO_COUNT} anomaly detectors by family, or those that fit a word such as rsi`, ...ANOMALY_LAB },
   { id: 'ace', usage: '/ace', help: 'The rules the chat follows and those it learned from your likes and dislikes, kept in this browser', ...ANOMALY_LAB, groupTitle: 'ACE Memory' },
-  { id: 'runalgo', usage: '/runalgo cusum SBIN', help: 'Run one detector over the leading stocks, with how often it was right before, or on one stock', ...ANOMALY_LAB },
+  { id: 'runalgo', usage: '/runalgo cusum SBIN', help: 'Run one detector over the leading stocks, with how often it was right before, or on one stock, index or sector', ...ANOMALY_LAB },
 ];
 
 /** The charts each example command really draws here, written by scripts/drawable-visuals.mjs (npm run visuals). */

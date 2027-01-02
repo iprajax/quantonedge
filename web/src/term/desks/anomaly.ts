@@ -448,7 +448,7 @@ async function detectorCard(algo: AlgoSpec, others: AlgoSpec[], matching: number
       kicker: `Detector · ${algo.id}`,
       accent: algo.direction === 'bullish' ? 'green' : algo.direction === 'bearish' ? 'red' : 'blue',
       headline,
-      sub: `${ALGO_FAMILY_MAP[algo.family].title} · ${group?.name || 'leading NSE stocks'}${checked < scan.scannedStocks ? `, without ${scan.scannedStocks - checked} that have too short a history` : ''}`,
+      sub: `${ALGO_FAMILY_MAP[algo.family].title} · ${group?.name || 'leading NSE stocks'}${checked < scan.scannedStocks ? `, ${scan.scannedStocks - checked} left out as the history is too short` : ''}`,
       blocks,
     },
     summary: `${headline}.${hits.length ? ` First: ${hits.slice(0, 5).map((h) => `${h.sym} (${h.result.metric})`).join(', ')}.` : ''}${record ? ` ${recordWords(record)}` : ''}`,

@@ -4,6 +4,8 @@ import type { MemoryBullet, PersonaId, PersonalizationProfile, RiskStyle, ThemeM
 import { PERSONAS } from '../core/personalization';
 import {
   ACE_SECTION_LABELS,
+  offerAfter,
+  ruleOrigin,
   type AceDeltaOp,
   type AcePlaybookState,
   type AceSection,
@@ -72,7 +74,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const [newRuleSection, setNewRuleSection] = useState<AceSection>('TOOL_ROUTING');
   const [newRuleContent, setNewRuleContent] = useState('');
   const [newRuleTrigger, setNewRuleTrigger] = useState('stock');
-  const [newRuleTool, setNewRuleTool] = useState('/dcf');
+  const [newRuleTool, setNewRuleTool] = useState('/fscore');
 
   const box = useDialog('Personalization and AI settings');
 
@@ -335,31 +337,30 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             <>
               <div className="kp-verdict">
                 <div className="kp-verdict-head">
-                  <div className="kp-verdict-title">ACE — Agentic Context Engineering Playbook</div>
-                  <span className="kp-badge up">Generator → Reflector → Curator</span>
+                  <div className="kp-verdict-title">What the chat remembers</div>
                 </div>
                 <div className="kp-verdict-summary">
-                  Structured evolving context bullets learned from your 👍 Likes, 👎 Dislikes &amp; chat tool rewires. Uses incremental delta curation + deduplication to prevent brevity bias and context collapse — stored 100% in your browser.
+                  Short rules the chat follows when it answers. A like or a dislike adds a rule or changes one, and you can write your own below. They are kept in this browser only.
                 </div>
               </div>
 
               <div className="kp-stats-row tabular" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
                 <div className="kp-cap-col">
-                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Playbook Bullets</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Rules</div>
                   <strong style={{ fontSize: 16 }}>{acePlaybook.bullets.length}</strong>
                 </div>
                 <div className="kp-cap-col ready">
-                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>+Helpful Votes</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Learned from you</div>
                   <strong className="tone-up" style={{ fontSize: 16 }}>
-                    +{acePlaybook.bullets.reduce((a, b) => a + b.helpful, 0)}
+                    {acePlaybook.bullets.filter((b) => b.source !== 'seed').length}
                   </strong>
                 </div>
                 <div className="kp-cap-col">
-                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Reflections</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Likes and dislikes</div>
                   <strong className="tone-blue" style={{ fontSize: 16 }}>{acePlaybook.reflectionsCount}</strong>
                 </div>
                 <div className="kp-cap-col optional">
-                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Tool Rewires</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>Offer a command</div>
                   <strong className="tone-violet" style={{ fontSize: 16 }}>
                     {acePlaybook.bullets.filter((b) => b.rewireTools?.length).length}
                   </strong>
@@ -369,7 +370,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
               {/* Add New Playbook Bullet / Executable Tool Rewire Rule */}
               {onCurateAce && (
                 <div className="kp-onboard-card" style={{ padding: 12, gap: 9 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700 }}>Curate New Playbook Bullet or Tool-Rewiring Rule</div>
+                  <div style={{ fontSize: 12, fontWeight: 700 }}>Add a rule</div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <select
                       value={newRuleSection}
@@ -396,7 +397,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         <input
                           value={newRuleTool}
                           onChange={(e) => setNewRuleTool(e.target.value)}
-                          placeholder="/dcf"
+                          placeholder="/fscore"
                           style={{ width: 110, padding: '7px 10px', borderRadius: 9, border: '1px solid var(--kp-hairline-strong)', background: 'var(--kp-well)', fontSize: 12 }}
                         />
                       </>
@@ -406,14 +407,14 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     <input
                       value={newRuleContent}
                       onChange={(e) => setNewRuleContent(e.target.value)}
-                      placeholder="e.g. Always check 52W drawdown and F-Score before rating any midcap..."
+                      placeholder="For example: say how far it is below its high"
                       style={{ flex: 1, padding: '8px 11px', borderRadius: 10, border: '1px solid var(--kp-hairline-strong)', background: 'var(--kp-well)', fontSize: 12.5 }}
                     />
                     <button
                       type="button"
                       className="kp-primary-btn"
                       onClick={() => {
-                        const txt = newRuleContent.trim() || (newRuleSection === 'TOOL_ROUTING' ? `Always chain ${newRuleTool} when checking ${newRuleTrigger} queries.` : '');
+                        const txt = newRuleContent.trim() || (newRuleSection === 'TOOL_ROUTING' ? offerAfter([newRuleTool], newRuleTrigger) : '');
                         if (!txt) return;
                         onCurateAce([
                           {
@@ -428,10 +429,10 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         ]);
                         track('ace_studio_action', { action: 'curate_rule', section: newRuleSection });
                         setNewRuleContent('');
-                        setStatusMsg('Curated new bullet into ACE Playbook.');
+                        setStatusMsg('Rule added.');
                       }}
                     >
-                      <Plus size={13} /> Curate
+                      <Plus size={13} /> Add
                     </button>
                   </div>
                 </div>
@@ -461,10 +462,10 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 3 }}>
                           <span className="kp-badge blue">{ACE_SECTION_LABELS[b.section]}</span>
                           {b.rewireTools?.length ? (
-                            <span className="kp-badge violet mono">Rewire: {b.rewireTools.join(' + ')}</span>
+                            <span className="kp-badge violet mono">Offers {b.rewireTools.join(', ')}</span>
                           ) : null}
                           <span className="tabular" style={{ fontSize: 10.5, color: 'var(--kp-text-3)' }}>
-                            +{b.helpful} / -{b.harmful} · {b.source}
+                            {ruleOrigin(b)}
                           </span>
                         </div>
                         <div style={{ fontSize: 12.5, color: 'var(--kp-text)', lineHeight: 1.45 }}>{b.content}</div>
@@ -474,7 +475,8 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                           <button
                             type="button"
                             className="kp-icon-mini"
-                            title="Mark helpful (+1)"
+                            title="Use this rule more"
+                            aria-label="Use this rule more"
                             onClick={() => onCurateAce([{ op: 'INCREMENT_HELPFUL', bulletId: b.id, reason: 'Manual upvote' }])}
                           >
                             <ThumbsUp size={12} className="tone-up" />
@@ -482,7 +484,8 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                           <button
                             type="button"
                             className="kp-icon-mini"
-                            title="Mark harmful (+1)"
+                            title="Use this rule less"
+                            aria-label="Use this rule less"
                             onClick={() => onCurateAce([{ op: 'INCREMENT_HARMFUL', bulletId: b.id, reason: 'Manual downvote' }])}
                           >
                             <ThumbsDown size={12} className="tone-warn" />
@@ -505,7 +508,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
               {onResetAce && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button type="button" className="kp-subtle-btn" onClick={onResetAce}>
-                    Reset Playbook to Defaults
+                    Go back to the built-in rules
                   </button>
                 </div>
               )}
