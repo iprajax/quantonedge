@@ -2,6 +2,8 @@
  * Writes src/core/drawableVisuals.json: for each example command in the catalogue, the charts and tables its card really contains when
  * run on the data in public/data. webCatalog.ts lists only these, so nothing in the gallery opens a card without it.
  * Run it after changing any card: npm run visuals
+ * A list that NSE sends with the nightly run and that has not come in yet is read from the sample kept for the tests, so that the
+ * charts of its cards are known before its first day.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,15 +15,17 @@ const listFile = path.join(root, 'src/core/drawableVisuals.json');
 const data = (file) => path.join(root, 'public/data', file);
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-// The engine asks for its data files by address; here they come from disk.
-globalThis.fetch = async (url) => {
-  const file = data(String(url).split('/data/')[1]?.split('?')[0] || '-');
-  return fs.existsSync(file) ? new Response(fs.readFileSync(file)) : new Response('', { status: 404 });
-};
-
 const server = await createServer({ root, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, hmr: false, watch: null } });
 try {
   const load = (module) => server.ssrLoadModule(module);
+  const { withLists } = await load('/src/core/__fixtures__/nseLists.ts');
+  // The engine asks for its data files by address; here they come from disk.
+  globalThis.fetch = async (url) => {
+    const name = String(url).split('/data/')[1]?.split('?')[0] || '-';
+    const text = fs.existsSync(data(name)) ? fs.readFileSync(data(name), 'utf8') : null;
+    const body = withLists(name, text, true) ?? text;
+    return body === null ? new Response('', { status: 404 }) : new Response(body);
+  };
   const { drawnBy } = await load('/src/core/drawnBy.ts');
   const { toWebCatalog } = await load('/src/core/webCatalog.ts');
   const { StockOntology } = await load('/src/core/stockOntology.ts');

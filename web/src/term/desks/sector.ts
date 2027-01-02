@@ -105,7 +105,7 @@ function indexSectorCard(name: string, members: Member[], own: boolean, w: Windo
   const isVix = name === 'India VIX';
   const when = overWords(w, ctx);
   const dayLine = `${name} closed at ${close(idx)} on ${niceDate(idx.date)}, ${pct2(idx.chg)} on the day`;
-  const overPeriod = w === '1D' ? '' : change == null ? ` Its past closes ${s ? `here begin on ${niceDate(s.dates[0])}` : 'are not held here'}, so its move ${when} is not known.` : ` It moved ${pct2(change)} ${when}${name === NIFTY ? '' : `, against ${pct2(indexChange(NIFTY, w, ctx))} for the ${NIFTY}`}.`;
+  const overPeriod = w === '1D' ? '' : change == null ? ` Its past closes ${s ? `here begin on ${niceDate(s.dates[0])}` : 'could not be loaded'}, so its move ${when} is not known.` : ` It moved ${pct2(change)} ${when}${name === NIFTY ? '' : `, against ${pct2(indexChange(NIFTY, w, ctx))} for the ${NIFTY}`}.`;
   const memberLine = moves.total ? ` ${moves.rose} of ${own ? 'its' : 'the'} ${moves.total} ${own ? 'members' : `companies in NSE's ${shortName(name)} industry group`} rose and ${moves.fell} fell.` : '';
   const periods: Window[] = ['1D', '1W', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '3Y'];
   const chartFrom = ['3M', '6M', '2Y', '3Y', 'MAX'].includes(w) ? w : '1Y';
@@ -141,7 +141,7 @@ function indexSectorCard(name: string, members: Member[], own: boolean, w: Windo
           }),
         },
         ...memberBlocks(members, w, ctx),
-        !s && { type: 'note', text: `NSE publishes this index every day, but its past closes are not held here, so there is no chart or return over a period.` },
+        !s && { type: 'note', text: `NSE publishes this index every day, but its past closes could not be loaded, so there is no chart or return over a period. Running the command again tries once more.` },
         !members.length && !isVix && { type: 'note', text: `NSE's list of the companies in this index is not held here. Lists are held for ${Object.keys(ctx.panel.indexMembers || {}).concat(sectorNames(ctx)).length} indices: see /indexlist.` },
         members.length > 0 && !own && { type: 'note', text: `The companies shown are NSE's ${shortName(name)} industry group among the 500 largest. The index itself may hold fewer.` },
       ],

@@ -72,8 +72,13 @@ def parse_candles(text: str) -> dict[str, list]:
 
 
 def parse_band_hits(text: str) -> dict[str, str]:
-    """{code: 'H' or 'L'} for the stocks that touched their upper or lower price band."""
-    return {r["SYMBOL"]: r["HIGH/LOW"] for r in nse.rows_of(text) if r.get("SYMBOL") and r.get("SERIES") in nse.SERIES and r.get("HIGH/LOW") in ("H", "L")}
+    """{code: 'H', 'L' or 'HL'}: the stocks that touched their upper price band, their lower one, or both. NSE gives those a line for each."""
+    hits: dict[str, str] = {}
+    for r in nse.rows_of(text):
+        side = r.get("HIGH/LOW")
+        if r.get("SYMBOL") and r.get("SERIES") in nse.SERIES and side in ("H", "L"):
+            hits[r["SYMBOL"]] = "".join(sorted({*hits.get(r["SYMBOL"], ""), side}))
+    return hits
 
 
 def put_candles(year: dict[str, dict], iso: str, rows: dict[str, list], hits: dict[str, str]) -> None:
@@ -98,8 +103,8 @@ def put_candles(year: dict[str, dict], iso: str, rows: dict[str, list], hits: di
         stocks = year[shard_of(sym)]["stocks"]
         if sym not in stocks:
             stocks[sym] = {"at": at, **{name: [value] for name, value in zip(COLUMNS, row)}}
-        if sym in hits:
-            stocks[sym].setdefault("up" if hits[sym] == "H" else "dn", []).append(at)
+        for side in hits.get(sym, ""):
+            stocks[sym].setdefault("up" if side == "H" else "dn", []).append(at)
 
 
 def load_year(year: int) -> dict[str, dict]:
@@ -414,7 +419,8 @@ def put_session(iso: str, read: dict, changes: nse.CodeChanges, held: set[str], 
     put_candles(year, iso, rows, hits)
     put_index_day(index_files, names, iso, read["indices"])
     touched = [hits[s] for s in rows if s in hits]
-    put_market_day(market, iso, stocks=len(rows), trades=sum(r[4] for r in rows.values()), upper=touched.count("H"), lower=touched.count("L"))
+    put_market_day(market, iso, stocks=len(rows), trades=sum(r[4] for r in rows.values()), upper=sum("H" in t for t in touched), lower=sum("L" in t for t in touched),
+                   both=touched.count("HL"))
     return True
 
 

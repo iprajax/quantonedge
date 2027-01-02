@@ -369,8 +369,10 @@ function oneAgainst(name: string, ask: Ask, ctx: RunContext): CardPayload {
 
 function together(ask: Ask, ctx: RunContext): CardPayload {
   const { w, notes } = windowFrom(ask, ['3M', '6M', '1Y'], '1Y');
-  // A link needs more than 60 sessions.
-  const named = ask.places.map((p) => p.name).filter((n) => ctx.panel.indices[n]?.series && seriesOfIndex(n, ctx).dates.length > 60);
+  const held = ask.places.map((p) => p.name).filter((n) => ctx.panel.indices[n]?.series);
+  const named = held.filter((n) => seriesOfIndex(n, ctx).dates.length > 63);
+  const tooNew = held.filter((n) => !named.includes(n));
+  if (tooNew.length) notes.push({ type: 'note', text: `${listed(tooNew)} cannot be compared yet: it takes more than three months of closes.` });
   if (named.length === 1 && named[0] !== NIFTY && !ask.all) return oneAgainst(named[0], ask, ctx);
   const fewer = separateSectors(ctx);
   const names = named.length > 1 ? named : ask.all ? sectorNames(ctx) : [...new Set([...named, ...fewer])];
@@ -504,7 +506,7 @@ function path(ask: Ask, ctx: RunContext): CardPayload {
   const lead = home ? `${sym} is counted in ${home.industry ? `NSE's ${home.name} group` : `the ${home.name}`}. ` : '';
   if (!place) return pickSector(ask, ask.unknown ? `No NSE sector or index is called "${ask.unknown}"` : 'Which sector should be compared with the Nifty 50?', 'sectorpath', ctx);
   if (place.name === NIFTY) return pickSector(ask, `The ${NIFTY} is what sectors are compared with. Pick a sector`, 'sectorpath', ctx);
-  if (!ctx.panel.indices[place.name]?.series) return pickSector(ask, `${lead}The past closes of ${place.name} are not held here, so it has no path to show. Pick another`, 'sectorpath', ctx);
+  if (!ctx.panel.indices[place.name]?.series) return pickSector(ask, `${lead}The past closes of the ${place.name} did not load. Pick another`, 'sectorpath', ctx);
   const name = place.name;
   const label = shortName(name);
   const { w, notes } = windowFrom(ask, ['1M', '3M', '6M', 'YTD', '1Y', '2Y', '3Y', 'MAX'], '1Y');
@@ -525,11 +527,11 @@ function path(ask: Ask, ctx: RunContext): CardPayload {
   const windows: Window[] = ['1M', '3M', '6M', '1Y', '2Y', '3Y'];
   const monthName = (m: string) => niceDate(`${m}-01`).slice(2).trim();
   const words = gap >= 0 ? 'ahead of' : 'behind';
-  const over = p.dates[0] > from ? `since ${niceDate(p.dates[0])}, when its closes here begin,` : overWords(w, ctx);
+  const when = p.dates[start] > from ? `since ${niceDate(p.dates[start])}` : overWords(w, ctx);
   return sectorCard(
     {
       kicker: `${name} against the ${NIFTY}`,
-      headline: `${name} is ${Math.abs(gap).toFixed(1)} points ${words} the ${NIFTY} ${p.dates[0] > from ? `since ${niceDate(p.dates[0])}` : over}`,
+      headline: `${name} is ${Math.abs(gap).toFixed(1)} points ${words} the ${NIFTY} ${when}`,
       sub: `${lead}${label} moved ${pct2(change)}, the ${NIFTY} ${pct2(market)}. It did better in ${won} of the last ${months.length} months${place4 ? `, and is now ${place4.toLowerCase()} on the rotation graph` : ''}.`,
       tone: gap >= 0 ? 'up' : 'down',
       blocks: [
@@ -566,7 +568,7 @@ function path(ask: Ask, ctx: RunContext): CardPayload {
           }),
         },
       ],
-      summary: `${lead}${name} moved ${pct2(change)} ${over} against ${pct2(market)} for the ${NIFTY}: ${Math.abs(gap).toFixed(1)} points ${words} it. It did better in ${won} of the last ${months.length} months.`,
+      summary: `${lead}${name} moved ${pct2(change)} ${when} against ${pct2(market)} for the ${NIFTY}: ${Math.abs(gap).toFixed(1)} points ${words} it. It did better in ${won} of the last ${months.length} months.`,
       pills: [`/sector ${label}`, `/rrg ${label}`, '/sectorlead', `/sectorpath ${label} ${w === '3Y' ? '6m' : '3y'}`],
       index: name,
     },

@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RECORDED } from '../term/recorded';
 import { SECTOR_COMMANDS, barName } from '../term/desks/sectorKit';
 import { IPO_COMMANDS, buildIpoCard, minApplication } from '../term/ipoDesk';
 import { findIpo } from './ipoBooks';
@@ -165,7 +164,7 @@ describe('rankings follow the name of the command', () => {
   });
 
   it('/indexval, /sectorvalue and /indexyield rank by NSE’s own P/E and yield', async () => {
-    const costs = column(tables(await run('/indexval sector'))[0], 'P/E').map(value);
+    const costs = column(tables(await run('/indexval sector')).find((t) => /lowest P\/E first/.test(t.title!))!, 'P/E').map(value);
     expect(falls([...costs].reverse())).toBe(true);
     const sectors = tables(await run('/sectorvalue'))[0];
     expect(sectors.rows.length).toBe(SECTORS.length);
@@ -244,22 +243,6 @@ describe('breadth and rotation', () => {
   });
 });
 
-describe('recorded charts', () => {
-  it('carry their own day and never call it today', async () => {
-    const c = await run('/indexpe Nifty 50');
-    const old = vizzes(c).filter((v) => v.caption?.startsWith(RECORDED));
-    expect(old.length).toBeGreaterThan(0);
-    expect(c.card!.blocks.some((b) => b.type === 'section' && /recorded on \d+ \w+ \d{4}$/.test(b.title))).toBe(true);
-    for (const v of old) expect(JSON.stringify([v.data, v.caption])).not.toMatch(/\bnow\b|\btoday\b/i);
-  });
-
-  it('are left out for an index that has none of its own', async () => {
-    const c = await run('/indexpe Nifty Realty');
-    expect(vizzes(c).filter((v) => v.caption?.startsWith(RECORDED))).toEqual([]);
-    // Its own past, with the day it was recorded, or a plain word that there is none.
-    expect(c.card!.sub).toMatch(/On \d+ \w+ \d{4}, the last day its past was recorded here, the P\/E was [\d.]+|not held here/);
-  });
-});
 
 describe('IPOs', () => {
   const book = (symbol: string, name: string, more: Partial<IpoBook> = {}): IpoBook => ({ symbol, name, board: 'Mainboard', start: '2026-12-28', end: '2026-12-30', low: 95, high: 100, lot: 150, ...more });

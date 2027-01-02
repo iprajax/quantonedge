@@ -9,7 +9,7 @@ import { eventQuestion } from './eventQuestions';
 import { pillLabel } from './contextPills';
 import { shortInr } from './format';
 import { aboutActive, factAsk, fixedAsk, marketAsk, moneyAsk, namedCard, savedAsk, stockAsk } from './plainAsks';
-import { indexQuestion, ipoQuestion, sectorQuestion } from './sectorQuestions';
+import { indexIn, indexQuestion, ipoQuestion, sectorQuestion } from './sectorQuestions';
 
 export interface PlanStep {
   title: string;
@@ -667,6 +667,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
     const about = pricePlan(index, name, t) ?? (/^(?:bank\s?nifty|nifty(?:\s?(?:50|bank))?)(?:\s+(?:kahan?|kidhar|where|hai|abhi|is|pe|par))*\s*\??$/i.test(t) ? one(name, 'Last price', `/quote ${index}`) : null);
     if (about) return about;
   }
+  const other = indexIn(t);
+  const ofOther = other && !/^Nifty (?:50|Bank)$/.test(other) && (pricePlan(other, other, t) ?? (t.replace(/[?.! ]+$/, '').length <= other.length ? one(other, 'Last price', `/quote ${other}`) : null));
+  if (ofOther) return ofOther;
   const everyday = everydayPlan(t, ontology, profile);
   if (everyday) return everyday;
   const named = namedCard(t) || factAsk(text);

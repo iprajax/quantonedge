@@ -36,14 +36,15 @@ export function ipoQuestion(t: string): Plan | null {
 }
 
 const COST_RE = /\b(?:p\/e|pe|cheap(?:est|er)?|expensive|costly|costliest|dear|over\s?valued|under\s?valued|valuations?)\b/i;
-const INDEX_RE = /\bbank\s*nifty\b|\bnifty(?:\s+(?:next|midcap|smallcap|microcap|psu|private|bank|it|auto|pharma|fmcg|metal|realty|media|energy|oil))*(?:\s*\d{2,3})?\b/i;
+const INDEX_RE = /\bbank\s*nifty\b|\bnifty(?:\s+(?:next|midcap|smallcap|microcap|psu|private|bank|it|auto|pharma|fmcg|metal|realty|media|energy|oil(?: (?:&|and) gas)?|insurance|housing finance|housing|hospitals|power|retail|cement|nbfc|telecommunications|construction|chemicals|commodities|healthcare|infrastructure|rural|mobility|mnc|cpse|pse|capital goods|capital markets|consumer durables|consumer services|financial services|total market|high beta|low volatility|alpha|reits & invits|(?:india )?(?:defence|digital|internet|manufacturing|tourism|consumption)))*(?:\s*\d{2,4})?\b/i;
 const WHOLE: Record<string, string> = { nifty: 'Nifty 50', nifty50: 'Nifty 50', 'bank nifty': 'Nifty Bank', banknifty: 'Nifty Bank' };
 
-/** "Nifty 50" for "nifty", "Nifty Bank" for "bank nifty", "Nifty PSU Bank" for "nifty psu bank". */
-function indexIn(t: string): string | null {
+/** "Nifty 50" for "nifty", "Nifty Bank" for "bank nifty", "Nifty PSU Bank" for "nifty psu bank", "Nifty India Defence" for "nifty defence". */
+export function indexIn(t: string): string | null {
   const typed = INDEX_RE.exec(t)?.[0].toLowerCase().replace(/\s+/g, ' ');
   if (!typed) return null;
-  return WHOLE[typed] || typed.replace(/[a-z]+/g, (w) => (/^(?:it|psu|fmcg)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)));
+  const full = typed.replace(/ and gas/, ' & gas').replace(/^nifty (?=defence|digital|internet|manufacturing|tourism|consumption)/, 'nifty india ');
+  return WHOLE[typed] || full.replace(/[a-z]+/g, (w) => (/^(?:it|psu|fmcg|nbfc|mnc|cpse|pse)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)));
 }
 
 const UNITS: Record<string, string> = { w: 'w', m: 'm', y: 'y' };

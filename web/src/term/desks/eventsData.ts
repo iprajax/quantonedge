@@ -3,12 +3,13 @@
  * dated events and plain kinds. A date or an amount is read from the text of a notice, or it is left out.
  */
 import { fetchCachedJson } from '../../core/dataCache';
+import { boardMeetings, payouts } from '../../core/dataFiles';
 import { formatIsoDate, newsTimeMs, toIstParts } from '../../core/marketRefresher';
 import { stocksInSentence } from '../../core/sentenceStocks';
 import { similarStocks, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, LiveFeedsData } from '../../types';
 import { num, r2 } from '../format';
-import { MONTHS, niceDate, plural, sentence } from '../kit';
+import { buildTag, MONTHS, niceDate, plural, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { addDays, calmName, longDate, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
 import { MONTH } from '../planner';
@@ -156,6 +157,15 @@ export interface MarketEvent {
   name: string;
   what: string;
   link: string;
+  /** Dividends of the day for each share as it is today, after splits and bonuses since. */
+  perShare?: number;
+}
+
+/** The same market with NSE's list of board meetings ahead and every dividend since December 2023, which the newest notices do not reach. */
+export async function withDates(ctx: RunContext): Promise<RunContext> {
+  if (ctx.dated) return ctx;
+  const [meetings, paid] = await Promise.all([boardMeetings(buildTag(ctx)), payouts(buildTag(ctx))]);
+  return { ...ctx, dated: { meetings: meetings?.ahead || [], asOf: meetings?.asOf || '', paid } };
 }
 
 const rupees = (v: string) => `₹${num(Number(v), Number.isInteger(Number(v)) ? 0 : 2)}`;
@@ -214,7 +224,7 @@ const BOARD_KINDS: [EventKind, RegExp, string][] = [
 
 const boardEvent = (date: string, sym: string, name: string, text: string, link: string): MarketEvent => {
   const hits = BOARD_KINDS.filter(([, re]) => re.test(text));
-  return { date, basis: 'board', kinds: hits.length ? hits.map(([k]) => k) : ['Board meeting'], sym, name, what: hits.length ? `board meets on ${listed(hits.map(([, , w]) => w), 4)}` : 'board meeting, purpose not given in the notice', link };
+  return { date, basis: 'board', kinds: hits.length ? hits.map(([k]) => k) : ['Board meeting'], sym, name, what: hits.length ? `board meets on ${listed(hits.map(([, , w]) => w), 4)}` : /other business/i.test(text) ? 'board meets on other business' : 'board meeting, purpose not given in the notice', link };
 };
 
 /** "DMart to declare December quarter earnings on January 9": the day a headline gives for one company's results, if it is still ahead. */
@@ -227,16 +237,38 @@ function reportedResults(s: Story): string | null {
   return date <= addDays(from, 60) ? date : null;
 }
 
+const NSE_PAGE = 'https://www.nseindia.com/companies-listing/corporate-filings-';
+
+/** Dividends from a day on, and those announced: one event for each stock and day. */
+function dividendEvents(ctx: RunContext, from: string): MarketEvent[] {
+  const paid = ctx.dated?.paid;
+  if (!paid) return [];
+  const rows = [...Object.entries(paid.paid).flatMap(([sym, list]) => list.map(([date, kind, rs, today]) => ({ sym, date, kind, rs, today }))), ...paid.ahead.map(([date, sym, kind, rs]) => ({ sym, date, kind, rs, today: rs }))].filter((r) => r.date >= from);
+  const names = new Map([...new Set(rows.map((r) => r.sym))].map((sym) => [sym, stockName(sym, ctx)]));
+  const days = new Map<string, MarketEvent>();
+  for (const { sym, date, kind, rs, today } of rows) {
+    const what = `${kind ? `${kind} ` : ''}dividend of ${rupees(String(rs))} a share`;
+    const known = days.get(`${sym}|${date}`);
+    if (known) Object.assign(known, { what: `${known.what} and ${what}`, perShare: known.perShare! + today });
+    else days.set(`${sym}|${date}`, { date, basis: 'ex', kinds: ['Dividend'], sym, name: names.get(sym)!, what, link: `${NSE_PAGE}actions`, perShare: today });
+  }
+  return [...days.values()];
+}
+
 /**
  * Every dated event in the data, oldest first: ex-dates, board meetings, trading holidays, IPO bidding dates, and results days that only
- * a headline gives. A company gives notice of a board meeting in two places, so a second notice of the same meeting is dropped.
+ * a headline gives. A company gives notice of a board meeting more than once: the meeting is listed once, with its purpose if any notice gives it.
+ * `all`: with every dividend since December 2023, not only those of the last two weeks.
  */
-export function marketEvents(ctx: RunContext): MarketEvent[] {
+export function marketEvents(ctx: RunContext, all = false): MarketEvent[] {
   const out: MarketEvent[] = [];
-  const met = new Set<string>();
+  const met = new Map<string, MarketEvent>();
   const board = (e: MarketEvent) => {
-    if (!met.has(`${e.sym}|${e.date}`)) out.push(e);
-    met.add(`${e.sym}|${e.date}`);
+    const known = met.get(`${e.sym}|${e.date}`);
+    if (!known) {
+      out.push(e);
+      met.set(`${e.sym}|${e.date}`, e);
+    } else if (/purpose not given/.test(known.what)) Object.assign(known, { kinds: e.kinds, what: e.what });
   };
   for (const f of ctx.feeds.filings) {
     const named = /^(.*?)\s*\(([A-Z0-9&-]+)\)(?::\s*board meeting on (.*))?$/.exec(f.title);
@@ -247,9 +279,10 @@ export function marketEvents(ctx: RunContext): MarketEvent[] {
       const { kinds, what } = termsOf(/PURPOSE:([^|]*)/i.exec(f.summary)?.[1] || '');
       const sym = ctx.ontology.resolveExact(company)?.symbol || null;
       out.push({ date, basis: 'ex', kinds, sym, name: sym ? stockName(sym, ctx) : calmName(plainName(company)), what, link: f.link });
-    } else if (f.kind === 'Board Meeting' && named?.[3]) {
-      const date = dateIn(named[3]);
-      if (date) board(boardEvent(date, named[2], stockName(named[2], ctx), f.summary, f.link));
+    } else if (f.kind === 'Board Meeting') {
+      const sym = named?.[2] || ctx.ontology.resolveExact(f.title)?.symbol;
+      const date = dateIn(named?.[3] || f.summary.split('Meeting Date:')[1] || '');
+      if (sym && date) board(boardEvent(date, sym, stockName(sym, ctx), f.summary, f.link));
     }
   }
   for (const f of ctx.feeds.filings) {
@@ -257,6 +290,9 @@ export function marketEvents(ctx: RunContext): MarketEvent[] {
     const date = f.kind === 'NSE Filing' && named && /^board meeting intimation/i.test(f.summary) ? dateIn(f.summary.split(/to be held on/i)[1] || '') : null;
     if (date) board(boardEvent(date, named![2], stockName(named![2], ctx), f.summary.split(/to be held on/i)[1], f.link));
   }
+  for (const [date, sym, why] of ctx.dated?.meetings || []) board(boardEvent(date, sym, stockName(sym, ctx), why, `${NSE_PAGE}board-meetings`));
+  const known = new Set(out.filter((e) => e.kinds.includes('Dividend') && e.basis === 'ex').map((e) => `${e.sym}|${e.date}`));
+  out.push(...dividendEvents(ctx, all ? '' : addDays(feedDay(ctx), -14)).filter((e) => !known.has(`${e.sym}|${e.date}`)));
   for (const s of stories(ctx)) {
     const date = reportedResults(s);
     if (!date || out.some((e) => e.sym === s.syms[0] && e.kinds.includes('Results'))) continue;

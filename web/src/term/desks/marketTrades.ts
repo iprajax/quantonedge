@@ -6,6 +6,7 @@ import { count, crore } from '../kit';
 import { median, quantile } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { closeDay, firstOf, groupNoun, noListCard, readScope, sessionStocks, stockTable, unknownNote } from './marketShared';
+import { tradesOfNse } from './marketSession';
 import { stockDesk } from './stock';
 
 /** Enough trading for its average trade to mean something. */
@@ -79,6 +80,7 @@ export async function tradesizeCard(arg: string, ctx: RunContext): Promise<CardP
               caption: `The ${busiest.length} most traded ${scope.members ? noun : 'stocks'}.`,
             }]
           : []),
+        ...(scope.members ? [] : await tradesOfNse(ctx)),
         { type: 'note', text: '“Vs usual” is the shares in a trade against the average of the 20 sessions before: 2× is twice as many. Large trades usually come from funds and firms, but big orders are often cut into many small ones, so this is a hint and no more.' },
       ],
     },

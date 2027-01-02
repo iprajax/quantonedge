@@ -146,8 +146,8 @@ export interface FactsFile { fields: (keyof StockFacts)[]; stocks: Record<string
 export const stockFacts = (build: string) => dataFile<FactsFile>('stock_facts.json', build);
 export const factsOf = (sym: string, file: FactsFile): StockFacts => Object.fromEntries(file.fields.map((f, i) => [f, file.stocks[sym]?.[i] ?? null])) as unknown as StockFacts;
 
-/** By session, null where a figure is not known: stocks traded, trades, stocks at their upper and lower band, margin lending in ₹ lakh, shares sold short. */
-export interface MarketDays { dates: string[]; stocks: (number | null)[]; trades: (number | null)[]; upper: (number | null)[]; lower: (number | null)[]; marginEnd?: (number | null)[]; marginAdded?: (number | null)[]; marginClosed?: (number | null)[]; soldShort?: (number | null)[] }
+/** By session, null where a figure is not known: stocks traded, trades, stocks that touched their upper band, their lower one, and both, margin lending in ₹ lakh, shares sold short. */
+export interface MarketDays { dates: string[]; stocks: (number | null)[]; trades: (number | null)[]; upper: (number | null)[]; lower: (number | null)[]; both?: (number | null)[]; marginEnd?: (number | null)[]; marginAdded?: (number | null)[]; marginClosed?: (number | null)[]; soldShort?: (number | null)[] }
 export const marketDays = (build: string) => dataFile<MarketDays>('market_days.json', build);
 /** Each stock's P/E on the last session read of a month. Months are missing between March 2025 and January 2027. */
 export const peMonths = (build: string) => dataFile<{ dates: string[]; stocks: Record<string, (number | null)[]> }>('pe_months.json', build);

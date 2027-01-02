@@ -43,11 +43,11 @@ export async function withIndexCloses<C extends DataCtx>(names: string[], ctx: C
   const bare = [...new Set(names)].filter((n) => panel.indices[n] && !panel.indices[n].series);
   if (!bare.length) return ctx;
   const indices = { ...panel.indices };
-  for (const name of bare) {
+  await Promise.all(bare.map(async (name) => {
     const days = await indexDaysOf(name, panel);
     const closes = new Map(days?.dates.map((d, i) => [d, days.c[i]]));
     if (days) indices[name] = { ...indices[name], series: panel.dates.map((d) => closes.get(d) ?? null) };
-  }
+  }));
   return { ...ctx, panel: { ...panel, indices } };
 }
 

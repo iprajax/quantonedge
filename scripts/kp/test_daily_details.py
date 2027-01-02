@@ -87,6 +87,7 @@ class Storing(unittest.TestCase):
     def test_sessions_follow_each_other_and_the_newest_can_be_written_again(self):
         year: dict = {}
         d.put_candles(year, "2027-01-01", {"AAA": [100, 1, 2, -1, 5, 40], "AAB": [50, 0, 0, 0, 1, None]}, {"AAA": "H"})
+        self.assertEqual((year[d.shard_of("AAA")]["stocks"]["AAA"]["up"], "dn" in year[d.shard_of("AAA")]["stocks"]["AAA"]), ([0], False))
         d.put_candles(year, "2027-01-04", {"AAB": [51, 0, 0, 0, 2, None], "NEW": [9, 0, 0, 0, 1, 10]}, {"AAB": "L"})
         d.put_candles(year, "2027-01-04", {"AAB": [52, 0, 0, 0, 3, None], "NEW": [9, 0, 0, 0, 1, 10]}, {})
         stock = lambda s: year[d.shard_of(s)]["stocks"][s]
@@ -225,6 +226,17 @@ class DailyRun(unittest.TestCase):
         self.run_job("2027-01-05")
         facts = self.read("FACTS_PATH")
         self.assertEqual((facts["dates"]["band"], facts["stocks"]["AAA"][0]), ("2027-01-02", 20))
+
+
+class BandTouches(unittest.TestCase):
+    def test_a_stock_at_both_limits_counts_for_each(self):
+        text = "SYMBOL,SERIES,SECURITY,HIGH/LOW\nAAA,EQ,A,L\nAAA,EQ,A,H\nBBB,BE,B,L\n698GR2054,GS,BOND,H\n"
+        hits = d.parse_band_hits(text)
+        self.assertEqual(hits, {"AAA": "HL", "BBB": "L"})
+        year = {}
+        d.put_candles(year, "2027-01-01", {"AAA": [100, 1, 2, -1, 5, 40]}, hits)
+        stock = year[d.shard_of("AAA")]["stocks"]["AAA"]
+        self.assertEqual((stock["up"], stock["dn"]), ([0], [0]))
 
 
 if __name__ == "__main__":

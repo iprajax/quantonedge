@@ -1,4 +1,5 @@
-/** Delivery: how many of the shares traded were kept overnight. The files hold it for the latest session only. */
+/** Delivery: how many of the shares traded were kept overnight, in the latest session over the market, and for one stock against its own past year. */
+import { candlesOf } from '../../core/dataFiles';
 import { allDeals } from '../../core/deals';
 import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import { clientName, ddMonYyyy } from './askDesk';
@@ -18,7 +19,7 @@ import { quantile } from '../quantMath';
 /** Money traded, in ₹ crore, below which a day's delivery says little: one buyer can be most of it. */
 const FLOOR = 10;
 const WHAT = 'Delivered means the buyer took the shares home. The rest were bought and sold again the same day.';
-const ONE_DAY = 'The files here hold delivery for the latest session only, so it cannot be compared with the stock\'s own past.';
+const ONE_DAY = 'Type a stock, such as /delivery SBIN, to see its figure against its own past year.';
 const SOURCES = ['NSE Archives'];
 
 const kept = (u: UniverseStock) => (u.valCr * u.delivPct) / 100;
@@ -76,6 +77,9 @@ async function deliveryOfOne(sym: string, ctx: RunContext): Promise<CardPayload>
   const word = below >= 75 ? 'more than most stocks' : below < 25 ? 'less than most stocks' : 'about as much as most stocks';
   const headline = `${level(u.delivPct)} of the ${sym} shares traded were delivered, ${word}`;
   const thin = u.valCr < FLOOR;
+  const past = ((await candlesOf(sym, ctx.panel, 250)) || []).filter((c) => c.delivery != null && c.date < ctx.panel.asOf).map((c) => c.delivery!);
+  const own = past.length >= 20 ? { mid: middle(past)!, lower: past.filter((v) => v < u.delivPct).length } : null;
+  const itself = own ? `For ${sym} itself that is ${u.delivPct >= own.mid ? 'above' : 'below'} its middle session of ${level(own.mid)}, and higher than in ${own.lower} of the ${count(past.length)} sessions before it${past.length >= 245 ? ' in the past year' : ''}.` : `${sym} has too few earlier sessions with a figure to compare it with.`;
   const reading =
     below >= 75
       ? `Buyers kept more of the shares than in most stocks.${u.chg > 0 ? ' The price rose as well, so they were willing to pay up.' : u.chg < 0 ? ' The price fell, so the sellers were in more of a hurry.' : ''}`
@@ -94,17 +98,18 @@ async function deliveryOfOne(sym: string, ctx: RunContext): Promise<CardPayload>
           items: [
             { label: 'Traded', value: crore(u.valCr) },
             { label: 'Delivered', value: crore(kept(u)), sub: level(u.delivPct) },
+            ...(own ? [{ label: 'Its middle session', value: level(own.mid), sub: `of ${count(past.length)} before` }] : []),
             { label: 'Close', value: inr(u.close), change: u.chg },
             ...(snap?.volRatio != null && !snap.stale ? [{ label: 'Volume', value: `${num(snap.volRatio, 1)}×`, sub: 'its 20-day average' }] : []),
           ],
         },
         ...spreadChart(list.map((x) => ({ value: x.delivPct, picked: false })), { label: 'Share delivered', unit: '%', of: 'Stocks' }, [{ x: u.delivPct, label: sym, color: 'saffron' }, { x: usual, label: 'Middle' }], `How many of the ${count(list.length)} companies had each share delivered, and where ${sym} stands.`),
-        { type: 'note', text: `${reading} ${thin ? `Only ${crore(u.valCr)} changed hands, so one buyer can be most of it. ` : ''}${ONE_DAY}` },
+        { type: 'note', text: `${reading} ${thin ? `Only ${crore(u.valCr)} changed hands, so one buyer can be most of it. ` : ''}${itself}` },
       ],
     },
-    summary: `${headline} on ${day}: ${crore(kept(u))} of ${crore(u.valCr)}. The middle NSE company with at least ₹${FLOOR} Cr traded had ${level(usual)}. The price moved ${pct(u.chg, 2)} to ${inr(u.close)}.`,
+    summary: `${headline} on ${day}: ${crore(kept(u))} of ${crore(u.valCr)}. The middle NSE company with at least ₹${FLOOR} Cr traded had ${level(usual)}. ${itself} The price moved ${pct(u.chg, 2)} to ${inr(u.close)}.`,
     sources: SOURCES,
-    pills: [`/why ${sym}`, `/volume ${sym}`, '/delivery', '/delivmap'],
+    pills: [`/delivtrend ${sym}`, `/why ${sym}`, `/volume ${sym}`, '/delivery', '/delivmap'],
     symbols: [sym],
   };
 }

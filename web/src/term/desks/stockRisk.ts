@@ -639,7 +639,7 @@ const clearingVol = (close: number[]) => {
   const v = weightedVol(close, LAMBDA);
   return v[v.length - 1];
 };
-const CLEARING = "NSE Clearing's own file is not held here, so this is its published formula on the closes that are.";
+const CLEARING = "This is NSE Clearing's published formula, worked out here from closing prices.";
 
 function marketClearing(ctx: Ask['ctx']) {
   return coreSnaps(ctx).filter((s) => s.sessions >= 250).flatMap((s) => {

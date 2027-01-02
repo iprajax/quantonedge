@@ -1,13 +1,14 @@
-/** Who holds futures and options, which stocks are banned from new positions, what a lot is worth, and India VIX. */
+/** Who holds futures and options, what a lot is worth, and India VIX. */
 import { indexHistory } from '../../core/indexHistory';
 import { indexIn, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, LiveFeedsData } from '../../types';
-import { inr, level, num, pct, r2, r4, shortInr, toneOf } from '../format';
-import { count, loadHistory, niceDate, note, plural, quoteOf, snapOf, subjectOf } from '../kit';
+import { level, num, pct, r2, r4, shortInr } from '../format';
+import { count, loadHistory, niceDate, note, plural, subjectOf } from '../kit';
 import { recordedCharts } from '../recorded';
 import { annualizedVol, dailyReturns, mean, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { smileOf } from './fundsIv';
+import { ban, banRuns } from './fundsLimits';
 import { chainFor, chart, closeOf, impliedMove, loadChains, lotOf, oneLine, sessionsBetween, shortDate, signedCount, straddleOf, unread } from './fundsShared';
 
 const WHO: Record<string, string> = { FII: 'FIIs', DII: 'DIIs', Pro: 'Brokers', Client: 'Clients' };
@@ -110,91 +111,6 @@ async function traded(ctx: RunContext): Promise<CardPayload> {
     sources: [`NSE participant-wise open positions (${date})`],
     pills: ['/partoi', '/positioning', '/fiidii', '/oispurts'],
     _dataDate: date,
-  };
-}
-
-// ─── Ban list ───────────────────────────────────────────────────────────────
-
-const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-/** NSE's "04-JAN-2027" as 2027-01-04. */
-function nseDate(s: string): string | null {
-  const [, d, m, y] = /^(\d{1,2})-([A-Z]{3})-(\d{4})$/i.exec(s.trim()) ?? [];
-  const month = MONTHS.indexOf((m || '').toUpperCase()) + 1;
-  return month ? `${y}-${String(month).padStart(2, '0')}-${d.padStart(2, '0')}` : null;
-}
-const BAN_RULE = 'A stock enters the ban when its open futures and options pass 95% of the limit set for the whole market, and leaves it below 80%. Until then only trades that reduce a position are allowed. Buying and selling the shares themselves goes on as usual.';
-
-const banList = (ctx: RunContext) => {
-  const { date, symbols } = ctx.feeds.foBan;
-  const iso = nseDate(date || '');
-  return { symbols, iso, day: iso ? niceDate(iso) : date || niceDate(ctx.feeds.deliveryDate) };
-};
-
-function banTable(symbols: string[], ctx: RunContext): CardBlock {
-  const mine = new Set(ctx.watchlist.map((s) => s.toUpperCase()));
-  return {
-    type: 'table',
-    title: `${plural(symbols.length, 'stock')} in the ban`,
-    headers: ['Stock', 'Close', 'Day', 'Year'],
-    rows: symbols.map((s) => {
-      const q = quoteOf(s, ctx);
-      const snap = snapOf(s, ctx);
-      return { cells: [`${s}${mine.has(s) ? ' · on your watchlist' : ''}`, inr(q?.close ?? snap?.last), pct(q?.chg ?? snap?.r1d), pct(snap?.r1y)], tones: ['', '', toneOf(q?.chg ?? snap?.r1d), toneOf(snap?.r1y)], action: `/quote ${s}`, highlight: mine.has(s) };
-    }),
-  };
-}
-
-async function ban(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const { symbols, day } = banList(ctx);
-  const { symbols: asked, unknown } = stocksIn(arg, ctx);
-  await Promise.all(symbols.slice(0, 20).map((s) => loadHistory(s, ctx)));
-  const list = symbols.length ? `${plural(symbols.length, 'stock is', 'stocks are')} in the F&O ban for ${day}: ${symbols.slice(0, 6).join(', ')}${symbols.length > 6 ? ` and ${symbols.length - 6} more` : ''}` : `No stock is in the F&O ban for ${day}`;
-  const headline = asked.length ? `${asked[0]} is ${symbols.includes(asked[0]) ? '' : 'not '}in the F&O ban for ${day}` : list;
-  return {
-    card: {
-      kicker: `F&O ban list · ${day}`,
-      accent: symbols.length ? 'saffron' : 'green',
-      headline,
-      sub: asked.length ? `${list}.` : symbols.length ? `No new futures or options positions may be opened in ${symbols.length > 1 ? 'them' : 'it'} that day.` : 'New futures and options positions are allowed in every stock that has them.',
-      tone: symbols.length ? 'warn' : 'up',
-      blocks: [...unread(asked.length ? [] : unknown), ...(symbols.length ? [banTable(symbols, ctx)] : []), note(BAN_RULE)],
-    },
-    symbols,
-    summary: `${asked.length ? `${headline}. ` : ''}${list}.`,
-    _dataDate: ctx.feeds.deliveryDate,
-    sources: [`NSE F&O ban list (${day})`],
-    pills: [...symbols.slice(0, 2).map((s) => `/quote ${s}`), '/partoi', '/oispurts', '/lotvalue'],
-    nothingToday: !symbols.length,
-  };
-}
-
-async function banRuns(arg: string, ctx: RunContext): Promise<CardPayload> {
-  const { symbols, day } = banList(ctx);
-  const typed = stocksIn(arg, ctx);
-  const asked = typed.symbols.filter((s) => !symbols.includes(s));
-  const charts = await recordedCharts('banstreak', '', ctx);
-  const recorded = recordedDay(charts);
-  const now = symbols.length ? `${symbols.join(', ')} ${symbols.length > 1 ? 'are' : 'is'} in the ban for ${day}` : `No stock is in the ban for ${day}`;
-  return {
-    card: {
-      kicker: 'F&O ban history',
-      accent: 'saffron',
-      headline: 'How long stocks have been in the F&O ban is not kept on this website',
-      sub: `Only the latest list is. ${asked.length ? `${asked.join(', ')} ${asked.length > 1 ? 'are' : 'is'} not in it. ` : ''}${now}.`,
-      tone: 'warn',
-      blocks: [
-        ...(symbols.length ? [banTable(symbols, ctx)] : []),
-        ...(recorded ? [note(`We recorded the daily lists once, up to ${niceDate(recorded)}. They are shown below for reference and are not current.`)] : []),
-        ...charts,
-        note(BAN_RULE),
-        ...unread(typed.unknown),
-      ],
-    },
-    summary: `The history of the F&O ban is not kept on this website, only the latest list. ${now}.`,
-    _dataDate: ctx.feeds.deliveryDate,
-    sources: [`NSE F&O ban list (${day})`],
-    pills: ['/foban', '/partoi', '/oispurts'],
-    nothingToday: !symbols.length,
   };
 }
 
@@ -376,7 +292,7 @@ async function expiryWeeks(arg: string, ctx: RunContext): Promise<CardPayload> {
             ['Weeks counted', String(inWeek.length), String(rest.length)],
           ].map((cells) => ({ cells, tones: ['blue'] })),
         },
-        note(`Expiry days follow NSE's rule for Nifty and stock contracts: the last Thursday of the month until August 2025 and the last Tuesday since.${index && index !== 'Nifty 50' ? ' Other indices ended on another weekday for part of 2024, which can put a month in the wrong week.' : ''} Highs and lows within the week are not held, only closes.`),
+        note(`Expiry days follow NSE's rule for Nifty and stock contracts: the last Thursday of the month until August 2025 and the last Tuesday since.${index && index !== 'Nifty 50' ? ' Other indices ended on another weekday for part of 2024, which can put a month in the wrong week.' : ''} The move is from close to close: highs and lows within the week are not counted.`),
       ],
     },
     ...(s.isIndex ? { _index: s.code } : { symbols: [s.code] }),

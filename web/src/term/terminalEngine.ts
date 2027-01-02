@@ -1,4 +1,4 @@
-import { clearDataFiles } from '../core/dataFiles';
+import { clearDataFiles, type Payouts } from '../core/dataFiles';
 import type {
   AnswerOrigin,
   AnswerProvenance,
@@ -21,7 +21,7 @@ import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
 import { FROM_ACCOUNTS, withDayOf } from './desks/company';
 import { EVENT_COMMANDS } from './desks/events';
-import { istDay } from './desks/eventsData';
+import { istDay, withDates } from './desks/eventsData';
 import { comingUp } from './desks/eventsDates';
 import { PLACES_OWN_CHARTS } from './desks/funds';
 import { isLiveMarket } from './desks/market';
@@ -45,6 +45,8 @@ export interface RunContext {
   packIndex: Record<string, string[]>;
   ontology: StockOntology;
   universe?: UniverseIndex | null;
+  /** NSE's board meetings ahead and dividends since December 2023, loaded for the cards that list dates: see withDates. */
+  dated?: { meetings: [string, string, string][]; asOf: string; paid: Payouts | null };
   watchlist: string[];
   alerts: PriceAlert[];
   profile: PersonalizationProfile;
@@ -246,7 +248,7 @@ export async function runTerminalCommand(rawCommand: string, saved: RunContext):
   const ctx = await withIndexCloses([indexIn(arg, now.panel) ?? '', ...stocksIn(arg, now).indices], now);
   const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || cardErr(`Unknown command "/${id}". Type / to search all ${ctx.catalog.counts.commands} commands or run /artifacts.`);
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
-  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), ctx), ctx.catalog);
+  const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), id === 'ta' || id === 'quote' ? await withDates(ctx) : ctx), ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
 }

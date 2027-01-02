@@ -15,7 +15,7 @@ const QUESTIONS: [re: RegExp, title: string, command: string, when?: boolean, fo
   [/\bbonus (?:issues?|shares?|stocks?)\b/i, 'Bonus issues', '/bonuses', false, '/events'],
   [/\bbuy\s?-?backs?\b/i, 'Share buybacks', '/buybacks', false, '/events'],
   [/\brights issues?\b/i, 'Rights issues', '/rightsissues', false, '/events'],
-  [/\bboard meetings?\b/i, 'Board meetings ahead', '/boardmeets', true],
+  [/\bboard meetings?\b/i, 'Board meetings ahead', '/boardmeets', true, '/events'],
   [/\bcorporate actions?\b/i, 'Ex-dates', '/corpactions', true, '/events'],
   [/\b(?:market|events?|corporate|economic) calendar\b|\bcoming up\b|\b(?:upcoming|market) events?\b|\bevents? (?:this|next) week\b/i, 'What is coming up', '/calendar', true, '/events'],
   [/\bsebi\b.*\bcirculars?\b/i, 'SEBI circulars', '/sebi circulars'],
@@ -29,8 +29,16 @@ const QUESTIONS: [re: RegExp, title: string, command: string, when?: boolean, fo
   [/\b(?:resign\w*|stepp(?:ed|ing) down|(?:who|which)\b.*\bquit)\b/i, 'People leaving and joining', '/exits', false, '/exits'],
   [/\basm\b/i, 'Additional surveillance', '/asmmap', false, '/riskflags'],
   [/\bgsm\b/i, 'Graded surveillance', '/gsmlist', false, '/riskflags'],
-  [/\bsurveillance\b/i, 'Surveillance notices', '/regmap', false, '/riskflags'],
-  [/\bshort[- ]?(?:sell(?:ing|ers)?|sales?|sold)\b.*\b(?:data|list|today|stocks?|most)\b|\bmost shorted\b/i, 'Short sales', '/shorts'],
+  [/\bsurveillance notices?\b/i, 'Surveillance notices', '/regmap', false, '/riskflags'],
+  [/\bsurveillance\b|\besm\b/i, 'Stocks on NSE\'s watch lists', '/survmix', false, '/riskflags'],
+  [/\bshort[- ]?(?:sell(?:ing|ers)?|sales?|sold)\b|\bmost shorted\b/i, 'Shares sold short', '/shorts'],
+  [/\b(?:how long|how many (?:days|sessions)|streaks?|in a row)\b.*\bban\b|\bban\b.*\b(?:how long|streaks?|in a row)\b/i, 'Days in the F&O ban', '/banstreak'],
+  [/\bprice bands?\b.*\b(?:chang\w*|revis\w*|new|narrow\w*|wide\w*)\b|\b(?:chang\w*|revis\w*|new)\b.*\bprice bands?\b/i, 'Price bands changed', '/bandchanges'],
+  [/^(?!.*\bipos?\b).*\b(?:price bands?|circuit (?:filters?|bands?))\b/i, 'Price bands', '/pricebands'],
+  [/\bmargin (?:trading|funding|lending)\b|\bborrowed money\b|\bmtf (?:book|funding|data|stocks?|list)\b/i, 'Shares bought with borrowed money', '/borrowed'],
+  [/\bvar margins?\b|\bmargin rates?\b|\bhighest margins?\b/i, 'Margin to be paid up front', '/varmargin'],
+  [/\bpre[- ]?open(?:ing)?\b|\bopening auction\b/i, 'Before the market opens', '/preopen'],
+  [/\b(?:number of|how many) trades\b/i, 'Number of trades', '/tradesize'],
   [/\b(?:red flags?|warning signs?)\b/i, 'Warning signs', '/redflags', false, '/redflags'],
   [/\b(?:stocks?|companies|shares?)\b.*\bin (?:the )?news\b|\bmost (?:talked about|mentioned|named)\b/i, 'Most named in the news', '/buzz'],
   [/^(?:(?:latest|today'?s?|top|stock|share|indian?|business|the) )*(?:market )?(?:news|headlines)(?: today)?[?.!]*$/i, 'News, newest first', '/news'],
@@ -38,12 +46,16 @@ const QUESTIONS: [re: RegExp, title: string, command: string, when?: boolean, fo
 ];
 /** These ask about one company only. */
 const ABOUT_A_COMPANY: [RegExp, string, string][] = [
+  [/\bprice bands?\b|\bcircuits?\b|\b(?:upper|lower) limit\b/i, 'How far it may move in a day', '/pricebands'],
+  [/\bmargin (?:trading|funding|lending)\b|\bborrowed money\b|\b(?:bought|held) on margin\b|\bmtf (?:book|funding|data)\b/i, 'Shares bought with borrowed money', '/borrowed'],
+  [/\bshort(?:s|ed|[- ]?(?:sell(?:ing|ers)?|sales?|sold|interest))\b/i, 'Shares sold short', '/shorts'],
+  [/\b(?:var|elm) margin\b|\bhow much margin\b|\bmargin\b.*\b(?:needed|need|required?|requirement)\b/i, 'Margin to be paid up front', '/varmargin'],
+  [/\bpre[- ]?open(?:ing)?\b|\bopening auction\b/i, 'Before the market opens', '/preopen'],
   [/\bwho\b.*\b(?:bought|sold|buying|selling|buys|sells)\b/i, 'Named buyers and sellers', '/deals'],
   [/\bban(?:ned)?\b/i, 'The F&O ban', '/riskflags'],
 ];
 
 export function eventQuestion(t: string, sym: string | undefined): { title: string; command: string } | null {
-  if (EXPLAIN.test(t) && !COMING.test(t)) return null;
   // Short names that are also words, "red flags in cupid" and "is sail in the ban", go to the command as typed: it reads names itself.
   const flags = /\b(?:red flags?|warning signs?)\b.*?\b(?:in|for|of|about|on)\s+(?!my\b|the\b|market)(.{2,40}?)[?.!]*$/i.exec(t)?.[1];
   if (flags) return { title: 'Warning signs', command: `/redflags ${flags}` };
@@ -51,6 +63,7 @@ export function eventQuestion(t: string, sym: string | undefined): { title: stri
   if (listed) return { title: 'Exchange flags', command: `/riskflags ${listed}` };
   const about = sym && ABOUT_A_COMPANY.find(([re]) => re.test(t));
   if (about) return { title: about[1], command: `${about[2]} ${sym}` };
+  if (EXPLAIN.test(t) && !COMING.test(t)) return null;
   const row = QUESTIONS.find(([re, , , , forOne]) => re.test(t) && (!sym || forOne));
   if (!row) return null;
   const [, title, command, when, forOne] = row;

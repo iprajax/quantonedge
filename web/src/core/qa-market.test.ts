@@ -307,7 +307,7 @@ describe('breadth and mood', () => {
   it('answers for a sector, and names what a whole-market card leaves out', async () => {
     const snaps = coreSnaps(ctx).filter((s) => membersOf('Nifty Bank', ctx)!.includes(s.sym) && s.r1d != null);
     expect(headline(await run('/breadth bank'))).toBe(`${snaps.filter((s) => s.r1d! > 0).length} of ${snaps.length} stocks in the Nifty Bank rose, ${snaps.filter((s) => s.r1d! < 0).length} fell`);
-    for (const id of ['brief', 'regime', 'mood', 'pulse', 'seriesmix', 'preopen', 'pricebands']) {
+    for (const id of ['brief', 'regime', 'mood', 'pulse', 'seriesmix']) {
       expect(notes(await run(`/${id} SBIN`)), id).toContain('not SBIN');
       expect(notes(await run(`/${id} xyzzy`)), id).toContain('"xyzzy"');
       expect(notes(await run(`/${id}`)), id).not.toMatch(/is about the whole market, not|is not a stock/);
@@ -375,15 +375,6 @@ describe('movers, trading and highs over the whole of NSE', () => {
     const highs = aged.filter((u) => u.close >= u.hi52!).length;
     const lows = aged.filter((u) => u.close <= u.lo52!).length;
     expect(headline(await run('/highs'))).toBe(highs + lows ? `${highs} closed at a new 52-week high, ${lows} at a new low` : `None of ${fmt(aged.length)} NSE companies closed at a new 52-week high or low`);
-  });
-
-  it('/bands says it reads closes, and every stock listed moved by a limit', async () => {
-    const card = await run('/bands');
-    expect(card.card!.sub).toContain('not among the data files');
-    for (const t of tables(card)) for (const r of t.rows) {
-      const u = universe.bySymbol.get(r.cells[0])!;
-      expect(Math.min(...[5, 10, 20].map((l) => Math.abs(Math.abs(u.chg) - l))), r.cells[0]).toBeLessThan(Math.max(0.05 / u.close, 0.0003) * 100 + 0.02); // one price step
-    }
   });
 
   it('a stock typed after them is the one answered', async () => {
@@ -476,8 +467,6 @@ describe('every market command', () => {
   }, 60_000);
 
   it('says plainly what the website does not hold', async () => {
-    expect(headline(await run('/preopen'))).toMatch(/no opening-auction prices/);
-    expect(headline(await run('/pricebands'))).toMatch(/not in the daily data here/);
     expect((await run('/seriesmix')).card!.sub).toMatch(/does not say which board/);
     expect(headline(await run('/movers nifty 500'))).toMatch(/no list of the stocks in the Nifty 500/);
   });
