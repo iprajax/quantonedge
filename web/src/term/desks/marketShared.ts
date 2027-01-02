@@ -11,6 +11,8 @@ export type Tone = 'up' | 'down' | 'warn' | 'blue';
 export const ACCENT: Record<Tone, string> = { up: 'green', down: 'red', warn: 'saffron', blue: 'blue' };
 
 export const count = (n: number) => n.toLocaleString('en-IN');
+/** Money in crore, without paise once there are hundreds: it fits a phone's table and no smaller digit matters. */
+export const big = (v: number) => (v >= 100 ? `₹${count(Math.round(v))} Cr` : crore(v));
 export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 export const closeDay = (ctx: DataCtx) => niceDate(ctx.panel.asOf);
 export const watched = (ctx: RunContext) => new Set(ctx.watchlist.map((s) => s.toUpperCase()));
@@ -137,7 +139,7 @@ export function bigMoveBlocks(stocks: UniverseStock[], ctx: RunContext, max = 5)
     stockTable(
       `Big move, little delivery: ${firstOf(Math.min(max, hits.length), hits.length)}`,
       ['Stock', 'Move', 'Traded', 'Delivered'],
-      hits.slice(0, max).map((u) => ({ cells: [u.sym, pct(u.chg, 2), crore(u.valCr), level(u.delivPct)], tones: ['', toneOf(u.chg), '', 'warn'] })),
+      hits.slice(0, max).map((u) => ({ cells: [u.sym, pct(u.chg, 2), big(u.valCr), level(u.delivPct)], tones: ['', toneOf(u.chg), '', 'warn'] })),
       ctx,
       '/delivery',
     ),

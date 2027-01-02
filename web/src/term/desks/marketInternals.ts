@@ -103,6 +103,7 @@ export async function adlineCard(arg: string, ctx: RunContext): Promise<CardPayl
   const verdict = index >= 0 ? (gained >= 0 ? 'Most days had more stocks rising, along with the index' : 'The index rose while more stocks fell than rose') : gained >= 0 ? 'The index fell while more stocks rose than fell' : 'More stocks fell than rose, along with the index';
   const t = h.dates.slice(from);
   const both = h.above[50][last];
+  const scale = Math.max(...line.slice(from).map(Math.abs)) >= 1000 ? 1000 : 1;
   return {
     card: {
       kicker: `Advance-decline line · ${day}`,
@@ -116,7 +117,7 @@ export async function adlineCard(arg: string, ctx: RunContext): Promise<CardPayl
           type: 'viz',
           viz: 'areaband',
           height: 205,
-          data: { t, a: line.slice(from), b: clean(slow, from, 0), aName: 'Advance-decline line', bName: 'Its 50-day average', unit: '', digits: 0, upLabel: 'Above its average', downLabel: 'Below', yLabel: 'Rises minus falls, added up', xLabel: w.label === '1Y' ? 'Past year' : 'Session' },
+          data: { t, a: line.slice(from).map((v) => r2(v / scale)), b: clean(slow, from, 0).map((v) => (v == null ? null : r2(v / scale))), aName: 'Advance-decline line', bName: 'Its 50-day average', unit: scale > 1 ? 'K' : '', digits: scale > 1 ? 1 : 0, upLabel: 'Above its average', downLabel: 'Below', yLabel: `Rises minus falls, added up${scale > 1 ? ' (K: thousand)' : ''}`, xLabel: w.label === '1Y' ? 'Past year' : 'Session' },
           caption: `Each day adds the ${noun} that rose and takes away those that fell. Only its direction matters, not its level.`,
         },
         {
@@ -129,11 +130,11 @@ export async function adlineCard(arg: string, ctx: RunContext): Promise<CardPayl
             xLabel: 'Session',
             items: [
               { label: 'Nifty 50', t, v: nifty.slice(from), digits: 0, change: r2(index) },
-              { label: 'Average stock', t, v: h.average.slice(from).map((v) => r2((v / h.average[from]) * 100)), digits: 1, change: r2(typical) },
-              { label: 'Rises − falls', t, v: line.slice(from), digits: 0, change: gained, changeText: shown(gained) },
+              { label: 'Average', t, v: h.average.slice(from).map((v) => r2((v / h.average[from]) * 100)), digits: 1, change: r2(typical) },
+              { label: 'Net rises', t, v: line.slice(from), digits: 0, change: gained, changeText: shown(gained) },
             ],
           },
-          caption: 'When the three point the same way, the move is broad. The average stock starts at 100.',
+          caption: 'When the three point the same way, the move is broad. Average: every stock equally, from 100. Net rises: rises minus falls, added up.',
         },
         {
           type: 'table',
@@ -462,7 +463,7 @@ export async function updownvolCard(arg: string, ctx: RunContext): Promise<CardP
           type: 'viz',
           viz: 'netbars',
           height: 180,
-          data: { unit: '₹ Cr', yLabel: 'Rising minus falling', xLabel: 'Session', items: Array.from({ length: 10 }, (_, i) => last - 9 + i).map((t) => ({ label: niceDate(h.dates[t]).replace(/ \d{4}$/, ''), value: Math.round(h.roseCr[t] - h.fellCr[t]), note: `${level(share[t], 0)} in rising stocks` })) },
+          data: { unit: '₹ thousand Cr', yLabel: 'Rising minus falling, ₹ thousand Cr', xLabel: 'Session', items: Array.from({ length: 10 }, (_, i) => last - 9 + i).map((t) => ({ label: niceDate(h.dates[t]).replace(/ \d{4}$/, ''), value: Math.round((h.roseCr[t] - h.fellCr[t]) / 100) / 10, note: `${level(share[t], 0)} in rising stocks` })) },
           caption: 'Money traded in rising stocks minus that in falling ones, last ten sessions.',
         },
         {
@@ -545,8 +546,8 @@ export async function dispersionCard(arg: string, ctx: RunContext): Promise<Card
         {
           type: 'table',
           title: 'The last six months',
-          headers: ['Month', 'Lowest tenth', 'Middle', 'Top tenth', 'Rose'],
-          rows: [...year].reverse().slice(0, 6).map((m) => ({ cells: [m.label, `${pct(m.p10)} or worse`, pct(m.median), `${pct(m.p90)} or better`, level(m.rising, 0)], tones: ['', 'down', toneOf(m.median), 'up', m.rising >= 50 ? 'up' : 'down'] })),
+          headers: ['Month', 'Low tenth', 'Middle', 'Top tenth', 'Rose'],
+          rows: [...year].reverse().slice(0, 6).map((m) => ({ cells: [m.label.replace(' 20', " '"), `under ${pct(m.p10)}`, pct(m.median), `over ${pct(m.p90)}`, level(m.rising, 0)], tones: ['', 'down', toneOf(m.median), 'up', m.rising >= 50 ? 'up' : 'down'] })),
         },
         ...(now.t === last ? [] : [{ type: 'note' as const, text: `${monthName(last)} has had too few sessions to show yet.` }]),
       ],

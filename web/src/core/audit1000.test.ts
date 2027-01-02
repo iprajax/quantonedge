@@ -7,6 +7,7 @@ import { INITIAL_CHAT_FLOW, reduceChatFlow, type ChatFlowEvent } from '../state/
 import { pronounceIndian, reduceVoiceFlow, type VoiceEvent, type VoiceState } from '../state/voiceFlow';
 import { PageStack } from '../state/pageStack';
 import { ConversationContext } from '../state/conversationContext';
+import { niceDate } from '../term/kit';
 import { StockOntology } from './stockOntology';
 import { guardNumbers } from './numberGuard';
 import {
@@ -1154,11 +1155,11 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
         const v = viewFromProvenance(r.card.provenance!, refNow);
         expect(v.state, `${liveCmd} should be OFFLINE_FRESH_DATASET`).toBe('OFFLINE_FRESH_DATASET');
       }
-      // /pulse specifically renders live today's treemap (panel.asOf)
+      // /pulse draws the latest close, and its treemap says which day that is
       const pulseRes = await runTerminalCommand('/pulse', ctx);
       const pulseTree = pulseRes.card.card?.blocks.find((b) => b.type === 'viz' && b.viz === 'treemap');
       expect(pulseTree).toBeDefined();
-      expect(pulseTree && pulseTree.type === 'viz' ? pulseTree.caption : '').toContain(panel.asOf);
+      expect(pulseTree && pulseTree.type === 'viz' ? pulseTree.caption : '').toContain(niceDate(panel.asOf));
 
       // /partoi when mocked stale (2026-12-15 vs 2026-12-16) -> OFFLINE_STALE_DATASET + canSync!
       const stalePartoiRes = await runTerminalCommand('/partoi', {

@@ -6,7 +6,7 @@ import { inr, level, num, pct, r2, toneOf } from '../format';
 import { coreSnaps, correlationOf, indexSnap, industries, loadHistory, membersOf, niceDate, quoteOf, seriesOf, shortHistory, snapOf, withFigures, type Series, type Snap } from '../kit';
 import { mean, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, readScope, stockTable, unknownNote, type Scope } from './marketShared';
+import { big, closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, readScope, stockTable, unknownNote, type Scope } from './marketShared';
 
 const shortName = (index: string) => index.replace(/^Nifty /, '').replace(/ Index$/, '');
 const are = (n: number) => `${n} ${n === 1 ? 'is' : 'are'}`;
@@ -247,16 +247,15 @@ export async function volrankCard(arg: string, ctx: RunContext): Promise<CardPay
           viz: 'scatter',
           height: 250,
           data: {
-            xLabel: 'Price swings now, a year',
+            xLabel: 'Swings now, a year',
             yLabel: 'Rank in its own past',
             xUnit: '%',
             yUnit: '',
-            sizeLabel: 'Bigger dot: more money traded',
-            legend: [['Wildest quarter', 'saffron'], ['Calmest quarter', 'blue'], ['In between', 'muted']],
+            legend: [['Wildest', 'saffron'], ['Calmest', 'blue'], ['In between', 'muted']],
             refs: [{ axis: 'y', value: 75, label: 'Wildest quarter' }, { axis: 'y', value: 25, label: 'Calmest quarter' }],
             points: busiest.map((s) => ({ label: s.sym, x: r2(s.now), y: Math.round(s.rank), size: s.turnover, color: s.rank >= 75 ? 'saffron' : s.rank < 25 ? 'blue' : 'muted', note: `Usual ${level(s.usual)}` })),
           },
-          caption: `The ${busiest.length} most traded of them. Right: bigger swings. Up: bigger than this stock's own normal.`,
+          caption: `The ${busiest.length} most traded of them. Right: bigger swings. Up: bigger than this stock's own normal. Bigger dot: more money traded.`,
         },
         {
           type: 'viz',
@@ -470,7 +469,7 @@ export async function volumeCard(arg: string, ctx: RunContext): Promise<CardPayl
           data: { unit: 'x', digits: 1, xLabel: 'Times the average of five sessions', yLabel: 'Stock', legend: ['Price rose', 'Price fell', 'No change'], items: top.map(({ s, ratio }) => ({ label: s.sym, value: r2(ratio), tone: toneOf(s.r1d) || 'flat', note: `${pct(s.r1d, 2)} on the day` })) },
           caption: `Green: the price rose on the day. Red: it fell. ${hits.length > top.length ? `The first ${top.length} of ${hits.length}.` : ''}`.trim(),
         },
-        stockTable(`${firstOf(top.length, Math.max(hits.length, top.length))}, heaviest first`, ['Stock', 'Volume', 'Traded', 'On the day'], top.map(({ s, ratio }) => ({ cells: [s.sym, `${num(ratio, 1)}×`, crore(s.turnoverCr ?? 0), pct(s.r1d, 2)], tones: ['', '', '', toneOf(s.r1d)] })), ctx, '/why'),
+        stockTable(`${firstOf(top.length, Math.max(hits.length, top.length))}, heaviest first`, ['Stock', 'Volume', 'Traded', 'On the day'], top.map(({ s, ratio }) => ({ cells: [s.sym, `${num(ratio, 1)}×`, big(s.turnoverCr ?? 0), pct(s.r1d, 2)], tones: ['', '', '', toneOf(s.r1d)] })), ctx, '/why'),
         { type: 'note', text: 'The record of past volume covers the leading stocks at once; for any other NSE stock, type it after /volume. Heavy volume says something drew attention, not which way the price goes next.' },
       ],
     },

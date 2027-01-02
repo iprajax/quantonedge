@@ -3,13 +3,12 @@ import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
 import { coreSnaps, industries, isFund, marketBreadth, niceDate, quoteOf, type Snap } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { bigMoveBlocks, closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
+import { big, bigMoveBlocks, closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
 
 const FLOOR = 5;
 const nseNoun = (whole: boolean) => (whole ? 'NSE companies' : 'leading NSE stocks');
 const total = (list: UniverseStock[]) => list.reduce((a, u) => a + u.valCr, 0);
 const byValue = (a: UniverseStock, b: UniverseStock) => b.valCr - a.valCr;
-const big = (v: number) => crore(v >= 1000 ? Math.round(v) : v);
 const shares = (v: number) => (v >= 1e7 ? `${num(v / 1e7)} Cr` : v >= 1e5 ? `${num(v / 1e5)} lakh` : count(v));
 
 /** One stock asked for: a stock that did not trade on NSE in the latest session has nothing to rank. */
@@ -224,10 +223,10 @@ export async function turnovertopCard(arg: string, ctx: RunContext): Promise<Car
           type: 'viz',
           viz: 'curve',
           height: 190,
-          data: { xLabel: 'Number of stocks, most traded first', yLabel: 'Share of trading', yFmt: 'pct', zero: true, series: [{ name: 'Running share', color: 'blue', points: thin }], markers: [{ x: half, label: `Half: ${count(half)}`, color: 'saffron' }, { x: most, label: `80%: ${count(most)}`, color: 'muted' }] },
+          data: { xLabel: 'Number of stocks, most traded first', yLabel: 'Share of trading', yFmt: 'pct', zero: true, series: [{ name: 'Running share', color: 'blue', points: thin }], markers: [{ x: half, label: 'Half:', color: 'saffron' }, { x: most, label: '80%:', color: 'muted' }] },
           caption: 'The steeper the start, the more the day was about a few stocks.',
         },
-        stockTable(`${first} of ${count(list.length)}, most traded first`, ['Stock', 'Traded', 'Share of all', 'Move'], top.map(row), ctx, '/why'),
+        stockTable(`${first} of ${count(list.length)}, most traded first`, ['Stock', 'Traded', 'Share', 'Move'], top.map(row), ctx, '/why'),
         ...(scope.members ? [] : [{ type: 'note' as const, text: 'Shares of companies only: funds are left out of the total. The website holds the total of each day for the leading stocks alone, so this cannot be compared with an earlier day.' }]),
       ],
     },
@@ -253,7 +252,7 @@ function turnoverRank(id: string, sym: string, all: UniverseStock[], whole: bool
       sub: `${shares(u.vol)} shares of ${plainName(u.name)} changed hands on ${day}, ${num((u.valCr / sum) * 100)}% of the ${big(sum)} in all ${nseNoun(whole)}`,
       blocks: [
         { type: 'kpis', items: [{ label: 'Close', value: inr(u.close), change: u.chg }, { label: 'Average price paid', value: inr((u.valCr * 1e7) / u.vol), sub: 'money ÷ shares' }, { label: 'Delivered', value: u.delivPct ? level(u.delivPct) : '—' }] },
-        stockTable('Its neighbours in the ranking', ['Stock', 'Traded', 'Shares', 'Move'], around(sorted, sym, 7).map((x) => ({ cells: [x.sym, crore(x.valCr), shares(x.vol), pct(x.chg, 2)], tones: ['', '', '', toneOf(x.chg)], ...(x.sym === sym ? { highlight: true } : {}) })), ctx, '/why'),
+        stockTable('Its neighbours in the ranking', ['Stock', 'Traded', 'Shares', 'Move'], around(sorted, sym, 7).map((x) => ({ cells: [x.sym, big(x.valCr), shares(x.vol), pct(x.chg, 2)], tones: ['', '', '', toneOf(x.chg)], ...(x.sym === sym ? { highlight: true } : {}) })), ctx, '/why'),
       ],
     },
     summary: `${headline} on ${day} (${shares(u.vol)} shares, ${num((u.valCr / sum) * 100)}% of all trading in ${nseNoun(whole)}).`,
@@ -370,7 +369,7 @@ export async function highsCard(arg: string, ctx: RunContext, oneStock: (arg: st
   const moved = [...highs, ...lows].filter((u) => scope.members || u.valCr >= FLOOR).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)).slice(0, 12).sort((a, b) => b.chg - a.chg);
   const isHigh = new Set(highs.map((u) => u.sym));
   const list = (title: string, stocks: UniverseStock[]) =>
-    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/wk52')] : [];
+    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/wk52')] : [];
   return {
     card: {
       kicker: `New 52-week highs and lows · ${day}`,
@@ -445,7 +444,7 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
   const headline = both.length ? `${count(both.length)} stocks closed at what looks like a price limit` : 'No stock closed at what looks like a price limit';
   const dots = both.filter((u) => u.hi52).slice(0, 80).map((u) => ({ label: u.sym, x: r2((u.close / u.hi52! - 1) * 100), size: u.valCr, color: u.chg > 0 ? 'green' : 'red', note: `${pct(u.chg, 2)} on the day` }));
   const rows = (stocks: UniverseStock[], title: string) =>
-    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why')] : [];
+    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why')] : [];
   const five = hits[0].up.length + hits[0].down.length;
   return {
     card: {
@@ -471,8 +470,8 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
                   type: 'viz' as const,
                   viz: 'butterfly',
                   height: 150,
-                  data: { left: 'Down', right: 'Up', unit: 'stocks', yLabel: 'Limit', xLabel: 'Stocks', rows: hits.map((h) => ({ strike: h.limit, left: h.down.length, right: h.up.length })) },
-                  caption: 'Likely limit hits by the size of the limit in %: down on the left, up on the right.',
+                  data: { left: 'Down', right: 'Up', unit: 'stocks', yLabel: 'Limit, %', xLabel: 'Stocks', rows: hits.map((h) => ({ strike: h.limit, left: h.down.length, right: h.up.length })) },
+                  caption: 'Likely limit hits by the size of the limit: down on the left, up on the right.',
                 },
               ]
           : []),
@@ -640,7 +639,7 @@ export async function seriesmixCard(ctx: RunContext): Promise<CardPayload> {
         ...(funds.length
           ? [
               { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: big(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: '₹ Cr', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
-              stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, crore(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
+              stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, big(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
             ]
           : []),
         { type: 'note', text: 'A fund (ETF) is bought and sold like a share but holds gold, an index or cash.' },

@@ -2184,6 +2184,14 @@ button.kp-fresh-pill:hover { filter: brightness(1.12); }
 .kp-table tr.clickable { cursor: pointer; }
 .kp-table tr.clickable:hover td { background: var(--kp-elev); }
 .kp-table tr.highlight td { background: var(--kp-mint-soft); font-weight: 600; }
+/* On a phone a stock and three figures fit side by side, so the last column is not out of sight. */
+@media (max-width: 430px) {
+  .kp-table th { padding: 8px 6px; letter-spacing: 0; }
+  .kp-table td { padding: 8px 6px; font-size: 12.3px; }
+  .kp-table th:first-child, .kp-table td:first-child { padding-left: 9px; }
+  .kp-table .kp-wheel-chip { padding: 2px 5px; }
+  .kp-table .kp-wheel-chip-ico { display: none; }
+}
 
 .kp-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 8px; }
 .kp-kpi { padding: 11px 13px; border-radius: 13px; background: var(--kp-well); border: 1px solid var(--kp-hairline); }

@@ -325,11 +325,15 @@ function unusualRows(ctx: RunContext): CardRow[] {
   return [
     ...(big ? [{ title: big.sym, sub: `Biggest move among stocks with ₹${BIG_MOVE.crore} Cr or more traded`, value: pct(big.chg, 2), tone: toneOf(big.chg), action: `/why ${big.sym}` }] : []),
     ...(busy ? [{ title: busy.sym, sub: `Most money traded: ${crore(busy.valCr)}`, value: pct(busy.chg, 2), tone: toneOf(busy.chg), action: `/why ${busy.sym}` }] : []),
-    ...(heavy ? [{ title: heavy.sym, sub: `Volume ${num(heavy.volRatio, 1)} times its usual, the most of any leading stock`, value: pct(heavy.r1d, 2), tone: toneOf(heavy.r1d), action: `/why ${heavy.sym}` }] : []),
+    ...(heavy ? [{ title: heavy.sym, sub: `Volume ${num(heavy.volRatio, 1)} times its 20-day average, the most of any leading stock`, value: pct(heavy.r1d, 2), tone: toneOf(heavy.r1d), action: `/why ${heavy.sym}` }] : []),
     ...(aged.length ? [{ title: 'New 52-week highs and lows', sub: `Among ${count(aged.length)} NSE companies with a year of prices`, value: `${highs} and ${lows}`, tone: (highs >= lows ? 'up' : 'down') as 'up' | 'down', action: '/highs' }] : []),
     ...(quick.length ? [{ title: 'Big move, little delivery', sub: `Moved ${BIG_MOVE.chg}% or more with under ${BIG_MOVE.delivery}% of shares delivered`, value: plural(quick.length, 'stock'), action: '/intradaychurn' }] : []),
   ];
 }
+
+/** The feeds carry films and weather too, and lists of stocks to buy. Neither belongs under the state of the market. */
+const MONEY = /\b(?:shares?|stocks?|nifty|sensex|markets?|sebi|rbi|ipos?|banks?|rupee|crores?|profits?|revenue|sales|investors?|gold|silver|crude|oil|inflation|gdp|budget|tariffs?|tax|gst|exports?|fiis?|dividends?|bonds?|funds?|results|q[1-4])\b/i;
+const TIP = /\b(?:upside|target price|multibagger|top picks?|stocks? to (?:buy|sell|watch)|(?:buy|sell) or|should you|according to analysts|recommend\w*)\b/i;
 
 // ─── /pulse ─────────────────────────────────────────────────────────────────
 
@@ -348,7 +352,7 @@ export function pulseCard(ctx: RunContext): CardPayload {
   const sectors = sectorMoves(ctx, (n) => (ctx.panel.indices[n].date === ctx.panel.asOf ? ctx.panel.indices[n].chg : null));
   const ends = sectors.length > 8 ? [...sectors.slice(0, 4), ...sectors.slice(-4)] : sectors;
   const unusual = unusualRows(ctx);
-  const news = [...ctx.feeds.news].sort((a, b) => newsTimeMs(b.pubDate) - newsTimeMs(a.pubDate)).slice(0, 4);
+  const news = ctx.feeds.news.filter((n) => MONEY.test(n.title) && !TIP.test(n.title)).sort((a, b) => newsTimeMs(b.pubDate) - newsTimeMs(a.pubDate)).slice(0, 4);
   const headline = `${niftyLine(ctx) || market.line}${mood ? ` · mood ${Math.round(mood.score)}, ${moodWord(mood.score).toLowerCase()}` : ''}`;
   return {
     card: {
@@ -373,11 +377,11 @@ export function pulseCard(ctx: RunContext): CardPayload {
           viz: 'treemap',
           height: 250,
           data: { items: busiest },
-          caption: `The ${busiest.length} NSE stocks with the most money traded on ${ctx.panel.asOf}. Bigger tile: more rupees. Colour: the day's move.`,
+          caption: `The ${busiest.length} NSE stocks with the most money traded on ${day}. Bigger tile: more rupees. Colour: the day's move.`,
         },
         ...(ends.length ? [sectorChart(ends, 'Change on the day', `The sector indices that rose and fell most on ${day}.`)] : []),
         ...(unusual.length ? [{ type: 'rows' as const, title: 'What stood out', rows: unusual }] : []),
-        ...(news.length ? [{ type: 'rows' as const, title: 'Latest headlines', rows: news.map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, action: n.link })) }] : []),
+        ...(news.length ? [{ type: 'rows' as const, title: 'Latest market headlines', rows: news.map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, action: n.link })) }] : []),
       ],
     },
     summary: `${headline} at the close of ${day}. ${market.line}. ${market.hidden} ${sectors.length ? `Best sector ${sectors[0].label} (${pct(sectors[0].v, 2)}), worst ${sectors[sectors.length - 1].label} (${pct(sectors[sectors.length - 1].v, 2)}).` : ''}`.replace(/\s+/g, ' ').trim(),

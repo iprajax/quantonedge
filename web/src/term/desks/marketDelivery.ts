@@ -7,7 +7,7 @@ import { inr, level, num, pct, r2, toneOf } from '../format';
 import { coreSnaps, loadHistory, niceDate, quoteOf, sectorSpread, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { notTraded } from './marketMovers';
-import { closeDay, cornersChart, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, spreadChart, stockTable, unknownNote, watched, type Dot } from './marketShared';
+import { big, bigMoveBlocks, closeDay, cornersChart, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, spreadChart, stockTable, unknownNote, watched, type Dot } from './marketShared';
 
 /** Money traded, in ₹ crore, below which a day's delivery says little: one buyer can be most of it. */
 const FLOOR = 10;
@@ -17,7 +17,6 @@ const SOURCES = ['NSE Archives'];
 
 const kept = (u: UniverseStock) => (u.valCr * u.delivPct) / 100;
 const total = (list: UniverseStock[], f: (u: UniverseStock) => number) => list.reduce((a, u) => a + f(u), 0);
-const big = (v: number) => crore(v >= 1000 ? Math.round(v) : v);
 const withDelivery = (list: UniverseStock[], floor: number) => list.filter((u) => u.delivPct > 0 && u.valCr >= floor);
 const dot = (u: UniverseStock): Dot => ({ label: u.sym, x: u.delivPct, y: u.chg, size: u.valCr, color: u.chg > 0 ? 'green' : u.chg < 0 ? 'red' : 'muted', note: `${big(u.valCr)} traded` });
 const row = (u: UniverseStock) => ({ cells: [u.sym, level(u.delivPct), big(u.valCr), pct(u.chg, 2)], tones: ['' as const, '' as const, '' as const, toneOf(u.chg)] });
@@ -179,7 +178,6 @@ export async function deliveryListCard(id: string, arg: string, ctx: RunContext)
   const inHits = new Set(hits.map((u) => u.sym));
   const headline = hits.length ? want.say(hits.length) : want.none;
   const richest = [...list].sort((a, b) => kept(b) - kept(a));
-  const churn = id === 'intradaychurn' ? hits.filter((u) => Math.abs(u.chg) >= 5).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)) : [];
   // The corners need something to compare with, so the busiest stocks outside the list are drawn in grey.
   const others = [...list].filter((u) => !inHits.has(u.sym)).sort((a, b) => b.valCr - a.valCr).slice(0, 25);
   return {
@@ -190,12 +188,7 @@ export async function deliveryListCard(id: string, arg: string, ctx: RunContext)
       sub: `Of ${count(list.length)} ${noun} on ${day}. The middle one had ${level(usual)} delivered${scope.members ? '' : '. Funds are left out'}`,
       blocks: [
         ...unknownNote(scope, 'the whole of NSE was checked', ctx),
-        ...(churn.length
-          ? [
-              stockTable(`Big move, little delivery: ${firstOf(Math.min(6, churn.length), churn.length)}`, HEADERS, churn.slice(0, 6).map(row), ctx, '/delivery'),
-              { type: 'note' as const, text: `These moved 5% or more while under ${LOW}% of the shares were kept.` },
-            ]
-          : []),
+        ...(id === 'intradaychurn' ? bigMoveBlocks(list, ctx) : []),
         ...(hits.length ? [stockTable(`${want.title}: ${firstOf(Math.min(10, hits.length), hits.length)}, ${id === 'intradaychurn' ? 'lowest' : 'highest'} delivery first`, HEADERS, hits.slice(0, 10).map(row), ctx, '/delivery')] : []),
         ...(id === 'delivery' ? [stockTable('Most money delivered', ['Stock', 'Delivered', 'Share', 'Move'], richest.slice(0, 6).map((u) => ({ cells: [u.sym, big(kept(u)), level(u.delivPct), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/delivery')] : []),
         ...cornersChart([...others.map((u) => ({ ...dot(u), color: 'muted' })), ...hits.slice(0, 25).map(dot)], { x: 'Share delivered', y: 'Change on the day', xMid: r2(usual ?? 50), yMid: 0, corners: ['Rose, traded fast', 'Rose, kept', 'Fell, traded fast', 'Fell, kept'] }, `Coloured: on this list${hits.length > 25 ? ' (first 25)' : ''}. Grey: the most traded of the others. Right of the line: more delivered than the middle stock.`),
@@ -372,7 +365,7 @@ function dealRows(deals: ReturnType<typeof allDeals>, max: number): CardBlock {
     type: 'table',
     title: `Large deals: ${firstOf(Math.min(max, deals.length), deals.length)}, biggest first`,
     headers: ['Stock', 'Who', 'Value', 'Side'],
-    rows: deals.slice(0, max).map((d) => ({ cells: [d.symbol, shorten(d.client, 26), crore(d.valueCr), d.buy ? 'Bought' : 'Sold'], tones: ['', '', '', d.buy ? 'up' : 'down'], action: `/deals ${d.symbol}` })),
+    rows: deals.slice(0, max).map((d) => ({ cells: [d.symbol, shorten(d.client, 24), big(d.valueCr), d.buy ? 'Bought' : 'Sold'], tones: ['', '', '', d.buy ? 'up' : 'down'], action: `/deals ${d.symbol}` })),
   };
 }
 
