@@ -382,7 +382,7 @@ describe('/find', () => {
   });
 
   it('names what it cannot check', async () => {
-    expect((await run('/find p/e below 15')).error).toContain('no company accounts');
+    expect((await run('/find roe above 15')).error).toContain('years of company accounts');
     expect((await run('/find zzqx')).error).toContain('zzqx');
     expect(words(await run('/find above 200 day zzqx'))).toContain('zzqx');
     expect(words(await run('/find oversold or above 200 day'))).toContain('a stock has to meet every condition');

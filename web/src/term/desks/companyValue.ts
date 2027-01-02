@@ -298,10 +298,14 @@ async function pastOf(sym: string, ctx: RunContext): Promise<Past | null> {
   const word = (m: string) => niceDate(`${m}-01`).slice(2);
   const own = months.map((m) => seen.find((x) => x.date.startsWith(m))?.pe ?? null);
   const empty = months.filter((m) => !file.dates.some((d) => d.startsWith(m)));
+  const none = own.filter((pe, i) => pe == null && !empty.includes(months[i])).length;
   return {
     labels: months.map(word), own, index, seen,
     other: months.map((m) => { const at = days ? days.dates.reduce((last, d, i) => (d.startsWith(m) && days.pe[i] ? i : last), -1) : -1; return at < 0 ? null : days!.pe[at]; }),
-    gap: empty.length ? `NSE’s P/E of single stocks is not held for ${word(empty[0])} to ${word(empty[empty.length - 1])}, so those months are empty.` : '',
+    gap: [
+      empty.length ? `NSE’s P/E of single stocks is not held for ${word(empty[0])} to ${word(empty[empty.length - 1])}, so those months are empty.` : '',
+      none ? `In ${none} other month${none > 1 ? 's' : ''} its list had no P/E for ${sym}.` : '',
+    ].filter(Boolean).join(' '),
   };
 }
 
@@ -340,7 +344,7 @@ export async function multipleCard({ id, sym, arg, ctx }: Asked): Promise<CardPa
       },
       summary: `${headline}. ${rest ? `For comparison: ${rest}.` : ''}`,
       sources: [FACTS_SOURCE, 'NSE closing prices', 'NSE index P/E'],
-      pills: [`/flow ${sym}`, `/qoq ${sym}`, `/dcf ${sym}`, '/indexpe'],
+      pills: [...((await resultsOf(sym, ctx)) ? [`/flow ${sym}`, `/qoq ${sym}`] : [`/profile ${sym}`]), `/dcf ${sym}`, '/indexpe'],
       ...base,
     };
   }

@@ -14,6 +14,8 @@ export const cr = (v: number | null | undefined) => (v == null ? '—' : v === 0
 /** "+₹120 Cr", for a change. */
 export const crMove = (v: number) => `${v > 0 ? '+' : ''}${cr(v)}`;
 
+export const rupees = (v: number | null, digits = 1) => (v == null ? '—' : `${v < 0 ? '−' : ''}₹${num(Math.abs(v), digits)}`);
+
 // ─── Quarters ───────────────────────────────────────────────────────────────
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

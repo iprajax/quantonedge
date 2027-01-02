@@ -6,10 +6,11 @@ const EXPLAIN = /^(?:what(?:'s| is| are| does)?|explain|define|meaning of|how (?
 
 /** Pattern, title, command, whether the day or week asked about goes with it, and the command when one company is named. */
 const QUESTIONS: [re: RegExp, title: string, command: string, when?: boolean, forOne?: string][] = [
-  [/\b(?:results?|earnings)\b.*\b(?:dates?|calendar|season|schedule|tomorrow|today|week|month)\b|\b(?:report|declar|announc)\w*\b.*\b(?:results?|earnings)\b/i, 'Who reports results', '/results', true, '/results'],
+  [/\bwhen\b.*\b(?:results?|earnings)\b|\b(?:results?|earnings)\b.*\b(?:dates?|calendar|season|schedule|tomorrow|today|week|month)\b|\b(?:report|declar|announc)\w*\b.*\b(?:results?|earnings)\b/i, 'Who reports results', '/results', true, '/results'],
   [/\bex[- ]?(?:dates?|dividends?|bonus|split)\b|\brecord dates?\b/i, 'What goes ex next', '/exdates', true, '/events'],
   [/\bdividend yields?\b/i, 'Dividend yields', '/divyield', false, '/divyield'],
-  [/\bdividends?\b(?!.*\b(?:stocks?|shares?|tax\w*|funds?|index)\b)/i, 'Dividend dates', '/divcal', true, '/events'],
+  [/\b(?:next|upcoming|coming|when|dates?)\b.*\bdividends?\b|\bdividends?\b.*\b(?:next|upcoming|coming|when|dates?)\b/i, 'Dividend dates', '/divcal', true, '/events'],
+  [/\bdividends?\b(?!.*\b(?:stocks?|shares?|tax\w*|funds?|index)\b)/i, 'Dividend dates', '/divcal', true, '/divhistory'],
   [/\b(?:stock|share) splits?\b|\bsplits\b/i, 'Stock splits', '/splits', false, '/events'],
   [/\bbonus (?:issues?|shares?|stocks?)\b/i, 'Bonus issues', '/bonuses', false, '/events'],
   [/\bbuy\s?-?backs?\b/i, 'Share buybacks', '/buybacks', false, '/events'],

@@ -2,7 +2,7 @@
 import { payouts, type Payouts } from '../../core/dataFiles';
 import type { CardPayload, TableRow } from '../../types';
 import { inr, level, num, r2 } from '../format';
-import { buildTag, daysBetween, niceDate, note, plural, quoteOf, sectorOf, sentence, seriesOf } from '../kit';
+import { buildTag, daysBetween, isFund, niceDate, note, plural, quoteOf, sectorOf, sentence, seriesOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { priceOf, worksFor, type Asked } from './companyBase';
 import { cr, earningsOf, toneOfChange, valueOf, versus } from './companyResults';
@@ -46,6 +46,18 @@ const firstDay = (file: Payouts) => Object.values(file.paid).reduce((first, list
 export function yieldOn(list: Payout[] | undefined, close: number, day: string): { last12: Payout[]; total12: number; yield12: number } {
   const last12 = (list || []).filter((p) => p[DAY] > yearEarlier(day) && p[DAY] <= day);
   return { last12, total12: sum(last12), yield12: (sum(last12) / close) * 100 };
+}
+
+export interface YieldOf { sym: string; close: number; date: string; total12: number; yield12: number; times: number }
+/** The dividends of twelve months against the last close of each of these stocks, highest first. Funds and stocks that only trade on the BSE are left out: the list is of NSE companies. */
+export async function yieldsOf(syms: Iterable<string>, ctx: RunContext): Promise<YieldOf[]> {
+  const file = await payouts(buildTag(ctx));
+  return [...syms].flatMap((sym): YieldOf[] => {
+    const p = priceOf(sym, ctx);
+    if (!file || !p || isFund(sym, ctx) || quoteOf(sym, ctx)?.exchange === 'BSE') return [];
+    const { last12, total12, yield12 } = yieldOn(file.paid[sym], p.last, p.date);
+    return [{ sym, close: p.last, date: p.date, total12, yield12, times: last12.length }];
+  }).sort((a, b) => b.yield12 - a.yield12);
 }
 
 /** Null when the list of dividends cannot be loaded. */

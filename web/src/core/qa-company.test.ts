@@ -71,7 +71,9 @@ afterEach(() => vi.restoreAllMocks());
 
 const FACTS = ['profile', 'snapshot', 'memberships', 'mindmap', 'scorecard', 'fscore', 'corpdna', 'storyline', 'vintage', 'peers', 'peersmap', 'why', 'dcf', 'wacc', 'ddm', 'peband', 'eyield'];
 const FILINGS = ['announcements', 'filings', 'companyacts', 'actlanes', 'actcal', 'whatdoes'];
-const ACCOUNTS = ['flow', 'qoq', 'yoy', 'salesgrowth', 'margintrend', 'epstrend', 'profitbridge', 'costmix', 'shareholding', 'holdtrend', 'holdmix', 'fiishift', 'promotershift', 'publicfloat', 'divhistory', 'divgrowth', 'concall', 'insider', 'insiderlanes'];
+/** Worked out from the results and dividends held: their figures are checked in qa-accounts.test.ts. */
+const RESULTS = ['flow', 'qoq', 'yoy', 'salesgrowth', 'margintrend', 'epstrend', 'profitbridge', 'costmix', 'divhistory', 'divgrowth'];
+const ACCOUNTS = ['shareholding', 'holdtrend', 'holdmix', 'fiishift', 'promotershift', 'publicfloat', 'concall', 'insider', 'insiderlanes'];
 const PAIRS = ['compare', 'deepcompare', 'pairs', 'earnvs', 'holdvs'];
 /** A stock that trades on the BSE only, so no history is held for it. */
 const bseOnly = universe.list.find((u) => u.ex === 'BSE' && u.close > 0 && /^[A-Z]{4,}$/.test(u.sym))!.sym;
@@ -79,12 +81,12 @@ const bseOnly = universe.list.find((u) => u.ex === 'BSE' && u.close > 0 && /^[A-
 describe('every company command answers for what was typed', () => {
   it('gives each command its own answer about the stock asked, and never a generic card', async () => {
     const seen = new Map<string, string>();
-    for (const id of [...FACTS, ...FILINGS, ...ACCOUNTS, ...PAIRS]) {
+    for (const id of [...FACTS, ...RESULTS, ...FILINGS, ...ACCOUNTS, ...PAIRS]) {
       const card = await run(`/${id} ${PAIRS.includes(id) ? 'SBIN TATASTEEL' : 'SBIN'}`);
       expect(card.card, id).toBeTruthy();
       expect(text(card), id).toMatch(/SBIN|State Bank of India/);
       expect(text(card), id).not.toMatch(/\bNaN\b|undefined|Infinity|\[object/);
-      if (FACTS.includes(id)) {
+      if ([...FACTS, ...RESULTS].includes(id)) {
         expect(seen.get(card.summary!), id).toBeUndefined();
         seen.set(card.summary!, id);
       }
@@ -92,7 +94,7 @@ describe('every company command answers for what was typed', () => {
   });
 
   it('asks for a name when none is typed, and names a word it does not know', async () => {
-    for (const id of [...FACTS, ...FILINGS, ...ACCOUNTS, ...PAIRS]) {
+    for (const id of [...FACTS, ...RESULTS, ...FILINGS, ...ACCOUNTS, ...PAIRS]) {
       const empty = await run(`/${id}`);
       expect(empty.error, id).toMatch(/Name|needs/);
       expect(text(empty), id).not.toMatch(/INFY|Infosys/i);
@@ -101,8 +103,8 @@ describe('every company command answers for what was typed', () => {
   });
 
   it('says plainly that an index is not a company, and a fund is not either', async () => {
-    for (const id of [...FILINGS, ...ACCOUNTS, 'profile', 'snapshot', 'dcf', 'fscore', 'why']) expect(text(await run(`/${id} NIFTY`)), id).toContain('is an index');
-    for (const id of [...ACCOUNTS, 'dcf', 'fscore', 'wacc', 'ddm', 'peband', 'eyield', 'corpdna', 'peersmap']) {
+    for (const id of [...FILINGS, ...RESULTS, ...ACCOUNTS, 'profile', 'snapshot', 'dcf', 'fscore', 'why']) expect(text(await run(`/${id} NIFTY`)), id).toContain('is an index');
+    for (const id of [...RESULTS, ...ACCOUNTS, 'dcf', 'fscore', 'wacc', 'ddm', 'peband', 'eyield', 'corpdna', 'peersmap']) {
       for (const fund of ['GOLDBEES', 'NIFTYBEES']) expect((await run(`/${id} ${fund}`)).card?.headline, id).toBe(`${fund} is a fund, not a company`);
     }
   });
@@ -259,12 +261,10 @@ describe('what a share is worth', () => {
     }
   });
 
-  it('labels what it assumed, says when a figure is out of reach, and never invents the earnings', async () => {
+  it('labels what it assumed, and says when a figure is out of reach', async () => {
     const bare = await run('/dcf SBIN');
     expect(text(bare)).toMatch(/Assumed, not known: 12% growth and 11.5% a year wanted/);
-    expect(text(bare)).toContain('Company accounts are not on the website');
     expect(text(await run('/dcf SBIN 12 60 eps 50'))).toMatch(/60% is outside/);
-    for (const id of ['peband', 'eyield', 'ddm']) expect((await run(`/${id} SBIN`)).card!.headline, id).toMatch(/not on the website/);
   });
 
   it('/peband and /wacc agree with the data file', async () => {
@@ -328,11 +328,12 @@ describe('filings and news', () => {
   });
 });
 
-describe('company accounts', () => {
+describe('owners, insiders and earnings calls', () => {
   it('says they are not on the website, and puts no price figures under their name', async () => {
     for (const id of ACCOUNTS) {
       const card = await run(`/${id} TATASTEEL`);
       expect(card.card!.headline, id).toMatch(/of TATASTEEL are not on the website$/);
+      expect(text(card), id).not.toMatch(/(?:results|accounts)[^.]{0,30} not on the website/i);
       expect(blocks(card).some((b) => b.type === 'viz' || b.type === 'table' || b.type === 'kpis'), id).toBe(false);
       expect(card.pills!.every((p) => !p.startsWith(`/${id} `)), id).toBe(true);
     }
@@ -352,7 +353,7 @@ describe('company accounts', () => {
   });
 
   it('points to the recording of a sister command instead of saying there is nothing', async () => {
-    for (const [cmd, other] of [['/qoq HDFCBANK', '/flow HDFCBANK'], ['/shareholding HDFCBANK', '/holdmix HDFCBANK'], ['/insiderlanes RELIANCE', '/insider RELIANCE']]) {
+    for (const [cmd, other] of [['/shareholding HDFCBANK', '/holdmix HDFCBANK'], ['/insiderlanes RELIANCE', '/insider RELIANCE']]) {
       const card = await run(cmd);
       expect(card.card!.headline, cmd).toContain('only as an older recording');
       expect(card.pills, cmd).toContain(other);

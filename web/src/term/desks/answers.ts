@@ -113,12 +113,15 @@ const DIVIDEND_TAX: Answer = {
 const accounts = (what: string): Answer => ({
   kicker: 'Company accounts',
   headline: `Shares cannot be sorted by ${what || 'company accounts'} here`,
-  sub: 'This site holds prices, volumes, delivery, deals and filings. It does not hold profits, debts or the number of shares of each company.',
+  sub: 'That takes years of company accounts. This site holds the last few quarters of results, and each company’s P/E, market value and dividends.',
   blocks: [
     {
       type: 'rows',
       title: 'What shares can be sorted by here',
       rows: [
+        { title: 'A low P/E: a low price for a year’s profit', action: '/find low p/e' },
+        { title: 'A high dividend for the price', action: '/find high dividend yield' },
+        { title: 'Market value: the largest companies', action: '/find market value above 1 lakh crore' },
         { title: 'Price: gains, falls and highs', action: '/movers' },
         { title: 'Steady rise near the high', action: '/minervini' },
         { title: 'Smallest price swings', action: '/lowvol' },
@@ -127,7 +130,7 @@ const accounts = (what: string): Answer => ({
       ],
     },
   ],
-  pills: ['/sectorvalue', '/divyield', '/lowvol', '/strategies'],
+  pills: ['/find low p/e', '/find high dividend yield', '/sectorvalue', '/strategies'],
 });
 
 const abroad = (word: string): Answer => {

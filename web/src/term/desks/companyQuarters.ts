@@ -7,7 +7,7 @@ import { asShown, type Asked } from './companyBase';
 import { termsOf } from './eventsData';
 import {
   against, againstBefore, at, cr, crMove, dayOf, earlier, earned, FACTS_SOURCE, figure, filedOn, growth, incomeOf, isInsurer, lastYearOf, linesOf, nameOfQuarter, noResults, operatingOf, perHundred, profitOf,
-  quarterBefore, quarterMonths, quarterName, RESULTS_SOURCE, resultsOf, salesOf, salesWord, shareCount, spanWord, toneOfChange, unreadNote, valueOf, versus, withSubsidiaries, yearBefore, type Results,
+  quarterBefore, quarterMonths, quarterName, RESULTS_SOURCE, resultsOf, rupees, salesOf, salesWord, shareCount, spanWord, toneOfChange, unreadNote, valueOf, versus, withSubsidiaries, yearBefore, type Results,
 } from './companyResults';
 
 const TITLES: Record<string, string> = {
@@ -15,7 +15,6 @@ const TITLES: Record<string, string> = {
   costmix: 'Where each ₹100 goes', profitbridge: 'From sales to profit', epstrend: 'Earnings per share',
 };
 const points = (now: number | null, then: number | null) => (now == null || then == null ? '—' : `${signed(asShown(now) - asShown(then), 1)} pts`);
-const rupees = (v: number | null, digits = 1) => (v == null ? '—' : `${v < 0 ? '−' : ''}₹${num(Math.abs(v), digits)}`);
 const before = (r: Results) => `the ${spanWord(r.last)} before`;
 /** "3.2%", without the sign, for a margin. */
 const share = (v: number | null) => (v == null ? '—' : `${v < 0 ? '−' : ''}${num(Math.abs(v), 1)}%`);
@@ -177,7 +176,7 @@ function changeCard(a: Asked, r: Results): CardPayload {
     blocks: [...(then ? [movesChart(q, then)] : []), ...sideBySide(r, year ? 12 : q.months, when)],
     summary: `${headline}. ${sales}. Figures of ${quarterMonths(q.end, q.months)}, ${withSubsidiaries(q)}.`,
     note: [
-      then ? '' : `Held for ${a.sym}: ${listed(held)}. ${year ? `The change over a year needs ${older} as well.` : ''}`,
+      then ? '' : `Held for ${a.sym}: ${listed(held)}.${year ? ` The change over a year needs ${older} as well.` : ''}`,
       year ? 'The same quarter a year earlier has the same seasons and festivals in it, so this change says more than one from the quarter before.' : `Many businesses sell more in some quarters than in others, so a change from ${when} can be the season. /yoy ${a.sym} sets the same quarter a year earlier beside it where that is held.`,
     ].filter(Boolean).join(' '),
   });
@@ -264,7 +263,7 @@ function marginCard(a: Asked, r: Results): CardPayload {
   }
   const of = isInsurer(q) ? 'premium' : 'income';
   const said = (v: number) => (v < 0 ? `lost ${rupees(-v)} for each ₹100 of ${of}` : `kept ${rupees(v)} of each ₹100 of ${of} as profit`);
-  const headline = `${a.sym} ${said(now)} in ${nameOfQuarter(q)}${then == null ? '' : `, against ${then < 0 ? `a loss of ${rupees(-then)}` : rupees(then)} ${before(r)}`}`;
+  const headline = `${a.sym} ${said(now)} in ${nameOfQuarter(q)}${then == null ? '' : rupees(then) === rupees(now) ? `, the same as ${before(r)}` : `, against ${then < 0 ? `a loss of ${rupees(-then)}` : rupees(then)} ${before(r)}`}`;
   const wide = kinds[0].of(q);
   return resultsCard(a, r, {
     headline,

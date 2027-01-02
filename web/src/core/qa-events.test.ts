@@ -197,7 +197,7 @@ describe('filings', () => {
   });
 
   it('says plainly what is not in the data, and never shows deals as insider trades', async () => {
-    for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/asmmap', '/gsmlist', '/survmix', '/shorts', '/varmargin', '/divyield SBIN']) {
+    for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/asmmap', '/gsmlist', '/survmix', '/shorts', '/varmargin']) {
       const card = await run(cmd);
       expect(card.card?.headline, cmd).toContain("not in the website's data");
       for (const d of allDeals(feeds).slice(0, 5)) expect(words(card), cmd).not.toContain(d.client);
@@ -300,9 +300,13 @@ describe('the market report and yields', () => {
     expect([fifty.label, fifty.up, fifty.down]).toEqual(['Nifty 50', moves.filter(([a, b]) => b > a).length, moves.filter(([a, b]) => b < a).length]);
   });
 
-  it('/divyield gives the yield NSE publishes, and none for a stock', async () => {
+  it('/divyield gives the yield NSE publishes for an index, and what a share paid', async () => {
     expect((await run('/divyield')).card?.headline).toContain(`${panel.indices['Nifty 50'].dy!.toFixed(2)}%`);
-    expect((await run('/divyield SBIN')).card?.headline).toBe("The dividend yield of State Bank of India is not in the website's data");
+    const { paid } = read<{ paid: Record<string, [string, string, number, number][]> }>('payouts.json');
+    const { close } = panel.stocks.SBIN;
+    const from = `${Number(panel.asOf.slice(0, 4)) - 1}${panel.asOf.slice(4)}`;
+    const year = paid.SBIN.filter(([day]) => day > from && day <= panel.asOf).reduce((t, p) => t + p[3], 0);
+    expect((await run('/divyield SBIN')).card?.headline).toBe(`State Bank of India paid ${((year / close[close.length - 1]!) * 100).toFixed(2)}% of its price in dividends over 12 months`);
   });
 
   it('/divleaders ranks the members by the period typed', async () => {

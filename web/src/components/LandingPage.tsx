@@ -148,7 +148,7 @@ const desksOf = (counts: LandingCore['counts']) => [
     title: 'Strategies & stock screens',
     icon: BookOpen,
     tone: 'up',
-    desc: `${counts?.strategies ?? 'Well-known'} ways of choosing stocks explained, such as Magic Formula, Coffee Can and Graham, with why each has worked and when it fails, and a searchable list of ${counts?.screens ?? ''} public screens from Screener.in. Most screens need company accounts, which the site does not hold, so they are for reading.`,
+    desc: `${counts?.strategies ?? 'Well-known'} ways of choosing stocks explained, such as Magic Formula, Coffee Can and Graham, with why each has worked and when it fails, and a searchable list of ${counts?.screens ?? ''} public screens from Screener.in. Most screens need years of company accounts, which the site does not hold, so they are for reading.`,
     actions: [
       { label: 'Strategies explained', cmd: '/learn' },
       { label: 'Search the screens', cmd: '/screens' },

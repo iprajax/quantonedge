@@ -6,11 +6,12 @@ import type { CardBlock, CardPayload } from '../../types';
 import type { RunContext } from '../terminalEngine';
 import { dealRow, dealsOf } from './askDesk';
 import { fundCard, type Asked } from './companyBase';
-import { corpdnaCard, fscoreCard, membershipsCard, mindmapCard, profileCard, scorecardCard, snapshotCard, storylineCard, vintageCard } from './companyFacts';
+import { corpdnaCard, fscoreCard, membershipsCard, mindmapCard, profileCard, scorecardCard, snapshotCard } from './companyFacts';
 import { accountsCard, filingsCard } from './companyFilings';
 import { compareCard, deepcompareCard, pairsCard, peersCard, peersmapCard } from './companyPeers';
 import { growthCard, historyCard } from './companyPayouts';
 import { quartersCard, versusCard } from './companyQuarters';
+import { storylineCard, vintageCard } from './companyStory';
 import { dcfCard, ddmCard, multipleCard, waccCard } from './companyValue';
 
 type Answer = (q: Asked) => CardPayload | Promise<CardPayload>;
