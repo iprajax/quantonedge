@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Flame, X } from 'lucide-react';
 import type { MarketPanelData } from '../types';
 import {
@@ -8,6 +8,7 @@ import {
   formatIndian,
   formatInrCompact,
   formatPct,
+  formatSignedInr,
   formatYears,
   inHandAfterTax,
   projectMove,
@@ -17,53 +18,45 @@ import {
   type QuipTone,
   type TaxKind,
 } from '../core/whatIfMath';
+import { closesOver, dayText } from '../core/landingData';
+import { NumberInput } from './NumberInput';
+import { useDialog } from './useDialog';
 import { VizFrame } from './VizFrame';
 import { track } from '../core/telemetry';
 
 interface WhatIfCalculatorProps {
   panel: MarketPanelData | null;
+  loadError?: string | null;
   theme: 'dark' | 'light';
-  inline?: boolean;
   onRunInTerminal?: (cmd: string) => void;
   onClose?: () => void;
 }
 
 type CalcTab = 'move' | 'fd' | 'tax' | 'goal' | 'regret';
 
-export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
-  panel,
-  theme,
-  inline = false,
-  onRunInTerminal,
-  onClose,
-}) => {
-  const defaultSym = 'BSE';
-  const defaultLtp = useMemo(() => {
-    const arr = panel?.stocks?.[defaultSym]?.close?.filter((v): v is number => v != null && v > 0);
-    return arr?.length ? arr[arr.length - 1] : 4038;
-  }, [panel, defaultSym]);
-
+export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({ panel, loadError, theme, onRunInTerminal, onClose }) => {
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
   const [tab, setTab] = useState<CalcTab>('move');
   const [tone, setTone] = useState<QuipTone>('MASALA');
-  const [symbol, setSymbol] = useState(defaultSym);
-  const [qty, setQty] = useState(150);
-  const [avgPrice, setAvgPrice] = useState(Math.round(defaultLtp * 0.86));
-  const [ltp, setLtp] = useState(Math.round(defaultLtp));
+  const [symbol, setSymbol] = useState('BSE');
+  const [qty, setQty] = useState(100);
+  const [typed, setTyped] = useState<{ avgPrice?: number; ltp?: number; pastPrice?: number }>({});
   const [movePct, setMovePct] = useState(25);
-  const [heldYears, setHeldYears] = useState(3);
+  const [heldYears, setHeldYears] = useState(1);
   const [taxKind, setTaxKind] = useState<TaxKind>('LTCG');
   const [goalTarget, setGoalTarget] = useState(10000000);
-  const [pastPrice, setPastPrice] = useState(Math.max(100, Math.round(defaultLtp * 0.45)));
 
-  const selectPresetStock = (sym: string) => {
-    setSymbol(sym);
-    const arr = panel?.stocks?.[sym]?.close?.filter((v): v is number => v != null && v > 0);
-    const live = arr?.length ? Math.round(arr[arr.length - 1]) : 1450;
-    setLtp(live);
-    setQty(100);
-    setAvgPrice(Math.round(live * 0.85));
-    setPastPrice(Math.max(50, Math.round(live * 0.45)));
-  };
+  // Real closes until the visitor types a price; they follow the data, so a late download still fills them in.
+  const year = panel && closesOver(panel.dates, panel.stocks[symbol]?.close, '1Y');
+  const latest = year?.points[year.points.length - 1];
+  const yearAgo = year?.points[0];
+  const lastPrice = typed.ltp ?? latest?.c ?? null;
+  const buyPrice = typed.avgPrice ?? yearAgo?.c ?? null;
+  const earlierPrice = typed.pastPrice ?? yearAgo?.c ?? null;
+  const ready = lastPrice != null && (tab === 'regret' ? earlierPrice : buyPrice) != null;
+  const ltp = lastPrice ?? 0;
+  const avgPrice = buyPrice ?? 0;
+  const pastPrice = earlierPrice ?? 0;
 
   const proj = projectMove({ qty, avgPrice, ltp, movePct });
   const desiMove = describeDesiUnits(proj.profit);
@@ -74,18 +67,32 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
   const beatFd = proj.now >= fdVal;
   const myCagr = proj.cost > 0 ? (Math.pow(proj.now / proj.cost, 1 / Math.max(0.25, heldYears)) - 1) * 100 : 0;
 
-  const taxRes = inHandAfterTax(Math.max(0, proj.profit), proj.value, taxKind);
+  const taxRes = inHandAfterTax(proj.profit, proj.value, taxKind);
   const desiTax = describeDesiUnits(taxRes.inHand);
 
-  const regret = regretCalc(qty, Math.max(1, pastPrice), ltp);
+  const regret = regretCalc(qty, pastPrice, ltp);
   const desiRegret = describeDesiUnits(regret.gain);
 
   const presetSymbols = ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'SBIN'];
 
+  // Only what the command can answer with the same figures; it always works from the real latest close.
+  const command =
+    !ready || (typed.ltp != null && tab === 'move')
+      ? null
+      : tab === 'move'
+        ? `/move ${movePct} ${symbol} ${qty} ${avgPrice}`
+        : tab === 'fd'
+          ? `/fd ${heldYears} ${Math.round(proj.cost)} ${Math.round(proj.now)}`
+          : tab === 'tax' && proj.profit > 0
+            ? `/tax ${Math.round(proj.profit)} ${Math.round(proj.value)} ${taxKind.toLowerCase()}`
+            : tab === 'goal'
+              ? `/goal ${goalTarget} ${Math.round(proj.now)}`
+              : null;
+
   const inner = (
-    <div style={{ display: 'grid', gridTemplateColumns: inline ? 'repeat(auto-fit, minmax(300px, 1fr))' : '1fr', gap: 18, alignItems: 'start' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 18 }}>
       {/* Controls Column */}
-      <div className={inline ? 'kp-glass' : ''} style={{ borderRadius: 20, padding: inline ? 18 : 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
             {presetSymbols.map((s) => (
@@ -94,7 +101,10 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
                 type="button"
                 className={`kp-stage-tab ${symbol === s ? 'active' : ''}`}
                 style={{ padding: '4px 10px', fontSize: 11.5 }}
-                onClick={() => selectPresetStock(s)}
+                onClick={() => {
+                  setSymbol(s);
+                  setTyped({});
+                }}
               >
                 {s}
               </button>
@@ -118,17 +128,28 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
         <div className="kp-field-grid">
           <label className="kp-field">
             <span>Qty ({symbol})</span>
-            <input type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} />
+            <NumberInput value={qty} onChange={setQty} />
           </label>
           <label className="kp-field">
             <span>Avg Buy (₹)</span>
-            <input type="number" min={1} value={avgPrice} onChange={(e) => setAvgPrice(Math.max(1, Number(e.target.value) || 1))} />
+            <NumberInput value={buyPrice} min={0.01} step="any" onChange={(avgPrice) => setTyped((t) => ({ ...t, avgPrice }))} />
           </label>
           <label className="kp-field">
-            <span>Current LTP (₹)</span>
-            <input type="number" min={1} value={ltp} onChange={(e) => setLtp(Math.max(1, Number(e.target.value) || 1))} />
+            <span>Latest close (₹)</span>
+            <NumberInput value={lastPrice} min={0.01} step="any" onChange={(ltp) => setTyped((t) => ({ ...t, ltp }))} />
           </label>
         </div>
+        {latest && yearAgo ? (
+          <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
+            {symbol} closed at ₹{formatIndian(latest.c, 2)} on {dayText(latest.t)} and ₹{formatIndian(yearAgo.c, 2)} on {dayText(yearAgo.t)}. The boxes start from
+            these two; type your own prices to change them.
+          </div>
+        ) : (
+          <div className="kp-note">
+            {panel ? `There is no closing price for ${symbol} in the data.` : loadError ? 'Prices could not load.' : 'Loading price…'}
+            {(panel || loadError) && ' Type the prices yourself to use the calculator.'}
+          </div>
+        )}
 
         <div className="kp-stage-tabs">
           {(
@@ -150,7 +171,7 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }} className="tabular">
               <span>What if {symbol} moves:</span>
-              <strong className={movePct >= 0 ? 'tone-up' : 'tone-down'}>{formatPct(movePct)} → ₹{formatIndian(proj.price, 2)}</strong>
+              <strong className={movePct >= 0 ? 'tone-up' : 'tone-down'}>{formatPct(movePct)} → {ready ? `₹${formatIndian(proj.price, 2)}` : '—'}</strong>
             </div>
             <input
               className="kp-range"
@@ -159,6 +180,7 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
               max={100}
               step={1}
               value={movePct}
+              aria-label="Price move in percent"
               onChange={(e) => setMovePct(Number(e.target.value))}
             />
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -177,7 +199,7 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
               <span>Holding period:</span>
               <strong>{heldYears} {heldYears === 1 ? 'year' : 'years'}</strong>
             </div>
-            <input className="kp-range" type="range" min={1} max={10} step={0.5} value={heldYears} onChange={(e) => setHeldYears(Number(e.target.value))} />
+            <input className="kp-range" type="range" min={1} max={10} step={0.5} value={heldYears} aria-label="Years held" onChange={(e) => setHeldYears(Number(e.target.value))} />
           </div>
         )}
 
@@ -223,169 +245,172 @@ export const WhatIfCalculator: React.FC<WhatIfCalculatorProps> = ({
         {tab === 'regret' && (
           <label className="kp-field">
             <span>If you had bought {qty} shares of {symbol} earlier at (₹):</span>
-            <input type="number" min={1} value={pastPrice} onChange={(e) => setPastPrice(Math.max(1, Number(e.target.value) || 1))} />
+            <NumberInput value={earlierPrice} min={0.01} step="any" onChange={(pastPrice) => setTyped((t) => ({ ...t, pastPrice }))} />
           </label>
         )}
       </div>
 
       {/* Live Output & D3 Visualization Column */}
-      <div className={inline ? 'kp-glass' : ''} style={{ borderRadius: 20, padding: inline ? 18 : 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {tab === 'move' && (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
-              <div>
-                <div className="kp-kicker">Projected Value · {symbol}</div>
-                <div className="kp-headline tabular" style={{ fontSize: 24 }}>
-                  {formatInrCompact(proj.value)}
+      {ready && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {tab === 'move' && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+                <div>
+                  <div className="kp-kicker">Projected Value · {symbol}</div>
+                  <div className="kp-headline tabular" style={{ fontSize: 24 }}>
+                    {formatInrCompact(proj.value)}
+                  </div>
+                </div>
+                <div className={`tabular ${proj.profit >= 0 ? 'tone-up' : 'tone-down'}`} style={{ textAlign: 'right', fontWeight: 700, fontSize: 15 }}>
+                  {formatSignedInr(proj.profit, true)} ({formatPct(proj.profitPct)})
                 </div>
               </div>
-              <div className={`tabular ${proj.profit >= 0 ? 'tone-up' : 'tone-down'}`} style={{ textAlign: 'right', fontWeight: 700, fontSize: 15 }}>
-                {proj.profit >= 0 ? '+' : ''}
-                {formatInrCompact(proj.profit)} ({formatPct(proj.profitPct)})
-              </div>
-            </div>
-            {desiMove && <div className="kp-note" style={{ color: 'var(--kp-warn)', fontWeight: 600 }}>{desiMove}</div>}
-            {quipMove && <div style={{ fontSize: 13, fontStyle: 'italic', color: 'var(--kp-text-2)' }}>{quipMove}</div>}
-            <VizFrame
-              viz="scenario"
-              height={215}
-              theme={theme}
-              data={{ today: proj.now, cost: proj.cost, move: movePct, value: proj.value, from_avg: false }}
-              caption={`Interactive value curve for ${qty} shares of ${symbol}.`}
-            />
-          </>
-        )}
+              {desiMove && <div className="kp-note" style={{ color: 'var(--kp-warn)', fontWeight: 600 }}>{desiMove}</div>}
+              {quipMove && <div style={{ fontSize: 13, fontStyle: 'italic', color: 'var(--kp-text-2)' }}>{quipMove}</div>}
+              <VizFrame
+                viz="scenario"
+                height={215}
+                theme={theme}
+                data={{ today: proj.now, cost: proj.cost, move: movePct, value: proj.value, from_avg: false }}
+                caption={`Interactive value curve for ${qty} shares of ${symbol}.`}
+              />
+            </>
+          )}
 
-        {tab === 'fd' && (
-          <>
-            <div>
-              <div className="kp-kicker">You vs Indian Alternatives ({heldYears}Y)</div>
-              <div className={`kp-headline tabular ${beatFd ? 'tone-up' : 'tone-warn'}`} style={{ fontSize: 22 }}>
-                {formatPct(myCagr)}/yr · {beatFd ? 'Ahead of Bank FD' : 'Behind Bank FD'}
+          {tab === 'fd' && (
+            <>
+              <div>
+                <div className="kp-kicker">You vs Indian Alternatives ({heldYears}Y)</div>
+                <div className={`kp-headline tabular ${beatFd ? 'tone-up' : 'tone-warn'}`} style={{ fontSize: 22 }}>
+                  {formatPct(myCagr)}/yr · {beatFd ? 'Ahead of Bank FD' : 'Behind Bank FD'}
+                </div>
               </div>
-            </div>
-            {fdQuip(beatFd, tone) && <div className="kp-note" style={{ color: 'var(--kp-warn)' }}>{fdQuip(beatFd, tone)}</div>}
-            <VizFrame
-              viz="versus"
-              height={215}
-              theme={theme}
-              data={{ items: [{ label: 'You', value: Math.round(proj.now) }, ...bench.map((b) => ({ label: b.name, value: Math.round(b.value) }))] }}
-              caption={`Same ${formatInrCompact(proj.cost)} across FD, PPF, Gold, Nifty 50 & Inflation.`}
-            />
-          </>
-        )}
+              {fdQuip(beatFd, tone) && <div className="kp-note" style={{ color: 'var(--kp-warn)' }}>{fdQuip(beatFd, tone)}</div>}
+              <VizFrame
+                viz="versus"
+                height={215}
+                theme={theme}
+                data={{ items: [{ label: 'You', value: Math.round(proj.now) }, ...bench.map((b) => ({ label: b.name, value: Math.round(b.value) }))] }}
+                caption={`The same ${formatInrCompact(proj.cost)} at assumed yearly rates: ${bench.map((b) => `${b.name} ${b.rate}%`).join(', ')}.`}
+              />
+            </>
+          )}
 
-        {tab === 'tax' && (
-          <>
-            <div>
-              <div className="kp-kicker">Net Cash In Hand If Sold ({taxKind})</div>
-              <div className="kp-headline tabular tone-up" style={{ fontSize: 23 }}>
-                {formatInrCompact(taxRes.inHand)} net profit
+          {tab === 'tax' && (
+            <>
+              <div>
+                <div className="kp-kicker">
+                  If sold after {formatPct(movePct)} ({taxKind})
+                </div>
+                <div className={`kp-headline tabular ${taxRes.inHand >= 0 ? 'tone-up' : 'tone-down'}`} style={{ fontSize: 23 }}>
+                  {formatInrCompact(Math.abs(taxRes.inHand))} {taxRes.inHand >= 0 ? 'net profit' : 'net loss'}
+                </div>
+                <div className="kp-card-sub tabular">
+                  {proj.profit >= 0 ? 'Profit' : 'Loss'} {formatInrCompact(Math.abs(proj.profit))} · Tax {formatInrCompact(taxRes.tax)} · STT/SEBI/GST/DP ₹{formatIndian(taxRes.charges, 0)}
+                </div>
               </div>
-              <div className="kp-card-sub tabular">
-                Gross {formatInrCompact(Math.max(0, proj.profit))} − Tax {formatInrCompact(taxRes.tax)} − STT/SEBI/GST/DP ₹{formatIndian(taxRes.charges, 0)}
-              </div>
-            </div>
-            {desiTax && <div className="kp-note" style={{ color: 'var(--kp-warn)', fontWeight: 600 }}>{desiTax}</div>}
-            <VizFrame
-              viz="waterfall"
-              height={215}
-              theme={theme}
-              data={{
-                gain: Math.round(Math.max(1, proj.profit)),
-                in_hand: Math.round(Math.max(0, taxRes.inHand)),
-                tax: Math.round(taxRes.tax),
-                charges: Math.round(taxRes.charges),
-              }}
-              caption="Exact Indian equity delivery sell waterfall (FY25–27 rules)."
-            />
-          </>
-        )}
+              {proj.profit > 0 ? (
+                <>
+                  {desiTax && <div className="kp-note" style={{ color: 'var(--kp-warn)', fontWeight: 600 }}>{desiTax}</div>}
+                  <VizFrame
+                    viz="waterfall"
+                    height={215}
+                    theme={theme}
+                    data={{
+                      gain: Math.round(proj.profit),
+                      in_hand: Math.round(Math.max(0, taxRes.inHand)),
+                      tax: Math.round(taxRes.tax),
+                      charges: Math.round(taxRes.charges),
+                    }}
+                    caption="What is left of the profit after charges and capital gains tax, by the FY25–27 rates for delivery trades."
+                  />
+                </>
+              ) : (
+                <div className="kp-note">No tax is due on a loss. The charges for selling are still paid.</div>
+              )}
+            </>
+          )}
 
-        {tab === 'goal' && (
-          <>
-            <div>
-              <div className="kp-kicker">Goal Target · {formatInrCompact(goalTarget)}</div>
-              <div className="kp-headline tabular tone-blue" style={{ fontSize: 23 }}>
-                {formatYears(yearsToGoal(proj.now, goalTarget, 12))} at 12%/yr
+          {tab === 'goal' && (
+            <>
+              <div>
+                <div className="kp-kicker">Goal Target · {formatInrCompact(goalTarget)}</div>
+                <div className="kp-headline tabular tone-blue" style={{ fontSize: 23 }}>
+                  {proj.now >= goalTarget ? 'Already there' : `${formatYears(yearsToGoal(proj.now, goalTarget, 12))} at 12%/yr`}
+                </div>
+                <div className="kp-card-sub">
+                  {formatInrCompact(proj.now)} at the latest close
+                  {proj.now < goalTarget && ` · needs to grow ${(goalTarget / proj.now).toFixed(1)}×`}
+                </div>
               </div>
-              <div className="kp-card-sub">
-                From {formatInrCompact(proj.now)} today ({(goalTarget / Math.max(1, proj.now)).toFixed(1)}× multiple)
-              </div>
-            </div>
-            <VizFrame
-              viz="paths"
-              height={220}
-              theme={theme}
-              data={{ now: Math.round(proj.now), goal: goalTarget, rates: [8, 12, 15, 20] }}
-              caption="Compounding paths at 8%, 12%, 15% and 20% CAGR."
-            />
-          </>
-        )}
+              {proj.now < goalTarget && (
+                <VizFrame
+                  viz="paths"
+                  height={220}
+                  theme={theme}
+                  data={{ now: Math.round(proj.now), goal: goalTarget, rates: [8, 12, 15, 20] }}
+                  caption="Assumed growth of 8%, 12%, 15% and 20% a year."
+                />
+              )}
+            </>
+          )}
 
-        {tab === 'regret' && (
-          <>
-            <div>
-              <div className="kp-kicker">Agar Tab Liya Hota · {symbol}</div>
-              <div className="kp-headline tabular tone-up" style={{ fontSize: 23 }}>
-                +{formatInrCompact(regret.gain)} ({formatPct(regret.gainPct)})
+          {tab === 'regret' && (
+            <>
+              <div>
+                <div className="kp-kicker">Agar Tab Liya Hota · {symbol}</div>
+                <div className={`kp-headline tabular ${regret.gain >= 0 ? 'tone-up' : 'tone-down'}`} style={{ fontSize: 23 }}>
+                  {formatSignedInr(regret.gain, true)} ({formatPct(regret.gainPct)})
+                </div>
+                <div className="kp-card-sub tabular">
+                  Paid {formatInrCompact(regret.paid)} @ ₹{formatIndian(pastPrice, 2)} → Now {formatInrCompact(regret.now)} @ ₹{formatIndian(ltp, 2)}
+                </div>
               </div>
-              <div className="kp-card-sub tabular">
-                Paid {formatInrCompact(regret.paid)} @ ₹{formatIndian(pastPrice, 0)} → Today {formatInrCompact(regret.now)} @ ₹{formatIndian(ltp, 0)}
+              {desiRegret && <div className="kp-note" style={{ color: 'var(--kp-warn)', fontWeight: 600 }}>{desiRegret}</div>}
+              <div className="kp-note">
+                {tone === 'MASALA'
+                  ? 'Hindsight mein sab Rakesh Jhunjhunwala hain. Real compounding discipline se aati hai. 😄'
+                  : 'Hindsight always looks obvious — write down your entry rules before looking back.'}
               </div>
-            </div>
-            {desiRegret && <div className="kp-note" style={{ color: 'var(--kp-warn)', fontWeight: 600 }}>{desiRegret}</div>}
-            <div className="kp-note">
-              {tone === 'MASALA'
-                ? 'Hindsight mein sab Rakesh Jhunjhunwala hain. Real compounding discipline se aati hai. 😄'
-                : 'Hindsight always looks obvious — write down your entry rules before looking back.'}
-            </div>
-          </>
-        )}
+            </>
+          )}
 
-        {onRunInTerminal && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button
-              type="button"
-              className="kp-try-chip"
-              onClick={() => {
-                const cmd =
-                  tab === 'move'
-                    ? `/move ${movePct} ${symbol}`
-                    : tab === 'fd'
-                      ? `/fd ${heldYears}`
-                      : tab === 'tax'
-                        ? `/tax ${Math.max(10000, Math.round(proj.profit))} ${taxKind.toLowerCase()}`
-                        : `/goal ${goalTarget}`;
-                onRunInTerminal(cmd);
-                onClose?.();
-              }}
-            >
-              Send to Terminal Desk →
-            </button>
-          </div>
-        )}
-      </div>
+          {onRunInTerminal && command && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="kp-try-chip"
+                title={command}
+                onClick={() => {
+                  onRunInTerminal(command);
+                  onClose?.();
+                }}
+              >
+                Send to Terminal Desk →
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 
-  if (inline) return inner;
-
   return (
     <div className="kp-modal-backdrop" onClick={onClose}>
-      <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className="kp-modal wide" role="dialog" aria-modal="true" aria-labelledby="kp-whatif-title" onClick={(e) => e.stopPropagation()}>
         <div className="kp-modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Flame size={17} className="tone-warn" />
+            <Flame size={17} className="tone-warn" style={{ flexShrink: 0 }} />
             <div>
-              <div className="kp-modal-title">QuantOnEdge · What-If &amp; Tax Calculator</div>
+              <div className="kp-modal-title" id="kp-whatif-title">QuantOnEdge · What-If &amp; Tax Calculator</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-                Move %, vs FD, Indian LTCG/STCG In-Hand, Goal Paths, Regret & Desi Units (100% offline)
+                Price moves, comparison with an FD, tax on selling, goal paths and buying earlier
               </div>
             </div>
           </div>
           {onClose && (
-            <button type="button" className="kp-icon-btn" onClick={onClose} aria-label="Close calculator">
+            <button type="button" className="kp-icon-btn" data-dialog-close onClick={onClose} aria-label="Close calculator">
               <X size={16} />
             </button>
           )}

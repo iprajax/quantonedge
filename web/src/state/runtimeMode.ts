@@ -89,7 +89,7 @@ export interface RuntimeModeInput {
 
 const WORKING_WITHOUT_MODEL: string[] = [
   `${stockCountText()} NSE & BSE stocks — live closes, 3Y charts & 360° Ticker Wheel`,
-  '652 live market anomaly detectors (/anomalies, /anomalies BSE) & IPO valuation desk (/ipo)',
+  '652 anomaly detectors (/anomalies scans the market, /anomalies BSE runs all on one stock) & IPO desk (/ipo)',
   '500 Indian strategy screens & 25 investing playbooks (/screens, /learn)',
   'Every command and chart, stock compares, DCF, FII/DII OI & tax math',
 ];

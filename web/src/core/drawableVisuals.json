@@ -230,6 +230,7 @@
   "/volrank": ["multiline","scatter"],
   "/volume": ["divbars"],
   "/whatdoes BHEL": ["lollipop","timeline"],
+  "/why SBIN": ["multiline"],
   "/wk52": ["flowbars"],
   "/yearpath NIFTY": ["seasonline","yearbars"],
   "/yieldcurve": ["curve","oscillator"],

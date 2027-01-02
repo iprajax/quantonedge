@@ -249,7 +249,7 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
         <iframe
           ref={iframeRef}
           src="./viz/viz.html"
-          title={`D3 chart: ${viz}`}
+          title={`Chart: ${viz}`}
           className="kp-viz-frame"
           style={{ height: `${measuredH}px`, display: activeBucket ? 'none' : 'block' }}
           sandbox="allow-scripts allow-same-origin"

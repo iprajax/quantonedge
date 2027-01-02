@@ -1,32 +1,38 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  BookOpen,
+  Briefcase,
   Moon,
   Radar,
   Search,
   Shuffle,
-  Sparkles,
   Sun,
   Terminal,
   X,
 } from 'lucide-react';
 import type {
   CardPayload,
-  CatalogData,
   MarketPanelData,
   VisualSpec,
 } from '../types';
 import { runTerminalCommand, type RunContext } from '../term/engineLoader';
-import { REMOVED_PORTFOLIO_CMDS, isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
+import { pct, toneOf } from '../term/format';
 import { NativeBlocks } from './NativeBlocks';
 import { BrandLogo } from './BrandLogo';
+import { useDialog } from './useDialog';
 import { track } from '../core/telemetry';
 import { stockCountText } from '../core/stockCount';
+import { ALGO_COUNT } from '../core/algoCount';
+import { croreText, dayText, type LandingCore } from '../core/landingData';
 
 interface HexVizHeroProps {
-  catalog: CatalogData | null;
+  /** The catalogue's charts, once it has loaded. */
+  visuals?: VisualSpec[];
+  core: LandingCore | null;
+  /** Used for the index closes when the small landing file did not load. */
   panel: MarketPanelData | null;
+  loadError: string | null;
+  chartCount?: number;
   runCtx: RunContext | null;
   theme: 'dark' | 'light';
   onRequestFullData?: () => void;
@@ -36,33 +42,46 @@ interface HexVizHeroProps {
   onTickerClick: (ticker: string, anchor?: { x: number; y: number }, strict?: boolean) => void;
 }
 
-/** Built-in zero-network 24-visual Hero seed so the Obsidian Hexagon Constellation glows at 0ms before Stage-2 catalog.json hydrates! */
-export const HERO_INSTANT_VISUALS: VisualSpec[] = [
-  { id: 'h1', num: 1, name: 'NSE & BSE Capsule Candles', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'candles', cmd: 'chart', command: '/chart BSE 3m', whenToUse: 'Price action & trend', decision: 'Spot trend and breakouts', d3: true },
-  { id: 'h2', num: 72, name: 'IPO Demand by Investor Type', family: 'VALUATION', familyShort: 'IPOs', renderer: 'subscribe', cmd: 'ipodemand', command: '/ipodemand', whenToUse: 'Times subscribed by each investor group', decision: 'See which group wants the issue', d3: true },
-  { id: 'h3', num: 118, name: '652-Algo Anomaly Scatter', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'scatter', cmd: 'anomalies', command: '/anomalies', whenToUse: 'Live NSE anomaly confluence', decision: 'Catch stealth accumulation & regime breaks', d3: true },
-  { id: 'h4', num: 7, name: 'Head-to-Head 6-Pillar Duel Radar', family: 'COMPARE', familyShort: 'Compare', renderer: 'duel', cmd: 'deepcompare', command: '/deepcompare RELIANCE HDFCBANK', whenToUse: 'Compare two NSE leaders', decision: 'See risk-adjusted edge across 6 pillars', d3: true },
-  { id: 'h5', num: 44, name: 'Reverse-DCF Valuation Football Field', family: 'VALUATION', familyShort: 'Valuation', renderer: 'football', cmd: 'dcf', command: '/dcf BSE', whenToUse: 'Intrinsic fair-value band', decision: 'Check margin of safety before buying', d3: true },
-  { id: 'h6', num: 215, name: 'NSE Market Breadth Treemap', family: 'SECTORS', familyShort: 'Sectors', renderer: 'treemap', cmd: 'pulse', command: '/pulse', whenToUse: 'Sector breadth & gainers', decision: 'Read leadership across Nifty sectors', d3: true },
-  { id: 'h7', num: 164, name: 'FII / DII / Pro Futures & Options', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'flowbars', cmd: 'partoi', command: '/partoi', whenToUse: 'Institutional F&O positioning', decision: 'Track smart-money futures & options tilt', d3: true },
-  { id: 'h8', num: 91, name: 'Historical VaR Tail-Risk Histogram', family: 'RISK', familyShort: 'Risk', renderer: 'histogram', cmd: 'var', command: '/var BSE', whenToUse: '95% / 99% downside shock', decision: 'Size position against tail losses', d3: true },
-  { id: 'h9', num: 129, name: 'IPO Gains Since Issue', family: 'VALUATION', familyShort: 'IPOs', renderer: 'dotplot', cmd: 'ipogains', command: '/ipogains', whenToUse: 'Latest close against issue price', decision: 'See which new listings held their price', d3: true },
-  { id: 'h10', num: 170, name: 'Deal Flow Sankey', family: 'FLOWS', familyShort: 'Flows', renderer: 'sankey', cmd: 'dealsankey', command: '/dealsankey', whenToUse: 'Bulk & block deals', decision: 'See who bought from whom', d3: true },
-  { id: 'h11', num: 63, name: 'Stocks Up and Down Today', family: 'SECTORS', familyShort: 'Sectors', renderer: 'donut', cmd: 'breadth', command: '/breadth', whenToUse: 'How many NSE stocks rose and fell', decision: 'See whether the move was broad or narrow', d3: true },
-  { id: 'h12', num: 188, name: 'Index Return vs Volatility', family: 'COMPARE', familyShort: 'Compare', renderer: 'scatter', cmd: 'indexrisk', command: '/indexrisk', whenToUse: 'Return against risk for NSE indices', decision: 'Compare reward for the risk taken', d3: true },
-  { id: 'h13', num: 241, name: 'Sector Rotation', family: 'SECTORS', familyShort: 'Sectors', renderer: 'rrg', cmd: 'rrg', command: '/rrg', whenToUse: 'Sector strength against the Nifty 50', decision: 'Spot which sectors are gaining or losing strength', d3: true },
-  { id: 'h14', num: 84, name: 'Index P/E Against Its Range', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'dotrange', cmd: 'indexval', command: '/indexval', whenToUse: 'Where each index P/E sits in its range', decision: 'See which indices are priced high or low for themselves', d3: true },
-  { id: 'h15', num: 152, name: 'Delivery % vs Day Move', family: 'FLOWS', familyShort: 'Flows', renderer: 'quadrant', cmd: 'delivery', command: '/delivery', whenToUse: 'NSE delivery surge', decision: 'Separate delivery accumulation from intraday noise', d3: true },
-  { id: 'h16', num: 308, name: 'Post-Tax Waterfall', family: 'VALUATION', familyShort: 'Valuation', renderer: 'waterfall', cmd: 'tax', command: '/tax 400000', whenToUse: 'LTCG / STCG in-hand impact', decision: 'Know true net returns after Indian tax', d3: true },
-  { id: 'h17', num: 175, name: 'Option Volatility Surface', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'surface', cmd: 'ivterm', command: '/ivterm NIFTY', whenToUse: 'Implied volatility by strike and expiry', decision: 'See where options cost most', d3: true },
-  { id: 'h18', num: 266, name: '3Y Rebased Growth Multiline', family: 'COMPARE', familyShort: 'Compare', renderer: 'multiline', cmd: 'deepcompare', command: '/deepcompare RELIANCE HDFCBANK', whenToUse: '₹100 growth curve', decision: 'Track multi-year compounding lead', d3: true },
-  { id: 'h19', num: 879, name: 'Asset Correlation Heatgrid', family: 'RISK', familyShort: 'Risk', renderer: 'heatgrid', cmd: 'assetcorr', command: '/assetcorr', whenToUse: 'Nifty, gold, crude & dollar', decision: 'Spot redundant bets vs diversifiers', d3: true },
-  { id: 'h20', num: 147, name: 'Minervini Stage-2 Quadrant', family: 'SCREENERS', familyShort: 'Screeners', renderer: 'quadrant', cmd: 'minervini', command: '/minervini', whenToUse: 'Trend template screen', decision: 'Find high-momentum Stage-2 leaders', d3: true },
-  { id: 'h21', num: 229, name: 'Underwater Drawdown Curve', family: 'RISK', familyShort: 'Risk', renderer: 'underwater', cmd: 'drawdown', command: '/drawdown BSE', whenToUse: 'Peak-to-trough depth', decision: 'Stress-test historical pain tolerance', d3: true },
-  { id: 'h22', num: 294, name: 'India VIX Calm and Stormy Spells', family: 'TECHNICAL', familyShort: 'Technical', renderer: 'regimeband', cmd: 'voldays', command: '/voldays', whenToUse: 'India VIX over three years', decision: 'See how long calm and stormy spells last', d3: true },
-  { id: 'h23', num: 199, name: 'India VIX Distribution', family: 'DERIVATIVES', familyShort: 'Derivatives', renderer: 'histogram', cmd: 'vix', command: '/vix', whenToUse: 'Implied volatility check', decision: 'Adjust sizing in high-VIX regimes', d3: true },
-  { id: 'h24', num: 331, name: 'Dividend and Split Dates', family: 'VALUATION', familyShort: 'IPOs', renderer: 'gantt', cmd: 'exdates', command: '/exdates', whenToUse: 'Upcoming ex-dates on a time line', decision: 'See which stocks turn ex-dividend, and when', d3: true },
-].map((x) => ({ ...x, scope: 'MARKET' as const, keywords: [] as string[] }));
+/** Charts shown until catalog.json arrives; qa-landing.test.ts checks each against the catalogue. [id, family, its label, renderer, command, name] */
+export const FIRST_VISUALS: VisualSpec[] = (
+  [
+    ['minervini_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/minervini', 'Stage-2 Trend · 3-month vs 1-year return'],
+    ['golden_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/golden', 'Golden Cross · 3-month vs 1-year return'],
+    ['newhighs_quadrant', 'SCREENER', 'Screeners', 'quadrant', '/newhighs', 'Near 52W High · 3-month vs 1-year return'],
+    ['chart_history', 'TECHNICAL', 'Technical', 'history', '/chart BSE 1y', 'Price history line'],
+    ['ta_overlay', 'TECHNICAL', 'Technical', 'overlay', '/ta BSE', 'Price with 20/50/200-day averages'],
+    ['volprofile_butterfly', 'TECHNICAL', 'Technical', 'butterfly', '/volprofile RELIANCE', 'Up-day against down-day volume by price'],
+    ['var_histogram', 'QUANT_RISK', 'Risk', 'histogram', '/var BSE', 'Daily return distribution with VaR tail'],
+    ['montecarlo_fan', 'QUANT_RISK', 'Risk', 'fan', '/montecarlo 10 25000', 'Range of simulated wealth by year'],
+    ['optionchain_butterfly', 'DERIVATIVES', 'Derivatives', 'butterfly', '/optionchain NIFTY', 'Open interest by strike, puts vs calls'],
+    ['pcr_groupbars', 'DERIVATIVES', 'Derivatives', 'groupbars', '/pcr NIFTY', 'Call and put open interest by expiry'],
+    ['maxpain_curve', 'DERIVATIVES', 'Derivatives', 'curve', '/maxpain NIFTY', "Max-pain curve: writers' pay-out by expiry level"],
+    ['fiidii_netbars', 'FLOWS', 'Flows', 'netbars', '/fiidii', 'FII, DII and combined net flow'],
+    ['fiidii_groupbars', 'FLOWS', 'Flows', 'groupbars', '/fiidii', 'FII and DII: bought vs sold today'],
+    ['dcf_football', 'VALUATION', 'Valuation', 'football', '/dcf BSE', 'Valuation ranges against the market price'],
+    ['deepcompare_duel', 'COMPARISON', 'Compare', 'duel', '/deepcompare RELIANCE HDFCBANK', 'Two stocks on their long-term pillars'],
+    ['compare_multiline', 'COMPARISON', 'Compare', 'multiline', '/compare RELIANCE HDFCBANK 6m', 'Symbols rebased to 100'],
+    ['sector_multiline', 'SECTORS', 'Sectors', 'multiline', '/sector IT', 'A sector against the Nifty 50 over a year'],
+    ['ipodemand_subscribe', 'PRIMARY', 'IPOs', 'subscribe', '/ipodemand', 'Subscription by investor category'],
+    ['ipogains_dotplot', 'PRIMARY', 'IPOs', 'dotplot', '/ipogains', 'Every recent IPO vs issue price'],
+    ['breadth_donut', 'BREADTH', 'Breadth', 'donut', '/breadth', 'Advances, declines and unchanged today'],
+    ['pulse_treemap', 'BREADTH', 'Breadth', 'treemap', '/pulse', 'Most-traded stocks heat map'],
+  ] as const
+).map(([id, family, familyShort, renderer, command, name]) => ({
+  num: 0, // the real number is known once the catalogue is there
+  id,
+  name,
+  family,
+  familyShort,
+  renderer,
+  d3: true,
+  whenToUse: '',
+  decision: '',
+  command,
+  cmd: command.slice(1).split(' ')[0],
+  scope: 'MARKET' as const,
+  keywords: [],
+}));
 
 interface HexCell {
   cx: number;
@@ -93,7 +112,7 @@ type MiniChartKind =
   | 'gauge'
   | 'network';
 
-const HERO_FAMILIES = [
+export const HERO_FAMILIES = [
   { id: 'ALL', label: 'All' },
   { id: 'SCREENER', label: 'Screeners' },
   { id: 'TECHNICAL', label: 'Technical' },
@@ -609,9 +628,220 @@ function drawJewelChart(
   ctx.restore();
 }
 
+/** The visuals of one topic tab; the first tab shows every drawn chart. */
+export function visualsForTab(all: readonly VisualSpec[], family: string): VisualSpec[] {
+  return family === 'ALL' ? all.filter((v) => v.d3) : all.filter((v) => v.family === family);
+}
+
+interface Fact {
+  label: string;
+  value: string;
+  change?: number;
+  note?: string;
+  cmd: string;
+}
+
+/** Dated market figures; each opens the command that explains it. */
+export const FactTiles: React.FC<{ facts: Fact[]; className?: string; onRun: (cmd: string) => void }> = ({ facts, className = '', onRun }) => (
+  <div className={`kp-facts tabular ${className}`}>
+    {facts.map((f) => (
+      <button
+        key={f.label}
+        type="button"
+        className="kp-fact"
+        title={`Open ${f.cmd}`}
+        onClick={() => {
+          track('landing_cta_click', { cta: `fact_${f.cmd.slice(1)}` });
+          onRun(f.cmd);
+        }}
+      >
+        <span className="kp-fact-l">{f.label}</span>
+        <span className="kp-fact-v">{f.value}</span>
+        <span className="kp-fact-n">
+          {f.change != null && <span className={`tone-${toneOf(f.change)}`}>{pct(f.change, 2)}</span>}
+          {f.change != null && f.note && ' · '}
+          {f.note}
+        </span>
+      </button>
+    ))}
+  </div>
+);
+
+const INDEX_TILES = [
+  { key: 'Nifty 50', label: 'Nifty 50', cmd: '/pulse' },
+  { key: 'Nifty Bank', label: 'Nifty Bank', cmd: '/pulse' },
+  { key: 'Nifty Midcap 150', label: 'Nifty Midcap 150', cmd: '/pulse' },
+  { key: 'India VIX', label: 'India VIX', cmd: '/vix' },
+];
+
+/** Last close of the main indices, breadth, flows and IPO results. Each figure opens the command that explains it. */
+const HeroFacts: React.FC<{
+  core: LandingCore | null;
+  panel: MarketPanelData | null;
+  loadError: string | null;
+  onRetry?: () => void;
+  onRun: (cmd: string) => void;
+}> = ({ core, panel, loadError, onRetry, onRun }) => {
+  const source = core || panel;
+  if (!source) {
+    return (
+      <div className={`kp-facts-wrap ${loadError ? '' : 'loading'}`}>
+        {loadError ? (
+          <div className="kp-facts-head">
+            Prices could not load.
+            <button type="button" className="kp-try-chip" onClick={onRetry}>Try again</button>
+          </div>
+        ) : (
+          <div className="kp-facts-head">Loading the last close…</div>
+        )}
+      </div>
+    );
+  }
+  const { breadth, flows, ipo } = core?.facts || {};
+  const main = ipo?.stats.Mainboard;
+  const facts: Fact[] = [];
+  // The heading carries the date of the prices; a figure of another day names its own.
+  const dated = (note: string, date: string) => [note, date !== source.asOf && dayText(date)].filter(Boolean).join(' · ');
+  for (const t of INDEX_TILES) {
+    const idx = source.indices[t.key];
+    if (!idx) continue;
+    facts.push({ label: t.label, value: idx.close.toLocaleString('en-IN', { maximumFractionDigits: 2 }), change: idx.chg, note: dated(idx.pe ? `P/E ${idx.pe}` : '', idx.date), cmd: t.cmd });
+  }
+  if (breadth) {
+    facts.push({
+      label: 'NSE listings that rose',
+      value: breadth.up.toLocaleString('en-IN'),
+      note: dated(`${breadth.down.toLocaleString('en-IN')} fell · ${breadth.flat.toLocaleString('en-IN')} flat`, breadth.date),
+      cmd: '/breadth',
+    });
+  }
+  if (flows) {
+    facts.push({ label: 'FII shares, net', value: croreText(flows.fii), note: dated(flows.fii < 0 ? 'sold more than bought' : 'bought more than sold', flows.date), cmd: '/fiidii' });
+    facts.push({ label: 'DII shares, net', value: croreText(flows.dii), note: dated(flows.dii < 0 ? 'sold more than bought' : 'bought more than sold', flows.date), cmd: '/fiidii' });
+  }
+  if (ipo && main) {
+    facts.push({ label: 'IPOs above issue price', value: `${main.aboveIssue} of ${main.count}`, note: dated('main board, 180 days', ipo.pricesAsOf), cmd: '/ipogains' });
+  }
+
+  return (
+    <div className="kp-facts-wrap">
+      <div className="kp-facts-head">At the close of {dayText(source.asOf, true)}</div>
+      <FactTiles facts={facts} onRun={onRun} />
+    </div>
+  );
+};
+
+/** One visual, drawn by the command that makes it. */
+const VisualPreview: React.FC<{
+  visual: VisualSpec;
+  runCtx: RunContext | null;
+  theme: 'dark' | 'light';
+  loadError: string | null;
+  onRetry?: () => void;
+  onClose: () => void;
+  onLaunchTerminal: (cmd: string) => void;
+  onTickerClick: HexVizHeroProps['onTickerClick'];
+}> = ({ visual, runCtx, theme, loadError, onRetry, onClose, onLaunchTerminal, onTickerClick }) => {
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
+  const [card, setCard] = useState<CardPayload | null>(null);
+
+  useEffect(() => {
+    if (!runCtx) return;
+    let alive = true;
+    void runTerminalCommand(visual.command, runCtx).then((res) => {
+      if (alive) setCard(res.card);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [visual.command, runCtx]);
+
+  const blocks = useMemo(() => {
+    const all = card?.card?.blocks || [];
+    const idx = all.findIndex((b) => (b.type === 'viz' ? b.viz : `block:${b.type}`) === visual.renderer);
+    return idx <= 0 ? all : [all[idx], ...all.slice(0, idx), ...all.slice(idx + 1)];
+  }, [card, visual.renderer]);
+
+  return (
+    <div className="kp-modal-backdrop" onClick={onClose}>
+      <div ref={dialogRef} className="kp-modal wide" role="dialog" aria-modal="true" aria-labelledby="kp-hex-dialog-title" onClick={(e) => e.stopPropagation()}>
+        <div className="kp-modal-head">
+          <div>
+            <div className="kp-kicker" style={{ marginBottom: 4 }}>
+              <span className="kp-dot blue" />
+              {visual.num > 0 && ` #${visual.num} ·`} {visual.familyShort} ·{' '}
+              {visual.renderer.replace('block:', '').toUpperCase()}
+            </div>
+            <div className="kp-modal-title" id="kp-hex-dialog-title">{visual.name}</div>
+            <div style={{ fontSize: 12, color: 'var(--kp-text-2)', marginTop: 2 }}>
+              {visual.decision && `${visual.decision} · `}
+              <code className="mono">{visual.command}</code>
+            </div>
+          </div>
+          <div className="kp-modal-acts">
+            <button
+              type="button"
+              className="kp-btn-primary"
+              style={{ padding: '7px 14px', fontSize: 12.5 }}
+              onClick={() => {
+                track('hex_visual_inspect', {
+                  family: visual.family,
+                  renderer: visual.renderer,
+                  visual_num: visual.num,
+                  action: 'launch',
+                });
+                onClose();
+                onLaunchTerminal(visual.command);
+              }}
+            >
+              Open<span className="kp-tablet-up"> in Terminal</span> <ArrowRight size={13} />
+            </button>
+            <button type="button" className="kp-icon-btn" data-dialog-close onClick={onClose} aria-label="Close preview">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        <div className="kp-modal-body">
+          {card?.error ? (
+            <div className="kp-note">{card.error}</div>
+          ) : card?.card ? (
+            <>
+              <div>
+                <div className="kp-headline tabular">{card.card.headline}</div>
+                {card.card.sub && <div className="kp-card-sub">{card.card.sub}</div>}
+              </div>
+              <NativeBlocks
+                blocks={blocks}
+                theme={theme}
+                onAction={(cmd) => {
+                  onClose();
+                  onLaunchTerminal(cmd);
+                }}
+                onTickerClick={(sym, anchor, strict) => {
+                  onClose();
+                  onTickerClick(sym, anchor, strict);
+                }}
+              />
+            </>
+          ) : loadError && !runCtx ? (
+            <div className="kp-note">
+              The market data could not load. <button type="button" className="kp-try-chip" onClick={onRetry}>Try again</button>
+            </div>
+          ) : (
+            <div className="kp-note">Drawing {visual.command}…</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const HexVizHero: React.FC<HexVizHeroProps> = ({
-  catalog,
+  visuals,
+  core,
   panel,
+  loadError,
+  chartCount,
   runCtx,
   theme,
   onRequestFullData,
@@ -630,23 +860,10 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
   // Tiny sleek 2-line cursor-anchored micro-tooltip (ZERO bulky card!)
   const [hoverTip, setHoverTip] = useState<{ visual: VisualSpec; x: number; y: number } | null>(null);
 
-  // Click-Any-Hexagon Live D3 Inspector Modal
   const [inspectVisual, setInspectVisual] = useState<VisualSpec | null>(null);
-  const [inspectCard, setInspectCard] = useState<CardPayload | null>(null);
-  const [inspectLoading, setInspectLoading] = useState(false);
 
   const visualPool = useMemo(() => {
-    const rawList = catalog?.visuals?.length ? catalog.visuals : HERO_INSTANT_VISUALS;
-    const normalized = rawList
-      .filter((v) => v.family !== 'PORTFOLIO' && !REMOVED_PORTFOLIO_CMDS.has(v.cmd.toLowerCase()))
-      .map((v) => ({ ...v, command: normalizeNseBseExample(v.command) }));
-    const nseBseOnly = normalized.filter((v) => isNseBseShowcaseCommand(v.command));
-    const base = nseBseOnly.length >= 24 ? nseBseOnly : normalized;
-    const filtered =
-      activeFamily === 'ALL'
-        ? base.filter((v) => v.d3)
-        : base.filter((v) => v.family === activeFamily);
-    const source = filtered.length >= 8 ? filtered : base;
+    const source = visualsForTab(visuals || FIRST_VISUALS, activeFamily);
 
     const rand = seededRand(1012 + shuffleSeed * 97 + activeFamily.length * 13);
     const shuffled = [...source];
@@ -677,49 +894,16 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
       round++;
     }
     return out;
-  }, [catalog, activeFamily, shuffleSeed]);
+  }, [visuals, activeFamily, shuffleSeed]);
 
   const openHexVisual = useCallback(
     (v: VisualSpec) => {
       setInspectVisual(v);
-      setInspectCard(null);
       onRequestFullData?.();
-      if (!runCtx) {
-        setInspectLoading(true);
-        return;
-      }
-      setInspectLoading(true);
-      runTerminalCommand(v.command, runCtx)
-        .then((res) => setInspectCard(res.card))
-        .finally(() => setInspectLoading(false));
     },
-    [runCtx, onRequestFullData],
+    [onRequestFullData],
   );
-
-  // Auto-hydrate inspector preview once Stage-2 runCtx becomes ready after tapping a hexagon
-  useEffect(() => {
-    if (!inspectVisual || !runCtx || inspectCard) return;
-    let alive = true;
-    setInspectLoading(true);
-    runTerminalCommand(inspectVisual.command, runCtx)
-      .then((res) => {
-        if (alive) setInspectCard(res.card);
-      })
-      .finally(() => {
-        if (alive) setInspectLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [inspectVisual, runCtx, inspectCard]);
-
-  const inspectBlocks = useMemo(() => {
-    const blocks = inspectCard?.card?.blocks || [];
-    if (!inspectVisual || !blocks.length) return blocks;
-    const idx = blocks.findIndex((b) => (b.type === 'viz' ? b.viz : `block:${b.type}`) === inspectVisual.renderer);
-    if (idx <= 0) return blocks;
-    return [blocks[idx], ...blocks.slice(0, idx), ...blocks.slice(idx + 1)];
-  }, [inspectCard, inspectVisual]);
+  const closeHexVisual = useCallback(() => setInspectVisual(null), []);
 
   // 60fps Spatial Obsidian Beveled-Glass Constellation Engine
   const cellsRef = useRef<HexCell[]>([]);
@@ -793,7 +977,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             cy,
             r: hexR,
             visual,
-            seed: visual.num * 37 + idx * 11,
+            seed: (visual.num || idx) * 37 + idx * 11,
             phase: (idx % 19) * 0.42,
             kind: classifyRenderer(visual.renderer),
             depthOpacity,
@@ -1051,7 +1235,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
         lockedRef.current = null;
         setHoverTip(null);
       }}
-      aria-label="Interactive constellation of charts"
+      aria-label="QuantOnEdge"
     >
       {/* Top Floating Smoked-Glass Pill Bar */}
       <header className="kp-hex-topbar">
@@ -1062,9 +1246,6 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
         />
 
         <nav className="kp-hl-links" aria-label="Primary navigation">
-          <button type="button" className="kp-hl-link active" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-            <Sparkles size={13} /> Charts
-          </button>
           <button type="button" className="kp-hl-link" onClick={() => document.getElementById('kp-workstation-sec')?.scrollIntoView({ behavior: 'smooth' })}>
             Workstation
           </button>
@@ -1072,7 +1253,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             8 Desks
           </button>
           <button type="button" className="kp-hl-link" onClick={() => document.getElementById('kp-gallery-sec')?.scrollIntoView({ behavior: 'smooth' })}>
-            Explorer
+            {chartCount ? `${chartCount.toLocaleString('en-IN')} Charts` : 'Charts'}
           </button>
           <button type="button" className="kp-hl-link" onClick={() => document.getElementById('kp-privacy-sec')?.scrollIntoView({ behavior: 'smooth' })}>
             Privacy
@@ -1084,7 +1265,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             type="button"
             className="kp-icon-btn kp-tablet-up"
             onClick={onOpenPalette}
-            title="Search all charts and commands (⌘K)"
+            title="Search charts and commands (⌘K)"
             aria-label="Search commands and visuals"
           >
             <Search size={15} />
@@ -1093,7 +1274,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             type="button"
             className="kp-icon-btn"
             onClick={onToggleTheme}
-            title="Switch Obsidian Dark / Alabaster Light"
+            title={theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
             aria-label="Toggle theme"
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -1114,7 +1295,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
         <div className="kp-hex-editorial">
           <div className="kp-hex-pill-badge tabular">
             <span className="kp-dot up" />
-            <span>Private Finance AI · Runs Locally in Your Browser · 0 Cloud</span>
+            <span>Runs in your browser · No sign-up</span>
           </div>
 
           <h1 className="kp-hex-h1">
@@ -1124,7 +1305,8 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
           </h1>
 
           <p className="kp-hex-lead">
-            Audit NSE IPO valuations &amp; allotment odds, scan 652 live market anomaly detectors across {stockCountText(panel?.universeCount)} stocks, evolve a self-improving ACE Playbook, and chat with private on-browser AI (Qwen3.5 · Gemma 4) — zero servers, works even without downloading a model.
+            Look up {stockCountText(core?.universeCount ?? panel?.universeCount)} NSE and BSE stocks, follow IPOs with demand and rough allotment odds, and check any NSE stock with
+            enough price history against {ALGO_COUNT} pattern detectors. Add an AI chat model if you want one; it runs on your own device.
           </p>
 
           <div className="kp-hex-ctas">
@@ -1136,46 +1318,24 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
               className="kp-btn-ghost"
               onClick={() => { track('landing_cta_click', { cta: 'ipo_desk' }); onLaunchTerminal('/ipo'); }}
             >
-              <BookOpen size={14} /> IPO Valuation Desk
+              <Briefcase size={14} /> IPO Desk
             </button>
             <button
               type="button"
               className="kp-btn-ghost"
               onClick={() => { track('landing_cta_click', { cta: 'anomaly_scan' }); onLaunchTerminal('/anomalies'); }}
             >
-              <Radar size={14} /> 652 Anomaly Scan
+              <Radar size={14} /> Scan the market
             </button>
           </div>
 
-          <div className="kp-hex-stats tabular">
-            <div>
-              <div className="kp-hex-stat-l">NSE &amp; BSE Stocks</div>
-              <div className="kp-hex-stat-v">
-                {stockCountText(panel?.universeCount)}
-              </div>
-            </div>
-            <div className="kp-hex-stat-div" />
-            <div>
-              <div className="kp-hex-stat-l">Anomalies &amp; Screens</div>
-              <div className="kp-hex-stat-v tone-up">652 + 500</div>
-            </div>
-            <div className="kp-hex-stat-div" />
-            <div>
-              <div className="kp-hex-stat-l">Local AI &amp; ACE</div>
-              <div className="kp-hex-stat-v">Qwen3.5 · Optional</div>
-            </div>
-            <div className="kp-hex-stat-div" />
-            <div>
-              <div className="kp-hex-stat-l">Server Uploads</div>
-              <div className="kp-hex-stat-v tone-up">0 Bytes</div>
-            </div>
-          </div>
+          <HeroFacts core={core} panel={panel} loadError={loadError} onRetry={onRequestFullData} onRun={onLaunchTerminal} />
         </div>
       </div>
 
       {/* Z-LAYER 1 & 2: Full-Bleed Obsidian Glass Constellation (Desktop: fills hero behind/right; Mobile: clean dedicated band BELOW text!) */}
       <div ref={canvasWrapRef} className="kp-hex-canvas-wrap">
-        <canvas ref={canvasRef} className="kp-hex-canvas" onClick={handleCanvasClick} />
+        <canvas ref={canvasRef} className="kp-hex-canvas" tabIndex={-1} aria-hidden="true" onClick={handleCanvasClick} />
         <div className="kp-hex-vignette" aria-hidden="true" />
 
         {/* Sleek Tiny 2-Line Cursor-Anchored Micro-Tooltip (ZERO bulky floating card!) */}
@@ -1183,6 +1343,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
           <div className="kp-d3-micro-tip" style={{ left: hoverTip.x, top: hoverTip.y }} aria-live="polite">
             <div className="kp-d3-micro-title">{hoverTip.visual.name}</div>
             <div className="kp-d3-micro-sub mono">
+              {hoverTip.visual.num > 0 && `#${hoverTip.visual.num} · `}
               {hoverTip.visual.renderer.replace('block:', '').toUpperCase()} · {hoverTip.visual.command}
             </div>
           </div>
@@ -1191,7 +1352,7 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
 
       {/* Bottom Minimal Frosted Family Ripple Dock */}
       <div className="kp-hex-dock-wrap">
-        <div className="kp-hex-dock" role="tablist" aria-label="Filter hexagon constellation by visual family">
+        <div className="kp-hex-dock" role="tablist" aria-label="Show one kind of chart">
           {HERO_FAMILIES.map((f) => (
             <button
               key={f.id}
@@ -1200,9 +1361,12 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
               aria-selected={activeFamily === f.id}
               className={`kp-stage-tab ${activeFamily === f.id ? 'active' : ''}`}
               style={{ padding: '5px 12px', fontSize: 11.5 }}
-              onClick={() => setActiveFamily(f.id)}
+              onClick={() => {
+                setActiveFamily(f.id);
+                onRequestFullData?.();
+              }}
             >
-              {f.label}
+              {f.id === 'ALL' && chartCount ? `All ${chartCount.toLocaleString('en-IN')}` : f.label}
             </button>
           ))}
           <button
@@ -1210,78 +1374,24 @@ export const HexVizHero: React.FC<HexVizHeroProps> = ({
             className="kp-try-chip"
             style={{ padding: '5px 11px', fontSize: 11.5 }}
             onClick={() => setShuffleSeed((s) => s + 1)}
-            title="Shuffle the charts"
+            title="Show other charts"
           >
             <Shuffle size={11} /> Shuffle
           </button>
         </div>
       </div>
 
-      {/* Click-Any-Hexagon Live D3 Inspector Modal */}
       {inspectVisual && (
-        <div className="kp-modal-backdrop" onClick={() => setInspectVisual(null)} role="dialog" aria-label={inspectVisual.name}>
-          <div className="kp-modal wide" onClick={(e) => e.stopPropagation()}>
-            <div className="kp-modal-head">
-              <div>
-                <div className="kp-kicker" style={{ marginBottom: 4 }}>
-                  <span className="kp-dot blue" /> {inspectVisual.familyShort} ·{' '}
-                  {inspectVisual.renderer.replace('block:', '').toUpperCase()}
-                </div>
-                <div className="kp-modal-title">{inspectVisual.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--kp-text-2)', marginTop: 2 }}>
-                  {inspectVisual.decision} · <code className="mono">{inspectVisual.command}</code>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  type="button"
-                  className="kp-btn-primary"
-                  style={{ padding: '7px 14px', fontSize: 12.5 }}
-                  onClick={() => {
-                    const cmd = inspectVisual.command;
-                    track('hex_visual_inspect', {
-                      family: inspectVisual.family,
-                      renderer: inspectVisual.renderer,
-                      visual_num: inspectVisual.num,
-                      action: 'launch',
-                    });
-                    setInspectVisual(null);
-                    onLaunchTerminal(cmd);
-                  }}
-                >
-                  Open in Terminal <ArrowRight size={13} />
-                </button>
-                <button type="button" className="kp-icon-btn" onClick={() => setInspectVisual(null)} aria-label="Close preview">
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-            <div className="kp-modal-body">
-              {inspectLoading || !inspectCard?.card ? (
-                <div className="kp-note">Rendering live interactive visual ({inspectVisual.command})…</div>
-              ) : (
-                <>
-                  <div>
-                    <div className="kp-headline tabular">{inspectCard.card.headline}</div>
-                    {inspectCard.card.sub && <div className="kp-card-sub">{inspectCard.card.sub}</div>}
-                  </div>
-                  <NativeBlocks
-                    blocks={inspectBlocks}
-                    theme={theme}
-                    onAction={(cmd) => {
-                      setInspectVisual(null);
-                      onLaunchTerminal(cmd);
-                    }}
-                    onTickerClick={(sym, anchor, strict) => {
-                      setInspectVisual(null);
-                      onTickerClick(sym, anchor, strict);
-                    }}
-                  />
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+        <VisualPreview
+          visual={{ ...(visuals?.find((v) => v.id === inspectVisual.id) || inspectVisual), command: inspectVisual.command }}
+          runCtx={runCtx}
+          theme={theme}
+          loadError={loadError}
+          onRetry={onRequestFullData}
+          onClose={closeHexVisual}
+          onLaunchTerminal={onLaunchTerminal}
+          onTickerClick={onTickerClick}
+        />
       )}
     </section>
   );

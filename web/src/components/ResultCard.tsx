@@ -78,7 +78,7 @@ export const ResultCard: React.FC<ResultCardProps> = React.memo(({
         command: turn?.command,
         steps: ['Computed deterministically inside your browser from local NSE & BSE datasets.'],
         sources: sources.length ? sources : ['Local NSE & BSE Dataset'],
-        privacyNote: 'Zero backend · 0 bytes uploaded',
+        privacyNote: 'Worked out in your browser',
         groundingNote: 'Deterministic maths (0 hallucinations)',
         ms: turn?.ms,
       },

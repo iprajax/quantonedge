@@ -29,8 +29,8 @@ import type {
   VisualSpec,
 } from '../types';
 import { runTerminalCommand, type RunContext } from '../term/engineLoader';
-import { REMOVED_PORTFOLIO_CMDS, isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
-import type { LlmStatus, WebGpuProbe } from '../ai/litertEngine';
+import { pct } from '../term/format';
+import type { LlmStatus } from '../ai/litertEngine';
 import {
   formatIndian,
   formatInrCompact,
@@ -41,19 +41,24 @@ import {
   sanitizeWebQuery,
 } from '../core/whatIfMath';
 import { VizFrame } from './VizFrame';
-import { HexVizHero } from './HexVizHero';
+import { FactTiles, HexVizHero } from './HexVizHero';
 import { NativeBlocks } from './NativeBlocks';
+import { NumberInput } from './NumberInput';
 import { AdSlot } from './AdSlot';
 import { track } from '../core/telemetry';
+import { ALGO_COUNT } from '../core/algoCount';
+import { ipoPipeline } from '../core/ipoBooks';
+import { ALGO_FAMILY_COUNT, MARKET_SCAN_DETECTORS, closesOver, dayText, type LandingCore, type PriceWindow } from '../core/landingData';
 import { stockCountText } from '../core/stockCount';
 
 interface LandingPageProps {
   catalog: CatalogData | null;
+  core: LandingCore | null;
   panel: MarketPanelData | null;
-  feeds: LiveFeedsData | null;
+  /** Set when the data could not be downloaded; `onRequestFullData` tries again. */
+  loadError: string | null;
   runCtx: RunContext | null;
   theme: 'dark' | 'light';
-  gpuProbe: WebGpuProbe | null;
   llmStatus: LlmStatus;
   initialSection?: 'top' | 'gallery';
   onRequestFullData?: () => void;
@@ -66,16 +71,21 @@ interface LandingPageProps {
   onTickerClick: (ticker: string, anchor?: { x: number; y: number }, strict?: boolean) => void;
 }
 
-type HeroModeId = 'candles' | 'ipo' | 'anomalies' | 'duel' | 'dcf' | 'partoi';
-type CandleTf = '1M' | '3M' | '6M' | '1Y';
+interface Figure {
+  l: string;
+  v: string;
+  tone?: string;
+}
+
+type HeroModeId = 'price' | 'ipo' | 'anomalies' | 'duel' | 'dcf' | 'partoi';
 
 const HERO_MODES: { id: HeroModeId; label: string; title: string; cmd?: string }[] = [
-  { id: 'candles', label: 'Candles', title: 'NSE & BSE Capsule Price Action' },
-  { id: 'ipo', label: 'IPO Desk', title: 'NSE IPO Valuation, Demand & Allotment Odds', cmd: '/ipo' },
-  { id: 'anomalies', label: '652 Algos', title: '652-Algo Market Anomaly Confluence', cmd: '/anomalies' },
-  { id: 'duel', label: 'Duel', title: 'Duel Radar · RELIANCE vs HDFCBANK', cmd: '/deepcompare RELIANCE HDFCBANK' },
-  { id: 'dcf', label: 'DCF', title: 'Reverse-DCF Football Field · BSE', cmd: '/dcf BSE' },
-  { id: 'partoi', label: 'FII OI', title: 'FII / DII Derivatives OI', cmd: '/partoi' },
+  { id: 'price', label: 'Price', title: 'Closing prices' },
+  { id: 'ipo', label: 'IPO Desk', title: 'IPO demand and recent results', cmd: '/ipo' },
+  { id: 'anomalies', label: 'Anomalies', title: 'Market anomaly scan', cmd: '/anomalies' },
+  { id: 'duel', label: 'Duel', title: 'RELIANCE vs HDFCBANK', cmd: '/deepcompare RELIANCE HDFCBANK' },
+  { id: 'dcf', label: 'DCF', title: 'What the price of BSE Ltd assumes', cmd: '/dcf BSE' },
+  { id: 'partoi', label: 'FII OI', title: 'Who holds index futures', cmd: '/partoi' },
 ];
 
 const HERO_STOCKS = ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'SBIN'] as const;
@@ -83,174 +93,109 @@ const HERO_STOCKS = ['BSE', 'RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'SBIN'] 
 const ASK_PRESETS = [
   { label: '/ipo', cmd: '/ipo' },
   { label: 'How recent IPOs did', cmd: '/ipogains' },
-  { label: '652 Anomaly Scan', cmd: '/anomalies' },
-  { label: 'ACE Memory Playbook', cmd: '/ace' },
+  { label: 'Scan the market', cmd: '/anomalies' },
+  { label: 'What the chat remembers', cmd: '/ace' },
   { label: 'RELIANCE vs HDFCBANK', cmd: 'Compare Reliance vs HDFC Bank for a long-term investor' },
-  { label: 'Rewire: DCF + VaR', cmd: 'rewire with /dcf BSE and /var BSE' },
+  { label: 'Run DCF + VaR together', cmd: 'rewire with /dcf BSE and /var BSE' },
 ];
 
-const EIGHT_DESKS = [
+const DESKS = [
   {
-    title: 'IPO Valuation, Demand & Odds (/ipo)',
+    title: 'IPO demand & allotment odds',
     icon: Briefcase,
     tone: 'blue',
-    desc: 'IPOs open now on NSE, QIB vs Retail demand, 1-lot cost & rough allotment odds (1/Retail×), and how the last 180 days of listings have done against issue price.',
+    desc: 'IPOs on NSE now: bids from large funds (QIB) and small investors, the cost of one lot, rough allotment odds, and how the last 180 days of listings stand against issue price.',
     actions: [
       { label: 'Open IPO Desk', cmd: '/ipo' },
       { label: 'Recent listings', cmd: '/ipogains' },
     ],
   },
   {
-    title: '652 Live Anomaly Detectors (13 Families)',
+    title: `${ALGO_COUNT} anomaly detectors`,
     icon: Radar,
     tone: 'up',
-    desc: 'Catch statistical breaks (CUSUM, Hurst), stealth delivery buying, valuation stretch, PEAD drift & VCP tight bases across NSE & BSE stocks.',
+    desc: `Looks for unusual price, volume and delivery patterns in daily closing data. The market scan runs ${MARKET_SCAN_DETECTORS} detectors chosen for the day; naming one NSE stock runs all ${ALGO_COUNT} on it.`,
     actions: [
-      { label: 'Scan NSE Live', cmd: '/anomalies' },
-      { label: 'All 652 Algos', cmd: '/algos catalog' },
+      { label: 'Scan the market', cmd: '/anomalies' },
+      { label: 'List of detectors', cmd: '/algos catalog' },
     ],
   },
   {
-    title: 'ACE Evolving Memory & Tool Rewiring',
+    title: 'A chat memory you can edit (ACE)',
     icon: Brain,
     tone: 'violet',
-    desc: 'Browser-local Generator → Reflector → Curator playbook: 👍/👎 feedback curates rules without context collapse, and chat lets you rewire tools on the fly.',
+    desc: 'Rate an answer up or down and the chat keeps a short rule about it in this browser. You can read, change or delete every rule, and ask for several tools in one message.',
     actions: [
-      { label: 'ACE Playbook', cmd: '/ace' },
-      { label: 'Try Tool Rewire', cmd: 'rewire with /dcf BSE and /var BSE' },
+      { label: 'See the rules', cmd: '/ace' },
+      { label: 'Run two tools together', cmd: 'rewire with /dcf BSE and /var BSE' },
     ],
   },
   {
-    title: 'Private On-Browser AI & 1-Tap Data',
+    title: 'Saved data & AI on your device',
     icon: Cpu,
     tone: 'blue',
-    desc: 'Strictly separated 1-tap Market Data cache vs optional on-device AI (Qwen3.5 0.8B default, SmolLM2 140 MB, Gemma 4) with live % progress, ETA & 0 cloud uploads.',
+    desc: 'Save the market data once for faster visits. Add an AI chat model only if you want one: the default is chosen for your device, and it runs there.',
     actions: [
       { label: 'Mode & Setup', cmd: '/mode' },
-      { label: 'Live Sync Check', cmd: '/sync' },
+      { label: 'Check for newer data', cmd: '/sync' },
     ],
   },
   {
-    title: 'Learn Investing & 500 Strategies',
+    title: 'Learn investing & 500 screens',
     icon: BookOpen,
     tone: 'up',
-    desc: 'Study 25 timeless playbooks (Magic Formula, Piotroski, Coffee Can, Minervini) and search 500 Indian market screens step-by-step.',
+    desc: '25 well-known methods explained step by step, such as Magic Formula, Coffee Can and Minervini, and 500 stock screens you can search.',
     actions: [
-      { label: 'Learn Playbooks', cmd: '/learn' },
-      { label: '500 Screens', cmd: '/screens' },
+      { label: 'Learn methods', cmd: '/learn' },
+      { label: '500 screens', cmd: '/screens' },
     ],
   },
   {
-    title: 'Live Flows, Deals & BSE Wire',
+    title: 'Flows, deals & filings',
     icon: Flame,
     tone: 'warn',
-    desc: 'FII/DII/Pro derivatives OI, NSE/BSE bulk & block deals, delivery conviction surges, F&O ban list & official BSE corporate filings.',
+    desc: 'What foreign and Indian funds hold in futures and options, bulk and block deals, delivery share, the F&O ban list, BSE notices and NSE company filings.',
     actions: [
-      { label: 'FII / DII OI', cmd: '/partoi' },
-      { label: 'BSE Filings', cmd: '/bse' },
+      { label: 'FII / DII positions', cmd: '/partoi' },
+      { label: 'Filings', cmd: '/bse' },
     ],
   },
   {
-    title: 'Valuation, Duel & Quality Scorecards',
+    title: 'Compare & question a price',
     icon: Scale,
     tone: 'blue',
-    desc: '6-pillar dual radar compares, 2-stage Reverse-DCF fair-value ranges, implied-growth checks & 9-point Piotroski quality scorecards.',
+    desc: 'Two stocks side by side on six measures, the growth a share price assumes (an illustration with estimated earnings), and a 9-point checklist of price trend, risk and delivery.',
     actions: [
       { label: 'RELIANCE vs HDFCBANK', cmd: '/deepcompare RELIANCE HDFCBANK' },
       { label: 'DCF · BSE', cmd: '/dcf BSE' },
     ],
   },
   {
-    title: 'Derivatives, Tail Risk & What-If Tax',
+    title: 'Options, risk & tax',
     icon: BarChart3,
     tone: 'violet',
-    desc: 'Option chain Call/Put OI walls, PCR & Max Pain, Historical VaR tail-risk histograms, post-LTCG/STCG tax waterfalls & goal simulators.',
+    desc: 'Call and put open interest by strike, put-call ratio and max pain, how far a stock has fallen in a single day, tax on a sale, and the years to a savings goal.',
     actions: [
       { label: 'Option Chain', cmd: '/optionchain NIFTY' },
-      { label: 'VaR · BSE', cmd: '/var BSE' },
+      { label: 'Risk · BSE', cmd: '/var BSE' },
     ],
   },
 ];
 
-interface CandlePt {
-  t: string;
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-  v: number;
-}
-
-function buildRealCapsules(
-  dates: string[],
-  closes: (number | null)[],
-  volumes: (number | null)[] | undefined,
-  tf: CandleTf,
-): { points: CandlePt[]; periodReturn: number; lastClose: number } {
-  const valid: { d: string; c: number; v: number }[] = [];
-  const n = Math.min(dates.length, closes.length);
-  for (let i = 0; i < n; i++) {
-    const c = closes[i];
-    if (c != null && Number.isFinite(c) && c > 0) {
-      valid.push({ d: dates[i], c, v: volumes?.[i] ?? 0 });
-    }
-  }
-  if (valid.length < 3) return { points: [], periodReturn: 0, lastClose: 0 };
-
-  const lookback = tf === '1M' ? 28 : tf === '3M' ? 46 : tf === '6M' ? 126 : 245;
-  const bucket = tf === '1M' ? 1 : tf === '3M' ? 1 : tf === '6M' ? 3 : 5;
-  const startIdx = Math.max(1, valid.length - lookback);
-  const slice = valid.slice(startIdx);
-  const firstClose = valid[startIdx - 1]?.c ?? slice[0].c;
-  const lastClose = slice[slice.length - 1].c;
-  const periodReturn = firstClose > 0 ? (lastClose / firstClose - 1) * 100 : 0;
-
-  const out: CandlePt[] = [];
-  if (bucket === 1) {
-    for (let i = 0; i < slice.length; i++) {
-      const prevC = i === 0 ? firstClose : slice[i - 1].c;
-      const cur = slice[i];
-      const o = prevC;
-      const c = cur.c;
-      const body = Math.abs(c - o);
-      const nextStep = i + 1 < slice.length ? Math.abs(slice[i + 1].c - c) : body;
-      const avgVol = Math.max(c * 0.0065, (body + nextStep) * 0.42);
-      out.push({
-        t: cur.d,
-        o,
-        h: Math.max(o, c) + avgVol * (c >= o ? 0.52 : 0.78),
-        l: Math.max(0.01, Math.min(o, c) - avgVol * (c >= o ? 0.72 : 0.48)),
-        c,
-        v: cur.v,
-      });
-    }
-  } else {
-    for (let i = 0; i < slice.length; i += bucket) {
-      const grp = slice.slice(i, i + bucket);
-      if (!grp.length) continue;
-      const o = i === 0 ? firstClose : slice[i - 1].c;
-      const c = grp[grp.length - 1].c;
-      let hi = Math.max(o, c);
-      let lo = Math.min(o, c);
-      let volSum = 0;
-      for (const g of grp) {
-        if (g.c > hi) hi = g.c;
-        if (g.c < lo) lo = g.c;
-        volSum += g.v;
-      }
-      const pad = Math.max((hi - lo) * 0.18, c * 0.005);
-      out.push({ t: grp[grp.length - 1].d, o, h: hi + pad, l: Math.max(0.01, lo - pad), c, v: volSum });
-    }
-  }
-  return { points: out, periodReturn, lastClose };
-}
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  border: '1px solid var(--kp-hairline-strong)',
+  background: 'var(--kp-well)',
+  outline: 'none',
+};
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   catalog,
+  core,
   panel,
+  loadError,
   runCtx,
   theme,
-  gpuProbe,
   llmStatus,
   initialSection = 'top',
   onRequestFullData,
@@ -269,9 +214,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activePocIdx, setActivePocIdx] = useState<number>(0);
   const [showMoreDesks, setShowMoreDesks] = useState<boolean>(false);
 
-  // Fold 2 Live Workstation state
-  const [heroMode, setHeroMode] = useState<HeroModeId>('candles');
-  const [candleTf, setCandleTf] = useState<CandleTf>('3M');
+  const [heroMode, setHeroMode] = useState<HeroModeId>('price');
+  const [priceWindow, setPriceWindow] = useState<PriceWindow>('3M');
   const [stockIdx, setStockIdx] = useState(0);
   const [heroCard, setHeroCard] = useState<CardPayload | null>(null);
   const [rightTab, setRightTab] = useState<'whatif' | 'ask'>('ask');
@@ -279,7 +223,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [quickMovePct, setQuickMovePct] = useState<number>(25);
   const [heroQuery, setHeroQuery] = useState('');
 
-  // Fold 3 On-Demand Chart Explorer (lazy-activated when tapped/scrolled into view)
+  // The chart explorer starts only when it is tapped or scrolled into view.
   const gallerySecRef = useRef<HTMLElement | null>(null);
   const [galleryActive, setGalleryActive] = useState(initialSection === 'gallery');
   const [selectedFamily, setSelectedFamily] = useState<string>('ALL');
@@ -288,8 +232,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [selectedVisual, setSelectedVisual] = useState<VisualSpec | null>(null);
   const [galleryCard, setGalleryCard] = useState<CardPayload | null>(null);
 
-  // Fold 4 Compact Live Privacy Redactor & Quick Command Launcher
-  const [samplePii, setSamplePii] = useState('sell 250 BSE worth ₹3,62,500? call 9876543210 or mail me@domain.in');
+  const [samplePii, setSamplePii] = useState('sell 250 BSE worth ₹3.6 lakh? call 98765 43210 or mail me@domain.in');
   const [quickPrompt, setQuickPrompt] = useState('');
 
   const activeStock = HERO_STOCKS[stockIdx % HERO_STOCKS.length];
@@ -303,9 +246,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }
   }, [initialSection, onRequestFullData]);
 
-  // Trigger Stage-2 data hydration ONLY when user taps a non-candle mode or opens Visual Library
+  // Trigger Stage-2 data hydration ONLY when user taps a non-price mode or opens Visual Library
   useEffect(() => {
-    if (heroMode !== 'candles' || galleryActive || mobileTab === 'visuals') {
+    if (heroMode !== 'price' || galleryActive || mobileTab === 'visuals') {
       onRequestFullData?.();
     }
   }, [heroMode, galleryActive, mobileTab, onRequestFullData]);
@@ -350,7 +293,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [galleryActive, onRequestFullData]);
 
   useEffect(() => {
-    if (!runCtx || heroMode === 'candles') return;
+    setHeroCard(null);
+    if (!runCtx || heroMode === 'price') return;
     let alive = true;
     const mode = HERO_MODES.find((m) => m.id === heroMode);
     if (!mode?.cmd) return;
@@ -362,32 +306,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     };
   }, [heroMode, runCtx]);
 
-  const capsuleSeries = useMemo(() => {
-    if (!panel) return { points: [] as CandlePt[], periodReturn: 0, lastClose: 4370.85 };
-    const st = panel.stocks[activeStock];
-    if (!st) return { points: [] as CandlePt[], periodReturn: 0, lastClose: 4370.85 };
-    return buildRealCapsules(panel.dates, st.close, st.vol, candleTf);
-  }, [panel, activeStock, candleTf]);
-
-  const activeLtp = capsuleSeries.lastClose || 4370.85;
-
-  const heroProj = useMemo(() => {
-    const safeQty = Math.max(1, Number.isFinite(quickQty) ? quickQty : 1);
-    return projectMove({ qty: safeQty, avgPrice: activeLtp, ltp: activeLtp, movePct: quickMovePct });
-  }, [quickQty, activeLtp, quickMovePct]);
-
-  const heroTax = useMemo(
-    () => inHandAfterTax(heroProj.profit, heroProj.value, 'LTCG'),
-    [heroProj.profit, heroProj.value],
+  const price = useMemo(
+    () => panel && closesOver(panel.dates, panel.stocks[activeStock]?.close, priceWindow),
+    [panel, activeStock, priceWindow],
   );
+  const lastClose = price?.points[price.points.length - 1];
 
-  // Uncapped Chart Explorer filter (NSE & BSE examples first)
+  const quickMove = lastClose && projectMove({ qty: quickQty, avgPrice: lastClose.c, ltp: lastClose.c, movePct: quickMovePct });
+  const quickTax = quickMove && inHandAfterTax(quickMove.profit, quickMove.value, 'LTCG');
+
+  const visuals = catalog?.visuals;
+
   const allMatchingVisuals = useMemo(() => {
-    if (!catalog) return [];
     const q = gallerySearch.trim().toLowerCase();
-    const list = catalog.visuals
-      .filter((v) => v.family !== 'PORTFOLIO' && !REMOVED_PORTFOLIO_CMDS.has(v.cmd.toLowerCase()))
-      .map((v) => ({ ...v, command: normalizeNseBseExample(v.command) }))
+    return (visuals || [])
       .filter((v) => selectedFamily === 'ALL' || v.family === selectedFamily)
       .filter(
         (v) =>
@@ -399,10 +331,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           v.command.toLowerCase().includes(q) ||
           String(v.num) === q.replace(/^#/, ''),
       );
-    if (q) return list;
-    // Present broad NSE & BSE visuals cleanly at the top when browsing unfiltered
-    return [...list].sort((a, b) => Number(isNseBseShowcaseCommand(b.command)) - Number(isNseBseShowcaseCommand(a.command)));
-  }, [catalog, selectedFamily, gallerySearch]);
+  }, [visuals, selectedFamily, gallerySearch]);
 
   const galleryVisuals = useMemo(
     () => allMatchingVisuals.slice(0, galleryLimit),
@@ -414,7 +343,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     if (!selectedVisual || !galleryVisuals.some((v) => v.id === selectedVisual.id)) {
       const preferred =
         selectedFamily === 'ALL' && !gallerySearch.trim()
-          ? galleryVisuals.find((v) => !/INFY/i.test(v.command) && v.d3) || galleryVisuals[0]
+          ? galleryVisuals.find((v) => v.d3) || galleryVisuals[0]
           : galleryVisuals[0];
       setSelectedVisual(preferred);
     }
@@ -423,6 +352,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   useEffect(() => {
     if (!galleryActive || !runCtx || !selectedVisual) return;
     let alive = true;
+    setGalleryCard(null);
     runTerminalCommand(selectedVisual.command, runCtx).then((res) => {
       if (alive) setGalleryCard(res.card);
     });
@@ -439,16 +369,68 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     return [blocks[matchIdx], ...blocks.slice(0, matchIdx), ...blocks.slice(matchIdx + 1)];
   }, [galleryCard, selectedVisual]);
 
-  const nifty = panel?.indices?.['Nifty 50'];
   const heroVizBlock = heroCard?.card?.blocks?.find((b) => b.type === 'viz');
   const activeHeroMode = HERO_MODES.find((m) => m.id === heroMode) || HERO_MODES[0];
 
+  const chartCount = visuals?.length ?? core?.counts?.visuals;
+  const commandCount = catalog?.commands.length ?? core?.counts?.commands;
+  const scanStocks = core?.counts?.scanStocks;
+  const facts = core?.facts;
+  const pricesOf = panel ? dayText(panel.asOf) : '—';
+  const ipoMain = facts?.ipo?.stats.Mainboard;
+  const ipoSme = facts?.ipo?.stats.SME;
+  const ipoNow = facts?.ipo && ipoPipeline({ ipo: { ...facts.ipo, listed: [] } } as unknown as LiveFeedsData);
+  const ipoShown = ipoNow && [...ipoNow.open, ...ipoNow.awaiting].filter((b) => b.demand?.total != null).slice(0, 3);
+  const aiStatus = llmStatus.state === 'ready' ? 'Loaded on this device' : 'Optional · not loaded';
+
+  const oneYear = (sym: string): Figure => {
+    const r = panel && closesOver(panel.dates, panel.stocks[sym]?.close, '1Y');
+    return { l: `${sym} 1Y return`, v: r ? pct(r.returnPct) : '—', tone: r ? (r.returnPct < 0 ? 'tone-down' : 'tone-up') : '' };
+  };
+  const nifty = panel?.indices['Nifty 50'];
+  const figures: Record<HeroModeId, Figure[]> = {
+    price: [
+      { l: `${activeStock} close`, v: lastClose ? `₹${formatIndian(lastClose.c, 2)}` : '—' },
+      { l: 'Nifty 50', v: nifty ? nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : '—' },
+      {
+        l: price ? `Since ${dayText(price.points[0].t)}` : `${priceWindow} return`,
+        v: price ? pct(price.returnPct) : '—',
+        tone: price ? (price.returnPct < 0 ? 'tone-down' : 'tone-up') : '',
+      },
+    ],
+    ipo: [
+      { l: 'Open for bids', v: ipoNow ? String(ipoNow.open.length) : '—' },
+      { l: 'Waiting to list', v: ipoNow ? String(ipoNow.awaiting.length) : '—' },
+      { l: 'Main board above issue price', v: ipoMain ? `${ipoMain.aboveIssue} of ${ipoMain.count}` : '—' },
+    ],
+    anomalies: [
+      { l: 'Detectors run', v: `${MARKET_SCAN_DETECTORS} of ${ALGO_COUNT}` },
+      { l: 'NSE stocks checked', v: scanStocks ? scanStocks.toLocaleString('en-IN') : '—' },
+      { l: 'Closing prices of', v: pricesOf },
+    ],
+    duel: [oneYear('RELIANCE'), oneYear('HDFCBANK'), { l: 'Closing prices of', v: pricesOf }],
+    dcf: [oneYear('BSE'), { l: 'Earnings', v: 'Estimated' }, { l: 'Closing prices of', v: pricesOf }],
+    partoi: [
+      { l: 'FII index futures, long', v: facts?.fiiFutures ? `${facts.fiiFutures.longPct}%` : '—' },
+      { l: 'FII net contracts', v: facts?.fiiFutures ? formatIndian(facts.fiiFutures.net) : '—' },
+      { l: 'Positions of', v: facts?.fiiFutures ? dayText(facts.fiiFutures.date) : '—' },
+    ],
+  };
+
+  const retry = (
+    <button type="button" className="kp-try-chip" onClick={onRequestFullData}>
+      Try again
+    </button>
+  );
+
   return (
     <div className="kp-landing">
-      {/* ==================== FOLD 1: INTERACTIVE HEXAGON WALL ==================== */}
       <HexVizHero
-        catalog={catalog}
+        visuals={visuals}
+        core={core}
         panel={panel}
+        loadError={loadError}
+        chartCount={chartCount}
         runCtx={runCtx}
         theme={theme}
         onRequestFullData={onRequestFullData}
@@ -459,13 +441,40 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       />
 
       <div className="kp-container">
+        {facts?.fiiFutures && facts.foBan && ipoNow && (
+          <FactTiles
+            className="three"
+            onRun={onLaunchTerminal}
+            facts={[
+              {
+                label: `FII index futures · ${dayText(facts.fiiFutures.date)}`,
+                value: `${facts.fiiFutures.longPct}% long`,
+                note: `net ${formatIndian(facts.fiiFutures.net)} contracts`,
+                cmd: '/partoi',
+              },
+              {
+                label: `F&O ban list · for ${dayText(facts.foBan.date)}`,
+                value: facts.foBan.symbols.length ? facts.foBan.symbols.slice(0, 2).join(', ') : 'No stock',
+                note: facts.foBan.symbols.length > 2 ? `and ${facts.foBan.symbols.length - 2} more` : 'no new F&O positions while on it',
+                cmd: '/foban',
+              },
+              {
+                label: `NSE IPOs · list of ${dayText(facts.ipo!.asOf)}`,
+                value: ipoNow.open.length ? `${ipoNow.open.length} open for bids` : 'None open for bids',
+                note: `${ipoNow.upcoming.length} coming up · ${ipoNow.awaiting.length} waiting to list`,
+                cmd: '/ipo',
+              },
+            ]}
+          />
+        )}
+
         {/* ==================== MOBILE-FIRST STICKY FEATURE TAP BAR (App-like 1-Tap Navigation on Phones!) ==================== */}
         <nav className="kp-mob-tabbar" aria-label="Mobile landing sections" role="tablist">
           {(
             [
               { id: 'features', label: 'Features', icon: Radar },
-              { id: 'desk', label: 'Live Desk', icon: Activity },
-              { id: 'visuals', label: 'Visuals', icon: Layers },
+              { id: 'desk', label: 'Desk', icon: Activity },
+              { id: 'visuals', label: 'Charts', icon: Layers },
               { id: 'privacy', label: 'Privacy', icon: Lock },
             ] as const
           ).map((t) => {
@@ -498,18 +507,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           id="kp-pocs-sec"
           className={`kp-sec ${mobileTab !== 'features' ? 'kp-mob-hidden' : ''}`}
           style={{ paddingTop: 18, paddingBottom: 14 }}
-          aria-label="Interactive Feature Proofs of Concept"
+          aria-label="Main features"
         >
           <div className="kp-sec-head" style={{ marginBottom: 14 }}>
-            <span className="kp-sec-kicker">Live Feature POCs · Zero Backend · Tap Any Feature</span>
+            <span className="kp-sec-kicker">Start here</span>
             <h2 className="kp-sec-title" style={{ fontSize: 'clamp(19px, 2.5vw, 28px)' }}>
-              Test real NSE IPO valuations, 652 anomaly detectors &amp; self-improving ACE memory right here.
+              IPO results, {ALGO_COUNT} pattern detectors, a memory you can edit &amp; data you can save.
             </h2>
           </div>
 
           {/* Mobile Tap Pills for the 4 Flagship Features */}
-          <div className="kp-fam-pills kp-mobile-only" role="tablist" aria-label="Pick a live feature POC">
-            {['IPO Desk', '652 Anomalies', 'ACE Memory', 'Data & AI'].map((lbl, idx) => (
+          <div className="kp-fam-pills kp-mobile-only" role="tablist" aria-label="Pick a feature">
+            {['IPO Desk', 'Anomalies', 'Memory', 'Data & AI'].map((lbl, idx) => (
               <button
                 key={lbl}
                 type="button"
@@ -523,15 +532,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             ))}
           </div>
 
-          <div className="kp-bento">
+          <div className="kp-bento one-at-a-time">
             <article className={`kp-desk-card kp-glass ${activePocIdx !== 0 ? 'kp-mob-hidden' : ''}`}>
               <div className="kp-desk-icon blue">
                 <Briefcase size={18} />
               </div>
-              <h3>IPO Valuation &amp; Demand Desk</h3>
-              <p>
-                IPOs open now on NSE, QIB vs Retail demand, 1-lot cost &amp; rough allotment odds (1/Retail×), and how the last 180 days of listings have done.
-              </p>
+              <h3>IPO demand &amp; results</h3>
+              {ipoNow && ipoShown && facts?.ipo ? (
+                <div className="kp-kv-list tabular">
+                  {ipoShown.map((b) => (
+                    <div key={b.symbol} className="kp-kv-row">
+                      <span>{b.name.replace(/\s+(Limited|Ltd\.?)$/i, '')}</span>
+                      <strong>{b.demand!.total}×</strong>
+                    </div>
+                  ))}
+                  {ipoMain && (
+                    <div className="kp-kv-row">
+                      <span>Main board above issue</span>
+                      <strong>{ipoMain.aboveIssue} of {ipoMain.count}</strong>
+                    </div>
+                  )}
+                  {ipoSme && (
+                    <div className="kp-kv-row">
+                      <span>SME above issue</span>
+                      <strong>{ipoSme.aboveIssue} of {ipoSme.count}</strong>
+                    </div>
+                  )}
+                  <div style={{ fontSize: 11, color: 'var(--kp-text-3)' }}>
+                    {ipoShown.length > 0 && `× is times subscribed${ipoNow.open.length ? ' so far' : '; bidding has closed'}. `}
+                    Last 180 days of listings, prices of {dayText(facts.ipo.pricesAsOf)}
+                    {ipoMain && ipoSme && `: median ${pct(ipoMain.medianNow)} main board, ${pct(ipoSme.medianNow)} SME`}.
+                  </div>
+                </div>
+              ) : (
+                <p>{DESKS[0].desc}</p>
+              )}
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ipo', action: 'open_ipo' }); onLaunchTerminal('/ipo'); }}>
                   Try /ipo <ArrowRight size={11} />
@@ -546,16 +581,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="kp-desk-icon up">
                 <Radar size={18} />
               </div>
-              <h3>652 Live Anomaly Detectors</h3>
+              <h3>{ALGO_COUNT} anomaly detectors</h3>
               <p>
-                13 executable families including 100 new valuation-stretch, PEAD drift, bulk-deal &amp; VCP base detectors running live over {stockCountText(panel?.universeCount)} NSE &amp; BSE stocks.
+                {ALGO_FAMILY_COUNT} families of checks for unusual price, volume and delivery. The market scan runs {MARKET_SCAN_DETECTORS} of them over{' '}
+                {scanStocks ? `${scanStocks.toLocaleString('en-IN')} NSE stocks` : 'the larger NSE stocks'} on closing prices{panel ? ` of ${pricesOf}` : ''}. Name one stock to run all {ALGO_COUNT} on it.
               </p>
               <div className="kp-desk-actions">
-                <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'anomalies', action: 'scan_652' }); onLaunchTerminal('/anomalies'); }}>
-                  Run 652 Scan <ArrowRight size={11} />
+                <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'anomalies', action: 'scan_market' }); onLaunchTerminal('/anomalies'); }}>
+                  Scan the market <ArrowRight size={11} />
                 </button>
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'anomalies', action: 'audit_stock' }); onLaunchTerminal('/anomalies BSE'); }}>
-                  Audit BSE <ArrowRight size={11} />
+                  All {ALGO_COUNT} on BSE Ltd <ArrowRight size={11} />
                 </button>
               </div>
             </article>
@@ -564,16 +600,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="kp-desk-icon violet">
                 <Brain size={18} />
               </div>
-              <h3>ACE Playbook &amp; Tool Rewiring</h3>
+              <h3>A chat memory you can edit</h3>
               <p>
-                Generator → Reflector → Curator local memory: 👍/👎 feedback diagnoses misses, suggests rewired tools, and lets you chain tools in chat.
+                The chat learns from your thumbs up and thumbs down. What it learns is kept as plain rules in this browser, and you can edit or delete any of them.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ace', action: 'inspect_ace' }); onLaunchTerminal('/ace'); }}>
-                  Inspect /ace <ArrowRight size={11} />
+                  See the rules <ArrowRight size={11} />
                 </button>
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'ace', action: 'open_studio' }); onOpenSettings('ace'); }}>
-                  ACE Studio <ArrowRight size={11} />
+                  Edit them <ArrowRight size={11} />
                 </button>
               </div>
             </article>
@@ -582,13 +618,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="kp-desk-icon warn">
                 <Database size={18} />
               </div>
-              <h3>Separate Data Setup &amp; Local AI</h3>
+              <h3>Saved data &amp; AI on your device</h3>
               <p>
-                1-Tap Market Data caching (0 MB AI) stays separate from 11 optional browser models (Qwen3.5 0.8B default) with live % loader &amp; ETA.
+                Prices, flows and IPO data download once per trading day, then open from your browser. An AI chat model is an extra: pick from 11, or use the site without one.
               </p>
               <div className="kp-desk-actions">
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'setup', action: 'data_1tap' }); onOpenSetup('setup'); }}>
-                  1-Tap Data <ArrowRight size={11} />
+                  Save the data <ArrowRight size={11} />
                 </button>
                 <button type="button" className="kp-try-chip" onClick={() => { track('poc_card_click', { poc: 'setup', action: 'ai_models' }); onOpenSetup('artifacts'); }}>
                   11 AI Models <ArrowRight size={11} />
@@ -599,29 +635,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <div className="kp-mobile-only" style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="kp-try-chip" onClick={() => setMobileTab('desk')}>
-              Try Live Chart &amp; IPO Desk <ArrowRight size={11} />
+              Price charts &amp; What-If <ArrowRight size={11} />
             </button>
             <button type="button" className="kp-try-chip" onClick={() => { setMobileTab('visuals'); setGalleryActive(true); onRequestFullData?.(); }}>
-              Browse charts <ArrowRight size={11} />
+              Browse {chartCount ? `${chartCount.toLocaleString('en-IN')} ` : ''}charts <ArrowRight size={11} />
             </button>
             <button type="button" className="kp-try-chip" onClick={() => setShowMoreDesks((v) => !v)}>
-              {showMoreDesks ? 'Hide extra desks' : 'More desks (4)'}
+              {showMoreDesks ? 'Hide extra desks' : `More desks (${DESKS.length})`}
             </button>
           </div>
         </section>
 
-        {/* ==================== FOLD 2B: LIVE NSE WORKSTATION (CAPSULES + IPO + WHAT-IF) ==================== */}
+        {/* ==================== FOLD 2B: WORKSTATION (PRICES + IPO + WHAT-IF) ==================== */}
         <section
           id="kp-workstation-sec"
           className={`kp-hl-frame ${mobileTab !== 'desk' ? 'kp-mob-hidden' : ''}`}
-          aria-label="QuantOnEdge live workstation"
+          aria-label="Finance desk"
         >
           <div className="kp-hl-nav">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="kp-dot up" />
-              <span style={{ fontWeight: 700, fontSize: 13.5 }}>Live NSE &amp; BSE Finance Desk</span>
+              <span style={{ fontWeight: 700, fontSize: 13.5 }}>NSE &amp; BSE Finance Desk</span>
               <span className="kp-tablet-up" style={{ fontSize: 12, color: 'var(--kp-text-3)' }}>
-                {stockCountText(panel?.universeCount)} Stocks · 652 Live Anomalies · IPO Valuation &amp; ACE AI
+                {stockCountText(panel?.universeCount)} stocks{panel ? ` · closing prices of ${pricesOf}` : ''}
               </span>
             </div>
 
@@ -630,16 +666,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <Briefcase size={12} /> IPO Desk
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onLaunchTerminal('/anomalies')}>
-                <Radar size={12} /> 652 Anomaly Scan
+                <Radar size={12} /> Scan the market
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onOpenSettings('ace')}>
-                <Brain size={12} /> ACE Memory
+                <Brain size={12} /> Memory
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onOpenSetup('setup')}>
-                <Database size={12} /> 1-Tap Data
+                <Database size={12} /> Save data
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onOpenSetup('artifacts')}>
-                <Cpu size={12} /> {llmStatus.state === 'ready' ? 'On-Web AI Live' : '11 AI Models'}
+                <Cpu size={12} /> {llmStatus.state === 'ready' ? 'AI loaded' : '11 AI Models'}
               </button>
               <button type="button" className="kp-try-chip" style={{ whiteSpace: 'nowrap' }} onClick={() => onLaunchTerminal()}>
                 <Terminal size={12} /> Terminal <ArrowRight size={11} />
@@ -648,14 +684,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="kp-hl-grid">
-            {/* LEFT PANEL: Chromeless Deferred D3 Workstation */}
+            {/* LEFT PANEL: charts */}
             <div className="kp-hl-panel">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <span className="kp-kicker" style={{ color: 'var(--kp-text-2)', textTransform: 'none', letterSpacing: '0.01em', fontSize: 12 }}>
                   <span className="kp-dot blue" />
-                  {heroMode === 'candles'
-                    ? `${activeStock} · NSE & BSE Desk (${panel?.asOf || '740d'})`
-                    : `${activeHeroMode.title} · ${panel?.asOf || '740d'}`}
+                  {heroMode === 'price' ? `${activeStock} · ${activeHeroMode.title}` : activeHeroMode.title}
                 </span>
                 <button
                   type="button"
@@ -677,7 +711,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       className={heroMode === m.id ? 'active' : ''}
                       onClick={() => {
                         setHeroMode(m.id);
-                        track('workstation_tab', { mode: m.id, timeframe: candleTf });
+                        track('workstation_tab', { mode: m.id, timeframe: priceWindow });
                       }}
                     >
                       {m.label}
@@ -685,16 +719,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   ))}
                 </div>
 
-                {heroMode === 'candles' ? (
-                  <div className="kp-stage-tabs" role="tablist" aria-label="Candle timeframe">
+                {heroMode === 'price' ? (
+                  <div className="kp-stage-tabs" role="tablist" aria-label="Period">
                     {(['1M', '3M', '6M', '1Y'] as const).map((tf) => (
                       <button
                         key={tf}
                         type="button"
                         role="tab"
-                        aria-selected={candleTf === tf}
-                        className={`kp-stage-tab ${candleTf === tf ? 'active' : ''}`}
-                        onClick={() => setCandleTf(tf)}
+                        aria-selected={priceWindow === tf}
+                        className={`kp-stage-tab ${priceWindow === tf ? 'active' : ''}`}
+                        onClick={() => setPriceWindow(tf)}
                       >
                         {tf}
                       </button>
@@ -708,59 +742,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               <div className="kp-hl-kpis tabular">
-                {heroMode === 'candles' ? (
-                  <>
-                    <div>
-                      <div className="kp-hl-kpi-l">{activeStock} Close</div>
-                      <div className="kp-hl-kpi-v">₹{formatIndian(activeLtp, 2)}</div>
-                    </div>
-                    <div>
-                      <div className="kp-hl-kpi-l">Nifty 50</div>
-                      <div className="kp-hl-kpi-v">
-                        {nifty ? nifty.close.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : '25,921.8'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="kp-hl-kpi-l">{candleTf} Return</div>
-                      <div className={`kp-hl-kpi-v ${capsuleSeries.periodReturn >= 0 ? 'tone-up' : 'tone-down'}`}>
-                        {formatPct(capsuleSeries.periodReturn)}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <div className="kp-hl-kpi-l">Commands</div>
-                      <div className="kp-hl-kpi-v">{catalog?.counts.commands ?? '—'}</div>
-                    </div>
-                    <div>
-                      <div className="kp-hl-kpi-l">Visuals</div>
-                      <div className="kp-hl-kpi-v">{catalog?.counts.visuals.toLocaleString('en-IN') ?? '—'}</div>
-                    </div>
-                    <div>
-                      <div className="kp-hl-kpi-l">Compute</div>
-                      <div className="kp-hl-kpi-v tone-up">
-                        {llmStatus.state === 'ready' ? 'On-Edge AI Live' : gpuProbe?.supported ? 'Qwen3.5 WebGPU' : 'Local Engine'}
-                      </div>
-                    </div>
-                  </>
-                )}
+                {figures[heroMode].map((f) => (
+                  <div key={f.l}>
+                    <div className="kp-hl-kpi-l">{f.l}</div>
+                    <div className={`kp-hl-kpi-v ${f.tone || ''}`}>{f.v}</div>
+                  </div>
+                ))}
               </div>
 
               <div style={{ flex: 1, minHeight: 285, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                {heroMode === 'candles' ? (
-                  capsuleSeries.points.length >= 2 ? (
+                {loadError && (heroMode === 'price' ? !price : !runCtx) ? (
+                  <div className="kp-note">Prices could not load. {retry}</div>
+                ) : heroMode === 'price' ? (
+                  price ? (
                     <VizFrame
-                      viz="candles"
-                      height={295}
-                      data={{ points: capsuleSeries.points, labelPrefix: activeStock }}
+                      viz="history"
+                      height={275}
+                      data={{ yLabel: 'Close (₹)', points: price.points }}
                       theme={theme}
                       chromeless
                       defer
+                      caption={`Daily closes, ${dayText(price.points[0].t)} to ${pricesOf}. High and Low are the highest and lowest close, not the day's trading range.`}
                       onTickerClick={(sym, anchor, strict) => onTickerClick(sym, anchor, strict)}
                     />
                   ) : (
-                    <div className="kp-note">Loading NSE price series…</div>
+                    <div className="kp-note">{panel ? `There are no closing prices for ${activeStock} in the data.` : 'Loading prices…'}</div>
                   )
                 ) : heroVizBlock && heroVizBlock.type === 'viz' ? (
                   <VizFrame
@@ -779,7 +785,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onTickerClick={(sym, anchor, strict) => onTickerClick(sym, anchor, strict)}
                   />
                 ) : (
-                  <div className="kp-note">Rendering live interactive visual…</div>
+                  <div className="kp-note">{heroCard?.error || `Drawing ${activeHeroMode.cmd}…`}</div>
                 )}
               </div>
             </div>
@@ -795,7 +801,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className={rightTab === 'ask' ? 'active' : ''}
                     onClick={() => setRightTab('ask')}
                   >
-                    Ask AI &amp; Scan
+                    Ask
                   </button>
                   <button
                     type="button"
@@ -804,23 +810,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className={rightTab === 'whatif' ? 'active' : ''}
                     onClick={() => setRightTab('whatif')}
                   >
-                    What-If Math
+                    What-If
                   </button>
                 </div>
 
                 {rightTab === 'whatif' ? (
                   <>
                     <div className="kp-well-label">
-                      <span>Position (Shares)</span>
-                      <span className="tabular">LTP ₹{formatIndian(activeLtp, 1)}</span>
+                      <span>Shares</span>
+                      <span className="tabular">{lastClose ? `Close ₹${formatIndian(lastClose.c, 2)} · ${dayText(lastClose.t)}` : '—'}</span>
                     </div>
                     <div className="kp-well-box">
-                      <input
-                        type="number"
-                        min={1}
-                        max={100000}
+                      <NumberInput
                         value={quickQty}
-                        onChange={(e) => setQuickQty(Math.max(1, Number(e.target.value) || 1))}
+                        onChange={setQuickQty}
                         className="kp-well-input tabular"
                         aria-label="Share quantity"
                       />
@@ -848,20 +851,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         aria-label="Hypothetical move percentage"
                       />
                       <div className="kp-well-label tabular" style={{ marginBottom: 0, fontSize: 11.5 }}>
-                        <span>Scenario Move</span>
+                        <span>If the price moves</span>
                         <strong className={quickMovePct >= 0 ? 'tone-up' : 'tone-down'}>{formatPct(quickMovePct)}</strong>
                       </div>
                     </div>
 
                     <div className="kp-well-label">
-                      <span>Projected Value</span>
-                      <span className={`tabular ${heroProj.profit >= 0 ? 'tone-up' : 'tone-down'}`} style={{ fontWeight: 600 }}>
-                        {formatSignedInr(heroProj.profit, true)}
-                      </span>
+                      <span>Value then</span>
+                      {quickMove && (
+                        <span className={`tabular ${quickMove.profit >= 0 ? 'tone-up' : 'tone-down'}`} style={{ fontWeight: 600 }}>
+                          {formatSignedInr(quickMove.profit, true)}
+                        </span>
+                      )}
                     </div>
                     <div className="kp-well-box">
                       <div className="kp-well-input tabular" style={{ fontSize: 16 }}>
-                        {formatInrCompact(heroProj.value)}
+                        {quickMove ? formatInrCompact(quickMove.value) : loadError ? 'Prices could not load' : 'Loading price…'}
                       </div>
                       <img src="./icon.png" alt="QuantOnEdge" style={{ width: 24, height: 24, borderRadius: 7, objectFit: 'cover', flexShrink: 0 }} />
                     </div>
@@ -877,30 +882,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                     <div className="kp-kv-list tabular">
                       <div className="kp-kv-row">
-                        <span>Target Price</span>
-                        <strong>₹{formatIndian(heroProj.price, 2)}</strong>
+                        <span>Share price then</span>
+                        <strong>{quickMove ? `₹${formatIndian(quickMove.price, 2)}` : '—'}</strong>
                       </div>
                       <div className="kp-kv-row">
-                        <span>Post-LTCG In-Hand</span>
-                        <strong className={heroTax.inHand >= 0 ? 'tone-up' : 'tone-down'}>
-                          {formatSignedInr(heroTax.inHand, true)}
+                        <span>After charges &amp; long-term tax</span>
+                        <strong className={quickTax ? (quickTax.inHand >= 0 ? 'tone-up' : 'tone-down') : ''}>
+                          {quickTax ? formatSignedInr(quickTax.inHand, true) : '—'}
                         </strong>
-                      </div>
-                      <div className="kp-kv-row">
-                        <span>Visual Library</span>
-                        <strong className="tone-up">{catalog ? `${catalog.counts.visuals.toLocaleString('en-IN')} visuals · ${catalog.counts.chartTypes} styles` : 'Charts and tables'}</strong>
-                      </div>
-                      <div className="kp-kv-row">
-                        <span>Runtime</span>
-                        <strong>Local WebGPU · 0 Cloud</strong>
                       </div>
                     </div>
                   </>
                 ) : (
                   <>
                     <div className="kp-well-label">
-                      <span>Ask On-Web AI or Run /Command</span>
-                      <span>652 Algos · IPO Desk · ACE</span>
+                      <span>Ask a question or type a /command</span>
                     </div>
                     <form
                       onSubmit={(e) => {
@@ -913,7 +909,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <input
                           value={heroQuery}
                           onChange={(e) => setHeroQuery(e.target.value)}
-                          placeholder="Find stealth accumulation, /anomalies BSE, or compare..."
+                          placeholder="Which IPOs are open? or /anomalies BSE"
                           className="kp-well-input"
                           style={{ fontSize: 13.5, fontWeight: 500 }}
                           aria-label="Ask QuantOnEdge"
@@ -943,19 +939,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <div className="kp-kv-list tabular">
                       <div className="kp-kv-row">
                         <span>Commands</span>
-                        <strong>{catalog ? `${catalog.counts.commands}, all local` : 'All local'}</strong>
+                        <strong>{commandCount?.toLocaleString('en-IN') ?? '—'}</strong>
                       </div>
                       <div className="kp-kv-row">
                         <span>Charts</span>
-                        <strong>{catalog ? `${catalog.counts.visuals.toLocaleString('en-IN')} visuals · ${catalog.counts.chartTypes} styles` : 'Charts and tables'}</strong>
+                        <strong>{chartCount?.toLocaleString('en-IN') ?? '—'}</strong>
                       </div>
                       <div className="kp-kv-row">
-                        <span>On-Device AI</span>
-                        <strong>{llmStatus.state === 'ready' ? 'On-Edge AI Live' : gpuProbe?.supported ? 'Qwen3.5 0.8B + 10' : 'ONNX WASM Ready'}</strong>
+                        <span>AI chat model</span>
+                        <strong>{aiStatus}</strong>
                       </div>
                       <div className="kp-kv-row">
-                        <span>Privacy</span>
-                        <strong className="tone-up">Zero Backend</strong>
+                        <span>Saved chats</span>
+                        <strong>In this browser only</strong>
                       </div>
                     </div>
                   </>
@@ -965,15 +961,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* ==================== FOLD 3A: 8 FINANCE DESKS (EXPANDABLE ON MOBILE, FULL BENTO ON DESKTOP) ==================== */}
+        {/* ==================== FOLD 3A: FINANCE DESKS (EXPANDABLE ON MOBILE, FULL BENTO ON DESKTOP) ==================== */}
         <section id="kp-desks-sec" className={`kp-sec ${!(mobileTab === 'features' && showMoreDesks) ? 'kp-mob-hidden' : ''}`}>
           <div className="kp-sec-head">
-            <span className="kp-sec-kicker">IPO Valuation Desk · 652 Anomaly Detectors · ACE Memory · 500 Strategies</span>
-            <h2 className="kp-sec-title">Research stocks, audit IPOs &amp; spot anomalies — privately in one browser tab.</h2>
+            <span className="kp-sec-kicker">All desks</span>
+            <h2 className="kp-sec-title">Research stocks, follow IPOs &amp; learn investing in one browser tab.</h2>
           </div>
 
           <div className="kp-bento">
-            {EIGHT_DESKS.map((desk) => {
+            {DESKS.map((desk) => {
               const Icon = desk.icon;
               return (
                 <article key={desk.title} className="kp-desk-card kp-glass">
@@ -995,11 +991,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* ==================== FOLD 3B: ON-DEMAND CHART EXPLORER (MOBILE-FIRST PREVIEW + SWIPEABLE RAIL!) ==================== */}
+        {/* ==================== FOLD 3B: CHART EXPLORER (MOBILE-FIRST PREVIEW + SWIPEABLE RAIL!) ==================== */}
         <section id="kp-gallery-sec" ref={gallerySecRef} className={`kp-sec ${mobileTab !== 'visuals' ? 'kp-mob-hidden' : ''}`}>
           <div className="kp-sec-head">
-            <span className="kp-sec-kicker">Interactive Visual Library{catalog ? ` · ${catalog.counts.families} groups · ${catalog.counts.chartTypes} chart styles` : ''}</span>
-            <h2 className="kp-sec-title">Anomalies, strategies and comparisons, as interactive charts and tables.</h2>
+            <span className="kp-sec-kicker">Chart library</span>
+            <h2 className="kp-sec-title">Find a chart, see it drawn from the latest data.</h2>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
@@ -1012,20 +1008,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   setGalleryLimit(60);
                   onRequestFullData?.();
                 }}
-                placeholder="Search #420, radar, ipo, var, optionchain..."
-                style={{
-                  width: '100%',
-                  padding: '9px 14px 9px 38px',
-                  borderRadius: 999,
-                  border: '1px solid var(--kp-hairline-strong)',
-                  background: 'var(--kp-well)',
-                  fontSize: 13,
-                  outline: 'none',
-                }}
+                placeholder="Search ipo, risk, option chain, #420"
+                aria-label="Search charts"
+                style={{ ...inputStyle, padding: '9px 14px 9px 38px', borderRadius: 999, fontSize: 13 }}
               />
             </div>
             <span className="kp-badge blue tabular">
-              {catalog ? `${galleryVisuals.length.toLocaleString('en-IN')} / ${allMatchingVisuals.length.toLocaleString('en-IN')} visuals` : 'Charts and tables'}
+              {catalog
+                ? `${galleryVisuals.length.toLocaleString('en-IN')} of ${allMatchingVisuals.length.toLocaleString('en-IN')} charts`
+                : chartCount
+                  ? `${chartCount.toLocaleString('en-IN')} charts`
+                  : 'Charts'}
             </span>
             <button type="button" className="kp-btn-ghost kp-tablet-up" style={{ padding: '8px 14px', fontSize: 12.5 }} onClick={onOpenPalette}>
               <Layers size={14} /> Quick Palette (⌘K)
@@ -1042,7 +1035,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   setGalleryLimit(60);
                 }}
               >
-                All ({catalog.counts.visuals.toLocaleString('en-IN')})
+                All
               </button>
               {catalog.families
                 .filter((f) => f.id !== 'PORTFOLIO')
@@ -1108,15 +1101,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </button>
                 </div>
               )}
-              {!galleryVisuals.length && <div className="kp-note">No visuals matched &ldquo;{gallerySearch}&rdquo;.</div>}
+              {!galleryVisuals.length && (
+                <div className="kp-note">
+                  {catalog ? (
+                    <>No charts matched &ldquo;{gallerySearch}&rdquo;.</>
+                  ) : loadError ? (
+                    <>The chart library could not load. {retry}</>
+                  ) : (
+                    'Loading the chart library…'
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="kp-stage kp-glass">
               <div className="kp-stage-head">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <span className="kp-kicker">
-                    <span className="kp-dot blue" /> #{selectedVisual?.num || 1} · {selectedVisual?.familyShort || 'Visual'} ·{' '}
-                    {selectedVisual?.renderer.replace('block:', '').toUpperCase()}
+                    <span className="kp-dot blue" />
+                    {selectedVisual
+                      ? ` #${selectedVisual.num} · ${selectedVisual.familyShort} · ${selectedVisual.renderer.replace('block:', '').toUpperCase()}`
+                      : ' Chart preview'}
                   </span>
                   {selectedVisual && (
                     <button type="button" className="kp-try-chip" onClick={() => onLaunchTerminal(selectedVisual.command)}>
@@ -1143,59 +1148,66 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     />
                   </>
                 ) : (
-                  <div className="kp-note">Select any visual on the left to render it live.</div>
+                  <div className="kp-note">
+                    {galleryCard?.error ||
+                      (loadError && !runCtx ? (
+                        <>The market data could not load. {retry}</>
+                      ) : selectedVisual ? (
+                        `Drawing ${selectedVisual.command}…`
+                      ) : visuals ? (
+                        'Pick a chart from the list to see it here.'
+                      ) : (
+                        'Loading the chart library…'
+                      ))}
+                  </div>
                 )}
               </div>
             </div>
           </div>
         </section>
 
-        {/* ==================== FOLD 4: ZERO-BACKEND PRIVACY STRIP + QUICK LAUNCHER + FOOTER ==================== */}
+        {/* ==================== FOLD 4: PRIVACY + QUICK LAUNCHER ==================== */}
         <section id="kp-privacy-sec" className={`kp-sec ${mobileTab !== 'privacy' ? 'kp-mob-hidden' : ''}`}>
           <div className="kp-privacy-grid" style={{ marginBottom: 20 }}>
             <div className="kp-glass" style={{ borderRadius: 20, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <span className="kp-sec-kicker">Zero-Backend Architecture</span>
+              <span className="kp-sec-kicker">Privacy</span>
               <h2 className="kp-sec-title" style={{ fontSize: 'clamp(20px, 2.5vw, 26px)' }}>
-                Private by physics, not policy.
+                Your chats, notes and watchlist stay in this browser.
               </h2>
               <div className="kp-kv-list">
                 <div className="kp-kv-row">
-                  <span><Lock size={13} className="tone-up" style={{ verticalAlign: -2, marginRight: 6 }} />Backend Servers</span>
-                  <strong className="tone-up">0 · Pure Static Edge</strong>
+                  <span style={{ flexShrink: 0 }}><ShieldCheck size={13} className="tone-up" style={{ verticalAlign: -2, marginRight: 6 }} />Account</span>
+                  <strong>None · we run no server that stores your data</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><Cpu size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />AI Runtime</span>
-                  <strong>Qwen3.5 0.8B · 11 Local Models</strong>
+                  <span style={{ flexShrink: 0 }}><Cpu size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />AI chat model</span>
+                  <strong>Runs on your device, only if you load one</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><ShieldCheck size={13} className="tone-up" style={{ verticalAlign: -2, marginRight: 6 }} />Chats &amp; Personalization</span>
-                  <strong>Browser Storage Only</strong>
+                  <span style={{ flexShrink: 0 }}><Search size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Web search</span>
+                  <strong>Sends cleaned search words · /web off stops it</strong>
                 </div>
                 <div className="kp-kv-row">
-                  <span><Lock size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Web Search</span>
-                  <strong>Only Cleaned Search Words · /web off Stops It</strong>
+                  <span style={{ flexShrink: 0 }}><Activity size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Usage counts</span>
+                  <strong>Anonymous, by Google Analytics · not your questions</strong>
+                </div>
+                <div className="kp-kv-row">
+                  <span style={{ flexShrink: 0 }}><Zap size={13} className="tone-blue" style={{ verticalAlign: -2, marginRight: 6 }} />Ads</span>
+                  <strong>Google AdSense</strong>
                 </div>
               </div>
             </div>
 
             <div className="kp-glass" style={{ borderRadius: 20, padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <span className="kp-sec-kicker">Live Query Redactor</span>
+              <span className="kp-sec-kicker">What a web search sends</span>
               <div style={{ fontSize: 13, color: 'var(--kp-text-2)' }}>
-                Rupee values, phone numbers &amp; emails are stripped locally before any public lookup:
+                Rupee amounts, phone numbers and emails are taken out in your browser first. Try it:
               </div>
               <input
                 value={samplePii}
                 onChange={(e) => setSamplePii(e.target.value)}
-                aria-label="Test privacy query sanitizer"
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: 12,
-                  border: '1px solid var(--kp-hairline-strong)',
-                  background: 'var(--kp-well)',
-                  fontSize: 12.5,
-                  outline: 'none',
-                }}
+                aria-label="Text to clean"
+                style={{ ...inputStyle, padding: '9px 12px', borderRadius: 12, fontSize: 12.5 }}
               />
               <div className="kp-note mono tone-up" style={{ border: '1px dashed var(--kp-hairline-strong)' }}>
                 {sanitizeWebQuery(samplePii) || '(empty)'}
@@ -1205,7 +1217,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <div className="kp-glass" style={{ borderRadius: 22, padding: '22px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center' }}>
             <h2 className="kp-sec-title" style={{ fontSize: 'clamp(20px, 2.6vw, 26px)' }}>
-              Explore stocks, learn strategies, or chat with private local AI right now.
+              Look up a stock or ask a question.
             </h2>
             <form
               onSubmit={(e) => {
@@ -1217,33 +1229,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <input
                 value={quickPrompt}
                 onChange={(e) => setQuickPrompt(e.target.value)}
-                placeholder='Try "/ipo", "/anomalies", "/ace", "rewire with /dcf BSE and /var BSE"'
-                style={{
-                  flex: '1 1 240px',
-                  padding: '11px 15px',
-                  borderRadius: 999,
-                  border: '1px solid var(--kp-hairline-strong)',
-                  background: 'var(--kp-well)',
-                  fontSize: 13.5,
-                  outline: 'none',
-                }}
+                placeholder='Try "/ipo", "/anomalies" or "how did SBIN do this year"'
+                aria-label="Question or command"
+                style={{ ...inputStyle, width: 'auto', flex: '1 1 240px', padding: '11px 15px', borderRadius: 999, fontSize: 13.5 }}
               />
               <button type="submit" className="kp-btn-primary">
                 Open Finance Desk <ArrowRight size={15} />
               </button>
             </form>
           </div>
-
-          <footer className="kp-landing-footer">
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-              <span>
-                <strong>QuantOnEdge</strong> · <a href="https://prajax.com/" style={{ color: 'var(--kp-accent)' }}>prajax.com</a> · Private On-Edge Finance AI Desk
-              </span>
-              <span>Educational market analytics &amp; learning only — not investment advice.</span>
-            </div>
-            <AdSlot />
-          </footer>
         </section>
+
+        <footer className="kp-landing-footer">
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <span>
+              <strong>QuantOnEdge</strong> · <a href="https://prajax.com/" style={{ color: 'var(--kp-accent)' }}>prajax.com</a>
+            </span>
+            <span>For learning and research only. Not investment advice.</span>
+          </div>
+          <AdSlot />
+        </footer>
       </div>
     </div>
   );

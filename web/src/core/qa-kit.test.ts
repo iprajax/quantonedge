@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HERO_INSTANT_VISUALS } from '../components/HexVizHero';
+import { FIRST_VISUALS } from '../components/HexVizHero';
 import { deskCard } from '../term/desks';
 import { coreSnaps, helpTitle, isFund, marketBreadth, olderPrice, quoteOf, readInputs, readNumbers, readPeriod, seriesOf, shorten, snapOf } from '../term/kit';
 import { spanReturn } from '../term/quantMath';
@@ -320,8 +320,8 @@ describe('the chart library', () => {
     const missing = catalog.visuals.filter((v) => !quiet.includes(v.command) && !list[v.command]?.includes(v.renderer)).map((v) => `${v.command} ${v.renderer}`);
     expect(missing, 'a listed chart is no longer drawn: fix the card, or run npm run visuals').toEqual([]);
 
-    const hero = await drawnBy({ ...catalog, visuals: HERO_INSTANT_VISUALS }, freshContext());
-    expect(HERO_INSTANT_VISUALS.filter((v) => !hero.quiet.includes(v.command) && !hero.list[v.command]?.includes(v.renderer)).map((v) => v.command)).toEqual([]);
+    const hero = await drawnBy({ ...catalog, visuals: FIRST_VISUALS }, freshContext());
+    expect(FIRST_VISUALS.filter((v) => !hero.quiet.includes(v.command) && !hero.list[v.command]?.includes(v.renderer)).map((v) => v.command)).toEqual([]);
   });
 
   it('still passes on a day with no banned stocks, no deals and no SME issues', async () => {

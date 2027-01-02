@@ -468,7 +468,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       };
     }
     return {
-      goal: `652-Algo Live Anomaly Scan · ${t}`,
+      goal: `Market anomaly scan · ${t}`,
       steps: [
         { title: 'Run regime & query-matched non-static anomaly detectors', command: `/anomalies ${t}` },
         { title: 'Today’s NSE & BSE market pulse & breadth', command: '/pulse', optional: true },

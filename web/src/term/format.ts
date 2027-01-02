@@ -100,12 +100,12 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   margincheck: () => 'Margin survival curve',
   breakeven: () => 'Drawdown recovery math',
   sync: () => 'Sync local data',
-  anomalies: (a) => (a ? `652-Algo Anomalies · ${a}` : '652-Algo Live Anomaly Scan'),
-  anomaly: (a) => (a ? `652-Algo Anomalies · ${a}` : '652-Algo Live Anomaly Scan'),
-  algo: (a) => (a ? `Algo Scan · ${a}` : '652-Algo Live Anomaly Scan'),
+  anomalies: (a) => (a ? `652-Algo Anomalies · ${a}` : 'Market anomaly scan'),
+  anomaly: (a) => (a ? `652-Algo Anomalies · ${a}` : 'Market anomaly scan'),
+  algo: (a) => (a ? `Algo Scan · ${a}` : 'Market anomaly scan'),
   algos: (a) => (a ? `652 Algos · ${a}` : '652 Anomaly Detectors'),
-  scan: (a) => (a ? `Anomaly Scan · ${a}` : '652-Algo Live Anomaly Scan'),
-  detect: (a) => (a ? `Detect Anomalies · ${a}` : '652-Algo Live Anomaly Scan'),
+  scan: (a) => (a ? `Anomaly Scan · ${a}` : 'Market anomaly scan'),
+  detect: (a) => (a ? `Detect Anomalies · ${a}` : 'Market anomaly scan'),
   runalgo: (a) => (a ? `Run Algo · ${a}` : 'Run Quant Algorithm'),
 };
 
