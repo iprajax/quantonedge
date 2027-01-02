@@ -1,6 +1,6 @@
 /**
  * 1:1 TypeScript port of Android's Stock.kt, Projection.kt, Dreams.kt & docs/whatif.js.
- * Exact Indian number formatting (1,23,45,678), STT/SEBI/GST/DP/LTCG(12.5%)/STCG(20%) tax math,
+ * Indian number formatting (1,23,45,678), selling charges and capital-gains tax,
  * benchmark comparisons, regret calculator, Desi units & Masala/Light/Serious tone quips.
  */
 
@@ -90,56 +90,89 @@ export function projectMove(opts: {
   };
 }
 
-export const DEFAULT_BENCH_RATES = {
-  savings: 3.0,
-  fd: 6.75,
-  ppf: 7.1,
-  gold: 11.4,
-  nifty: 12.2,
-  inflation: 5.4,
+/**
+ * What every calculator assumes until a figure is typed, in one place so all cards agree. Shares and inflation are round guesses; the
+ * others are published rates, each with its date. Update the date with the rate.
+ */
+export const ASSUMED = { shares: 12, mixed: 8, inflation: 6, ppf: 7.1, savings: 2.5 };
+export const ASSUMED_WHY = {
+  shares: 'A round guess, not a forecast',
+  mixed: 'A round guess for a mix of shares and deposits',
+  inflation: 'A round guess: it was 6.17% in the year to Nov 2026 (MoSPI)',
+  ppf: 'Government rate, Oct to Dec 2026',
+  savings: 'SBI rate since 15 Jun 2025',
+  fd: 'SBI rate for this length, from 15 Dec 2026',
 };
 
-export function benchmarkRows(invested: number, years: number, rates = DEFAULT_BENCH_RATES) {
-  const y = Math.max(0.25, years);
+/** SBI rates for deposits under ₹3 crore from 15 Dec 2026, each up to (not including) that many days. */
+const FD_RATES: [number, number][] = [[46, 3.05], [91, 5], [180, 5.2], [211, 5.65], [365, 5.9], [730, 6.5], [1095, 6.65], [1825, 6.3], [Infinity, 6.05]];
+export const fdRate = (years: number): number => FD_RATES.find(([below]) => years * 365.25 < below)![1];
+
+/** A deposit grows every three months, as Indian banks count it. */
+export const fdValue = (invested: number, years: number, rate = fdRate(years)): number => invested * Math.pow(1 + rate / 400, years * 4);
+
+/** Worth of ₹1 paid at the start of every month, at a yearly rate applied as a twelfth each month. */
+export const perRupee = (yearly: number, months: number) => {
+  const i = yearly / 1200;
+  return i === 0 ? months : ((Math.pow(1 + i, months) - 1) / i) * (1 + i);
+};
+/** Worth of ₹1 put in once, at the same monthly rate. */
+export const once = (yearly: number, months: number) => Math.pow(1 + yearly / 1200, months);
+
+/** The same money at each published rate, and what it must become just to keep up with prices. */
+export function benchmarkRows(invested: number, years: number, fd = fdRate(years)) {
+  const at = (rate: number) => invested * Math.pow(1 + rate / 100, years);
   return [
-    { name: 'Savings Account', emoji: '🏦', rate: rates.savings, value: invested * Math.pow(1 + rates.savings / 100, y) },
-    { name: 'Bank FD', emoji: '🧾', rate: rates.fd, value: invested * Math.pow(1 + rates.fd / 100, y) },
-    { name: 'PPF', emoji: '📮', rate: rates.ppf, value: invested * Math.pow(1 + rates.ppf / 100, y) },
-    { name: 'Gold', emoji: '🪙', rate: rates.gold, value: invested * Math.pow(1 + rates.gold / 100, y) },
-    { name: 'Nifty 50', emoji: '📈', rate: rates.nifty, value: invested * Math.pow(1 + rates.nifty / 100, y) },
-    { name: 'Inflation', emoji: '🛒', rate: rates.inflation, value: invested * Math.pow(1 + rates.inflation / 100, y) },
+    { name: 'Bank FD', rate: fd, value: fdValue(invested, years, fd), why: ASSUMED_WHY.fd },
+    { name: 'PPF', rate: ASSUMED.ppf, value: at(ASSUMED.ppf), why: ASSUMED_WHY.ppf },
+    { name: 'Savings', rate: ASSUMED.savings, value: at(ASSUMED.savings), why: ASSUMED_WHY.savings },
+    { name: 'Price rise', rate: ASSUMED.inflation, value: at(ASSUMED.inflation), why: ASSUMED_WHY.inflation },
   ];
 }
 
+// ─── Tax on shares ──────────────────────────────────────────────────────────
+
+/** The rules below are those of this year. Budget 2026 left the rates as they were. */
+export const TAX_YEAR = '2026-27';
+export const TAX_SOURCE = 'Income-tax Act 2025, sections 72, 196 and 198, for tax year 2026-27';
 export const LTCG_EXEMPT = 125000;
+export const LTCG_RATE = 12.5;
+export const STCG_RATE = 20;
+/** Health and education cess, added to every income tax. */
+export const CESS = 4;
+/** What a depository charges a seller, per company and day. This is one large broker's figure; others differ by a few rupees. */
+export const DP_CHARGE = 15.34;
+
+const STT_RATE = 0.001;
 
 export function sellCharges(sellValue: number): number {
   if (sellValue <= 0) return 0;
-  const stt = sellValue * 0.001;
   const txn = sellValue * 0.0000297;
   const sebi = (sellValue * 10) / 1e7;
   const gst = (txn + sebi) * 0.18;
-  return stt + txn + sebi + gst + 15.34;
+  return sellValue * STT_RATE + txn + sebi + gst + DP_CHARGE;
 }
 
-export function capitalGainsTax(gain: number, kind: TaxKind): number {
+/** Tax with cess on a gain from which the charges that may be deducted are already taken. Surcharge (income above ₹50 lakh) is left out. */
+export function capitalGainsTax(gain: number, kind: TaxKind, slab = 30): number {
   if (gain <= 0) return 0;
-  if (kind === 'LTCG') return Math.max(0, gain - LTCG_EXEMPT) * 0.125;
-  if (kind === 'STCG') return gain * 0.2;
-  return gain * 0.3;
+  const before = kind === 'LTCG' ? (Math.max(0, gain - LTCG_EXEMPT) * LTCG_RATE) / 100 : (gain * (kind === 'STCG' ? STCG_RATE : slab)) / 100;
+  return before * (1 + CESS / 100);
 }
 
-export function inHandAfterTax(gain: number, sellValue: number, kind: TaxKind): {
+/** The share-transaction tax may not be deducted from a capital gain; it may when trading is the person's business (SLAB). */
+export function inHandAfterTax(gain: number, sellValue: number, kind: TaxKind, slab = 30): {
   charges: number;
+  stt: number;
   tax: number;
   inHand: number;
   taxable: number;
 } {
   const charges = sellCharges(sellValue);
-  const taxable = Math.max(0, gain - charges);
-  const tax = capitalGainsTax(taxable, kind);
-  const inHand = gain - charges - tax;
-  return { charges, tax, inHand, taxable };
+  const stt = Math.max(0, sellValue) * STT_RATE;
+  const taxable = Math.max(0, gain - (kind === 'SLAB' ? charges : charges - stt));
+  const tax = capitalGainsTax(taxable, kind, slab);
+  return { charges, stt, tax, inHand: gain - charges - tax, taxable };
 }
 
 export function yearsToGoal(now: number, goal: number, ratePct: number): number | null {

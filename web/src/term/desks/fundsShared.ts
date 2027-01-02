@@ -3,8 +3,8 @@ import { loadOptions, type OptionExpiry, type OptionsData } from '../../core/opt
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload } from '../../types';
 import { num } from '../format';
-import { niceDate, readNumbers, readPeriod, type Period, type PeriodCut, type PeriodKey } from '../kit';
-import { buildTag, type RunContext } from '../terminalEngine';
+import { buildTag, niceDate, readNumbers, readPeriod, type Period, type PeriodCut, type PeriodKey } from '../kit';
+import type { RunContext } from '../terminalEngine';
 
 const DAY_MS = 86_400_000;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];

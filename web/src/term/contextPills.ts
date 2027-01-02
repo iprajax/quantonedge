@@ -4,7 +4,7 @@ import type { StockOntology } from '../core/stockOntology';
 import type { ConversationContext } from '../state/conversationContext';
 
 /** Commands that compute from a stock's daily closes, so they have nothing to say about one without them. */
-const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|levels|mtf|volatility|volcone|stockbeta|seasonality|monthheat|yearpath|trendage|sortino|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery)$/i;
+const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|levels|mtf|volatility|volcone|stockbeta|seasonality|monthheat|yearpath|trendage|sortino|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery|breakeven|health)$/i;
 
 /** Questions about a company's profits or its sector peers, which a fund has none of. */
 const COMPANY_ONLY = /^(dcf|fscore)$/i;
@@ -82,7 +82,8 @@ export function buildContextPills(opts: {
       const peer = primary.peers?.[0] || ontology.peersOf(primary)[0];
       push(`Latest news on ${name}`);
       if (hasHistory?.(sym) === false) pushSome([`/quote ${sym}`, `/move 10 ${sym}`], deeper);
-      pushSome([`/dcf ${sym}`, isFund?.(sym) ? `/compare ${sym} NIFTY` : peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', isFund?.(sym) ? `/drawdown ${sym}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
+      // Right after its price, the next question is often how far it has fallen.
+      pushSome([/^(quote|price|chart|ta|drawdown|returns)$/.test(lastCmdId) ? `/breakeven ${sym}` : '', `/dcf ${sym}`, isFund?.(sym) ? `/compare ${sym} NIFTY` : peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', isFund?.(sym) ? `/drawdown ${sym}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
     } else if (primary.type === 'SECTOR') {
       push(`Latest news on the ${primary.name} sector`);
       pushSome([`/sector ${primary.name}`, '/rrg', '/sectorboard'], deeper);
@@ -177,6 +178,11 @@ export function pillLabel(raw: string): string {
     macro: () => 'India macro',
     fund: (a) => (a ? `${a} fund` : 'Mutual funds'),
     sync: () => 'Refresh data',
+    breakeven: (a) => (/[a-z]/i.test(a) ? `How far is ${a.split(/\s+\d/)[0]} from its high?` : 'Getting back after a fall'),
+    health: (a) => (a ? `Is the trend of ${a} healthy?` : 'Health of my stocks'),
+    fd: (a) => (/[a-z]{2}/i.test(a) ? `${a} against a fixed deposit` : 'Fixed deposit against shares'),
+    help: (a) => (a ? `Commands: ${a}` : 'All commands by group'),
+    learn: (a) => (a ? `Explain ${a}` : 'The 25 strategies'),
     move: (a) => (/^[+-]?\d+%?\s+\S/.test(a) ? `If ${a.split(/\s+/).slice(1).join(' ')} moves ${a.split(/\s+/)[0].replace('%', '')}%` : 'What if it moves'),
     alert: (a) => (!a ? 'My price alerts' : /^remove\b/i.test(a) ? 'Remove this alert' : `Alert me: ${a}`),
     memory: () => 'My saved notes',
@@ -185,8 +191,21 @@ export function pillLabel(raw: string): string {
   const MAP: Record<string, string> = {
     mtf: 'Multi-TF Trend',
     fib: 'Fibonacci',
-    montecarlo: 'Monte Carlo',
-    fire: 'FIRE Plan',
+    montecarlo: 'Possible futures',
+    fire: 'Living off savings',
+    sip: 'Monthly SIP',
+    stepup: 'SIP with a yearly raise',
+    swp: 'Monthly withdrawals',
+    emi: 'Loan EMI',
+    retire: 'Retirement plan',
+    lumpsum: 'At once or monthly',
+    regime80c: 'Old or new tax regime',
+    debtladder: 'Emergency money',
+    glidepath: 'Mix by age',
+    xirr: 'Yearly return',
+    margincheck: 'Borrowed money',
+    divladder: 'Dividend income',
+    deskindex: 'Every command',
     cashpark: 'Parked cash after tax',
     optionchain: 'Option Chain',
     pcr: 'Put-call ratio',

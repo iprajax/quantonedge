@@ -4,7 +4,6 @@ import type {
   CardBlock,
   CardPayload,
   CatalogData,
-  FamilyMeta,
   LiveFeedsData,
   MarketPanelData,
   MemoryBullet,
@@ -17,7 +16,6 @@ import {
   formatIstTimestamp,
   formatNewsTime,
   latestTradingDayIst,
-  measureDynamicFreshness,
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
@@ -35,26 +33,12 @@ import { buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS } from './ipoDesk';
 import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
-import { SAVED_COMMANDS, buildSavedCard } from './savedCards';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
-import { coreSymbols, ensureSymbolHistory, getLoadedShardCount, type UniverseIndex } from '../core/universeLoader';
+import { coreSymbols, ensureSymbolHistory, type UniverseIndex } from '../core/universeLoader';
 import { NEEDS_HOLDINGS } from '../core/webCatalog';
-import {
-  benchmarkRows,
-  describeDesiUnits,
-  fdQuip,
-  formatInrCompact,
-  formatYears,
-  inHandAfterTax,
-  projectMove,
-  quipFor,
-  sanitizeWebQuery,
-  yearsToGoal,
-} from '../core/whatIfMath';
 import { isOwnFigure } from '../core/personalization';
-import { PLAYBOOK_ENTRIES, searchPlaybook } from '../core/playbook';
 import { loadKnowledgeBank, searchKnowledgeScreens } from '../core/knowledgeBank';
 import { ALGO_BY_ID, ALGO_FAMILIES, ALGO_FAMILY_MAP, ALGO_LIBRARY } from '../core/algoLibrary';
 import {
@@ -74,15 +58,12 @@ import {
   quoteOf,
   readAmounts,
   readInputs,
-  readNumbers,
   seriesOf,
   withFigures,
   type Known,
   type Snap,
 } from './kit';
 import {
-  cagr,
-  simulateMonteCarlo,
 } from './quantMath';
 
 export interface RunContext {
@@ -187,32 +168,6 @@ export function attachSeeAlso(id: string, arg: string, card: CardPayload, catalo
   if (!add.length) return card;
   const pills = [...own.slice(0, Math.max(0, 6 - add.length)), ...add].slice(0, 6);
   return { ...card, pills };
-}
-
-/** No gain, no capital-gains tax: a loss can be set against other gains instead. */
-function noTaxCard(gain: number, kind: string): CardPayload {
-  const loss = Math.abs(gain);
-  const usable = kind === 'STCG' ? 'A short-term loss can be set against both short-term and long-term gains' : 'A long-term loss can be set against long-term gains only';
-  return {
-    card: {
-      kicker: `Capital-gains tax · ${kind}`,
-      accent: 'blue',
-      headline: loss ? `No tax on a loss of ${formatInrCompact(loss)}` : 'No profit, so no tax',
-      sub: 'Capital-gains tax is charged only on a profit',
-      blocks: [
-        {
-          type: 'verdict',
-          title: loss ? 'What a loss can do' : 'Type a profit to work out the tax',
-          badge: 'No tax',
-          tone: 'blue',
-          summary: loss ? `${usable}, this year or in the next eight if the return is filed on time.` : 'For example /tax 4 lakh, or /tax 4 lakh stcg for shares held a year or less.',
-        },
-      ],
-    },
-    summary: loss ? `No capital-gains tax is due on a loss of ${formatInrCompact(loss)}. ${usable}.` : 'No profit, so no capital-gains tax.',
-    sources: ['Indian tax rules'],
-    pills: ['/tax 4 lakh', '/tax 4 lakh stcg', '/breakeven'],
-  };
 }
 
 const median = (v: number[]): number | null => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : null);
@@ -352,6 +307,7 @@ const FEED_COMMANDS = new Set([
 
 const SCENARIO_COMMANDS = new Set([
   'move', 'tax', 'fire', 'goal', 'regret', 'margincheck', 'breakeven', 'fd', 'montecarlo',
+  'grow', 'sip', 'stepup', 'swp', 'emi', 'retire', 'lumpsum', 'regime80c', 'debtladder', 'glidepath', 'xirr', 'divladder',
 ]);
 
 const ALGO_COMMANDS = new Set([
@@ -568,6 +524,7 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
   const isFeed = FEED_COMMANDS.has(id);
   const isKnowledge = id === 'screens' || id === 'learn';
   const isScenario = SCENARIO_COMMANDS.has(id);
+  const usesPrices = /nse|bse/i.test(sources.join(' '));
   const isAlgo = ALGO_COMMANDS.has(id);
   const nowMs = Date.now();
   const answeredAtIst = formatIstTimestamp(nowMs);
@@ -620,11 +577,11 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
     isLatest = freshInfo.fresh;
   } else if (isScenario) {
     origin = 'dataset';
-    originLabel = 'Scenario Maths + 3Y Dataset';
-    pulledFrom = 'On-Device Quant Engine + 3Y NSE & BSE Panel';
+    originLabel = usesPrices ? 'Calculator, with closing prices' : 'Calculator';
+    pulledFrom = usesPrices ? 'Arithmetic in your browser, with the closing prices saved here' : 'Arithmetic in your browser';
     dataDate = ctx.panel.asOf;
     freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = `Scenario modelled on ${dataDate} closes (${freshInfo.label})`;
+    freshness = usesPrices ? `Closing prices of ${dataDate} (${freshInfo.label})` : 'No market prices were needed';
     isLatest = freshInfo.fresh;
   } else if (ownDate) {
     pulledFrom = sources[0];
@@ -676,6 +633,8 @@ function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunCo
         ? `Fetched public live figures from ${pulledFrom} with zero personal data sent.`
         : isKnowledge
           ? `Searched ${pulledFrom} via browser BM25 ranking.`
+          : isScenario
+          ? `${pulledFrom}${usesPrices ? `, up to ${dataDate}` : ''}.`
           : isFeed
             ? `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.feeds.delivery.length} delivery EQ, ${ctx.feeds.bulkDeals.length} bulk deals, ${ctx.feeds.filings.length} BSE filings).`
             : `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.panel.days} sessions × ${coreSymbols(ctx.panel).length} leading NSE stocks, ${Object.keys(ctx.panel.indices).length} indices).`,
@@ -1033,176 +992,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // ==================== 1. /artifacts (every chart and table, by kind of question) ====================
-  if (id === 'artifacts') {
-    const q = arg.trim().toLowerCase();
-    const { visuals, families, counts } = ctx.catalog;
-    if (!q) {
-      const most = Math.max(...families.map((f) => f.total));
-      return {
-        card: {
-          kicker: 'Charts and tables',
-          accent: 'blue',
-          headline: `${counts.visuals.toLocaleString('en-IN')} charts and tables, from ${new Set(visuals.map((v) => v.cmd)).size} commands`,
-          sub: `${counts.chartTypes} types of interactive chart, in ${counts.families} groups by kind of question`,
-          blocks: [
-            {
-              type: 'viz',
-              viz: 'bullet',
-              height: 290,
-              data: {
-                max: most,
-                items: [...families].sort((a, b) => b.total - a.total).slice(0, 12).map((f) => ({
-                  label: f.short,
-                  value: f.total,
-                  max: most,
-                  status: 'up',
-                  text: `${f.total}`,
-                  note: `${f.d3} interactive charts · ${f.whenSummary}`,
-                })),
-              },
-              caption: `The ${Math.min(12, families.length)} largest of ${families.length} groups.`,
-            },
-            {
-              type: 'table',
-              title: 'All groups (tap one to open it)',
-              headers: ['Group', 'Charts', 'Use it for', 'With tables'],
-              rows: families.map((f) => ({
-                cells: [f.short, `${f.d3}`, f.whenSummary, `${f.total}`],
-                tones: ['', 'blue', '', 'up'],
-                action: `/artifacts ${f.short.toLowerCase()}`,
-              })),
-            },
-          ],
-        },
-        summary: `${counts.visuals} charts and tables in ${counts.families} groups, with ${counts.chartTypes} types of interactive chart.`,
-        sources: ['QuantOnEdge catalogue'],
-        pills: ['/artifacts compare', '/artifacts valuation', '/artifacts derivatives', '/artifacts flows', '/artifacts screeners'],
-      };
-    }
-    const named = (f: FamilyMeta) => [f.short, f.id, f.label].some((n) => n.toLowerCase() === q);
-    const fam = families.find(named) || families.find((f) => f.label.toLowerCase().includes(q));
-    let matches = fam
-      ? visuals.filter((v) => v.family === fam.id)
-      : visuals
-          .map((v) => {
-            let sc = 0;
-            if (v.name.toLowerCase().includes(q) || v.cmd.includes(q)) sc += 20;
-            if (v.renderer.toLowerCase().includes(q)) sc += 16;
-            for (const kw of v.keywords) if (q.includes(kw.toLowerCase()) || kw.toLowerCase().includes(q)) sc += 8;
-            if (v.whenToUse.toLowerCase().includes(q) || v.decision.toLowerCase().includes(q)) sc += 5;
-            return { v, sc };
-          })
-          .filter((x) => x.sc > 0)
-          .sort((a, b) => b.sc - a.sc)
-          .map((x) => x.v);
-    const totalMatched = matches.length;
-    matches = matches.slice(0, 150);
-    if (!matches.length) return cardErr(`No chart or table matches "${arg}".`, `Try ${families.slice(0, 5).map((f) => `/artifacts ${f.short.toLowerCase()}`).join(', ')}.`);
-    const top = matches[0];
-    return {
-      card: {
-        kicker: `Charts and tables · "${arg}"`,
-        accent: 'blue',
-        headline: fam ? `${fam.label}: ${totalMatched} charts and tables` : `${totalMatched} charts and tables match "${arg}"`,
-        sub: totalMatched > matches.length ? `The first ${matches.length} are listed. Tap one to run it` : 'Tap one to run it',
-        blocks: [
-          {
-            type: 'verdict',
-            title: top.name,
-            badge: top.renderer.replace('block:', ''),
-            tone: 'blue',
-            summary: `${top.whenToUse}. Run it with ${top.command}.`,
-          },
-          {
-            type: 'table',
-            title: 'Charts and tables',
-            headers: ['Name', 'Type', 'Use it to'],
-            rows: matches.map((m) => ({
-              cells: [m.name, m.renderer.replace('block:', ''), m.whenToUse],
-              tones: ['', m.d3 ? 'blue' : 'violet', ''],
-              action: m.command,
-            })),
-          },
-        ],
-      },
-      summary: `${totalMatched} charts and tables match "${arg}". First: ${top.name}, ${top.command}.`,
-      sources: ['QuantOnEdge catalogue'],
-      pills: [...Array.from(new Set(matches.map((m) => m.command))).slice(0, 4), '/artifacts'],
-    };
-  }
-
-  // ==================== 6. /montecarlo [years] [sip] (D3 Probability Fan) ====================
-  if (id === 'montecarlo') {
-    const typed = readInputs(arg, [['years', 'years'], ['sip', 'amount'], ['initial', 'amount']] as const);
-    const years = Math.max(2, Math.min(35, Math.round(typed.years ?? ctx.profile.horizonYears ?? 10)));
-    const sip = typed.sip ?? ctx.profile.monthlySip ?? 25000;
-    const initial = typed.initial ?? 500000;
-    if (sip < 0 || initial < 0 || sip + initial === 0) return cardErr('Type an amount above zero to invest.', 'For example /montecarlo 10 25000 for 10 years at ₹25,000 a month.');
-    const { finals, fanPoints } = simulateMonteCarlo(initial, sip, years, 0.12, 0.16, 600);
-    const invested = initial + sip * years * 12;
-    const p10 = finals[Math.floor(finals.length * 0.1)];
-    const p50 = finals[Math.floor(finals.length * 0.5)];
-    const p75 = finals[Math.floor(finals.length * 0.75)];
-    const p90 = finals[Math.floor(finals.length * 0.9)];
-    const fdFinal = simulateMonteCarlo(initial, sip, years, 0.07, 0.0001, 1).finals[0];
-    const beatFd = (finals.filter((v) => v > fdFinal).length / finals.length) * 100;
-    const mult = (v: number) => `${(v / Math.max(1, invested)).toFixed(1)}x`;
-    return {
-      card: {
-        kicker: `Monte Carlo Wealth Fan · 600 Paths · ${years}Y`,
-        accent: 'violet',
-        headline: `Median ${shortInr(p50)}`,
-        sub: `Start ${shortInr(initial)} + ${inr(sip)}/mo · Invested ${shortInr(invested)}`,
-        tone: 'up',
-        blocks: [
-          {
-            type: 'verdict',
-            title: `Probability Outlook (${years}Y)`,
-            badge: `${beatFd.toFixed(0)}% beat FD`,
-            tone: beatFd >= 65 ? 'up' : 'warn',
-            summary: `At 12% drift & 16% India equity vol, median wealth reaches ${shortInr(p50)} (${mult(p50)} invested).`,
-            items: [
-              { label: 'Bear (P10)', detail: shortInr(p10), tone: p10 >= invested ? 'warn' : 'down' },
-              { label: 'Median (P50)', detail: shortInr(p50), tone: 'blue' },
-              { label: 'Bull (P90)', detail: shortInr(p90), tone: 'up' },
-              { label: '7% FD Bench', detail: shortInr(fdFinal), tone: 'violet' },
-            ],
-          },
-          {
-            type: 'viz',
-            viz: 'fan',
-            height: 225,
-            data: { unit: 'inr', xLabel: 'Years', yLabel: 'Wealth (₹)', target: { value: fdFinal, label: `7% FD ${shortInr(fdFinal)}` }, points: fanPoints },
-            caption: 'Outer cone = P10–P90, inner cone = P25–P75, bold line = median P50. Drag across years.',
-          },
-          ...exampleNote([
-            typed.years == null && !isOwnFigure(ctx.profile, 'horizonYears') && `${years} years`,
-            typed.sip == null && !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(sip)} SIP`,
-            typed.initial == null && `the ${shortInr(initial)} start`,
-          ], 'type your own, such as /montecarlo 15 10000 200000'),
-          {
-            type: 'table',
-            title: `Ending Wealth Scenarios (${years}Y)`,
-            headers: ['Outcome', 'Wealth', 'vs Invested', 'Multiple'],
-            rows: [
-              { cells: ['Invested', shortInr(invested), '—', '1.0x'] },
-              { cells: ['Bear (P10)', shortInr(p10), pct((p10 / invested - 1) * 100), mult(p10)], tones: ['', '', p10 >= invested ? 'warn' : 'down', ''] },
-              { cells: ['7% FD Bench', shortInr(fdFinal), pct((fdFinal / invested - 1) * 100), mult(fdFinal)] },
-              { cells: ['Median (P50)', shortInr(p50), pct((p50 / invested - 1) * 100), mult(p50)], tones: ['', '', 'blue', 'blue'], highlight: true },
-              { cells: ['Upper (P75)', shortInr(p75), pct((p75 / invested - 1) * 100), mult(p75)], tones: ['', '', 'up', ''] },
-              { cells: ['Bull (P90)', shortInr(p90), pct((p90 / invested - 1) * 100), mult(p90)], tones: ['', '', 'up', 'up'] },
-            ],
-          },
-        ],
-      },
-      summary: `Monte Carlo ${years}Y simulation (start ${shortInr(initial)} + ${inr(sip)}/mo): Bear ${shortInr(p10)}, Median ${shortInr(p50)}, Bull ${shortInr(p90)} (${beatFd.toFixed(0)}% beat 7% FD).`,
-      sources: ['On-Device Quant'],
-      pills: [`/montecarlo 15 ${Math.round(sip)}`, `/fire ${ctx.profile.monthlyExpense}`, `/glidepath ${ctx.profile.age}`],
-    };
-  }
-
-  // ==================== 11. /screen and /find ====================
   const screens: Record<string, Screen> = {
     screen: screen('Best-Tested Sharpe Strategy', 'up', ['sma200', 'sharpe'], { filter: (s) => s.last > s.sma200, rank: (s) => s.sharpe, metric: (s) => `SR ${s.sharpe.toFixed(2)}` }),
     find: screen(`Plain-English Screener${arg ? ` · ${arg}` : ''}`, 'blue', ['sma50', 'sma200', 'rsi14', 'volAnn', 'distHi52', 'sharpe', 'r1y'], { filter: (s) => {
@@ -1222,526 +1011,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     return buildScreenerCard(title, tone, snaps, hits(snaps).slice(0, 12), metric, ctx);
   }
 
-  // ==================== 13. Personalized Indian Wealth & Tax Calculators ====================
-  if (id === 'fire') {
-    const typed = readAmounts(arg)[0];
-    const monthly = typed ?? ctx.profile.monthlyExpense ?? 100000;
-    if (monthly <= 0) return needsAmount('/fire 1 lakh');
-    const annual = monthly * 12;
-    const lean = annual * 25;
-    const india = annual * 30;
-    const fat = annual * 40;
-    return {
-      card: {
-        kicker: `India FIRE Planner · ${inr(monthly)} a month${typed || isOwnFigure(ctx.profile, 'monthlyExpense') ? '' : ' (example)'}`,
-        accent: 'blue',
-        headline: `Target ${shortInr(india)} (30×)`,
-        sub: `Monthly spend ${inr(monthly)} · 3.3% India-safe withdrawal rate`,
-        blocks: [
-          { type: 'bars', title: 'FIRE Corpus Tiers (₹ Cr)', unit: ' Cr', rows: [{ label: 'Standard 25× (4%)', value: r2(lean / 1e7), sub: shortInr(lean) }, { label: 'India-Safe 30× (3.3%)', value: r2(india / 1e7), sub: shortInr(india) }, { label: 'Fat FIRE 40× (2.5%)', value: r2(fat / 1e7), sub: shortInr(fat) }] },
-          { type: 'stats', items: [{ label: 'India-Safe (30×)', value: shortInr(india) }, { label: '10Y Inflation Adj (6%)', value: shortInr(india * Math.pow(1.06, 10)) }, { label: isOwnFigure(ctx.profile, 'monthlySip') ? 'Your Monthly SIP' : 'Example SIP', value: inr(ctx.profile.monthlySip) }, { label: 'Annual Spend', value: shortInr(annual) }] },
-          ...exampleNote([!typed && !isOwnFigure(ctx.profile, 'monthlyExpense') && `spending of ${inr(monthly)} a month`, !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(ctx.profile.monthlySip)} SIP`], 'type your own, such as /fire 60000'),
-        ],
-      },
-      summary: `For ${inr(monthly)}/mo expenses, India-safe 30× FIRE corpus is ${shortInr(india)} (25× ${shortInr(lean)}, 40× ${shortInr(fat)}).`,
-      sources: ['On-Device Planner'],
-      pills: [`/montecarlo ${ctx.profile.horizonYears} ${ctx.profile.monthlySip}`, `/glidepath ${ctx.profile.age}`, '/sip'],
-    };
-  }
 
-  if (id === 'sip') {
-    const typed = readInputs(arg, [['monthly', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
-    const monthly = typed.monthly ?? ctx.profile.monthlySip ?? 25000;
-    if (monthly <= 0) return needsAmount('/sip 25000 12 15');
-    const rate = typed.rate ?? 12;
-    const yrs = Math.max(1, Math.min(40, typed.years ?? ctx.profile.horizonYears ?? 15));
-    const r = rate / 100 / 12;
-    const m = Math.round(yrs * 12);
-    const fv = r === 0 ? monthly * m : monthly * ((Math.pow(1 + r, m) - 1) / r) * (1 + r);
-    const inv = monthly * m;
-    const realFv = fv / Math.pow(1.06, yrs);
-    return {
-      card: {
-        kicker: `SIP Wealth Compounding · ${yrs}Y @ ${rate}%`,
-        accent: 'green',
-        headline: shortInr(fv),
-        sub: `${inr(monthly)}/mo · Invested ${shortInr(inv)} · Today’s purchasing power ${shortInr(realFv)} (6% infl.)`,
-        tone: 'up',
-        blocks: [
-          { type: 'viz', viz: 'growth', height: 215, data: { start: inv / Math.max(1, yrs) * 2.5, rate, years: yrs, inflation: 6 }, caption: 'Nominal compounding curve vs inflation-adjusted purchasing power.' },
-          { type: 'stats', items: [{ label: 'Total Invested', value: shortInr(inv) }, { label: 'Projected Value', value: shortInr(fv) }, { label: 'Wealth Gained', value: shortInr(fv - inv) }, { label: 'In Today’s ₹ (6%)', value: shortInr(realFv) }] },
-        ],
-      },
-      summary: `₹${num(monthly)}/mo SIP for ${yrs}Y at ${rate}% grows to ${shortInr(fv)} (${shortInr(realFv)} in today's rupees).`,
-      sources: ['On-Device Math'],
-      pills: [`/montecarlo ${yrs} ${monthly}`, `/fire ${ctx.profile.monthlyExpense}`, '/tergap'],
-    };
-  }
-
-  if (id === 'margincheck') {
-    const lev = Math.max(1.2, Math.min(10, readNumbers(arg)[0]?.value ?? 2.5));
-    const wipe = -100 / lev;
-    const call = wipe * 0.65;
-    const cap = 100000;
-    const pts = Array.from({ length: 19 }, (_, i) => {
-      const mv = -60 + i * 5;
-      return [100 + mv, Math.max(-cap, (cap * lev * mv) / 100)];
-    });
-    return {
-      card: {
-        kicker: `Leverage & Margin Survival · ${lev.toFixed(1)}×`,
-        accent: 'red',
-        headline: `Margin call ${call.toFixed(1)}% · Wipeout ${wipe.toFixed(1)}%`,
-        sub: `A −10% stock dip cuts −${(10 * lev).toFixed(0)}% of your equity at ${lev.toFixed(1)}× leverage`,
-        tone: 'down',
-        blocks: [
-          { type: 'verdict', title: 'Margin Liquidation Guardrail', badge: `${lev.toFixed(1)}× Lev`, tone: 'down', summary: `Equity vanishes completely at ${wipe.toFixed(1)}% underlying drop.` },
-          { type: 'viz', viz: 'payoff', height: 195, data: { spot: 100, spotLabel: 'Entry 100', xLabel: 'Stock Index (100 = Entry)', yLabel: 'P&L on ₹1L', breakevens: [100], points: pts }, caption: 'Leveraged P&L curve per ₹1L capital.' },
-          { type: 'table', title: 'Shock Survival Table (₹1L)', headers: ['Drop', 'Equity Hit', 'Remaining'], rows: [-5, -10, -20, -30, -50].map((d) => { const h = Math.max(-100, d * lev); const rem = Math.max(0, cap * (1 + h / 100)); return { cells: [`${d}%`, `${h.toFixed(0)}%`, rem <= 0 ? 'WIPED OUT' : inr(rem)], tones: ['', 'down', rem <= 0 ? 'down' : 'warn'] }; }) },
-        ],
-      },
-      summary: `At ${lev.toFixed(1)}× leverage, margin call triggers at ${call.toFixed(1)}% drop and 100% wipeout hits at ${wipe.toFixed(1)}%.`,
-      sources: ['Risk Math'],
-      pills: ['/breakeven', '/var SBIN'],
-    };
-  }
-
-  if (id === 'breakeven') {
-    const drops = [10, 20, 30, 40, 50, 60, 75, 80];
-    return {
-      card: {
-        kicker: 'Drawdown Recovery Asymmetry',
-        accent: 'blue',
-        headline: '−50% loss requires +100% to recover',
-        sub: 'Why position sizing and stop discipline protect long-term compounding',
-        blocks: [
-          { type: 'table', title: 'Exact Recovery Math', headers: ['Drawdown', 'Capital Left', 'Gain to Recover'], rows: drops.map((d) => ({ cells: [`−${d}%`, `${100 - d}%`, `+${((d * 100) / (100 - d)).toFixed(1)}%`], tones: ['down', '', d >= 50 ? 'down' : 'warn'], highlight: d === 50 })) },
-        ],
-      },
-      summary: 'Drawdown asymmetry: −20% needs +25%, −50% needs +100%, and −75% needs +300% to break even.',
-      sources: ['Compound Math'],
-      pills: ['/margincheck 2', '/drawdown SBIN', '/var SBIN'],
-    };
-  }
-
-  if (id === 'glidepath') {
-    const typed = readNumbers(arg)[0]?.value;
-    const age = Math.max(20, Math.min(75, Math.round(typed ?? ctx.profile.age ?? 34)));
-    const ownAge = typed != null || isOwnFigure(ctx.profile, 'age');
-    const eq = Math.max(25, Math.min(80, 105 - age));
-    const gold = 10;
-    const debt = Math.max(10, 100 - eq - gold);
-    return {
-      card: {
-        kicker: `Strategic Asset Glidepath · ${ownAge ? '' : 'Example: '}Age ${age}`,
-        accent: 'blue',
-        headline: `${eq}% Equity · ${debt}% Debt · ${gold}% Gold`,
-        sub: `Shares = 105 minus age, kept between 25% and 80%, plus ${gold}% gold. The rest is debt.`,
-        blocks: [
-          { type: 'viz', viz: 'allocation', height: 185, data: { items: [{ label: 'Equities', value: eq }, { label: 'Debt/Arb', value: debt }, { label: 'Gold/SGB', value: gold }] }, caption: 'Target strategic allocation mix.' },
-          { type: 'stats', items: [{ label: 'Indian Equities', value: `${eq}%` }, { label: 'Debt & Arbitrage', value: `${debt}%` }, { label: 'Gold / SGB', value: `${gold}%` }] },
-          ...exampleNote([!ownAge && `age ${age}`], 'type your own, such as /glidepath 45'),
-        ],
-      },
-      summary: `At age ${age}, target strategic glidepath allocates ${eq}% equity, ${debt}% debt/arbitrage, and ${gold}% gold.`,
-      sources: ['On-Device Planner'],
-      pills: ['/fire', '/cashpark', '/montecarlo'],
-    };
-  }
-
-  // /divladder [monthly ₹] [your yield%]: money needed for a monthly dividend income at the yields NSE publishes for its indices
-  if (id === 'divladder') {
-    const typed = readInputs(arg, [['monthly', 'amount'], ['yield', 'percent']] as const);
-    const monthly = typed.monthly ?? 50000;
-    if (monthly <= 0) return needsAmount('/divladder 50000');
-    if (typed.yield != null && typed.yield <= 0) return cardErr('A dividend yield has to be above zero.', 'For example /divladder 50000 2.5%.');
-    const broad = ['Nifty 50', 'Nifty Next 50', 'Nifty 500', 'Nifty Midcap 150', 'Nifty Bank', 'Nifty IT', 'Nifty Energy', 'Nifty Dividend Opportunities 50', 'Nifty High Dividend Yield 15'];
-    const known = broad.flatMap((name) => {
-      const dy = ctx.panel.indices[name]?.dy;
-      return dy ? [{ name, dy, corpus: (monthly * 12) / (dy / 100) }] : [];
-    });
-    if (!known.length) return cardErr("Today's data has no index dividend yields.");
-    const own = typed.yield ? [{ name: `Your ${typed.yield}%`, dy: typed.yield, corpus: (monthly * 12) / (typed.yield / 100) }] : [];
-    const rows = [...own, ...known].sort((a, b) => b.dy - a.dy);
-    const lead = own[0] || known[0];
-    return {
-      card: {
-        kicker: `Dividend income of ${inr(monthly)} a month`,
-        accent: 'blue',
-        headline: `${shortInr(lead.corpus)} needed at ${own[0] ? `a ${lead.dy}% yield` : `the ${lead.name} yield of ${lead.dy}%`}`,
-        sub: `${inr(monthly * 12)} a year, divided by the yield · NSE index yields of ${ctx.panel.asOf}`,
-        blocks: [
-          { type: 'viz', viz: 'bars', height: 225, data: { unit: ' Cr', xLabel: 'Money needed (₹ crore)', items: rows.map((r) => ({ label: r.name.replace('Nifty ', ''), value: r2(r.corpus / 1e7), text: shortInr(r.corpus) })) }, caption: 'Money needed at each yield. A higher yield needs less money.' },
-          { type: 'table', title: 'Yield and money needed', headers: ['Index', 'Dividend yield', 'Money needed'], rows: rows.map((r) => ({ cells: [r.name, `${r.dy.toFixed(2)}%`, shortInr(r.corpus)], highlight: r === lead })) },
-          { type: 'note', text: 'Dividends are before tax, change every year and are not promised. Yields are those NSE published for each index, for the past year.' },
-        ],
-      },
-      summary: `${inr(monthly)} a month from dividends needs ${shortInr(lead.corpus)} at ${own[0] ? `a ${lead.dy}% yield` : `the ${lead.name} yield of ${lead.dy}%`}.`,
-      sources: [`NSE index dividend yields (${ctx.panel.asOf})`],
-      pills: ['/divladder 1 lakh', '/fire', '/cashpark', '/swp 1 crore 80000 8%'],
-    };
-  }
-
-  // ==================== 15. /alert, /remember, /memory, /forget, /compact, /clear & /sync ====================
-  if (SAVED_COMMANDS.has(id)) return buildSavedCard(id, arg, ctx);
-
-  if (id === 'sync') {
-    const coreCount = coreSymbols(ctx.panel).length;
-    const univTotal = ctx.universe?.total || ctx.panel.universeCount || coreCount;
-    const nseTotal = ctx.universe?.nseCount || ctx.panel.nseCount || coreCount;
-    const bseOnly = ctx.universe?.bseOnlyCount || ctx.panel.bseOnlyCount || 0;
-    const loadedShards = getLoadedShardCount(ctx.panel);
-    const lr = ctx.liveRefresh;
-    const dyn = measureDynamicFreshness(ctx.panel, ctx.feeds);
-    const liveOk = Boolean(lr?.liveMfNav || lr?.liveFx || (lr?.liveNewsAdded ?? 0) > 0);
-    const panelFresh = describeDataFreshness(ctx.panel.asOf);
-    const partFresh = describeDataFreshness(ctx.feeds.participantDate);
-    const syncMs = parseIsoMs(ctx.feeds?.generatedAt);
-    const syncTimeLabel = syncMs ? `${formatIstTimestamp(syncMs)} IST` : ctx.panel.asOf;
-    const checkedLabel = lr?.checkedAt ? `${formatIstTimestamp(lr.checkedAt)} IST` : `${formatIstTimestamp(Date.now())} IST`;
-
-    return {
-      _liveSync: liveOk,
-      card: {
-        kicker: liveOk
-          ? `Live Dynamic Sync · ${dyn.phaseLabel} · ${checkedLabel}`
-          : `Dynamic Market Data Audit · ${ctx.panel.asOf}`,
-        accent: panelFresh.fresh ? 'green' : 'saffron',
-        headline: liveOk
-          ? `Synced · ${ctx.panel.asOf} EOD + Live Browser Feeds`
-          : `${univTotal.toLocaleString('en-IN')} NSE & BSE tickers (${ctx.panel.asOf})`,
-        sub: `${dyn.summary} · ${ctx.panel.days} sessions · ${coreCount} core + 27 A–Z shards · ${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI funds`,
-        tone: panelFresh.fresh ? 'up' : 'warn',
-        blocks: [
-          {
-            type: 'verdict',
-            title: liveOk ? 'Live Browser Feeds & EOD Panel Synced' : dyn.phaseLabel,
-            badge: !dyn.panelUpToDate ? 'AUTO-RETRYING (3m)' : liveOk ? 'LIVE SYNCED ✓' : 'UP TO DATE ✓',
-            tone: !dyn.panelUpToDate ? 'warn' : liveOk ? 'blue' : 'up',
-            summary: liveOk
-              ? `Live check ran at ${checkedLabel}. Panel is ${ctx.panel.asOf} (${panelFresh.fresh ? 'Latest EOD' : `waiting for ${dyn.expectedLatestTradingDay} — auto-retrying every 3 min`})${lr?.liveNewsAdded ? `, merged +${lr.liveNewsAdded} live headlines` : ''}${lr?.liveFx ? `, live USD/INR ₹${lr.liveFx.usdInr.toFixed(2)}` : ''}${lr?.liveMfNav ? `, AMFI NAV ₹${lr.liveMfNav.nav} (${lr.liveMfNav.date})` : ''}.`
-              : `${dyn.summary}. Expected latest trading day: ${dyn.expectedLatestTradingDay} (${dyn.phaseLabel}).`,
-            items: [
-              { label: 'Core NSE/BSE Panel', detail: `${ctx.panel.asOf} (${panelFresh.fresh ? 'Latest EOD ✓' : `Auto-downloading ${dyn.expectedLatestTradingDay}`})`, tone: panelFresh.fresh ? 'up' : 'warn' },
-              { label: 'Participant OI', detail: `${ctx.feeds.participantDate} (${partFresh.fresh ? 'Latest ✓' : `${partFresh.weekdaysBehind}d behind`})`, tone: partFresh.fresh ? 'up' : 'warn' },
-              ...(lr?.liveFx ? [{ label: 'Live FX (Browser)', detail: `USD/INR ₹${lr.liveFx.usdInr.toFixed(2)} · EUR ₹${lr.liveFx.eurInr.toFixed(2)}`, tone: 'blue' as const }] : []),
-              ...(lr?.liveMfNav ? [{ label: 'Live AMFI (MFAPI)', detail: `₹${lr.liveMfNav.nav} (${lr.liveMfNav.date})`, tone: 'blue' as const }] : []),
-            ],
-          },
-          {
-            type: 'table',
-            title: 'Dynamic Market Freshness & Auto-Download Audit',
-            headers: ['Dataset Layer', 'Actual Date / Synced', 'Coverage', 'Status'],
-            rows: [
-              { cells: ['Nifty 500 Core 3Y Equity Panel', `${ctx.panel.asOf} · ${syncTimeLabel}`, `${ctx.panel.days}d × ${coreCount} stocks`, panelFresh.fresh ? 'Latest EOD ✓' : `Auto-Retry (${panelFresh.weekdaysBehind}d)`], tones: ['', '', '', panelFresh.fresh ? 'up' : 'warn'] },
-              { cells: ['Full India Equity Directory', ctx.universe?.asOf || ctx.panel.asOf, `${univTotal.toLocaleString('en-IN')} (${nseTotal.toLocaleString('en-IN')} NSE + ${bseOnly.toLocaleString('en-IN')} BSE)`, !ctx.universe ? 'Not loaded yet' : ctx.universe.asOf >= ctx.panel.asOf ? 'Latest ✓' : 'Older than the prices'], tones: ['', '', '', ctx.universe && ctx.universe.asOf >= ctx.panel.asOf ? 'up' : 'warn'] },
-              { cells: ['Lazy 3Y History Shards (A–Z)', ctx.panel.asOf, `27 shards (${loadedShards}/27 loaded)`, 'On-Demand'], tones: ['', '', '', 'blue'] },
-              { cells: ['Delivery, Bulk Deals, Filings & News', `${ctx.feeds.deliveryDate || ctx.panel.asOf}${dyn.newsAgeMin != null ? ` · news ${dyn.newsAgeMin}m ago` : ''}`, `${ctx.feeds.delivery.length} EQ · ${ctx.feeds.bulkDeals.length} deals · ${ctx.feeds.filings.length} filings · ${ctx.feeds.news.length} news`, 'Live ✓'], tones: ['', '', '', 'up'] },
-              { cells: ['F&O Participant OI & Ban', `${ctx.feeds.participantDate || ctx.panel.asOf} · Ban ${ctx.feeds.foBan?.date || ''}`, `${ctx.feeds.participantOi.length} desks · ${ctx.feeds.foBan?.symbols?.length || 0} banned`, partFresh.fresh ? 'Latest ✓' : `${partFresh.weekdaysBehind}d behind`], tones: ['', '', '', partFresh.fresh ? 'up' : 'warn'] },
-              { cells: ['Live Public APIs (MFAPI · FX · RSS)', lr?.liveMfNav?.date || ctx.feeds.amfiTop[0]?.date || ctx.panel.asOf, `${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI${ctx.feeds.fx ? ` · USD/INR ₹${ctx.feeds.fx.usdInr.toFixed(2)}` : ''}`, liveOk ? 'Online Live ✓' : 'Cached'], tones: ['', '', '', liveOk ? 'blue' : 'up'] },
-            ],
-          },
-          {
-            type: 'note',
-            text: `Continuous auto-download active: whenever any layer falls behind ${dyn.expectedLatestTradingDay}, QuantOnEdge retries same-origin edge + GitHub EOD mirror + CORS-open live feeds (MFAPI, RSS2JSON, ExchangeRate API) every 3 minutes and on tab focus, saving directly to browser Cache API.`,
-          },
-        ],
-      },
-      summary: `${liveOk ? 'Live sync verified' : 'Datasets checked'} (${ctx.panel.asOf}, synced ${syncTimeLabel}): ${univTotal.toLocaleString('en-IN')} NSE & BSE tickers, ${ctx.panel.days}-day core panel + 27 A–Z shards${lr?.liveFx ? `, USD/INR ₹${lr.liveFx.usdInr.toFixed(2)}` : ''}${lr?.liveMfNav ? `, live MFAPI NAV ₹${lr.liveMfNav.nav} (${lr.liveMfNav.date})` : ''}.`,
-      sources: liveOk ? ['MFAPI.in Live', 'RSS2JSON Live Wire', 'ExchangeRate Live FX', 'NSE Archives', 'BSE BhavCopy'] : ['NSE Archives', 'BSE BhavCopy', 'AMFI NAVAll'],
-      pills: ['/pulse', '/data', '/fx', '/anomalies', '/partoi'],
-    };
-  }
-
-  // ==================== 15B. Full Setup, What-If Calculators, Playbook, Events & Chat Meta ====================
-
-  // /setup — 1-Tap Setup Checklist Card
-  if (id === 'setup') {
-    const coreCount = coreSymbols(ctx.panel).length;
-    const univTotal = ctx.universe?.total || ctx.panel.universeCount || coreCount;
-    return {
-      card: {
-        kicker: 'QuantOnEdge · One-Tap Setup',
-        accent: 'blue',
-        headline: `${univTotal.toLocaleString('en-IN')} NSE & BSE stocks ready`,
-        sub: 'Zero backend · Nifty 500 3Y core instant + 27 lazy A–Z shards covering every NSE equity',
-        tone: 'up',
-        blocks: [
-          {
-            type: 'table',
-            title: 'On-Device Modules',
-            headers: ['Module', 'Status', 'Details'],
-            rows: [
-              { cells: ['Full NSE & BSE Universe', 'Ready', `${univTotal.toLocaleString('en-IN')} tickers · ${coreCount} core × ${ctx.panel.days}d + 27 lazy A–Z shards · ${Object.keys(ctx.panel.indices).length} indices`], tones: ['', 'up', ''] },
-              { cells: ['AMFI Funds & Live Feeds', 'Ready', `${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} Direct Growth funds · ${ctx.feeds.bulkDeals.length} bulk deals · ${ctx.feeds.filings.length} filings`], tones: ['', 'up', ''] },
-              { cells: [`${ctx.catalog.counts.visuals.toLocaleString('en-IN')} charts and tables`, 'Ready', `${ctx.catalog.counts.chartTypes} types of interactive chart, in ${ctx.catalog.counts.families} groups`], tones: ['', 'up', ''] },
-              { cells: ['Strategy Knowledge Bank', 'Ready', '500 community screens (/screens) + 25 Playbook rules (/learn)'], tones: ['', 'up', ''] },
-              { cells: ['On-Edge AI Hub (11 Models)', 'On-demand', 'Qwen3.5 0.8B default + Gemma 4 WebGPU/WASM cached locally'], tones: ['', 'blue', ''] },
-            ],
-          },
-        ],
-      },
-      summary: `On-device desk setup ready: ${univTotal.toLocaleString('en-IN')} NSE & BSE tickers, ${ctx.panel.days}-day 3Y history, ${ctx.feeds.amfiTop.length.toLocaleString('en-IN')} AMFI funds, 500 screens.`,
-      sources: ['Browser Local Storage', 'Static Data Packs'],
-      pills: ['/sync', '/pulse', '/learn', '/screens'],
-    };
-  }
-
-  // /move [pct] [sym] — QuantOnEdge What-If Move % Curve + Desi Units + Quip
-  if (id === 'move') {
-    // A code such as 5PAISA is not a number, and a BSE number such as 500325 is the stock when another number is there.
-    const words = arg.trim().split(/\s+/).filter(Boolean);
-    const isNumber = (w: string) => /^[-−+]?\d+(?:\.\d+)?%?$/.test(w);
-    const numbers = words.filter(isNumber);
-    const moveWord = numbers.find((w) => numbers.length === 1 || /%$/.test(w)) ?? numbers.find((w) => !ctx.universe?.byBseCode.has(w)) ?? numbers[0];
-    const typedMove = moveWord == null ? 20 : Number(moveWord.replace('−', '-').replace('%', ''));
-    const movePct = Math.max(-100, typedMove);
-    const at = words.indexOf(moveWord ?? '');
-    const rawSym = words.filter((w, i) => i !== at && !/^(?:%|percent|if|by|up|moves?)$/i.test(w)).join(' ');
-    const sym = rawSym ? resolveStock(rawSym, ctx) : 'BSE';
-    if (sym) await loadHistory(sym, ctx);
-    const held = sym ? seriesOf(ctx.panel, sym) : null;
-    const quote = sym ? quoteOf(sym, ctx) : null;
-    const newer = quote && (!held || (quote.traded && quote.date > held.dates[held.dates.length - 1]));
-    const ltp = newer ? quote.close : held?.close[held.close.length - 1];
-    const index = sym ? null : indexIn(rawSym, ctx.panel);
-    if (index) {
-      const now = ctx.panel.indices[index].close;
-      const then = now * (1 + movePct / 100);
-      const fund = index === 'Nifty 50' ? 'NIFTYBEES' : index === 'Nifty Bank' ? 'BANKBEES' : 'SBIN';
-      const points = `${then >= now ? '+' : '−'}${num(Math.abs(then - now))} points`;
-      return {
-        card: {
-          kicker: `If ${index} moves ${pct(movePct)}`,
-          accent: then >= now ? 'green' : 'red',
-          headline: `${num(now)} would become ${num(then)}`,
-          sub: `${points} from the close on ${niceDate(ctx.panel.indices[index].date || ctx.panel.asOf)}`,
-          tone: toneOf(movePct),
-          blocks: [{ type: 'note', text: `An index has no shares to buy. For money in rupees, name a stock or an index fund, as in /move ${movePct} ${fund}.` }],
-        },
-        summary: `If ${index} moves ${pct(movePct)}, it goes from ${num(now)} to ${num(then)} (${points}).`,
-        sources: [`NSE index closes (${ctx.panel.asOf})`],
-        pills: [`/move ${movePct} ${fund}`, `/returns ${index}`, `/drawdown ${index}`, `/chart ${index}`],
-        _index: index,
-      };
-    }
-    if (!sym || !ltp) return cardErr(`No NSE or BSE price found for "${rawSym || 'BSE'}".`, 'Use its NSE code, for example /move 10 SBIN.');
-    // The What-If panel adds its own share count and average price: /move 25 BSE 150 2628
-    const own = /^[-−+]?\d+(?:\.\d+)?%?\s.*[a-z]\S*\s+(\d+)\s+(\d+(?:\.\d+)?)$/i.exec(arg.trim());
-    const qty = own ? Number(own[1]) : 100;
-    const avg = own ? Number(own[2]) : ltp;
-    const proj = projectMove({ qty, avgPrice: avg, ltp, movePct });
-    const desi = describeDesiUnits(proj.profit);
-    const quip = quipFor(proj.profit, proj.profitPct, 'MASALA');
-    const gained = `${proj.profit >= 0 ? '+' : ''}${formatInrCompact(proj.profit)}`;
-    return {
-      card: {
-        kicker: `If ${sym} moves ${pct(movePct)}`,
-        accent: proj.profit >= 0 ? 'green' : 'red',
-        headline: `₹${num(ltp)} would become ₹${num(proj.price)}`,
-        sub: `${typedMove < -100 ? 'A share price cannot fall by more than 100%. ' : ''}${qty} shares${own ? ` bought at ₹${num(avg)}` : ''}: ${formatInrCompact(proj.now)} would become ${formatInrCompact(proj.value)} (${gained}${own ? ' on what was paid' : ''})`,
-        tone: toneOf(proj.profit),
-        blocks: [
-          {
-            type: 'verdict',
-            title: desi || `${gained} on ${qty} shares`,
-            badge: pct(movePct),
-            tone: toneOf(proj.profit),
-            summary: quip || `${qty} shares worth ${formatInrCompact(proj.now)} now would be worth ${formatInrCompact(proj.value)}.`,
-          },
-          { type: 'viz', viz: 'scenario', height: 215, data: { today: proj.now, cost: proj.cost, move: movePct, value: proj.value, from_avg: false }, caption: 'Interactive what-if curve: drag across −50% to +50%.' },
-        ],
-      },
-      summary: `If ${sym} moves ${pct(movePct)}, from ₹${num(ltp)} to ₹${num(proj.price)}, ${qty} shares go from ${formatInrCompact(proj.now)} to ${formatInrCompact(proj.value)} (${gained}). ${desi || ''}`.trim(),
-      symbols: [sym],
-      sources: ['QuantOnEdge Maths Engine', 'NSE History'],
-      pills: [`/move -20 ${sym}`, `/var ${sym}`, `/quote ${sym}`, '/tax 400000'],
-    };
-  }
-
-  // /fd [years] — Benchmark vs Bank FD, PPF, Gold, Nifty 50 & Inflation
-  if (id === 'fd') {
-    const typed = readInputs(arg, [['years', 'years'], ['invested', 'amount'], ['current', 'amount']] as const);
-    const yrs = Math.max(0.5, Math.min(30, typed.years ?? 3));
-    const invested = typed.invested ?? 300000;
-    if (invested <= 0) return needsAmount('/fd 3 5 lakh');
-    // The What-If panel adds what the money is worth now: /fd 3 300000 420000
-    const current = typed.current ?? invested * 1.28;
-    const rows = benchmarkRows(invested, yrs);
-    const fdVal = rows.find((r) => r.name === 'Bank FD')!.value;
-    const beat = current >= fdVal;
-    const myCagr = cagr(invested, current, yrs);
-    return {
-      card: {
-        kicker: `Equity vs Alternatives · ${yrs}Y Horizon`,
-        accent: beat ? 'green' : 'saffron',
-        headline: `${pct(myCagr)}/yr vs 6.75% Bank FD`,
-        sub: `${formatInrCompact(invested)} → ${formatInrCompact(current)} · ${beat ? 'Ahead' : 'Behind'} FD by ${formatInrCompact(Math.abs(current - fdVal))}`,
-        tone: beat ? 'up' : 'warn',
-        blocks: [
-          {
-            type: 'verdict',
-            title: beat ? 'Beating Fixed Deposit' : 'Trailing Fixed Deposit',
-            badge: beat ? 'Ahead of FD' : 'FD Leads',
-            tone: beat ? 'up' : 'warn',
-            summary: fdQuip(beat, 'MASALA') || '',
-          },
-          {
-            type: 'viz',
-            viz: 'versus',
-            height: 215,
-            data: { items: [{ label: 'Equity', value: Math.round(current) }, ...rows.map((r) => ({ label: r.name, value: Math.round(r.value) }))] },
-            caption: `Same ${formatInrCompact(invested)} invested across Indian alternatives over ${yrs} years.`,
-          },
-        ],
-      },
-      summary: `Equity benchmark at ${pct(myCagr)}/yr (${formatInrCompact(current)}) vs Bank FD ${formatInrCompact(fdVal)} over ${yrs} years.`,
-      sources: ['QuantOnEdge Maths Engine'],
-      pills: ['/tax 400000', '/goal 10000000', '/grow 500000 12 10', '/pulse'],
-    };
-  }
-
-  // /tax [profit] [ltcg|stcg] — Exact Indian STT/SEBI/GST/DP/LTCG/STCG Waterfall
-  if (id === 'tax') {
-    const [typedGain, typedSell] = readAmounts(arg);
-    const kind = /stcg/i.test(arg) ? 'STCG' : /slab/i.test(arg) ? 'SLAB' : 'LTCG';
-    const gain = typedGain ?? 400000;
-    if (gain <= 0) return noTaxCard(gain, kind);
-    const sell = typedSell ?? gain * 2.5;
-    const res = inHandAfterTax(gain, sell, kind);
-    const desi = describeDesiUnits(res.inHand);
-    return {
-      card: {
-        kicker: `In Hand After Tax · ${kind} (${kind === 'LTCG' ? '12.5% > ₹1.25L' : kind === 'STCG' ? '20%' : '30% Slab'})`,
-        accent: 'green',
-        headline: `${formatInrCompact(res.inHand)} in hand`,
-        sub: `From ${formatInrCompact(gain)} profit · Tax ${formatInrCompact(res.tax)} · Statutory charges ₹${num(res.charges)}`,
-        tone: 'up',
-        blocks: [
-          {
-            type: 'verdict',
-            title: `Net Take-Home: ${((res.inHand / Math.max(1, gain)) * 100).toFixed(1)}% of profit`,
-            badge: kind,
-            tone: 'up',
-            summary: desi ? `In desi units: ${desi}` : `Exact Indian equity delivery STT (0.1%), NSE txn, SEBI, 18% GST & ₹15.34 DP charge included.`,
-          },
-          {
-            type: 'viz',
-            viz: 'waterfall',
-            height: 215,
-            data: { gain: Math.round(gain), in_hand: Math.round(res.inHand), tax: Math.round(res.tax), charges: Math.round(res.charges) },
-            caption: 'Profit → statutory charges → capital gains tax → net in-hand waterfall.',
-          },
-        ],
-      },
-      summary: `${kind} take-home: ${formatInrCompact(res.inHand)} from ${formatInrCompact(gain)} profit (tax ${formatInrCompact(res.tax)}, charges ₹${num(res.charges)}).`,
-      sources: ['Indian Tax Rules (FY25–27)'],
-      pills: ['/tax 400000 stcg', '/cashpark 1000000', '/fd 3', '/goal 10000000'],
-    };
-  }
-
-  // /goal [target] — Goal Compounding Paths D3
-  if (id === 'goal') {
-    const typed = readInputs(arg, [['target', 'amount'], ['now', 'amount'], ['rate', 'percent']] as const);
-    const target = typed.target ?? 1e7;
-    const now = typed.now ?? 500000;
-    if (target <= 0 || now <= 0) return needsAmount('/goal 1 crore 5 lakh');
-    const main = typed.rate && typed.rate > 0 ? typed.rate : 12;
-    const rates = [...new Set([8, 12, 15, 20, main])].sort((a, b) => a - b);
-    return {
-      card: {
-        kicker: `Goal Path · ${formatInrCompact(target)}`,
-        accent: 'blue',
-        headline: `${formatYears(yearsToGoal(now, target, main))} at ${main}%/yr`,
-        sub: `Starting from ${formatInrCompact(now)} (${(target / Math.max(1, now)).toFixed(1)}× multiple needed)`,
-        tone: 'blue',
-        blocks: [
-          {
-            type: 'viz',
-            viz: 'goal',
-            height: 170,
-            data: {
-              now: Math.round(now),
-              goal: Math.round(target),
-              years: Object.fromEntries(rates.map((r) => [`${r}%`, yearsToGoal(now, target, r) != null ? r2(yearsToGoal(now, target, r)!) : null])),
-            },
-            caption: `Progress toward ${formatInrCompact(target)} goal & years remaining by CAGR.`,
-          },
-          { type: 'viz', viz: 'paths', height: 225, data: { now: Math.round(now), goal: Math.round(target), rates }, caption: `Years to reach ${formatInrCompact(target)} at ${rates.join('%, ')}% a year.` },
-          {
-            type: 'table',
-            title: 'Time to Target by Annual Return',
-            headers: ['CAGR', 'Time Needed', 'Multiple'],
-            rows: rates.map((r) => ({ cells: [`${r}% / yr`, formatYears(yearsToGoal(now, target, r)), `${(target / Math.max(1, now)).toFixed(1)}×`] })),
-          },
-        ],
-      },
-      summary: `From ${formatInrCompact(now)} to ${formatInrCompact(target)}: ${formatYears(yearsToGoal(now, target, main))} at ${main}% a year.`,
-      sources: ['QuantOnEdge Maths Engine'],
-      pills: ['/grow 500000 12 10', '/fire 100000', '/montecarlo'],
-    };
-  }
-
-  // /grow [start] [rate%] [years] — Compounding vs Inflation D3
-  if (id === 'grow') {
-    const typed = readInputs(arg, [['start', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
-    const start = typed.start ?? 500000;
-    if (start <= 0) return needsAmount('/grow 1 lakh 12% 10y');
-    const rate = typed.rate ?? 12;
-    const years = Math.max(1, Math.min(40, typed.years ?? 10));
-    const endVal = start * Math.pow(1 + rate / 100, years);
-    const realVal = endVal / Math.pow(1.06, years);
-    return {
-      card: {
-        kicker: `Compounding · ${formatInrCompact(start)} @ ${rate}% × ${years}Y`,
-        accent: 'green',
-        headline: `${formatInrCompact(endVal)} (${(endVal / start).toFixed(2)}×)`,
-        sub: `In today's money (6% inflation): ${formatInrCompact(realVal)}`,
-        tone: 'up',
-        blocks: [
-          { type: 'viz', viz: 'growth', height: 220, data: { start, rate, years, inflation: 6 }, caption: 'Nominal wealth curve vs inflation-adjusted real purchasing power (dashed).' },
-          { type: 'note', text: describeDesiUnits(endVal - start) || 'Compounding rewards patience and low churn.' },
-        ],
-      },
-      summary: `${formatInrCompact(start)} compounded at ${rate}% for ${years} years reaches ${formatInrCompact(endVal)} (${formatInrCompact(realVal)} real).`,
-      sources: ['QuantOnEdge Maths Engine'],
-      pills: ['/goal 10000000', '/fd 5', '/montecarlo'],
-    };
-  }
-
-
-  // /web [query] — Privacy-Sanitized Topic Router
-  if (id === 'web') {
-    const clean = sanitizeWebQuery(arg);
-    const qLow = clean.toLowerCase();
-    const hits = [...ctx.feeds.news, ...ctx.feeds.filings]
-      .filter((n) => !qLow || n.title.toLowerCase().includes(qLow) || n.summary.toLowerCase().includes(qLow))
-      .slice(0, 8);
-    return {
-      card: {
-        kicker: 'Privacy-Sanitized Web & Wire Lookup',
-        accent: 'blue',
-        headline: clean ? `Sanitized topic: "${clean}"` : 'Type /web <topic> to search safely',
-        sub: arg && arg.trim() !== clean ? `Redacted personal amounts/IDs before lookup (WebData.sanitize)` : 'Zero personal data or rupee amounts are ever sent',
-        blocks: [
-          {
-            type: 'rows',
-            title: `Matching Indian Market Wire (${hits.length})`,
-            rows: (hits.length ? hits : ctx.feeds.news.slice(0, 6)).map((it) => ({
-              title: it.title,
-              sub: `${it.source} · ${formatNewsTime(it.pubDate)}`,
-              badge: it.source,
-              badgeTone: 'blue',
-              action: it.link || '/news',
-            })),
-          },
-        ],
-      },
-      summary: `Sanitized lookup "${clean || 'market'}" matched ${hits.length} stories.`,
-      sources: ['Sanitized Wire', 'ET / Mint / BS / CNBC-TV18'],
-      pills: ['/news', '/bse', '/tape'],
-    };
-  }
 
   // /screens [query] — Live search across all 500 Android Strategy Knowledge Bank screens
   if (id === 'screens') {
@@ -1777,87 +1047,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         pills: ['/screens quality', '/screens fii buying', '/screens momentum', '/screens debt free', '/learn'],
       };
     }
-  }
-
-  // /learn [strategy] — Real 25-Strategy Playbook BM25 Search
-  if (id === 'learn') {
-    const matches = searchPlaybook(arg, arg.trim() ? 3 : 8);
-    const top = matches[0] || PLAYBOOK_ENTRIES[0];
-    return {
-      card: {
-        kicker: `Strategy Playbook · ${PLAYBOOK_ENTRIES.length} Institutional Rules`,
-        accent: 'violet',
-        headline: arg.trim() ? top.name : '25 Investing Strategies Playbook',
-        sub: arg.trim() ? top.idea : 'Tap any strategy to learn why it works, when it fails, and typical rules',
-        tone: 'blue',
-        blocks: arg.trim()
-          ? [
-              {
-                type: 'verdict',
-                title: top.name,
-                badge: top.needs ? 'Fundamental' : 'Runs on NSE Data',
-                tone: top.needs ? 'violet' : 'up',
-                summary: top.idea,
-                items: [
-                  { label: 'Why It Works', detail: top.why.slice(0, 72), tone: 'up' },
-                  { label: 'When It Struggles', detail: top.struggles.slice(0, 72), tone: 'warn' },
-                ],
-              },
-              {
-                type: 'table',
-                title: 'Playbook Notes',
-                headers: ['Angle', 'Institutional Guidance'],
-                rows: [
-                  { cells: ['Why It Works', top.why] },
-                  { cells: ['When It Fails', top.struggles] },
-                  { cells: ['How To Read It', top.read] },
-                  ...(top.rules ? [{ cells: ['Typical Thresholds', top.rules], highlight: true }] : []),
-                ],
-              },
-            ]
-          : [
-              {
-                type: 'rows',
-                title: 'Featured Strategies (Tap to read full playbook)',
-                rows: PLAYBOOK_ENTRIES.slice(0, 12).map((e) => ({
-                  title: e.name,
-                  sub: e.idea,
-                  badge: e.needs ? 'Fundamental' : 'Live Backtest',
-                  badgeTone: e.needs ? 'violet' : 'up',
-                  action: `/learn ${e.id}`,
-                })),
-              },
-            ],
-      },
-      summary: arg.trim() ? `${top.name}: ${top.idea}` : `25-strategy playbook ready. Ask /learn magic formula, /learn piotroski, or /learn momentum.`,
-      sources: ['On-Device Playbook (25 Rules)'],
-      pills: ['/learn magic formula', '/learn piotroski', '/learn momentum', '/learn coffee can', '/minervini'],
-    };
-  }
-
-  // /help, /deskindex
-  if (id === 'help' || id === 'deskindex') {
-    const byGroup = new Map<string, number>();
-    for (const c of ctx.catalog.commands) byGroup.set(c.groupTitle, (byGroup.get(c.groupTitle) || 0) + 1);
-    const rows = Array.from(byGroup.entries()).map(([g, n]) => ({
-      cells: [g, `${n} commands`],
-      tones: ['', 'blue'],
-      action: `/artifacts ${g.toLowerCase().split(' ')[0]}`,
-    }));
-    return {
-      card: {
-        kicker: `QuantOnEdge Terminal · ${ctx.catalog.counts.commands} Commands`,
-        accent: 'blue',
-        headline: `${ctx.catalog.counts.commands} commands · ${ctx.catalog.counts.visuals} visuals`,
-        sub: 'Press ⌘K (or type /) anytime to search every command, or tap a desk below',
-        blocks: [
-          { type: 'table', title: 'Complete Desk Index', headers: ['Institutional Desk', 'Commands'], rows },
-        ],
-      },
-      summary: `Terminal index: ${ctx.catalog.counts.commands} commands across ${byGroup.size} desks and ${ctx.catalog.counts.visuals} visuals.`,
-      sources: ['QuantOnEdge Terminal'],
-      pills: ['/artifacts', '/pulse', '/deepcompare RELIANCE HDFCBANK', '/learn'],
-    };
   }
 
   // ==================== 16. Universal Live Dynamic Engine + Verified Visual Renderer Preservation ====================

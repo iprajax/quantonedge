@@ -7,7 +7,7 @@ import { niceDate, quoteOf, seriesOf, type DataCtx } from './kit';
 
 /** Commands about a company itself. An index has no accounts, filings or owners. */
 const COMPANY_ONLY =
-  /^(dcf|fscore|events|wacc|ddm|flow|announcements|filings|companyacts|actlanes|actcal|insider|insiderlanes|concall|storyline|whatdoes|corpdna|profile|snapshot|memberships|vintage|breakeven)$/;
+  /^(dcf|fscore|events|wacc|ddm|flow|announcements|filings|companyacts|actlanes|actcal|insider|insiderlanes|concall|storyline|whatdoes|corpdna|profile|snapshot|memberships|vintage)$/;
 const COMPANY_DATA = /^(quarterly results|shareholding filings|insider-trading disclosures by company|earnings-call filings|P\/E history by company|dividend records)$/;
 
 export function companyOnly(id: string): boolean {

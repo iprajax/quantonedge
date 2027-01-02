@@ -70,8 +70,9 @@ export interface ModelPreset {
 }
 
 /**
- * Curated 11-model On-Edge Browser Catalog (Qwen3.5 0.8B default!):
- * - Default: Qwen3.5 0.8B (680 MB · WebGPU / WASM · Strong · Reasoning)
+ * Curated 11-model On-Edge Browser Catalog. The one recommended depends on the device (defaultPresetFor):
+ * - Desktops with WebGPU and 8 GB or more: Gemma 4 E2B (1,640 MB)
+ * - Phones and smaller computers: Qwen3.5 0.8B (680 MB). Without WebGPU: SmolLM2 360M
  * - Google LiteRT-LM WebGPU flagships (Gemma 4 E2B & E4B Pro)
  * - Hugging Face Transformers.js v4 ONNX WebGPU + universal CPU/WASM fallback models
  *   (Qwen3 1.7B / 0.6B, Liquid LFM2.5 Thinking 1.2B / 230M, IBM Granite 4.0 350M, Gemma 3 270M, SmolLM2 360M / 135M)
@@ -99,7 +100,7 @@ export const MODEL_PRESETS: Record<ModelPresetId, ModelPreset> = {
     dtype: 'q4f16',
     reasoning: true,
     cacheKey: 'onnx-community/Qwen3.5-0.8B-ONNX',
-    recommendedFor: 'Recommended default · highest intelligence-per-MB compact model on WebGPU',
+    recommendedFor: 'Recommended on phones and computers with little memory · the strongest of the small models',
   },
   'gemma4-e2b': {
     id: 'gemma4-e2b',
@@ -625,7 +626,6 @@ export function cleanReasoningOutput(raw: string): string {
 
 /**
  * Dual-Runtime Multi-Model On-Edge Browser LLM Controller:
- * - Default model: Qwen3.5 0.8B (680 MB · WebGPU / WASM · Strong · Reasoning)
  * - Runtime 1: Transformers.js v4 ONNX (WebGPU with automatic CPU/WASM fallback) for 9 Hugging Face models
  * - Runtime 2: LiteRT-LM WebGPU (`@litert-lm/core`, self-hosted `./wasm/`) for Gemma 4 E2B / E4B `.litertlm`
  * - Multi-model caching: download & cache multiple models, switch active instantaneously, set any model as default, or delete individually.
