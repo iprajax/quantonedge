@@ -118,7 +118,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_val',
       section: 'VALUATION_RULE',
-      content: 'Always pair Indian stock price moves with 52W drawdown, valuation margin-of-safety (/dcf) and 9-point F-Score (/fscore) before framing conviction.',
+      content: 'Always pair Indian stock price moves with the fall from the 52-week high, the growth the price counts on (/dcf) and the nine price and delivery checks (/fscore).',
       helpful: 3,
       harmful: 0,
       source: 'seed',
@@ -504,7 +504,7 @@ export function parseToolRewireIntent(text: string, ontology: StockOntology, act
   if (!typed.length) {
     const meant: [RegExp, string][] = [
       [/\b(?:dcf|valuation|intrinsic)\b/i, 'dcf'],
-      [/\b(?:fscore|quality|piotroski)\b/i, 'fscore'],
+      [/\b(?:f-?score|(?:price|quality|nine)\s+checks?)\b/i, 'fscore'],
       [/\b(?:var|(?:tail\s*)?risk|downside)\b/i, 'var'],
       [/\b(?:anomal\w*|algo)\b/i, 'anomalies'],
       [/\bdelivery\b/i, 'delivery'],

@@ -2,6 +2,9 @@ import type { CatalogData } from '../types';
 import { RECORDED } from '../term/recorded';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 
+/** The box that says the website lacks the data is not the chart or table the catalogue describes. */
+const saysNone = (b: { type: string; badge?: string }) => b.type === 'verdict' && b.badge === 'Data not available';
+
 /** What a card has to contain for a catalogued chart or table to count as drawn. */
 const rendererOf = (b: { type: string; viz?: string }) => (b.type === 'viz' ? b.viz! : `block:${b.type}`);
 
@@ -20,7 +23,7 @@ export async function drawnBy(catalog: CatalogData, ctx: RunContext): Promise<{ 
       const { card } = await runTerminalCommand(v.command, ctx);
       const blocks = card.card?.blocks || [];
       // A general card has a table and a line too, but not the ones the catalogue describes: only its recorded charts count.
-      drawn = new Set((card.general ? blocks.filter((b) => b.type === 'viz' && b.caption?.startsWith(RECORDED)) : blocks).map(rendererOf));
+      drawn = new Set((card.general ? blocks.filter((b) => b.type === 'viz' && b.caption?.startsWith(RECORDED)) : blocks.filter((b) => !saysNone(b as { type: string; badge?: string }))).map(rendererOf));
       cards.set(v.command, drawn);
       if (card.nothingToday && !card.general) quiet.add(v.command);
     }

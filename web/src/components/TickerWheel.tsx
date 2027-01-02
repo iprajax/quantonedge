@@ -22,6 +22,8 @@ interface TickerWheelProps {
   watched: boolean;
   /** False when the stock has too few closes for a trend, risk or value figure. */
   canAnalyse: boolean;
+  /** An index, gold or cash fund, which has no profits to value and no sector peers. */
+  fund: boolean;
   anchor?: { x: number; y: number } | null;
   onRun: (cmd: string) => void;
   onToggleWatch: (sym: string) => void;
@@ -45,6 +47,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
   peerSymbol,
   watched,
   canAnalyse,
+  fund,
   anchor,
   onRun,
   onToggleWatch,
@@ -96,9 +99,17 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
             : [
               { label: 'Trend', title: `Technicals & Bands · ${sym}`, cmd: `/ta ${sym}`, icon: <TrendingUp size={17} /> },
               { label: `${ALGO_COUNT} Algos`, title: `Run all ${ALGO_COUNT} anomaly checks on ${sym}`, cmd: `/anomalies ${sym}`, icon: <Radar size={17} /> },
-              { label: 'DCF', title: `2-Stage Valuation Football Field · ${sym}`, cmd: `/dcf ${sym}`, icon: <Target size={17} /> },
-              { label: 'F-Score', title: `9-Point Quality F-Score · ${sym}`, cmd: `/fscore ${sym}`, icon: <BarChart3 size={17} /> },
-              { label: `vs ${peer.slice(0, 5)}`, title: `Head-to-Head Compare vs ${peer}`, cmd: `/deepcompare ${sym} ${peer}`, icon: <Scale size={17} /> },
+              ...(fund
+                ? [
+                    { label: 'Falls', title: `How deep its falls were · ${sym}`, cmd: `/drawdown ${sym}`, icon: <Target size={17} /> },
+                    { label: 'Returns', title: `Returns over each period · ${sym}`, cmd: `/returns ${sym}`, icon: <BarChart3 size={17} /> },
+                    { label: 'vs Nifty', title: `${sym} against the Nifty 50 over a year`, cmd: `/compare ${sym} NIFTY 1y`, icon: <Scale size={17} /> },
+                  ]
+                : [
+                    { label: 'Worth', title: `What its price counts on · ${sym}`, cmd: `/dcf ${sym}`, icon: <Target size={17} /> },
+                    { label: '9 checks', title: `Nine price and delivery checks · ${sym}`, cmd: `/fscore ${sym}`, icon: <BarChart3 size={17} /> },
+                    { label: `vs ${peer}`, title: `${sym} and ${peer}, side by side`, cmd: `/deepcompare ${sym} ${peer}`, icon: <Scale size={17} /> },
+                  ]),
               { label: 'VaR Risk', title: `Historical VaR Tail Risk · ${sym}`, cmd: `/var ${sym}`, icon: <ShieldAlert size={17} /> },
               { label: 'News', title: `Latest Headlines & Filings · ${sym}`, cmd: `/news ${sym}`, icon: <Newspaper size={17} /> },
               { label: 'Why?', title: `Why is ${sym} moving?`, cmd: `/why ${sym}`, icon: <HelpCircle size={17} /> },
@@ -145,7 +156,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
           <span className="kp-radial-sym" style={{ fontSize: sym.length > 8 ? 10 : 12 }}>
             {sym}
           </span>
-          <span className="kp-radial-badge">{entity.type}</span>
+          <span className="kp-radial-badge">{fund ? 'FUND' : entity.type}</span>
         </button>
 
         {/* Radiating 360° Spokes */}

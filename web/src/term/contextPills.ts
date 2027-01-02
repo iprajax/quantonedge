@@ -6,6 +6,9 @@ import type { ConversationContext } from '../state/conversationContext';
 /** Commands that compute from a stock's daily closes, so they have nothing to say about one without them. */
 const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|levels|mtf|volatility|volcone|stockbeta|seasonality|monthheat|yearpath|trendage|sortino|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery)$/i;
 
+/** Questions about a company's profits or its sector peers, which a fund has none of. */
+const COMPANY_ONLY = /^(dcf|fscore)$/i;
+
 /**
  * Follow-up suggestions under an answer. People ask questions; they do not think in commands. So the row is a small
  * mix, in this order, and never more than [limit]:
@@ -31,9 +34,11 @@ export function buildContextPills(opts: {
   justAsked?: string;
   /** False when a stock is known to have too few closes for any analysis. */
   hasHistory?: (sym: string) => boolean | null;
+  /** True for an index, gold or cash fund, which has no profits to value. */
+  isFund?: (sym: string) => boolean;
   limit?: number;
 }): string[] {
-  const { cardPills = [], entities, ontology, context, lastCommand = '', trending = [], freshTopic = false, justAsked = '', hasHistory, limit = 5 } = opts;
+  const { cardPills = [], entities, ontology, context, lastCommand = '', trending = [], freshTopic = false, justAsked = '', hasHistory, isFund, limit = 5 } = opts;
   const askKey = (q: string) => q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const seen = new Set<string>(justAsked.trim() ? [justAsked.trim().toLowerCase()] : []);
   const asked = askKey(justAsked);
@@ -50,6 +55,7 @@ export function buildContextPills(opts: {
       // The list after saving an alert and "forget all" after the list of notes are next steps, not repeats.
       if (cmdId.toLowerCase() === lastCmdId && !/^(alert|forget)$/.test(lastCmdId)) return false;
       if (sym && NEEDS_HISTORY.test(cmdId) && hasHistory?.(sym.toUpperCase()) === false) return false;
+      if (sym && COMPANY_ONLY.test(cmdId) && isFund?.(sym.toUpperCase())) return false;
     }
     seen.add(key);
     out.push(clean);
@@ -76,7 +82,7 @@ export function buildContextPills(opts: {
       const peer = primary.peers?.[0] || ontology.peersOf(primary)[0];
       push(`Latest news on ${name}`);
       if (hasHistory?.(sym) === false) pushSome([`/quote ${sym}`, `/move 10 ${sym}`], deeper);
-      pushSome([`/dcf ${sym}`, peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
+      pushSome([`/dcf ${sym}`, isFund?.(sym) ? `/compare ${sym} NIFTY` : peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', isFund?.(sym) ? `/drawdown ${sym}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
     } else if (primary.type === 'SECTOR') {
       push(`Latest news on the ${primary.name} sector`);
       pushSome([`/sector ${primary.name}`, '/rrg', '/sectorboard'], deeper);
@@ -113,18 +119,41 @@ export function pillLabel(raw: string): string {
   const sp = t.indexOf(' ');
   const id = (sp < 0 ? t.slice(1) : t.slice(1, sp)).toLowerCase();
   const arg = sp < 0 ? '' : t.slice(sp + 1).trim();
+  // "SBIN Nifty 50 1y" is two names and a period: an index name, always last, keeps its spaces.
+  const versus = (a: string) => {
+    const [, names, index, period] = /^(.*?)(?:\s+(Nifty\b.*?))?(?:\s+(\d+\s?[a-z]+|ytd|max))?$/i.exec(a)!;
+    return `${[...names.split(/\s+/), ...(index ? [index] : [])].join(' vs ')}${period ? `, ${period}` : ''}`;
+  };
   // What a tap does, the way a person would ask for it. `a` is the argument (a symbol, a sector …).
   const ASK: Record<string, (a: string) => string> = {
-    deepcompare: (a) => (a ? a.split(/\s+/).join(' vs ') : 'Compare two stocks'),
-    compare: (a) => (a ? a.split(/\s+/).join(' vs ') : 'Compare two stocks'),
+    deepcompare: (a) => (a ? versus(a) : 'Compare two stocks'),
+    compare: (a) => (a ? versus(a) : 'Compare two stocks'),
+    pairs: (a) => (a ? a.split(/\s+/).join(' ÷ ') : 'Price ratio of two stocks'),
+    flow: (a) => (a ? `Results of ${a}` : 'Results of a company'),
+    profitbridge: (a) => (a ? `${a}: sales to profit` : 'From sales to profit'),
+    holdmix: (a) => (a ? `Who owns ${a}?` : 'Who owns a company?'),
+    insider: (a) => (a ? `Insider trades in ${a}` : 'Insider trades'),
     dcf: (a) => (a ? `What is ${a} worth?` : 'What is a stock worth?'),
-    fscore: (a) => (a ? `How healthy is ${a}?` : 'Financial health check'),
+    fscore: (a) => (a ? `Nine price checks on ${a}` : 'Nine price checks'),
     ta: (a) => (a ? `${a} chart & trend` : 'Chart & trend'),
     var: (a) => (a ? `How risky is ${a}?` : 'How risky is it?'),
     anomalies: (a) => (a ? `Anything unusual in ${a}?` : 'Unusual moves today'),
     anomaly: (a) => (a ? `Anything unusual in ${a}?` : 'Unusual moves today'),
     algo: (a) => (a ? `Anything unusual in ${a}?` : 'Unusual moves today'),
     news: (a) => (a ? `Headlines on ${a}` : "Today's headlines"),
+    why: (a) => (a ? `Why did ${a} move?` : 'Why did it move?'),
+    quote: (a) => (a ? `${a} price` : 'Price of a stock'),
+    peers: (a) => (a ? `${a} and its sector` : 'A stock and its sector'),
+    peersmap: (a) => (a ? `${a} among its peers` : 'A stock among its peers'),
+    peband: (a) => (a ? `Is ${a} dear or cheap?` : 'Is a stock dear or cheap?'),
+    eyield: (a) => (a ? `What ${a} earns on its price` : 'What a stock earns on its price'),
+    wacc: (a) => (a ? `Return to ask of ${a}` : 'Return to ask of a stock'),
+    corpdna: (a) => (a ? `Traits of ${a}` : 'Traits of a stock'),
+    scorecard: (a) => (a ? `${a} scores` : 'Scores of a stock'),
+    snapshot: (a) => (a ? `${a} on one screen` : 'A stock on one screen'),
+    storyline: (a) => (a ? `${a}: the year so far` : 'A stock over the year'),
+    memberships: (a) => (a ? `Indices with ${a}` : 'Indices a stock is in'),
+    vintage: (a) => (a ? `${a} since it began` : 'A stock since it began'),
     filings: (a) => (a ? `${a} filings` : 'Latest filings'),
     pulse: () => 'How is the market today?',
     partoi: () => 'What are FIIs & DIIs doing?',
@@ -154,7 +183,6 @@ export function pillLabel(raw: string): string {
     forget: (a) => (!a ? 'Forget a note' : /^all$/i.test(a) ? 'Forget all notes' : 'Forget this note'),
   };
   const MAP: Record<string, string> = {
-    pairs: 'Pairs Spread',
     mtf: 'Multi-TF Trend',
     fib: 'Fibonacci',
     montecarlo: 'Monte Carlo',

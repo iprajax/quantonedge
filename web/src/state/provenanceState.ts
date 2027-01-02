@@ -86,7 +86,7 @@ export function compactSourceName(pulledFrom: string, origin: AnswerOrigin, isAr
   }
   if (isArchived) {
     const m = /\(([^)\s]+\.json)/i.exec(s);
-    return m ? `Pack · ${m[1].replace(/\.json$/i, '')}` : 'Archived Pack';
+    return m ? `Pack · ${m[1].replace(/\.json$/i, '')}` : s.replace(/,?\s*archived\b.*$/i, '') || 'Archived Pack';
   }
   if (low.includes('652-algo') || low.includes('552-algo')) return '652-Algo · 3Y NSE';
   if (low.includes('knowledge bank') || low.includes('screener')) return '500 Screens Bank';
@@ -158,7 +158,7 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
   if (state === 'ONLINE_LIVE') {
     syncedLabel = `API Fetched: ${runDateTime}`;
   } else if (state === 'OFFLINE_ARCHIVED_PACK') {
-    syncedLabel = `Pack Saved: ${recency.shortDate}, 3:30 pm`;
+    syncedLabel = `Figures to ${recency.shortDate}`;
   } else if (state !== 'OFFLINE_LLM_ONLY') {
     if (input.syncedAtMs) {
       syncedLabel = `Dataset Synced: ${formatCompactIst(input.syncedAtMs, nowMs)}`;
@@ -238,11 +238,11 @@ export function resolveProvenanceState(input: ProvenanceStateInput): ProvenanceL
         tone: 'amber',
         modeChip: 'ARCHIVE',
         modeDesc: 'Loaded from an archived static snapshot pack (live exchange endpoint blocks browser CORS)',
-        topRightBadge: `Last updated: ${recency.shortDate}, 3:30 pm (${staleSuffix})`,
+        topRightBadge: `Figures to ${recency.shortDate} (${recency.ageText})`,
         shortSource,
         syncedLabel,
         computeLabel,
-        dataAgeText: staleSuffix,
+        dataAgeText: recency.ageText,
         isLatest: false,
         canSync: true,
         cssModeClass: 'kp-mode-archive',

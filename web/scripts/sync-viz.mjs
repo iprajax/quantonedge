@@ -21,6 +21,10 @@ const WEB_EDITS = {
   'r_corrgrid.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
   'r_matrix.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
   'r_dotplot.js': ['ticks = x.ticks(w < 400 ? 4 : 5);', 'ticks = x.ticks(w < 400 ? 4 : 5); while (ticks.length > 3 && x(ticks[1]) - x(ticks[0]) < 36) ticks = ticks.filter(t => Math.round(t / (ticks[1] - ticks[0])) % 2 === 0);'],
+  // The label under the lowest spoke sits one pixel past the edge of the chart, so the circle is drawn 10 px smaller.
+  'r_duel.js': ['(h - topPad) / 2 - 36', '(h - topPad) / 2 - 46'],
+  // The low and the high are written inside the bar only when both fit there without touching.
+  'r_football.js': ['if (bw > 48)', 'if (bw > 14 + 5.6 * (fmt(+r.low) + fmt(+r.high)).length)'],
   'r_icicle.js': ['.style("fill", "#fff")', '.style("fill", n => inkOn(colour(n.depth === 1 ? n.change : +n.data.change)))'],
 };
 
