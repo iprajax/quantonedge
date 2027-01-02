@@ -1,56 +1,42 @@
-# Cloudflare + GCS Zero-Cost Optimization Playbook (`/quantonedge/`)
+# Caching in front of the bucket
 
-QuantOnEdge is engineered so your **Google Cloud Storage (GCS) origin egress stays near $0/month** when proxied behind Cloudflare on `prajax.com`.
+The browser app is static files in a Google Cloud Storage bucket, served at `prajax.com/quantonedge/` through Cloudflare. This page describes what the app and the uploader do to keep downloads small, and the Cloudflare rules that fit them. The Cloudflare settings live in the Cloudflare dashboard, not in this repository.
 
-## 1. Built-In Client & Build Optimizations (Already Active)
-- **Zero 123 MB WASM in GCS (`-72%` deploy footprint):** `@litert-lm/core` WASM loads on-demand from jsDelivr CDN (`unpkg` fallback) only if a visitor explicitly downloads Gemma 4 — never from your GCS bucket.
-- **`krera`-Style 2-Stage Boot (`-99%` bounce egress):**
-  - Stage 1 fetches `landing_core.json` (**~30 KB raw / ~8 KB Brotli**) for instant Hero, Nifty/Bank & top-6 candles.
-  - Stage 2 (`market_panel.json`, `catalog.json`, `live_feeds.json`, `universe_latest.json`) hydrates **only** when the user enters `#terminal`, taps `Visuals`, or switches to live analysis tabs.
-- **Persistent Browser Cache API (`dataCache.ts`):** Once hydrated, static JSONs are stored locally in the user's browser keyed by `?v=<asOf>` — **returning visitors pull 0 bytes from GCS**.
-- **Code-Split Immutable Vite Chunks (`assets/*.js`):** Modals (`AlgoLabModal`, `StrategyHubModal`, `SetupDataModal`, `PersonalizationModal`, `WhatIfCalculator`, `CommandPalette`, `InspectorPane`) are `React.lazy()` loaded only when opened; heavy engines (`algo-engine`, `terminal-engine`, `ai-runtime`, `onnxWorker`) are isolated into hashed chunks.
-- **Compressed Images (`pngquant`):** `icon-192.png` (`11 KB`), `icon.png` (`69 KB`), `og-quantonedge.png` (`129 KB`).
+## What the app does
 
----
+- **Two stages.** The landing page needs one data file, `landing_core.json` (about 40 KB, 13 KB with Brotli). The price panel (about 8 MB, 3 MB with Brotli), the catalogue, the feeds and the stock directory load when a visitor opens the chat or the gallery, or scrolls to a part that needs them.
+- **A small check first.** `data_version.json` is under 1 KB. The app reads it before anything else and downloads the large files only when it names newer ones.
+- **Kept in the browser.** `src/core/dataCache.ts` stores the data files in the browser's cache, keyed by their date. A returning visitor downloads them again only when the site has newer files.
+- **Code on demand.** Dialogs, the command engine, the detectors and the AI runtime are separate files with a hash in their names, loaded when they are first used.
+- **Large programs from elsewhere.** The WebAssembly files of the model runtimes come from jsDelivr (unpkg in reserve), and models from Hugging Face, never from the bucket.
 
-## 2. Recommended Cloudflare Free-Tier Dashboard Settings (Massive GCS Bill Reducer!)
+## What the uploader sets
 
-Because `/publish` sets `Cache-Control: no-cache,max-age=0,must-revalidate` on GCS objects so unversioned pages stay fresh, configure these **3 free Cloudflare rules** for `prajax.com/quantonedge/*` so Cloudflare absorbs 99%+ of traffic at the edge:
+`scripts/publish-gcs.mjs` stores text files Brotli-compressed, because the bucket serves what it stores and never compresses by itself. It sets these headers:
 
-### A. Enable Smart Tiered Cache + Brotli (Free on Cloudflare)
-1. **Caching → Tiered Cache → Smart Tiered Caching Topology: ON**
-   - Collapses global Cloudflare PoP fetches into **1 single origin pull to GCS** instead of 300+ edge nodes pulling from GCS!
-2. **Speed → Optimization → Content Optimization → Brotli: ON**
-   - Automatically serves **Brotli (`br`)** compression to browsers (`market_panel.json` shrinks ~60–65% on the wire, JS/CSS shrink ~70%+).
+| Files | `Cache-Control` |
+|---|---|
+| `assets/*` with a hash in the name | `public,max-age=31536000,immutable` |
+| `index.html`, the manifest, `landing_core.json`, `data_version.json` | `no-cache`: kept, but rechecked on every use |
+| Other data, chart plug-ins and other text | `public,max-age=14400,s-maxage=86400,stale-while-revalidate=86400`: four hours in the browser, a day at Cloudflare |
+| Images and fonts without a hash | `public,max-age=604800` |
 
-### B. Add 2 Cloudflare Cache Rules (Rules → Cache Rules)
+Pages and the two files that name the newest data are uploaded last, once everything they point to is there. `node scripts/publish-gcs.mjs dist --bucket <bucket> --path /quantonedge` prints the plan with the size of each group and uploads nothing.
 
-**Rule 1 — Immutable Hashed Vite Assets (1-Year Edge + Browser Cache)**
-- **Match:** `URI Path starts with /quantonedge/assets/`
-- **Cache eligibility:** Eligible for cache
-- **Edge TTL:** Override origin → **1 year**
-- **Browser TTL:** Override origin → **1 year**
-- *Why:* Vite content-hashes every filename (`index-XXXX.js`, `onnxWorker-XXXX.js`). Zero revalidation ever needed!
+The app adds the date of the data to the address of each large file (`?v=…`), so a copy of an older day at Cloudflare is not served for a newer one.
 
-**Rule 2 — Daily Market Data & Visual Plugins (24h Edge Cache, Purged Automatically by `/publish`)**
-- **Match:** `URI Path starts with /quantonedge/data/` **OR** `URI Path starts with /quantonedge/viz/`
-- **Cache eligibility:** Eligible for cache
-- **Edge TTL:** Override origin → **24 hours** (purged automatically whenever you run `/publish`!)
-- **Browser TTL:** Override origin → **4 hours**
-- *Why:* Even if 10,000 users visit in one day, **Tiered Cache + 24h Edge TTL means GCS serves `market_panel.json` ONCE (~3 MB total for the entire day!)** instead of 10,000 × 3 MB = 30 GB!
+## Cloudflare settings that fit
 
-**Rule 3 — Keep `index.html` Always Fresh**
-- Do **not** override `index.html` (let `/publish`'s `no-cache,max-age=0,must-revalidate` revalidate immediately on deploys).
-
-### C. Optional: Unlock Multi-Threaded WASM SIMD (`2.5×–4×` Faster CPU AI Fallback!)
-- **Rules → Transform Rules → Modify Response Header** on `URI Path starts with /quantonedge/`:
-  - `Cross-Origin-Opener-Policy: same-origin-allow-popups`
-  - *(Note: only add `COEP: credentialless` after verifying AdSense Auto Ads displays properly with it; single-thread WASM SIMD already works cleanly without COEP!)*
-
----
-
-## 3. Estimated Monthly GCS Cost With These Rules
-| Traffic Level | Without Cloudflare Cache Rules | With Smart Tiered Cache + Rules 1 & 2 |
+| Setting | Value | Why |
 |---|---|---|
-| **1,000 visits / day** | ~30–60 GB/mo GCS egress (~$3–7/mo) | **< 0.15 GB/mo GCS egress ($0.00 — Always Free Tier!)** |
-| **10,000 visits / day** | ~300–600 GB/mo (~$35–70/mo) | **< 0.50 GB/mo GCS egress ($0.00 — Always Free Tier!)** |
+| Caching → Tiered Cache → Smart Tiered Caching | On | Cloudflare's locations fetch through one of them, so the bucket answers fewer requests |
+| Cache rule for `/quantonedge/assets/` | Eligible for cache, origin headers respected | The names change with the content |
+| Cache rule for `/quantonedge/data/` and `/quantonedge/viz/` | Eligible for cache, origin headers respected | Cloudflare does not cache JSON or HTML unless a rule says so |
+| `index.html`, `landing_core.json`, `data_version.json` | No longer edge or browser time than the origin gives | Otherwise visitors see an old page or an old date |
+
+Two cautions:
+
+- An edge time that overrides the origin's for all of `/data/` would also hold `landing_core.json` and `data_version.json`, and the site would then show the previous refresh.
+- Multi-threaded WebAssembly needs the headers `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`. The second can stop ads and other outside content from loading. The app works without both, on one thread.
+
+What the bucket really sends is shown by its own metrics in Google Cloud (sent bytes), and the share answered by Cloudflare under Caching → Overview.

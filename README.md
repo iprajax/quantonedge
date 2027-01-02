@@ -5,9 +5,9 @@
 <h1 align="center">QuantOnEdge</h1>
 
 <p align="center">
-  <b>Your private market advisor. The AI runs on your own device.</b><br>
-  Ask about the Indian market in plain words. It makes a plan, runs every step on your device against real NSE and BSE data, and hands you next steps you can tap.<br>
-  In your browser or on Android — no account, and no server of ours reading your questions.
+  <b>A private assistant for the Indian stock market. Its AI runs on the user's own device.</b><br>
+  It takes a command or a plain question and answers with a card: real NSE and BSE data, the date it is from, the method behind it and the next steps to look at.<br>
+  It runs in a browser or on Android, without an account and without a server that reads the questions.
 </p>
 
 <p align="center">
@@ -20,147 +20,181 @@
 </p>
 
 <p align="center">
-  <a href="https://prajax.com/quantonedge/"><b>Open in your browser</b></a> ·
+  <a href="https://prajax.com/quantonedge/"><b>Open in the browser</b></a> ·
   <a href="https://github.com/iprajax/quantonedge/releases">Android releases</a> ·
-  <a href="https://iprajax.github.io/quantonedge/">Website</a> ·
-  <a href="#-nothing-leaves-your-phone">Privacy</a> ·
-  <a href="CHANGELOG.md">What's new</a> ·
+  <a href="https://iprajax.github.io/quantonedge/">Project page</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-## Two ways to use it
+## Two separate apps
 
-| | **In your browser** | **On Android** |
+| | **In the browser** | **On Android** |
 |---|---|---|
-| Get it | [prajax.com/quantonedge](https://prajax.com/quantonedge/) — nothing to install | [APK from Releases](https://github.com/iprajax/quantonedge/releases) — 0.13.0, the first release under this package name, is not published yet; until then, build from source |
-| The AI | A choice of 11 models that run in the browser tab; Gemma 4 E2B by default on a desktop with WebGPU and 8 GB of memory | Gemma 4 E2B on the phone |
-| Works without the AI | Yes — 429 commands and 1,012 real-data visuals run straight away | Yes — commands work before the model arrives |
-| Your portfolio | Not asked for, not stored | Read-only through Kite, if you connect it; never sent anywhere |
-| What leaves the device | Search words, when web search is on (`/web off` stops it). The page also loads Google Analytics and Google's ad script; the app sends them no question, prompt or stock symbol | Only what you switch on, and never your holdings or questions — [details](#-nothing-leaves-your-phone) |
+| Where | [prajax.com/quantonedge](https://prajax.com/quantonedge/), nothing to install | An APK. [Releases](https://github.com/iprajax/quantonedge/releases) has none under this package name, so the app is [built from source](#build-from-source) |
+| Commands | 404 commands; 717 charts and tables in its gallery | 429 commands; 1,012 visuals |
+| Market data | Files the site publishes, rebuilt several times on a trading day | The phone's own copy of NSE's daily files, plus public feeds when Web is on |
+| The AI | Optional. 11 models that run in the browser tab; the suggested one is Gemma 4 E2B on a desktop with WebGPU and 8 GB of memory | Optional. Gemma 4 E2B on the phone |
+| Without the AI | Every command works | Commands work before the model arrives |
+| Portfolio | Never asked for | Read-only through Kite, if the user connects it; never sent anywhere |
+| What leaves the device | Cleaned search words while web search is on (`/web off` stops it), and ordinary requests for data files. The page loads Google Analytics and Google ads; the app gives them no question or stock | Only what the user switches on, never holdings or questions ([details](#nothing-leaves-the-phone)) |
 | Source | [`web/`](web/) | [`app/`](app/) |
 
-Most of this README describes the Android app, the older and deeper of the two. The browser app has its own guide in [web/README.md](web/README.md).
+## The browser app
+
+QuantOnEdge in the browser is a page of static files. There is no backend: prices, feeds and lists are JSON files, and every answer is worked out in the tab.
+
+| Topic | Examples | What the card shows |
+|---|---|---|
+| Market | `/pulse`, `/breadth`, `/movers` | What rose and fell, how many stocks took part, the state of the market |
+| One stock | `/quote SBIN`, `/ta SBIN`, `/returns SBIN`, `/why SBIN` | Price, trend, returns and risk from daily closes; how much of a move came from the market and the sector |
+| Comparison | `/deepcompare RELIANCE HDFCBANK` | Return, risk and delivery side by side |
+| Anomaly detectors | `/anomalies`, `/anomalies BSE` | 652 detectors: a standard set of 10 over the larger NSE stocks, or all of them on one stock |
+| IPOs | `/ipo`, `/ipogains` | Demand by kind of bidder, the smallest application, rough allotment odds, and how recent listings stand |
+| Derivatives | `/optionchain NIFTY`, `/maxpain`, `/partoi` | Open contracts by strike at the last close, and who holds them |
+| Flows and filings | `/fiidii`, `/deals`, `/filings SBIN` | FII and DII totals, bulk and block deals, exchange filings |
+| Funds and gold | `/help funds` | Fund values from AMFI, exchange-traded funds, gold bonds |
+| Calculators | `/tax`, `/goal`, `/move` | Each figure that went in, and where it came from |
+| Learning | `/learn`, `/screens` | 25 strategies explained, and 500 public stock screens to read |
+
+Plain questions work too: "Which IPOs are open?" opens the IPO card, and a question with several parts becomes a short plan.
+
+**Its data.** Daily closes of the NSE stocks and 169 NSE indices since December 2023, with volume and traded value for about 520 leading stocks, and the latest close of more than 6,400 NSE and BSE listings. Every card names its source and its date, and the first screen states the day of the prices and the time of the last data build. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
+
+**What it does not have.** Company accounts (sales, profit, balance sheets), shareholding, each day's open, high and low, and prices from during the day. A command that needs one of these says so and shows what the closes can tell.
+
+**Refresh.** A timer starts the data job four times around each trading day: 7:15 pm, 9:15 pm, 12:15 am and 10:15 am IST ([how it works](web/DATA_SOURCES.md#when-the-files-are-rebuilt)).
+
+[web/README.md](web/README.md) has the details: models, privacy, data files, development and publishing.
+
+## The Android app
+
+Everything from here to [Build from source](#build-from-source) describes the Android app. The stock in its command list is only the example the app's own help uses.
 
 <table>
   <tr>
     <td><img src="docs/screens/chat-plan.png" width="200" alt="A plan for the day running step by step"></td>
-    <td><img src="docs/screens/chat-next-steps.png" width="200" alt="Next steps you can tap"></td>
+    <td><img src="docs/screens/chat-next-steps.png" width="200" alt="Next steps that can be tapped"></td>
     <td><img src="docs/screens/chat-ticker-menu.png" width="200" alt="A ticker's menu"></td>
     <td><img src="docs/screens/chat-setup.png" width="200" alt="One-tap setup with live status"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Plans your day</sub></td><td align="center"><sub>Next steps you can tap</sub></td>
-    <td align="center"><sub>Every stock is a wheel</sub></td><td align="center"><sub>Sets itself up in one tap</sub></td>
+    <td align="center"><sub>A plan for the day</sub></td><td align="center"><sub>Next steps to tap</sub></td>
+    <td align="center"><sub>Every stock is a wheel</sub></td><td align="center"><sub>Setup in one tap</sub></td>
   </tr>
 </table>
-<p align="center"><sub>The Android app, rendered from the website's replay of the chat — fictional stocks and data.</sub></p>
+<p align="center"><sub>Rendered from the project page's replay of the chat, with fictional stocks and data.</sub></p>
 
-## Why it exists
+The AI, the data and every calculation stay on the phone. There is no QuantOnEdge server, so there is nothing to sign up for and nowhere for the data to go. A question such as "what should I do today?" becomes a plan: the app runs each step, shows its working, and ends with what to look at next. It shows what the data and each rule say, and never tells anyone to buy or sell.
 
-Money apps want your portfolio on their servers. AI assistants want your questions in their cloud. For something as personal as your money, QuantOnEdge takes the opposite route: **the AI, your data and every calculation stay on your phone.** There is no QuantOnEdge server holding your data, so there is nothing to sign up for and nowhere for your data to go.
+### Nothing leaves the phone
 
-It is also built to be *useful*, not just private: ask "what should I do today?" and it doesn't do one lookup — it plans, runs each step, shows its working, and ends with what to look at next. It shows what the data and each rule say. It never tells you to buy or sell.
+- **Voice stays on the phone.** Live voice uses Android's on-device speech recognizer only; the app never receives or keeps the audio, and there is no cloud fallback. The microphone is asked for when 🎤 is first tapped.
+- **The AI runs on the phone.** Gemma 4 E2B (Google LiteRT-LM) is downloaded once and checked by SHA-256. Questions and answers are never sent to a cloud AI.
+- **Personal data stays on the phone.** Kite holdings and the watch list are matched on the phone and never put into any request, not even a price lookup; a test runs every command against a recording fake to prove it. NSE history, analysis, backtests, chat and memory live in private app storage, excluded from cloud backup and phone-to-phone transfer.
+- **No analytics, no audit trail.** No analytics, crash reporting, ads or third-party SDKs, no account and no login. The app keeps no logs anywhere but the phone, and everything can be wiped (⋮ → Models & data, Memory → Erase, New chat).
+- **It reads, never trades.** The Kite connection is read-only; order tools are blocked in code and tests.
 
-## 🔒 Nothing leaves your phone
-
-- **Your voice stays on the phone.** Live voice uses Android's on-device speech recognizer only; the app never receives or keeps your audio, and there is no cloud fallback. The microphone is asked for only when you first tap 🎤.
-- **The AI runs on the phone.** Gemma 4 E2B (Google LiteRT-LM), downloaded once and checked by SHA-256. Your questions and its answers are never sent to a cloud AI.
-- **Your data stays on the phone.** Kite holdings and your watch list are matched on the phone and never put into any request — not even a price lookup; a test runs every command against a recording fake to prove it. Your NSE history, analysis, backtests, chat and memory live in private app storage — excluded from cloud backup and phone-to-phone transfer.
-- **No analytics, no audit trail.** No analytics, crash reporting, ads or third-party SDKs. No account, no login. The app keeps no logs anywhere but your phone, and you can wipe everything (⋮ → Models & data, Memory → Erase, New chat).
-- **Reads, never trades.** The Kite connection is read-only; order tools are blocked in code and tests.
-
-**The only times it touches the internet — each one switched on by you:**
+**The app uses the internet only for these, each switched on by the user:**
 
 | When | Goes to | What is sent |
 |---|---|---|
 | AI model download, once | Hugging Face | The file request |
-| Market history, when you ask | NSE's public archive | A request for each day's file |
-| Knowledge bank, when you ask | This project's website | The file request |
-| Connect Kite (optional) | Zerodha's official [Kite MCP](https://github.com/zerodha/kite-mcp-server) | Read-only calls; you log in on Zerodha's own page |
-| Web lookups (opt-in) | DuckDuckGo, the public quote feed, NSE, BSE, Moneycontrol, InvestorGain, World Bank, mfapi.in | Topic words or a symbol you typed — amounts, quantities and IDs are stripped first; never your holdings |
-| News, filings and SEBI (with Web on) | Economic Times, Mint, Business Standard, BusinessLine, CNBC-TV18, Google News RSS, SEBI, AMFI | A request for each public feed — nothing about you |
+| Market history, on request | NSE's public archive | A request for each day's file |
+| Knowledge bank, on request | This project's website | The file request |
+| Connect Kite (optional) | Zerodha's official [Kite MCP](https://github.com/zerodha/kite-mcp-server) | Read-only calls; the login is on Zerodha's own page |
+| Web lookups (opt-in) | DuckDuckGo, the public quote feed, NSE, BSE, Moneycontrol, InvestorGain, World Bank, mfapi.in | Topic words or a typed symbol. Amounts, quantities and IDs are stripped first; holdings are never sent |
+| News, filings and SEBI (with Web on) | Economic Times, Mint, Business Standard, BusinessLine, CNBC-TV18, Google News RSS, SEBI, AMFI | A request for each public feed, with nothing about the user |
 
-The full list of hosts, each tied to the code that names it, is in [SECURITY.md](SECURITY.md); a test fails if the app can reach a host that list doesn't name.
+The full list of hosts, each tied to the code that names it, is in [SECURITY.md](SECURITY.md); a test fails if the app can reach a host that list does not name.
 
-**Never sent, to anyone:** your holdings, amounts, questions, voice, chat or memory. The app has no server and keeps no logs; the sites above see an ordinary request, as from any browser.
+**Never sent, to anyone:** holdings, amounts, questions, voice, chat or memory. The sites above see an ordinary request, as from any browser.
 
-**How you can check it:** the app asks for three permissions: Internet; the microphone, for live voice; and notifications, for price alerts — the last two only when you first use them. It has no Accessibility service and never reads other apps. All networking lives in two files, and CI fails the build if networking code appears anywhere else, an unlisted host is used, or a holding could reach a request ([`OnDeviceOnlyTest`](app/src/test/kotlin/com/quantonedge/app/OnDeviceOnlyTest.kt), [`NoHoldingInRequestsTest`](app/src/test/kotlin/com/quantonedge/app/term/NoHoldingInRequestsTest.kt)). The charts' WebView loads only the app's own files and refuses every network request. Every reply's **How this was made** panel says what, if anything, was sent. Details: [PRIVACY.md](PRIVACY.md) · [SECURITY.md](SECURITY.md).
+**How to check it:** the app asks for three permissions: Internet; the microphone, for live voice; and notifications, for price alerts, the last two only on first use. It has no Accessibility service and never reads other apps. All networking lives in two files, and CI fails the build if networking code appears anywhere else, an unlisted host is used, or a holding could reach a request ([`OnDeviceOnlyTest`](app/src/test/kotlin/com/quantonedge/app/OnDeviceOnlyTest.kt), [`NoHoldingInRequestsTest`](app/src/test/kotlin/com/quantonedge/app/term/NoHoldingInRequestsTest.kt)). The charts' WebView loads only the app's own files and refuses every network request. Every reply's **How this was made** panel says what, if anything, was sent. Details: [PRIVACY.md](PRIVACY.md) · [SECURITY.md](SECURITY.md).
 
-## What it does for you
+### The chat
 
-### 💬 A chat that feels like the best assistants
-A side drawer holds your chats — search them, pin, rename or delete with a long-press. **+** opens one sheet of tools; the mic dictates into the box; while a reply runs, send turns into **stop**. Each answer shows the steps it's taking, then folds them into one line, and ends with 👍 / 👎, 🔊 read aloud and ⋮ for shorter, longer or simpler. Every chat stays on the phone.
+A side drawer holds the chats: search them, pin, rename or delete with a long-press. **+** opens one sheet of tools; the mic dictates into the box; while a reply runs, send turns into **stop**. Each answer shows the steps it is taking, then folds them into one line, and ends with 👍 / 👎, 🔊 read aloud and ⋮ for shorter, longer or simpler. Every chat stays on the phone.
 
-### 🎤 Talk to it
-Tap Live and just talk — right inside the chat. What you say becomes your message, the answer appears with its cards and is read back sentence by sentence with each word lit as it's spoken. Talk over it or tap the orb to interrupt; mute or End any time. It all happens on the phone: speech is recognised by Android's on-device recognizer (never a cloud one), answers use an offline voice, and what you say goes through the same chat — so every command, plan and card works by voice.
+### Live voice
+
+Live voice works inside the chat. The spoken words become the message, the answer appears with its cards and is read back sentence by sentence with each word lit as it is spoken. Talking over it or tapping the orb interrupts it; mute and End are always there. Speech is recognised by Android's on-device recognizer, answers use an offline voice, and the words go through the same chat, so every command, plan and card works by voice.
 
 <p align="center"><img src="docs/screens/chat-voice.png" width="220" alt="Live voice with captions"></p>
 
-### ❓ Why is it moving? News, filings and SEBI
-- `/why INFY` splits a move into market, sector and the stock's own part, then ranks the evidence — unusual volume, a big move for this stock, 52-week levels, filings and news.
-- `/news` reads five outlets (Economic Times, Mint, Business Standard, BusinessLine, CNBC-TV18), folds them into one story per event, tags the tone and links each to the stocks it names. Buy/sell tips are never relayed.
-- `/radar` sorts two days of NSE filings by what matters, your stocks first; `/sebi` shows the regulator's latest circulars, orders and press releases.
-- `/mood` is a 0–100 fear-greed gauge from your own data; `/pulse` puts mood, breadth, sectors, hidden patterns and headlines on one screen.
+### Why a stock moved: news, filings and SEBI
 
-### 🗺 Plans your day — and ends with what to do next
-Ask **"What should I do today?"** and it becomes a plan: the market's trend and hidden patterns from your own NSE data, the news behind the most unusual stock it found, the week's results and dividends, and today's picks of the strategy that tested best — each step's card in turn, ticking off as it goes. It ends with what it all shows and **next steps you can tap**. The same works for one stock (*"should I buy INFY?"*), your portfolio, why the market moved, which strategy to follow, or an IPO.
+- `/why SBIN` splits a move into market, sector and the stock's own part, then ranks the evidence: unusual volume, a big move for this stock, 52-week levels, filings and news.
+- `/news` reads five outlets (Economic Times, Mint, Business Standard, BusinessLine, CNBC-TV18), folds them into one story per event, tags the tone and links each to the stocks it names. Buy and sell tips are never relayed.
+- `/radar` sorts two days of NSE filings by what matters, the user's stocks first; `/sebi` shows the regulator's latest circulars, orders and press releases.
+- `/mood` is a 0–100 fear-greed gauge from the phone's own data; `/pulse` puts mood, breadth, sectors, hidden patterns and headlines on one screen.
 
-### 🧭 Your own market data, analysed on the phone
-`/data 3y` downloads three years of NSE's daily prices straight from NSE's archive (about 25 MB a year — every phone fetches its own copy; nothing is redistributed). Then:
+### Plans and next steps
+
+**"What should I do today?"** becomes a plan: the market's trend and hidden patterns from the phone's NSE data, the news behind the most unusual stock it found, the week's results and dividends, and today's picks of the strategy that tested best. Each step's card appears in turn and is ticked off. The plan ends with what it all shows and **next steps to tap**. The same works for one stock, the portfolio, why the market moved, which strategy to follow, or an IPO.
+
+### Market data on the phone
+
+`/data 3y` downloads three years of NSE's daily prices straight from NSE's archive (about 25 MB a year). Every phone fetches its own copy; nothing is redistributed. Then:
 
 | Command | What it does |
 |---|---|
-| `/brief` | The action brief: market regime, the week, hidden patterns, your holdings, strategy signals, next steps |
-| `/regime` | Breadth, trend, new highs/lows, volatility |
-| `/anomalies` | Hidden patterns: volume spikes, outsized moves, streaks, breakouts — each against the stock's own history |
-| `/strategies` | 14 rules backtested side by side on your data, from one start date |
+| `/brief` | The action brief: market regime, the week, hidden patterns, holdings, strategy signals, next steps |
+| `/regime` | Breadth, trend, highs and lows, volatility |
+| `/anomalies` | Hidden patterns: volume spikes, outsized moves, streaks, breakouts, each against the stock's own history |
+| `/strategies` | 14 rules backtested side by side on the phone's data, from one start date |
 | `/screen momentum` | One rule's picks today, with its backtest |
-| `/health INFY` | One stock's (or your holdings') trend and risk |
-| `/learn` | The playbook: 25 strategies — 14 that run on your data, 11 fundamental families with the thresholds most used across 500 public stock screens |
-| `/screens quality low debt` | Search those 500 community screens by idea (a 289 KB knowledge bank with EmbeddingGemma 2 vectors) |
-| `/sectorboard 1w` | All 18 NSE sector indices: 1D to 5Y returns, CAGR and P/E, sorted by any period or date range — tap one to open it |
+| `/health SBIN` | One stock's (or the holdings') trend and risk |
+| `/learn` | The playbook: 25 strategies, 14 that run on the phone's data and 11 fundamental families with the thresholds most used across 500 public stock screens |
+| `/screens quality low debt` | Searches those 500 community screens by idea (a 289 KB knowledge bank with EmbeddingGemma 2 vectors) |
+| `/sectorboard 1w` | All 18 NSE sector indices: 1D to 5Y returns, CAGR and P/E, sorted by any period or date range |
 | `/sector bank 1m` | One sector: every period and CAGR, valuation, a year against the Nifty 50, and its gainers and losers |
 | `/pulse` | The market on one screen: mood, breadth, sectors, hidden patterns, headlines |
-| `/mood` | Market mood index, 0–100 fear to greed, from six parts of your own data |
-| `/why INFY` | Why a stock moved: market, sector and its own part, then the evidence |
-| `/news` · `/news INFY` | Market news from five outlets, one story per event, tone-tagged and linked to tickers |
-| `/radar` · `/radar mine` | Two days of exchange filings sorted by what matters, your stocks first |
+| `/mood` | Market mood index, 0–100 fear to greed, from six parts of the phone's own data |
+| `/why SBIN` | Why a stock moved: market, sector and its own part, then the evidence |
+| `/news` · `/news SBIN` | Market news from five outlets, one story per event, tone-tagged and linked to tickers |
+| `/radar` · `/radar mine` | Two days of exchange filings sorted by what matters, the user's stocks first |
 | `/sebi` | SEBI's latest circulars, orders, press releases and consultation papers |
-| `/find oversold above 200 day` | A screener in plain words over every liquid stock in your history |
-| `/alert INFY above 1800` | Price alerts checked on the phone after each close, with a notification — even with the app closed |
-| `/redflags` | Your stocks on NSE's surveillance lists (ASM, GSM, ESM) |
-| `/healthscore` | Portfolio health 0–100: diversification, concentration, beta, volatility, drawdown, vs Nifty |
-| `/harvest 80000` | Tax-loss harvesting: losses that could offset gains you've booked, and the tax it could save |
+| `/find oversold above 200 day` | A screener in plain words over every liquid stock in the history |
+| `/alert SBIN above 1200` | Price alerts checked on the phone after each close, with a notification even while the app is closed |
+| `/redflags` | The user's stocks on NSE's surveillance lists (ASM, GSM, ESM) |
+| `/healthscore` | Portfolio health 0–100: diversification, concentration, beta, volatility, drawdown, against the Nifty |
+| `/harvest 80000` | Tax-loss harvesting: losses that could offset booked gains, and the tax that could save |
 | `/positioning` | FII, DII, Pro and Client positioning in index futures and options |
-| `/concall INFY` | A company's earnings-call transcripts, audio and analyst-meet filings |
+| `/concall SBIN` | A company's earnings-call transcripts, audio and analyst-meet filings |
 
-Sector levels are NSE's **official index closes** (from NSE's daily index file) and members come from **NSE Indices'** published lists — both fetched by your phone with the market history.
+Sector levels are NSE's **official index closes** (from NSE's daily index file) and members come from **NSE Indices'** published lists. The phone fetches both with the market history.
 
-### ⚡ Set up in one tap
-Type `/setup` (or tap the first starter): pick the AI model, three years of market history, the knowledge bank, web lookups and Kite, then **Set up everything** — downloads run in parallel with live status, web switches on, and Kite waits for your login on Zerodha's page. The status survives restarts.
+### Setup in one tap
 
-### 👆 Everything is tappable
-Every suggested next step, every command mentioned in an answer and every **ticker** — tap or long-press a stock and its actions fan out on a **wheel** around your finger: trend and risk, chart, news, results and dividends, quote, a deep-dive plan, or ask about it. Tap a command and it **asks for each parameter** with choices to pick. An empty chat opens with task starters built around your own stocks.
+`/setup` (or the first starter) lists the AI model, three years of market history, the knowledge bank, web lookups and Kite. **Set up everything** runs the downloads in parallel with live status, switches the web on, and leaves Kite waiting for the login on Zerodha's page. The status survives restarts.
 
-### 🔍 Every answer explains itself
-Under each reply, **How this was made**: why you're seeing it (you typed it, a plan step, a tapped suggestion, or the AI's choice), which data made it and how fresh it is, the exact method and parameters, its limits, the timing — and a privacy line saying what, if anything, left the phone.
+### Everything can be tapped
 
-### 💼 Your portfolio, read-only
-**Connect Kite** (optional) and it reads your holdings, positions, margins and orders through Zerodha's official Kite MCP — reviewing each holding's trend, concentration and risk. Your holdings are used only on the phone.
+Every suggested next step, every command mentioned in an answer and every **ticker** can be tapped. A tap or long-press on a stock fans its actions out on a **wheel** around the finger: trend and risk, chart, news, results and dividends, quote, a deep-dive plan, or a question about it. A tapped command **asks for each parameter** with choices to pick. An empty chat opens with task starters built around the user's own stocks.
 
-### 📟 A market terminal with over a thousand real-data visuals
+### How each answer was made
+
+Under each reply, **How this was made** shows why it appeared (typed, a plan step, a tapped suggestion, or the AI's choice), which data made it and how fresh it is, the exact method and parameters, its limits and the timing, with a privacy line saying what, if anything, left the phone.
+
+### The portfolio, read-only
+
+**Connect Kite** (optional) reads holdings, positions, margins and orders through Zerodha's official Kite MCP and reviews each holding's trend, concentration and risk. Holdings are used only on the phone.
+
+### A market terminal with over a thousand real-data visuals
 <!-- counts -->
 
 **429 commands · 1012 real-data visuals · 720 drawn with D3 · 119 chart types**
 <!-- /counts -->
 
-Indices, sectors, breadth, movers, option chains and open interest, technicals, results as a money-flow, shareholding, insider and bulk deals, corporate actions, IPOs, mutual funds, global markets, macro and planners — each a card drawn from real data. 720 of the visuals are D3 charts (119 chart types) drawn in an **offline** WebView from the app's own files; it can't load or send anything. They fall into 26 families, from Technical and Risk to Ownership, Liquidity and Seasonality. Related views point at each other as pills, and **Back / Forward** pills step through what you've opened, like a browser.
+Indices, sectors, breadth, movers, option chains and open interest, technicals, results as a money-flow, shareholding, insider and bulk deals, corporate actions, IPOs, mutual funds, global markets, macro and planners: each is a card drawn from real data. 720 of the visuals are D3 charts (119 chart types) drawn in an **offline** WebView from the app's own files; it cannot load or send anything. They fall into 26 families, from Technical and Risk to Ownership, Liquidity and Seasonality. Related views point at each other as pills, and **Back / Forward** pills step through what has been opened, like a browser.
 
-Price history is **adjusted for corporate actions** — splits, bonuses, rights issues, dividends and demergers — from NSE's own records, so a bonus never shows up as a crash.
+Price history is **adjusted for corporate actions** (splits, bonuses, rights issues, dividends and demergers) from NSE's own records, so a bonus never shows up as a crash.
 
 <details>
-<summary><b>Every command</b></summary>
+<summary><b>Every Android command</b></summary>
 
 <!-- terminal-commands -->
 
@@ -638,100 +672,100 @@ Every command draws its card from public, no-login data — NSE, BSE, SEBI, AMFI
 
 </details>
 
-### 📦 Light by design
-The app ships small. The AI model, market history and the knowledge bank download only when you ask — straight to the phone, checked before use — and live in one place: **⋮ → Models & data**. A command that needs one says so, downloads it with a live progress card, then runs what you asked. Once your market history is installed it **keeps itself current**: while the chat is open, the phone fetches each trading day's NSE file after 7 pm (by its own clock, in Indian time), fills any gaps on Saturdays, refreshes the stock universe monthly, tidies the database quarterly and rolls the history window yearly — all shown, with last and next runs, in ⋮ → Models & data. **No computer is needed** for anything; the Mac tools in [`tools/`](tools) are optional, for research.
+### Size and storage
 
-## The What-If calculator
+The app ships small. The AI model, market history and the knowledge bank download only on request, straight to the phone, are checked before use, and live in one place: **⋮ → Models & data**. A command that needs one says so, downloads it with a live progress card, then runs what was asked. Installed market history **keeps itself current**: while the chat is open, the phone fetches each trading day's NSE file after 7 pm (by its own clock, in Indian time), fills any gaps on Saturdays, refreshes the stock universe monthly, tidies the database quarterly and rolls the history window yearly. The last and next runs are shown in ⋮ → Models & data. **No computer is needed** for anything; the Mac tools in [`tools/`](tools) are optional, for research.
 
-Open it from the side drawer (**What-If calculator**): Move %, vs FD (savings, FD, PPF, gold, Nifty, inflation), in hand after LTCG/STCG, STT and charges, goals, compounding, *agar tab liya hota* regret, and gains in desi units (cutting chais, Bhrigu Express tickets, a plot in Ballia). It runs on a fictional portfolio, entirely offline.
+### The What-If calculator
 
-## Install
+The side drawer opens it (**What-If calculator**): Move %, vs FD (savings, FD, PPF, gold, Nifty, inflation), in hand after LTCG/STCG, STT and charges, goals, compounding, *agar tab liya hota* regret, and gains in desi units (cutting chais, Bhrigu Express tickets, a plot in Ballia). It runs on a fictional portfolio, entirely offline.
 
-1. Download the APK from [Releases](https://github.com/iprajax/quantonedge/releases) and install it. No release is published yet under this name; until one is, build it from source (below).
-2. Open the app and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; tick Web and Kite if you want them. Commands work even before the AI arrives.
+### Install
+
+1. Build the APK from source ([below](#build-from-source)) and install it. [Releases](https://github.com/iprajax/quantonedge/releases) has no APK under this package name.
+2. Open the app and tap **⚡ Set up everything** (or type `/setup`): the AI model (2.6 GB, on Wi-Fi), three years of NSE history and the knowledge bank download at once; Web and Kite are ticked only if wanted. Commands work even before the AI arrives.
 3. Ask **"What should I do today?"**
 
-## How it works
+### How it works
 
 ```
- you ask ──► router ──► one command ─────────────────────┐
+ question ──► router ──► one command ────────────────────┐
               │   └───► planner: 3-5 steps, chained ─────┤
               │                                           ▼
-              │          tools, all run on the phone: your NSE history engine (regime, patterns,
+              │          tools, all run on the phone: the NSE history engine (regime, patterns,
               │          backtests) · calculators · knowledge bank · Kite MCP (read-only, opt-in)
               │          · web lookups (opt-in, topic words only)
               │                                           │
               └───► Gemma 4 E2B on the phone ◄── cards ◄──┘   numbers checked against the tools
                                                   │
-                         reply: cards · takeaway · next steps you can tap · "How this was made"
+                        reply: cards · takeaway · next steps to tap · "How this was made"
 ```
 
-Everything in that picture runs on the phone. The router, planner, engine and explanations are plain, unit-tested Kotlin; the model only writes text around tool results, and any figure it writes that isn't in a result is removed.
+Everything in that picture runs on the phone. The router, planner, engine and explanations are plain, unit-tested Kotlin; the model only writes text around tool results, and any figure it writes that is not in a result is removed.
 
-## 🌐 The browser app and how the repository is laid out
-
-QuantOnEdge in the browser lives in [`web/`](web/) and is served as static files at [prajax.com/quantonedge](https://prajax.com/quantonedge/). It shares the Android app's 429 commands, 1,012 real-data visuals and offline chart engines, and adds web search with source-checked answers.
+## How the repository is laid out
 
 ```text
 quantonedge/
 ├── app/                     # Android app (Kotlin, LiteRT-LM Gemma 4)
 │   └── src/main/assets/viz/ # The offline chart engines, shared with web/
-├── web/                     # Browser app (React, TypeScript, Vite) — no backend
+├── web/                     # Browser app (React, TypeScript, Vite), no backend
 │   ├── src/                 # Chat, terminal engine, on-device AI, web search
 │   ├── public/data/         # Market data files the page loads
 │   └── README.md            # Developing, testing, refreshing data and publishing
-├── scripts/kp/              # Builds the browser app's data files from public sources
-├── .github/workflows/       # CI, and the twice-daily data refresh
-└── docs/                    # This project's website and the What-If calculator
+├── scripts/kp/              # Builds the browser app's data files; the timer that starts the data job
+├── .github/workflows/       # CI, and the job that rebuilds the market data
+├── tools/                   # Optional Mac research tools
+└── docs/                    # The project page (GitHub Pages) and the What-If calculator
 ```
-
-- **No backend.** The page is static files. The model is downloaded once from Hugging Face and runs in the tab; answers are computed there.
-- **Real data.** Prices for 521 leading stocks and 169 NSE indices over 760 sessions, a directory of more than 6,400 NSE and BSE stocks, exchange and regulator feeds, and government series from data.gov.in. Sources are listed in [web/DATA_SOURCES.md](web/DATA_SOURCES.md).
-- **Refreshed on a schedule.** A GitHub job rebuilds the data files on weekdays at 7 PM and 9 PM IST and commits them.
-- **No tips.** It shows what the data and the coverage say, with the source of each line. It never tells you to buy or sell.
 
 ## Build from source
 
 ```bash
 git clone https://github.com/iprajax/quantonedge.git && cd quantonedge
+
+# Android
 ./gradlew testDebugUnitTest lintDebug   # 800+ tests: every visual against recorded real data, privacy guards, maths
-node docs/whatif.test.mjs              # the website's calculator matches the app's maths
+node docs/whatif.test.mjs              # the project page's calculator matches the app's maths
 ./gradlew assembleDebug                 # app/build/outputs/apk/debug/app-debug.apk
 
-cd web && npm install && npm test && npm run build   # the browser app
+# Browser
+cd web && npm ci && npm test && npm run build
 ```
 
-Requires JDK 17 and Android SDK 36 (Node 18+ for the website check and the browser app). Release signing reads `KP_KEYSTORE`, `KP_KEYSTORE_PASSWORD`, `KP_KEY_ALIAS`, `KP_KEY_PASSWORD` from the environment — keys never live in the repo. Without them `assembleRelease` builds an unsigned APK.
+The Android build requires JDK 17 and Android SDK 36; the browser app and the calculator check run on Node 24 in CI. Release signing reads `KP_KEYSTORE`, `KP_KEYSTORE_PASSWORD`, `KP_KEY_ALIAS`, `KP_KEY_PASSWORD` from the environment; keys never live in the repo. Without them `assembleRelease` builds an unsigned APK.
 
-How the code fits together is in [ARCHITECTURE.md](ARCHITECTURE.md); how to add a command or a visual, and the rules every change must keep, are in [CONTRIBUTING.md](CONTRIBUTING.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the code fits together. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add a command or a visual, and the rules every change must keep.
 
 ## FAQ
 
-*These answers are about the Android app. For the browser app, see the table at the top and [web/README.md](web/README.md).*
+**Is this investment advice?** No. Both apps show what the data and each rule say, and suggest what to look at, never what to buy or sell. QuantOnEdge is not a SEBI-registered adviser; backtests ignore costs and taxes, and past results do not promise future ones.
 
-**Does anything I ask leave my phone?** No. The AI runs on the phone. The only network use is what you switch on (table above), and it never includes your holdings, amounts, questions or chat.
+**How fresh are the prices on the website?** They are closing prices. The first screen states their day and the time the data was last rebuilt, and says so when a later trading day has closed.
 
-**Does it need a computer or a server?** No. The app has no server behind it, and everything runs on the phone.
+**Does the website need an AI model or a fast graphics chip?** No. Every command works without a model. Most of the models need a browser with WebGPU.
 
-**Is this investment advice?** No. It shows what the data and each rule say, and suggests what to look at — never buy or sell. QuantOnEdge is not a SEBI-registered adviser; backtests ignore costs and taxes, and past results don't promise future ones.
+**Does anything asked in the Android app leave the phone?** No. The AI runs on the phone. The only network use is what the user switches on (table above), and it never includes holdings, amounts, questions or chat.
 
-**Is it made by Zerodha?** No. It's an independent, open-source project. The Kite connection uses Zerodha's official, public Kite MCP, read-only.
+**Does the Android app need a computer or a server?** No. Everything runs on the phone.
 
-**Which AI model, and how big?** Gemma 4 E2B (Apache-2.0) via Google's LiteRT-LM — a 2.6 GB download, about 0.8 GB of RAM on the GPU. Delete it any time in ⋮ → Models & data.
+**Which AI model does the Android app use, and how big is it?** Gemma 4 E2B (Apache-2.0) via Google's LiteRT-LM: a 2.6 GB download, about 0.8 GB of RAM on the GPU. ⋮ → Models & data deletes it.
 
-**Does it read my screen or other apps?** No. Since 0.12 there is no Accessibility service; holdings come only from the read-only Kite connection you choose to make.
+**Does the Android app read the screen or other apps?** No. It has no Accessibility service; holdings come only from the read-only Kite connection.
 
-**Where do the prices come from?** Your own copy of NSE's daily files, adjusted for corporate actions from NSE's records, plus public exchange, regulator and open-data feeds when Web is on. Each card's **How this was made** names its source and how fresh it is.
+**Where do the Android app's prices come from?** The phone's own copy of NSE's daily files, adjusted for corporate actions from NSE's records, plus public exchange, regulator and open-data feeds when Web is on. Each card's **How this was made** names its source and how fresh it is.
 
-**Is it on the Play Store?** Not currently — it's distributed as an APK on GitHub Releases.
+**Is QuantOnEdge made by Zerodha?** No. It is an independent, open-source project. The Android app's Kite connection uses Zerodha's official, public Kite MCP, read-only.
+
+**Is it on the Play Store?** No.
 
 ## Disclaimer
 
-Educational only — not investment, tax or financial advice. Projections and backtests are hypothetical; markets can go down as well as up. "Zerodha" and "Kite" are trademarks of Zerodha Broking Ltd., used only to describe compatibility; this project is not affiliated with or endorsed by Zerodha.
+Educational only: not investment, tax or financial advice. Projections and backtests are hypothetical; markets can go down as well as up. "Zerodha" and "Kite" are trademarks of Zerodha Broking Ltd., used only to describe compatibility; this project is not affiliated with or endorsed by Zerodha.
 
 ## Credits
 
-Colours follow Kite's dark theme. Strategy-screen thresholds counted from public screens on [screener.in](https://www.screener.in/screens/), each credited by link in the knowledge bank.
+The Android app's colours follow Kite's dark theme. Strategy-screen thresholds are counted from public screens on [screener.in](https://www.screener.in/screens/), each credited by link in the knowledge bank.
 
 ## License
 
