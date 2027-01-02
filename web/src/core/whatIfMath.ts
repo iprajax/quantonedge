@@ -229,13 +229,17 @@ export function fdQuip(beatFd: boolean, tone: QuipTone): string | null {
     : 'FD wale uncle: "Maine kaha tha na?" 👴☝️';
 }
 
-/** 1:1 port of Android's WebData.sanitize — strips emails, rupee amounts, big numbers & phone numbers. */
+/** Takes emails, PAN and phone numbers, rupee amounts and long numbers out of the words a web search sends. */
 export function sanitizeWebQuery(q: string): string {
   return q
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-    .replace(/(₹|\brs\.?|\binr)\s*[\d,]+(\.\d+)?\s*(lakhs?|lacs?|crores?|cr|k)?\b/gi, ' ')
+    .replace(/\b[a-z]{5}\d{4}[a-z]\b/gi, ' ')
+    .replace(/(\+91[\s-]*|\b0|\b)[6-9]\d{4}[\s-]?\d{5}\b/g, ' ')
+    .replace(/(₹|\brs\.?|\binr)\s*\d[\d,]*(\.\d+)?(\s*(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn|k|l|m)\b)?(\/-)?/gi, ' ')
+    .replace(/\b\d[\d,]*(\.\d+)?\s*((lakhs?|lacs?|crores?|cr|thousand|million|billion|k|l)\s*)?(rupees|rs|inr)\b/gi, ' ')
+    .replace(/\b\d[\d,]*(\.\d+)?\s*(lakhs?|lacs?|crores?|cr|thousand|k|l)\b/gi, ' ')
+    .replace(/\b\d{1,2}(,\d{2})*,\d{3}\b/g, ' ')
     .replace(/\b[\d,]*\d{5,}[\d,]*\b/g, ' ')
-    .replace(/\b\d+(\.\d+)?\s*(lakhs?|lacs?|crores?)\b/gi, ' ')
     .replace(/["<>]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
