@@ -27,28 +27,33 @@ export function historyOf(sym: string, what: string, ctx: RunContext): { snap: S
   if (subject && subject.snap.sessions >= MIN_CLOSES) return { snap: subject.snap, subject };
   const plain = priceOnlyCard(sym, ctx);
   if (!plain.card) return { card: plain };
-  return { card: { ...plain, card: { ...plain.card, sub: `${what} cannot be worked out. ${plain.card.sub}` }, summary: `${what} cannot be worked out for ${sym}. ${plain.summary}` } };
+  const headline = `${what} cannot be worked out for ${sym}`;
+  return { card: { ...plain, card: { ...plain.card, headline, sub: `${plain.card.headline}. ${plain.card.sub}`, tone: 'warn', accent: 'saffron' }, summary: `${headline}. ${plain.summary}` } };
 }
 
 /** For a question about a company's business, asked about a gold, cash or index fund. Null for a company. */
-export function fundCard(sym: string, what: string, ctx: RunContext): CardPayload | null {
+export function fundCard(sym: string, reason: string, ctx: RunContext): CardPayload | null {
   if (!isFund(sym, ctx)) return null;
   const snap = snapOf(sym, ctx);
   const price = snap ? `It closed at ${inr(snap.last)} on ${niceDate(snap.date)}. ` : '';
-  const pills = snap && snap.sessions >= MIN_CLOSES ? [`/drawdown ${sym}`, `/compare ${sym} NIFTY 1y`, `/returns ${sym}`, `/ta ${sym}`] : [`/quote ${sym}`, '/funds'];
+  const row = (title: string, sub: string, badge: string, action: string): CardRow => ({ title, sub, badge, badgeTone: 'blue', action });
+  const rows = snap && snap.sessions >= MIN_CLOSES
+    ? [row('How deep it has fallen', 'Its deepest fall from a high, and how far below it is now', 'Falls', `/drawdown ${sym}`), row('Against the Nifty 50', 'The same ₹100 in each over a year', 'Compare', `/compare ${sym} NIFTY 1y`), row('Its returns', 'From one week to three years', 'Returns', `/returns ${sym}`), row('Price, trend and averages', 'A year of closes with the 20, 50 and 200-day averages', 'Trend', `/ta ${sym}`)]
+    : [row('Its latest price', 'The last close and the day’s move', 'Price', `/quote ${sym}`)];
   return {
     card: {
       kicker: `${sym} · Fund`,
       accent: 'saffron',
       headline: `${sym} is a fund, not a company`,
-      sub: `${what} needs one company's profits or owners. A fund only holds other assets`,
+      sub: reason,
       tone: 'warn',
-      blocks: [{ type: 'verdict', title: 'What to look at instead', badge: 'Companies only', tone: 'warn', summary: `${price}For a fund, compare its returns with an index and see how deep its falls were.` }],
+      blocks: [{ type: 'rows', title: 'What does work for a fund', rows }],
     },
-    summary: `${sym} is a fund, not a company, so there is no answer here. ${price}Compare it with an index, or see its falls, instead.`,
+    summary: `${sym} is a fund, not a company. ${reason}. ${price}Compare it with an index, or see its falls, instead.`,
     sources: ['NSE directory'],
+    ...(snap ? { _dataDate: snap.date } : {}),
     symbols: [sym],
-    pills,
+    pills: rows.map((r) => r.action!),
   };
 }
 

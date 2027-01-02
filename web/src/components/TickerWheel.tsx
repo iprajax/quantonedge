@@ -108,7 +108,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
                 : [
                     { label: 'Worth', title: `What its price counts on · ${sym}`, cmd: `/dcf ${sym}`, icon: <Target size={17} /> },
                     { label: '9 checks', title: `Nine price and delivery checks · ${sym}`, cmd: `/fscore ${sym}`, icon: <BarChart3 size={17} /> },
-                    { label: `vs ${peer.slice(0, 5)}`, title: `${sym} and ${peer}, side by side`, cmd: `/deepcompare ${sym} ${peer}`, icon: <Scale size={17} /> },
+                    { label: `vs ${peer}`, title: `${sym} and ${peer}, side by side`, cmd: `/deepcompare ${sym} ${peer}`, icon: <Scale size={17} /> },
                   ]),
               { label: 'VaR Risk', title: `Historical VaR Tail Risk · ${sym}`, cmd: `/var ${sym}`, icon: <ShieldAlert size={17} /> },
               { label: 'News', title: `Latest Headlines & Filings · ${sym}`, cmd: `/news ${sym}`, icon: <Newspaper size={17} /> },
@@ -156,7 +156,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
           <span className="kp-radial-sym" style={{ fontSize: sym.length > 8 ? 10 : 12 }}>
             {sym}
           </span>
-          <span className="kp-radial-badge">{entity.type}</span>
+          <span className="kp-radial-badge">{fund ? 'FUND' : entity.type}</span>
         </button>
 
         {/* Radiating 360° Spokes */}

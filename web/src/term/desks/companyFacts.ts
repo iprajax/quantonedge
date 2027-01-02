@@ -4,7 +4,7 @@ import { formatNewsTime } from '../../core/marketRefresher';
 import { MIN_CLOSES } from '../../core/stockHistory';
 import type { CardBlock, CardPayload, CardRow, IpoListing, TableRow } from '../../types';
 import { inr, level, pct, r2, toneOf } from '../format';
-import { cutPeriod, loadHistory, niceDate, olderPrice, quoteOf, sectorOf, seriesOf, shareChangesOf, shortHistory, snapOf, volatilityOf, type Sector, type Series, type Snap } from '../kit';
+import { cutPeriod, isFund, loadHistory, niceDate, olderPrice, quoteOf, sectorOf, seriesOf, shareChangesOf, shortHistory, snapOf, volatilityOf, type Sector, type Series, type Snap } from '../kit';
 import { maxDrawdown, mean, sma, spanReturn, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { crore, dealRow, dealsOf, nameOf } from './askDesk';
@@ -34,23 +34,24 @@ export function profileCard({ sym, ctx }: Asked): CardPayload {
   const ipo = ctx.feeds.ipo?.listed.find((x) => x.symbol === sym);
   const { filings, news } = wireAbout(sym, ctx);
   const traded = (ctx.universe?.list || []).filter((x) => x.ex !== 'BSE' && x.valCr > 0 && !x.fund);
-  const rank = q?.traded && q.exchange === 'NSE' ? traded.filter((x) => x.valCr > q.turnoverCr).length + 1 : null;
+  const fund = isFund(sym, ctx);
+  const rank = q?.traded && q.exchange === 'NSE' && !fund ? traded.filter((x) => x.valCr > q.turnoverCr).length + 1 : null;
   const earlier = (ctx.universe?.formerNames || []).filter(([code]) => code === sym).map(([, was]) => was);
   const codes = Object.entries(ctx.universe?.renamed || {}).filter(([, now]) => now === sym).map(([was]) => was);
   const rows: TableRow[] = [
-    ['Company', name],
+    [fund ? 'Fund' : 'Company', name],
     ...(earlier.length ? [['Earlier name', listed(earlier)]] : []),
     ['Trades on', u?.ex === 'BSE' ? 'BSE only' : u?.ex === 'NSE+BSE' ? 'NSE and BSE' : 'NSE'],
     [u?.ex === 'BSE' ? 'Code' : 'NSE code', `${sym}${codes.length ? ` (was ${listed(codes)})` : ''}`],
     ...(u?.bseCode ? [['BSE number', u.bseCode]] : []),
-    ['Industry', industry || 'Not given: NSE names one only for the leading companies'],
-    ['Size', size ? `In the ${size[0]}: ${size[1]}` : 'In none of the Nifty 50, Next 50, Midcap 150 or Smallcap 250'],
+    ...(fund ? [] : [['Industry', industry || 'Not given: NSE names one only for the leading companies'],
+    ['Size', size ? `In the ${size[0]}: ${size[1]}` : 'In none of the Nifty 50, Next 50, Midcap 150 or Smallcap 250']]),
     ...(q ? [['Last close', `${inr(q.close)} on ${niceDate(q.date)}${q.traded ? ` (${pct(q.chg, 2)})` : ', not traded that day'}`]] : []),
     ...(rank ? [['Traded that day', `${crore(q!.turnoverCr)}, number ${rank.toLocaleString('en-IN')} of ${traded.length.toLocaleString('en-IN')} NSE companies by money traded`]] : []),
     ...(ipo ? [['Came to market', `${niceDate(ipo.listed)} at ${inr(ipo.issue)} a share (${ipo.board === 'SME' ? 'SME' : 'main board'} IPO)`]] : []),
     ['Prices held here', s ? `${niceDate(s.dates[0])} to ${niceDate(s.dates[s.dates.length - 1])}, ${s.close.length} sessions` : 'The latest close only'],
   ].map((cells) => ({ cells, tones: ['', ''] }));
-  const who = `${name} is ${industry ? `in ${industry}` : 'a listed company'}${size ? ` and one of the ${size[0]}` : ''}`;
+  const who = fund ? `${name} is a fund whose units trade like a share` : `${name} is ${industry ? `in ${industry}` : 'a listed company'}${size ? ` and one of the ${size[0]}` : ''}`;
   return {
     card: {
       kicker: `Who it is · ${sym}`,
@@ -61,10 +62,10 @@ export function profileCard({ sym, ctx }: Asked): CardPayload {
       blocks: [
         { type: 'table', title: 'The facts', headers: ['Fact', sym], rows },
         ...wireRows(sym, ctx, 3),
-        note('What the company sells, its staff, sales, profit and market value are not on the website. Its annual report has them.'),
+        note(fund ? 'What the fund holds, its costs and its size are not on the website. Its fund house publishes them each month.' : 'What the company sells, its staff, sales, profit and market value are not on the website. Its annual report has them.'),
       ],
     },
-    summary: `${who}. ${q ? `It closed at ${inr(q.close)} on ${niceDate(q.date)}. ` : ''}What it sells and its market value are not on the website.`,
+    summary: `${who}. ${q ? `It closed at ${inr(q.close)} on ${niceDate(q.date)}. ` : ''}${fund ? 'What it holds is' : 'What it sells and its market value are'} not on the website.`,
     sources: ['NSE and BSE directory', 'NSE industry and index lists'],
     symbols: [sym],
     pills: [`/quote ${sym}`, `/snapshot ${sym}`, `/memberships ${sym}`, `/filings ${sym}`, `/peers ${sym}`],
@@ -86,14 +87,14 @@ const PERIODS = [['1 week', '1W', 'r1w'], ['1 month', '1M', 'r1m'], ['3 months',
 
 /** Where the price stands: in its year's range, against its averages, its sector and the market. */
 export function snapshotCard({ sym, ctx }: Asked): CardPayload {
-  const held = historyOf(sym, 'Its place in the year, averages and returns', ctx);
+  const held = historyOf(sym, 'The place in the year, averages and returns', ctx);
   if ('card' in held) return held.card;
   const s = held.snap;
   const index = sectorOf(sym, ctx)?.index ?? null;
   const against = [...(index ? [index] : []), 'Nifty 50'];
   const place = s.hi > s.lo ? ((s.last - s.lo) / (s.hi - s.lo)) * 100 : 50;
   const span = s.hi52 == null ? `since ${niceDate(s.since)}` : 'of the past year';
-  const where = `${Math.round(place)}% of the way from the lowest to the highest close ${span}`;
+  const where = s.last === s.lo ? `its lowest close ${span}` : s.last === s.hi ? `its highest close ${span}` : place < 1 ? `just above its lowest close ${span}` : place > 99 ? `just below its highest close ${span}` : `${Math.round(place)}% of the way from the lowest to the highest close ${span}`;
   const returns = PERIODS.map(([label, key, k]) => ({ label, key, values: [s[k], ...against.map((name) => indexReturn(ctx.panel, name, key))] }));
   const drawn = returns.filter((r) => r.values.every((v) => v != null)).slice(1);
   const names = [sym, ...against.map((n) => n.replace(/^Nifty (?!50$)/, ''))];
@@ -139,7 +140,7 @@ export function membershipsCard({ sym, ctx }: Asked): CardPayload {
   const industry = industryOf(sym, ctx);
   const day = ctx.panel.indices['Nifty 50']?.date || ctx.panel.asOf;
   const headline = mine.length ? `${sym} is in ${mine.length} of the ${lists.length} NSE index lists held here` : `${sym} is in none of the ${lists.length} NSE index lists held here`;
-  const bars = [...mine.filter((l) => l.year != null).map((l) => ({ label: l.name, value: asShown(l.year!) })), ...(own != null ? [{ label: sym, value: asShown(own), tone: 'flat', note: 'The stock itself' }] : [])].sort((a, b) => b.value - a.value);
+  const bars = [...mine.filter((l) => l.year != null).map((l) => ({ label: l.name.replace(/^Nifty (?!50$)/, '').replace('Dividend Opportunities', 'Div Opps'), value: asShown(l.year!), note: l.name })), ...(own != null ? [{ label: sym, value: asShown(own), tone: 'flat', note: 'The stock itself' }] : [])].sort((a, b) => b.value - a.value);
   return {
     card: {
       kicker: `Index memberships · ${sym}`,
@@ -166,7 +167,7 @@ export function membershipsCard({ sym, ctx }: Asked): CardPayload {
 // ─── One page ───────────────────────────────────────────────────────────────
 
 export async function mindmapCard({ sym, ctx }: Asked): Promise<CardPayload> {
-  const held = historyOf(sym, 'A map of its price, risk and peers', ctx);
+  const held = historyOf(sym, 'A map of price, risk and peers', ctx);
   if ('card' in held) return held.card;
   const s = held.snap;
   const sector = sectorOf(sym, ctx);
@@ -341,7 +342,7 @@ const yearBefore = (iso: string) => `${Number(iso.slice(0, 4)) - 1}${iso.slice(4
 
 /** Where a stock ranks among its sector on each measure, now and a year ago: 100 is ahead of every peer, 0 behind them all. */
 export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
-  const held = historyOf(sym, 'Its traits among its peers', ctx);
+  const held = historyOf(sym, 'The traits among its peers', ctx);
   if ('card' in held) return held.card;
   const sector = sectorOf(sym, ctx);
   if (!sector) return noSector(sym, ctx);
@@ -416,7 +417,7 @@ export function noSector(sym: string, ctx: RunContext): CardPayload {
 
 /** A year of closes with its biggest days and any split or bonus marked on it. */
 export async function storylineCard({ sym, ctx }: Asked): Promise<CardPayload> {
-  const held = historyOf(sym, 'The story of its year', ctx);
+  const held = historyOf(sym, 'The story of the year', ctx);
   if ('card' in held) return held.card;
   const { snap: s, subject } = held;
   const { dates, close } = subject.series;
@@ -490,7 +491,7 @@ function justListed(ipo: IpoListing, ctx: RunContext): CardPayload | null {
 }
 
 export async function vintageCard({ sym, ctx }: Asked): Promise<CardPayload> {
-  const held = historyOf(sym, 'Its return since its first price', ctx);
+  const held = historyOf(sym, 'The return since the first price', ctx);
   const ipo = ctx.feeds.ipo?.listed.find((x) => x.symbol === sym);
   if ('card' in held) return (ipo && justListed(ipo, ctx)) || held.card;
   const { snap: s, subject } = held;

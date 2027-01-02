@@ -57,7 +57,6 @@ export function dcfCard({ sym, arg, ctx }: Asked): CardPayload {
   };
   const sector = multiples(sym, ctx)[0];
   const level = eps ?? 1;
-  const unit = eps ? '₹' : '';
   const line = eps ? { name: 'Price', value: p.last } : sector ? { name: `${sector.name.replace(/^Nifty (?!50$)/, '')} P/E`, value: sector.pe } : null;
   const points = Array.from({ length: 31 }, (_, i) => growth - 15 + i);
   const headline = eps
@@ -127,7 +126,7 @@ function betaPath(sym: string, ctx: RunContext): { dates: string[]; beta: number
   const on = new Map(nifty.dates.map((d, i) => [d, nifty.close[i]]));
   const days = s.dates.flatMap((d, i) => (on.has(d) ? [{ d, x: on.get(d)!, y: s.close[i] }] : []));
   const moves = days.slice(1).map((p, i) => ({ d: p.d, x: p.x / days[i].x - 1, y: p.y / days[i].y - 1 }));
-  const used = Math.min(251, moves.length);
+  const used = Math.min(252, moves.length);
   if (used < 60) return null;
   const at = (end: number) => {
     const part = moves.slice(end - used, end);
@@ -140,7 +139,7 @@ function betaPath(sym: string, ctx: RunContext): { dates: string[]; beta: number
 }
 
 export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
-  const held = historyOf(sym, 'Its beta and cost of capital', ctx);
+  const held = historyOf(sym, 'The beta and cost of capital', ctx);
   if ('card' in held) return held.card;
   const s = held.snap;
   const path = betaPath(sym, ctx);
@@ -286,6 +285,9 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
     };
   }
   const own = p.last / eps;
+  const table = [{ cells: [sym, show(own), inr(p.last), niceDate(p.date)], highlight: true }, ...rows];
+  // The day goes in the title when it is the same on every row, as it nearly always is.
+  const oneDay = table.every((r) => r.cells[3] === table[0].cells[3]);
   const gaps = of.map((m) => `${Math.abs((isYield ? m.pe / own - 1 : own / m.pe - 1) * 100).toFixed(0)}% ${(isYield ? m.pe > own : own > m.pe) ? 'above' : 'below'} the ${m.name}`);
   const headline = `${sym} has ${isYield ? 'an earnings yield' : 'a P/E'} of ${show(own)}${gaps.length ? `, ${gaps[0]}` : ''}`;
   return {
@@ -296,7 +298,7 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
       sub: `${inr(p.last)} on ${niceDate(p.date)}, with the ₹${num(eps)} a share you typed`,
       tone: 'blue',
       blocks: [
-        { type: 'table', title: isYield ? 'Earnings as a share of price' : 'Price for each rupee of earnings', headers: head, rows: [{ cells: [sym, show(own), inr(p.last), niceDate(p.date)], highlight: true }, ...rows] },
+        { type: 'table', title: `${isYield ? 'Earnings as a share of price' : 'Price for each rupee of earnings'}${oneDay ? `, ${table[0].cells[3]}` : ''}`, headers: oneDay ? head.slice(0, 3) : head, rows: table.map((r) => (oneDay ? { ...r, cells: r.cells.slice(0, 3) } : r)) },
         ...(of.length ? [{ type: 'viz' as const, viz: 'divbars', height: 60 + (of.length + 1) * 26, data: { unit: isYield ? '' : 'x', digits: isYield ? 2 : 1, xLabel: isYield ? 'Earnings yield (%)' : 'P/E', yLabel: 'Stock or index', legend: [sym, '', 'Index'], items: [{ label: sym, value: r2(isYield ? 100 / own : own), tone: 'up' }, ...of.map((m) => ({ label: m.name, value: r2(isYield ? 100 / m.pe : m.pe), tone: 'flat' }))] }, caption: isYield ? 'What each earns in a year for ₹100 of price.' : 'How many rupees are paid for one rupee of yearly earnings.' }] : []),
         note(`The third column is the price ${sym} would have at each ${what}. It is a comparison, not a target: a sector’s P/E is pulled by its largest stocks, and a stock can deserve more or less. Only the latest index P/E is held here, not its history.`),
       ],

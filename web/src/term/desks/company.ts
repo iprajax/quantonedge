@@ -22,11 +22,11 @@ const ABOUT_ONE: Record<string, Answer> = {
 const ACCOUNTS = /^(flow|qoq|yoy|salesgrowth|margintrend|epstrend|profitbridge|costmix|earnvs|shareholding|holdtrend|holdmix|fiishift|promotershift|publicfloat|holdvs|divhistory|divgrowth|concall|insider|insiderlanes)$/;
 /** What a fund has none of, by command, for the card that says so. */
 const NOT_FOR_FUNDS: [RegExp, string][] = [
-  [/^(dcf|wacc|peband|eyield)$/, 'A valuation'],
-  [/^fscore$/, 'This check'],
-  [/^ddm$/, 'A dividend forecast'],
-  [/^(corpdna|peersmap)$/, 'A comparison with sector peers'],
-  [ACCOUNTS, 'This'],
+  [/^(dcf|wacc|peband|eyield)$/, 'A valuation starts from a company’s profits, and a fund has none of its own'],
+  [/^fscore$/, 'The nine checks are set for company shares, and a fund moves differently'],
+  [/^ddm$/, 'A dividend forecast needs a company that shares its profits'],
+  [/^(corpdna|peersmap)$/, 'Sector peers are companies, and a fund only holds other assets'],
+  [ACCOUNTS, 'Results, dividends and owners are figures of a company, and a fund only holds other assets'],
 ];
 const TAKES_NUMBERS = /^(dcf|wacc|ddm|peband|eyield)$/;
 const FILLER = /^(?:shares?|stocks?|price|ltd|limited|company|please|of|the|for|in|on|about|a|an|is|what|who|since|from|to|and|vs|versus|growth|wacc|discount|rate|return|eps|earnings|dividend|dps|div|fcf|risk-?free|premium|debt|at|per|year)$/i;

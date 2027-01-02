@@ -119,10 +119,20 @@ export function pillLabel(raw: string): string {
   const sp = t.indexOf(' ');
   const id = (sp < 0 ? t.slice(1) : t.slice(1, sp)).toLowerCase();
   const arg = sp < 0 ? '' : t.slice(sp + 1).trim();
+  // "SBIN Nifty 50 1y" is two names and a period: an index name, always last, keeps its spaces.
+  const versus = (a: string) => {
+    const [, names, index, period] = /^(.*?)(?:\s+(Nifty\b.*?))?(?:\s+(\d+\s?[a-z]+|ytd|max))?$/i.exec(a)!;
+    return `${[...names.split(/\s+/), ...(index ? [index] : [])].join(' vs ')}${period ? `, ${period}` : ''}`;
+  };
   // What a tap does, the way a person would ask for it. `a` is the argument (a symbol, a sector …).
   const ASK: Record<string, (a: string) => string> = {
-    deepcompare: (a) => (a ? a.split(/\s+/).join(' vs ') : 'Compare two stocks'),
-    compare: (a) => (a ? a.split(/\s+/).join(' vs ') : 'Compare two stocks'),
+    deepcompare: (a) => (a ? versus(a) : 'Compare two stocks'),
+    compare: (a) => (a ? versus(a) : 'Compare two stocks'),
+    pairs: (a) => (a ? a.split(/\s+/).join(' ÷ ') : 'Price ratio of two stocks'),
+    flow: (a) => (a ? `Results of ${a}` : 'Results of a company'),
+    profitbridge: (a) => (a ? `${a}: sales to profit` : 'From sales to profit'),
+    holdmix: (a) => (a ? `Who owns ${a}?` : 'Who owns a company?'),
+    insider: (a) => (a ? `Insider trades in ${a}` : 'Insider trades'),
     dcf: (a) => (a ? `What is ${a} worth?` : 'What is a stock worth?'),
     fscore: (a) => (a ? `Nine price checks on ${a}` : 'Nine price checks'),
     ta: (a) => (a ? `${a} chart & trend` : 'Chart & trend'),
@@ -172,7 +182,6 @@ export function pillLabel(raw: string): string {
     forget: (a) => (!a ? 'Forget a note' : /^all$/i.test(a) ? 'Forget all notes' : 'Forget this note'),
   };
   const MAP: Record<string, string> = {
-    pairs: 'Pairs Spread',
     mtf: 'Multi-TF Trend',
     fib: 'Fibonacci',
     montecarlo: 'Monte Carlo',

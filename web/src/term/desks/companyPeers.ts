@@ -72,7 +72,7 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
 
 /** One dot for each stock of the sector: the year's return against how widely it swings. */
 export async function peersmapCard(sym: string, ctx: RunContext): Promise<CardPayload> {
-  const held = historyOf(sym, 'Its place among its peers', ctx);
+  const held = historyOf(sym, 'The place among its peers', ctx);
   if ('card' in held) return held.card;
   const sector = sectorOf(sym, ctx);
   if (!sector) return noSector(sym, ctx);
