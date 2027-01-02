@@ -2614,7 +2614,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         headline: `Target ${shortInr(india)} (30×)`,
         sub: `Monthly spend ${inr(monthly)} · 3.3% India-safe withdrawal rate`,
         blocks: [
-          { type: 'bars', title: 'FIRE Corpus Tiers (₹ Cr)', unit: 'Cr', rows: [{ label: 'Standard 25× (4%)', value: r2(lean / 1e7), sub: shortInr(lean) }, { label: 'India-Safe 30× (3.3%)', value: r2(india / 1e7), sub: shortInr(india) }, { label: 'Fat FIRE 40× (2.5%)', value: r2(fat / 1e7), sub: shortInr(fat) }] },
+          { type: 'bars', title: 'FIRE Corpus Tiers (₹ Cr)', unit: ' Cr', rows: [{ label: 'Standard 25× (4%)', value: r2(lean / 1e7), sub: shortInr(lean) }, { label: 'India-Safe 30× (3.3%)', value: r2(india / 1e7), sub: shortInr(india) }, { label: 'Fat FIRE 40× (2.5%)', value: r2(fat / 1e7), sub: shortInr(fat) }] },
           { type: 'stats', items: [{ label: 'India-Safe (30×)', value: shortInr(india) }, { label: '10Y Inflation Adj (6%)', value: shortInr(india * Math.pow(1.06, 10)) }, { label: isOwnFigure(ctx.profile, 'monthlySip') ? 'Your Monthly SIP' : 'Example SIP', value: inr(ctx.profile.monthlySip) }, { label: 'Annual Spend', value: shortInr(annual) }] },
           ...exampleNote([!typed && !isOwnFigure(ctx.profile, 'monthlyExpense') && `spending of ${inr(monthly)} a month`, !isOwnFigure(ctx.profile, 'monthlySip') && `the ${inr(ctx.profile.monthlySip)} SIP`], 'type your own, such as /fire 60000'),
         ],

@@ -367,8 +367,7 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                         <div className="kp-bar-fill" style={{ width: `${w}%`, background: pos ? 'var(--kp-up)' : 'var(--kp-down)' }} />
                       </div>
                       <div className={`tabular ${pos ? 'tone-up' : 'tone-down'}`} style={{ textAlign: 'right', fontWeight: 600 }}>
-                        {pos ? '+' : ''}
-                        {r.value.toFixed(2)}
+                        {b.unit === '%' ? `${pos ? '+' : ''}${r.value.toFixed(2)}` : r.value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                         {b.unit || ''}
                       </div>
                     </div>
