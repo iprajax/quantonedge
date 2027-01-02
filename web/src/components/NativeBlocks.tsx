@@ -222,7 +222,9 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                         {r.cells.map((cell, ci) => {
                           const t = r.tones?.[ci];
                           const isBadgeCol = ci === r.cells.length - 1 && t && cell.length <= 14;
-                          const matchedTicker = !isBadgeCol ? detectCellTicker(cell, resolveTicker) : null;
+                          const found = !isBadgeCol ? detectCellTicker(cell, resolveTicker) : null;
+                          // "Power" in a row that opens a sector or an index is that, not the company with that code.
+                          const matchedTicker = found && (ci === 0 || t === 'blue') && /^\/(sector|index)/.test(r.action || '') ? null : found;
                           return (
                             <td key={ci} className={`tabular ${!isBadgeCol ? toneClass(t) : ''}`}>
                               {isBadgeCol ? (
@@ -342,9 +344,9 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                 {b.rows.map((r, ri) => {
                   const w = Math.min(100, Math.round((Math.abs(r.value) / maxAbs) * 100));
                   const pos = r.value >= 0;
-                  const barTicker = detectCellTicker(r.label, resolveTicker);
+                  const barTicker = r.action ? null : detectCellTicker(r.label, resolveTicker);
                   return (
-                    <div key={ri} className="kp-bar-row">
+                    <div key={ri} role={r.action ? 'button' : undefined} className="kp-bar-row" {...rowButton(r.action && (() => onAction(r.action!)))} style={r.action ? { cursor: 'pointer' } : undefined}>
                       <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500 }} title={r.label}>
                         {barTicker ? (
                           <button
@@ -411,14 +413,15 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
             <div key={idx} className="kp-tape-wrap">
               <div className="kp-tape-track tabular">
                 {doubled.map((it, ti) => {
-                  const tapeTicker = detectCellTicker(it.label, resolveTicker);
+                  const tapeTicker = it.action ? null : detectCellTicker(it.label, resolveTicker);
+                  const run = it.action || tapeTicker ? (at?: { x: number; y: number }) => (it.action ? onAction(it.action) : onTickerClick(tapeTicker!, at, false)) : null;
                   return (
                     <span
                       key={ti}
-                      style={{ fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center', cursor: tapeTicker ? 'pointer' : 'default' }}
-                      {...rowButton(ti < b.items.length && tapeTicker && ((at) => onTickerClick(tapeTicker, at, false)))}
-                      onClick={tapeTicker ? (e) => onTickerClick(tapeTicker, { x: e.clientX, y: e.clientY }, false) : undefined}
-                      role={ti < b.items.length && tapeTicker ? 'button' : undefined}
+                      style={{ fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center', cursor: run ? 'pointer' : 'default' }}
+                      {...rowButton(ti < b.items.length && run)}
+                      onClick={run ? (e) => run({ x: e.clientX, y: e.clientY }) : undefined}
+                      role={ti < b.items.length && run ? 'button' : undefined}
                       aria-hidden={ti >= b.items.length}
                       title={tapeTicker ? `Open 360° Radial Wheel for ${tapeTicker}` : undefined}
                     >

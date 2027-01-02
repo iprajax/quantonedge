@@ -65,7 +65,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
     entity.type === 'SECTOR'
       ? [
           { label: 'Sector', title: `${entity.name} Overview`, cmd: `/sector ${entity.name}`, icon: <BarChart3 size={17} /> },
-          { label: 'Rotation', title: 'Sector Rotation RRG', cmd: '/niftyrot', icon: <Activity size={17} /> },
+          { label: 'Rotation', title: 'Sector Rotation Against the Nifty', cmd: `/rrg ${entity.name}`, icon: <Activity size={17} /> },
           { label: 'Board', title: 'All NSE Sectors Ranked', cmd: '/sectorboard', icon: <Scale size={17} /> },
           { label: 'News', title: `${entity.name} Headlines`, cmd: `/news ${entity.name}`, icon: <Newspaper size={17} /> },
           { label: 'Pulse', title: 'Market Pulse & Mood', cmd: '/pulse', icon: <TrendingUp size={17} /> },
@@ -83,7 +83,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
         : entity.type === 'IPO'
           ? [
               { label: 'IPO', title: 'IPO Desk & Bid Window', cmd: `/ipo ${entity.shortName}`, icon: <Target size={17} /> },
-              { label: 'GMP', title: 'Grey Market Premium', cmd: `/gmp ${entity.shortName}`, icon: <TrendingUp size={17} /> },
+              { label: 'Demand', title: 'How Many Times It Is Subscribed', cmd: `/ipodemand ${entity.shortName}`, icon: <TrendingUp size={17} /> },
               { label: 'News', title: 'Latest IPO Headlines', cmd: `/news ${entity.shortName}`, icon: <Newspaper size={17} /> },
               { label: 'Calendar', title: 'Market Calendar', cmd: '/calendar', icon: <Calendar size={17} /> },
             ]

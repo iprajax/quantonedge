@@ -34,7 +34,7 @@ const LIVE_SCREENERS = [
   { title: 'What stood out', cmd: '/tape', badge: 'Day', desc: 'Big moves, heavy volume, high delivery, large deals and filings of the latest session, stock by stock.' },
   { title: 'BSE Corporate Filings & Notices', cmd: '/bse', badge: 'BSE', desc: 'Latest exchange disclosures, board meets, outcomes & corporate actions.' },
   { title: 'Bulk Deals Tape (NSE & BSE)', cmd: '/bulktape', badge: 'Deals', desc: 'Large institutional & HNI bulk prints across NSE and BSE cash segments.' },
-  { title: 'Sector Rotation RRG (4 Quadrants)', cmd: '/niftyrot', badge: 'Rotation', desc: 'Leading, Weakening, Lagging & Improving NSE sector indices vs Nifty 50.' },
+  { title: 'Sector Rotation RRG (4 Quadrants)', cmd: '/rrg', badge: 'Rotation', desc: 'Leading, Weakening, Lagging & Improving NSE sector indices vs Nifty 50.' },
   { title: 'Nifty & Bank Nifty Option Chain', cmd: '/optionchain NIFTY', badge: 'Options', desc: 'Call/Put OI walls, Max Pain strike & Put-Call Ratio snapshot.' },
 ];
 

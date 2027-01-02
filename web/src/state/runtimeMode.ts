@@ -213,7 +213,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
       id: 'instant_desk',
       title: 'Bare-Minimum Setup (0 MB Download)',
       status: 'done',
-      detail: `${ALGO_COUNT} anomaly detectors, IPO valuation desk, 500 screens, 25 playbooks & ${visuals} active now`,
+      detail: `${ALGO_COUNT} anomaly detectors, IPO desk, 500 screens, 25 playbooks & ${visuals} active now`,
     },
     aiStep,
     {
@@ -244,7 +244,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         headline: input.bareMinimumChosen
           ? 'Bare-Minimum Mode Active (0 MB Downloaded)'
           : 'Ready to Explore — No Model Download Required',
-        summary: `All ${stockCountLabel} NSE & BSE stocks, ${ALGO_COUNT} anomaly detectors, IPO valuation desk, 500 strategy screens & ${visuals} work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
+        summary: `All ${stockCountLabel} NSE & BSE stocks, ${ALGO_COUNT} anomaly detectors, IPO desk, 500 strategy screens & ${visuals} work right now with zero download. Download ${defaultPreset.shortName} (${defaultPreset.sizeMB} MB) only if you also want open-ended local AI chat.`,
         whatIsDone: working,
         whatIsMissing: NEEDS_LOCAL_AI,
         whatCanBeDone: [

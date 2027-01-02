@@ -71,6 +71,8 @@ export interface BarRow {
   sub?: string;
   /** Printed instead of the value, for a bar that is a share of something: "29 of 44". */
   text?: string;
+  /** Command a tap runs, for a label that is not a stock, such as a sector. */
+  action?: string;
 }
 
 export interface KpiItem {
@@ -84,6 +86,8 @@ export interface TickItem {
   label: string;
   value: string;
   change?: number | null;
+  /** Command a tap runs, for a label that is not a stock, such as a sector. */
+  action?: string;
 }
 
 export type CardBlock =

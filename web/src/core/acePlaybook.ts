@@ -404,7 +404,7 @@ export function reflectOnTurn(
       rewireTrigger: 'ipo',
       rewireTools: ['/ipo', '/ipogains'],
       source: 'reflector',
-      reason: 'Deepen IPO valuation flow',
+      reason: 'Follow an IPO from demand to how listings did',
     });
     rewireSuggestions.push(
       { label: '↻ Live Demand Book (/ipodemand)', command: '/ipodemand', why: 'QIB vs Retail subscription split' },
