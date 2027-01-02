@@ -290,10 +290,16 @@ export interface UniverseData {
   coreCount: number;
   fields: string[];
   rows: (string | number)[][];
+  /** NSE codes that changed since the price history starts: old code to current code. */
+  renamed?: Record<string, string>;
+  /** Earlier names of companies: [current code, earlier name]. */
+  formerNames?: [string, string][];
 }
 
 export interface MarketPanelData {
   asOf: string;
+  /** When the price files last changed. It moves without `asOf` when prices for the same date are corrected. */
+  panelBuiltAt?: string;
   days: number;
   dates: string[];
   universeCount?: number;
@@ -305,6 +311,10 @@ export interface MarketPanelData {
   names: Record<string, string>;
   indices: Record<string, IndexEntry>;
   sectorMembers: Record<string, string[]>;
+  /** Members of the Nifty 50, Next 50, Midcap 150, Smallcap 250 and Dividend Opportunities 50, from NSE's own lists. */
+  indexMembers?: Record<string, string[]>;
+  /** Stocks with a jump that is not an ordinary price move and could not be adjusted. No `was`: the older prices were dropped. */
+  priceNotes?: Record<string, { date: string; was?: number; now?: number; why: string }>;
 }
 
 export interface IpoBook {

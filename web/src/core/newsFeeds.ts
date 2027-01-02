@@ -29,7 +29,8 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
 
-function plain(raw: string): string {
+/** Feed text without its markup, CDATA wrapper and codes such as `&amp;`. */
+export function plain(raw: string): string {
   let s = raw.trim();
   const cdata = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(s);
   if (cdata) s = cdata[1];

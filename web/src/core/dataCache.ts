@@ -2,23 +2,34 @@
  * Persistent Browser Cache API layer for static & live-synced market JSON payloads.
  * - Eliminates repeat GCS origin fetches for returning visitors when data is fresh.
  * - Persists freshly synced `market_panel.json` & `live_feeds.json` under a `synced-live` slot
- *   and always prefers whichever copy has the NEWER `asOf` / `deliveryDate` / `generatedAt`
- *   so page reloads NEVER bounce back to older bundled data!
+ *   and always prefers whichever copy has the newer date and, for the same date, the later build,
+ *   so page reloads never go back to older data.
  */
 
 // v3: prices are split-adjusted from here on, so copies saved by an earlier version must not be reused.
 const DATA_CACHE_NAME = 'quantonedge-static-data-v3';
 
+/** Orders two sets of prices: by date, then by when they were built, since a date's prices can be corrected later. */
+export function panelStamp(p: { asOf?: string; panelAsOf?: string; panelBuiltAt?: string }): string {
+  return `${p.asOf || p.panelAsOf || ''}|${p.panelBuiltAt || ''}`;
+}
+
+/** When the server built this. A browser refresh moves the feeds' `generatedAt`, and then `builtAt` keeps the server's. */
+function builtAt(r: Record<string, unknown>): string {
+  return String(r.panelBuiltAt || r.builtAt || r.generatedAt || '');
+}
+
 function extractFreshnessStamp(obj: unknown): string {
   if (!obj || typeof obj !== 'object') return '';
   const r = obj as Record<string, unknown>;
-  if (typeof r.asOf === 'string' && r.asOf) return r.asOf;
-  if (typeof r.deliveryDate === 'string' && r.deliveryDate) {
-    const gen = typeof r.generatedAt === 'string' ? r.generatedAt : '';
-    return `${r.deliveryDate}|${gen}`;
-  }
-  if (typeof r.generatedAt === 'string' && r.generatedAt) return r.generatedAt;
-  return '';
+  const day = r.asOf || r.deliveryDate;
+  return typeof day === 'string' && day ? `${day}|${builtAt(r)}` : builtAt(r);
+}
+
+/** Whether saved data is at least as new as the version asked for, which is a date, a build time or just a label. */
+function covers(data: unknown, versionTag: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(versionTag)) return true;
+  return (versionTag.length === 10 ? extractFreshnessStamp(data).slice(0, 10) : builtAt(data as Record<string, unknown>)) >= versionTag;
 }
 
 export async function putCachedJson<T>(url: string, data: T, versionTag = 'synced-live'): Promise<void> {
@@ -77,13 +88,7 @@ export async function fetchCachedJson<T>(url: string, versionTag = 'latest'): Pr
         return extractFreshnessStamp(syncedData) >= extractFreshnessStamp(verData) ? syncedData : verData;
       }
       if (verData) return verData;
-      if (syncedData) {
-        // Also compare against versionTag if versionTag is an ISO date newer than syncedData
-        const sStamp = extractFreshnessStamp(syncedData).slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(versionTag) || sStamp >= versionTag) {
-          return syncedData;
-        }
-      }
+      if (syncedData && covers(syncedData, versionTag)) return syncedData;
 
       const res = await fetch(cacheKey).catch(() => null); // the date in the address keeps the browser from reusing an older copy
       if (!res?.ok) {
@@ -105,6 +110,20 @@ export async function fetchCachedJson<T>(url: string, versionTag = 'latest'): Pr
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return (await res.json()) as T;
+}
+
+/** Which of these history files (by letter) are saved in this browser for the session `asOf`. Reads only the start of each. */
+export async function savedHistoryLetters(letters: string[], asOf: string): Promise<string[]> {
+  if (typeof caches === 'undefined') return [];
+  const saved = await Promise.all(
+    letters.map(async (k) => {
+      const reader = (await caches.match(`./data/history/${k}.json`).catch(() => undefined))?.body?.getReader();
+      const head = new TextDecoder().decode((await reader?.read())?.value);
+      void reader?.cancel();
+      return head.slice(0, 200).includes(`"asOf":"${asOf}"`);
+    }),
+  );
+  return letters.filter((_, i) => saved[i]);
 }
 
 /** Frees the space used by copies an older version of the app saved. */
