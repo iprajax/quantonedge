@@ -14,6 +14,13 @@ if (!fs.existsSync(srcViz)) {
 fs.rmSync(dstViz, { recursive: true, force: true });
 fs.mkdirSync(dstViz, { recursive: true });
 
+// The web palette is pale on the dark theme, where the app's is not: white figures on a filled tile cannot be read there.
+const READABLE_INK = {
+  'r_scatter.js': ['c => c.r === c.c ? C.dim : "#fff"', 'c => c.r === c.c ? C.dim : inkOn(colour(c.v), 1)'],
+  'r_quilt.js': ['const tc = neg ? C.text : "#fff";', 'const tc = neg ? C.text : inkOn(col(c.k), 0.92);'],
+  'r_surface.js': ['c => strength(c.v, c.j) >= .5 ? "#fff" : C.text', 'c => inkOn(hue(c.v, c.k), .07 + .93 * strength(c.v, c.j))'],
+};
+
 let count = 0;
 for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
   if (!entry.isFile()) continue;
@@ -85,6 +92,11 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
   }
 </style>
 <script>
+// Dark or white text, whichever can be read on this colour at this opacity.
+window.inkOn = function (color, opacity) {
+  var light = document.body.classList.contains("light");
+  return d3.lab(color).l * opacity + (light ? 96 : 12) * (1 - opacity) > 58 ? "#131B18" : "#FFFFFF";
+};
 // HyperLend Web Chart Theme + Bespoke Capsule Candlestick & Pill Tooltip Overhaul
 (function () {
   var DARK_PAL = {
@@ -371,6 +383,11 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
 </script>`;
     html = html.replace('</body>', hyperlendSkin + '\n</body>');
     fs.writeFileSync(dstFile, html, 'utf8');
+  } else if (READABLE_INK[entry.name]) {
+    const [from, to] = READABLE_INK[entry.name];
+    const code = fs.readFileSync(srcFile, 'utf8');
+    if (!code.includes(from)) throw new Error(`${entry.name} changed: update READABLE_INK in sync-viz.mjs`);
+    fs.writeFileSync(dstFile, code.replace(from, to), 'utf8');
   } else {
     fs.copyFileSync(srcFile, dstFile);
   }
