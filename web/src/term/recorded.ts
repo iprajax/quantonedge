@@ -34,7 +34,20 @@ function recordedOn(pack: CardPayload): string | null {
   return null;
 }
 
+/** World Bank recordings hold whole years and no day, so they are named by the last year in them. */
+const yearsTo = (pack: CardPayload): string | null => {
+  const year = /world bank/i.test(pack.card?.kicker || '') && Math.max(...[...(pack.card?.kicker || '').matchAll(/\b(20\d\d)\b/g)].map((m) => Number(m[1])));
+  return year && Number.isFinite(year) ? `yearly figures to ${year}` : null;
+};
+
 const subjectKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+/** The recordings name colours of the Android app that this site does not draw; say what can be seen instead. */
+const WITHOUT_COLOURS: [string, string][] = [
+  ['saffron = closed above the value of what it holds, blue = below', 'right of zero = closed above the value of what it holds, left = below'],
+  ['; India in blue', ''],
+  [' Saffron = above its median, on the stress side.', ''],
+];
 
 const cache = new Map<string, CardBlock[]>();
 
@@ -52,11 +65,11 @@ export async function recordedCharts(id: string, arg: string, ctx: Pick<RunConte
     const res = await fetch(`./data/packs/${file}`);
     if (!res.ok) return [];
     const pack = (await res.json()) as CardPayload;
-    const date = recordedOn(pack);
+    const date = recordedOn(pack) ?? yearsTo(pack);
     const charts = !date
       ? []
       : (pack.card?.blocks || []).flatMap((b) =>
-          b.type === 'viz' ? [{ ...b, caption: `${RECORDED} (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${b.caption || ''}` }] : [],
+          b.type === 'viz' ? [{ ...b, caption: `${RECORDED} (${arg ? `${arg.toUpperCase()} · ` : ''}${date}) · ${WITHOUT_COLOURS.reduce((t, [from, to]) => t.replace(from, to), b.caption || '')}` }] : [],
         );
     cache.set(file, charts);
     return charts;

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CardPayload, CatalogData, LiveFeedsData, MarketPanelData, UniverseData } from '../types';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
-import { OPTION_COMMANDS } from '../term/optionsDesk';
+import { niceDate } from '../term/kit';
 import { missingDataFor } from '../term/notOnWeb';
 import { fetchCachedJson } from './dataCache';
 import { betaVsIndex, indexHistory, indexReturn } from './indexHistory';
@@ -107,7 +107,7 @@ describe('cards answer with their own data', () => {
   }, 60_000);
 
   it('says so first when the web version lacks the data', async () => {
-    for (const id of ['shareholding', 'salesgrowth', 'peband', 'results', 'divhistory', 'atr', 'ivsmile']) {
+    for (const id of ['shareholding', 'salesgrowth', 'peband', 'results', 'divhistory', 'atr']) {
       expect(missingDataFor(id), id).toBeTruthy();
       const first = (await run(`/${id} RELIANCE`)).card?.blocks[0];
       expect(first?.type === 'verdict' && first.badge, id).toBe('Data not available');
@@ -185,9 +185,9 @@ describe('opening the right company', () => {
 
 describe('options', () => {
   it('answers every options command from NSE\'s file', async () => {
-    for (const id of OPTION_COMMANDS) {
+    for (const id of ['optionchain', 'pcr', 'maxpain', 'oichange', 'oiwall', 'oiladder', 'oishift', 'strikeheat', 'expiries', 'straddle', 'expmove', 'ivsmile', 'ivsmirk', 'ivterm', 'gex']) {
       const card = await run(`/${id}`);
-      expect(card.card?.kicker, id).toContain(options.asOf);
+      expect(card.card?.kicker, id).toContain(niceDate(options.asOf));
       expect(text(card), id).not.toContain('Archived reference');
     }
   });
@@ -200,7 +200,7 @@ describe('options', () => {
         if (at) expect(at[1], `${sym} ${e.expiry}`).toBe(low);
       }
     }
-    expect((await run('/maxpain')).summary).toContain(`max pain ${options.chains.NIFTY.expiries[0].maxPain.toLocaleString('en-IN')}`);
+    expect((await run('/maxpain')).summary).toContain(`max pain is ${options.chains.NIFTY.expiries[0].maxPain.toLocaleString('en-IN')}`);
   });
 });
 

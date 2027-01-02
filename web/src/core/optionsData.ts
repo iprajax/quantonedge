@@ -19,7 +19,8 @@ export interface OptionExpiry {
 export interface OptionsData {
   asOf: string;
   source: string;
-  chains: Record<string, { spot: number; expiries: OptionExpiry[] }>;
+  /** `expiries` holds prices for the nearest ones, `expiryDates` every expiry NSE lists. */
+  chains: Record<string, { spot: number; expiries: OptionExpiry[]; expiryDates?: string[] }>;
 }
 
 /** End-of-day option chains, downloaded only when an options command asks for them. Null if they cannot be loaded. */

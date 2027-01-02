@@ -1096,7 +1096,8 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
             violations.push(`${cmd}: syncedLabel missing labeled Date+Time -> "${view.syncedLabel}"`);
           }
         }
-        if (!DATE_TIME_RE.test(view.topRightBadge)) {
+        // A weekend exchange rate or a yearly figure has a date but no 3:30 pm close, so its badge must not claim one.
+        if (!DATE_TIME_RE.test(view.topRightBadge) && !/^(?:Data of \d{1,2} [A-Z][a-z]{2}|Last updated: \d{1,2} [A-Z][a-z]{2} \d{4} \(\d+d old\))$/.test(view.topRightBadge)) {
           violations.push(`${cmd}: topRightBadge missing Date+Time -> "${view.topRightBadge}"`);
         }
 
@@ -1607,11 +1608,14 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
 
     try {
       const staleViolations: string[] = [];
+      // Nothing newer is held for these: they carry the date of what is recorded, and say that it is not updated.
+      const onlyRecorded = new Set(['crypto', 'reserves', 'tradebal']);
       let checked = 0;
       for (const c of catalog.commands) {
         const res = await runTerminalCommand(`/${c.id}`, ctx);
         checked++;
-        if (res.card.provenance?.dataDate && res.card.provenance.dataDate < '2026-12-16') {
+        if (onlyRecorded.has(c.id)) expect(JSON.stringify(res.card.card), c.id).toMatch(/not updated (?:here|on this website)/);
+        else if (res.card.provenance?.dataDate && res.card.provenance.dataDate < '2026-12-16') {
           staleViolations.push(`/${c.id} had stale dataDate=${res.card.provenance.dataDate}`);
         }
       }

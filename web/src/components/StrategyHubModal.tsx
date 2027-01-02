@@ -30,12 +30,12 @@ const LIVE_SCREENERS = [
   { title: 'RSI(2) Mean-Reversion Pullback', cmd: '/rsi2', badge: 'Pullback', desc: 'Short-term oversold dips inside healthy primary uptrends.' },
   { title: 'Top 1Y Sharpe Compounders', cmd: '/sharpe1y', badge: 'Risk-Adj', desc: 'Highest risk-adjusted 1-year return per unit of realized volatility.' },
   { title: 'NSE High-Delivery Leaders', cmd: '/delivleaders', badge: 'Flows', desc: 'Stocks seeing institutional delivery accumulation vs intraday churn.' },
-  { title: 'FII / DII / Pro F&O Participant OI', cmd: '/partoi', badge: 'Derivatives', desc: 'Net index & stock futures/options positioning across all 4 market participants.' },
+  { title: 'Who holds index futures', cmd: '/partoi', badge: 'Derivatives', desc: 'FIIs, DIIs, brokers and clients: which hold contracts that gain from a rise, and which from a fall.' },
   { title: 'Live Anomaly & Signal Tape', cmd: '/tape', badge: 'Wire', desc: 'Bulk deals, block deals, delivery surges & BSE filings surfaced in one stream.' },
   { title: 'BSE Corporate Filings & Notices', cmd: '/bse', badge: 'BSE', desc: 'Latest exchange disclosures, board meets, outcomes & corporate actions.' },
   { title: 'Bulk Deals Tape (NSE & BSE)', cmd: '/bulktape', badge: 'Deals', desc: 'Large institutional & HNI bulk prints across NSE and BSE cash segments.' },
   { title: 'Sector Rotation RRG (4 Quadrants)', cmd: '/niftyrot', badge: 'Rotation', desc: 'Leading, Weakening, Lagging & Improving NSE sector indices vs Nifty 50.' },
-  { title: 'Nifty & Bank Nifty Option Chain', cmd: '/optionchain NIFTY', badge: 'Options', desc: 'Call/Put OI walls, Max Pain strike & Put-Call Ratio snapshot.' },
+  { title: 'Nifty & Bank Nifty Option Chain', cmd: '/optionchain NIFTY', badge: 'Options', desc: 'Open calls and puts at the strikes around the price, for the nearest expiry.' },
 ];
 
 export const StrategyHubModal: React.FC<StrategyHubModalProps> = ({
