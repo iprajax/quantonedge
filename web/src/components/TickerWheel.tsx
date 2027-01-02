@@ -69,7 +69,7 @@ export const TickerWheel: React.FC<TickerWheelProps> = ({
           { label: 'Board', title: 'All NSE Sectors Ranked', cmd: '/sectorboard', icon: <Scale size={17} /> },
           { label: 'News', title: `${entity.name} Headlines`, cmd: `/news ${entity.name}`, icon: <Newspaper size={17} /> },
           { label: 'Pulse', title: 'Market Pulse & Mood', cmd: '/pulse', icon: <TrendingUp size={17} /> },
-          { label: 'Screen', title: 'Minervini Stage-2', cmd: '/minervini', icon: <Target size={17} /> },
+          { label: 'Screen', title: 'Steady uptrends in it', cmd: `/minervini ${entity.name}`, icon: <Target size={17} /> },
         ]
       : entity.type === 'INDEX'
         ? [

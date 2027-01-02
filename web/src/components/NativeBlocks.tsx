@@ -311,7 +311,7 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                         <div className="kp-row-title">
                           <Disc3 size={12} className="kp-wheel-chip-ico" />
                           <span>{m.symbol}</span>
-                          {m.mine && <span className="kp-badge warn">Held</span>}
+                          {m.mine && <span className="kp-badge warn">Watched</span>}
                         </div>
                         {m.sub && <div className="kp-row-sub">{m.sub}</div>}
                       </div>
@@ -367,8 +367,7 @@ export const NativeBlocks: React.FC<NativeBlocksProps> = React.memo(({
                         <div className="kp-bar-fill" style={{ width: `${w}%`, background: pos ? 'var(--kp-up)' : 'var(--kp-down)' }} />
                       </div>
                       <div className={`tabular ${pos ? 'tone-up' : 'tone-down'}`} style={{ textAlign: 'right', fontWeight: 600 }}>
-                        {b.unit === '%' ? `${pos ? '+' : ''}${r.value.toFixed(2)}` : r.value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                        {b.unit || ''}
+                        {r.text ?? `${b.unit === '%' ? `${pos ? '+' : ''}${r.value.toFixed(2)}` : r.value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${b.unit || ''}`}
                       </div>
                     </div>
                   );

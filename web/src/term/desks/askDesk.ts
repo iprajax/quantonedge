@@ -22,9 +22,9 @@ const addDays = (iso: string, n: number) => new Date(utc(iso).getTime() + n * DA
 const weekday = (iso: string) => utc(iso).getUTCDay();
 const longDate = (iso: string, year = false) =>
   new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' as const } : {}), timeZone: 'UTC' }).format(utc(iso)).replace(/,/g, '');
-const crore = (v: number) => `₹${num(v)} Cr`;
+export const crore = (v: number) => `₹${num(v)} Cr`;
 const moved = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not move' : `${chg > 0 ? 'rose' : 'fell'} ${Math.abs(chg).toFixed(2)}%`);
-const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
+export const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
 const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
 
 // ─── Is the market open ─────────────────────────────────────────────────────
@@ -113,7 +113,9 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
     openNow && !later ? '' : `${sessionLabel}: ${sessionLine}.`,
     wantsNext ? '' : nextLine,
   ].filter(Boolean);
+  const understood = day !== null || wantsList || wantsNext || /^(?:(?:hours|now|open|closed?|is|it|the|markets?|nse|bse|trading|shut|status|timings?)\b[\s?]*)*$/i.test(arg.trim());
   const blocks: CardBlock[] = [
+    ...(understood ? [] : [{ type: 'note' as const, text: `"${arg.trim()}" is not a date, so this is about today. Every share and fund keeps the same hours.` }]),
     {
       type: 'kpis',
       items: [
@@ -162,7 +164,7 @@ function sectorMove(sym: string, date: string, ctx: RunContext): { name: string;
   return null;
 }
 
-const ddMonYyyy = (s: string) => {
+export const ddMonYyyy = (s: string) => {
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(s.trim());
   return m ? formatIsoDate(Number(m[3]), MONTHS.indexOf(m[2].toLowerCase()) + 1, Number(m[1])) : '';
 };

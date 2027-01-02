@@ -6,7 +6,7 @@ import { formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
 import { inr } from './format';
-import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, readInputs, shorten, snapOf, subjectOf, withFigures, type Known, type Snap, type Subject } from './kit';
+import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, readInputs, shorten, snapOf, subjectOf, withFigures, type Snap, type Subject } from './kit';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
 import { priceOnlyCard } from './plainCards';
 import { smaSeries, spanStart } from './quantMath';
@@ -275,60 +275,8 @@ function buildMarketScreenerOrDeskCard(
       })),
     });
   } else {
-    const has = <K extends keyof Snap>(...keys: K[]): Known<K>[] => withFigures(snaps, ...keys);
-    let ranked: Snap[];
-    let criterion = 'Largest moves of the day';
-    if (id === 'golden') {
-      ranked = has('sma50', 'sma200', 'r1m').filter((s) => s.sma50 > s.sma200 && s.last > s.sma50).sort((a, b) => b.r1m - a.r1m);
-      criterion = '50-day average above the 200-day';
-    } else if (id === 'deathcross' || id === 'laggards') {
-      ranked = has('sma50', 'sma200', 'r3m').filter((s) => s.sma50 < s.sma200).sort((a, b) => a.r3m - b.r3m);
-      criterion = '50-day average below the 200-day, weakest first';
-    } else if (id === 'rsi2') {
-      ranked = has('rsi2').filter((s) => s.rsi2 < 20).sort((a, b) => a.rsi2 - b.rsi2);
-      criterion = '2-day RSI below 20';
-    } else if (id === 'oversold' || id === 'meanrev') {
-      ranked = has('rsi14').filter((s) => s.rsi14 < 40).sort((a, b) => a.rsi14 - b.rsi14);
-      criterion = '14-day RSI below 40, lowest first';
-    } else if (id === 'overbought') {
-      ranked = has('rsi14').filter((s) => s.rsi14 > 65).sort((a, b) => b.rsi14 - a.rsi14);
-      criterion = '14-day RSI above 65';
-    } else if (id === 'lowvol' || id === 'consistent' || id === 'steadytrend') {
-      ranked = has('volAnn', 'r1y').filter((s) => s.r1y > 0).sort((a, b) => a.volAnn - b.volAnn);
-      criterion = 'Lowest yearly volatility among stocks up over a year';
-    } else if (id === 'highbeta' || id === 'volrank' || id === 'volbreak') {
-      ranked = has('volRatio').sort((a, b) => b.volRatio - a.volRatio);
-      criterion = 'Volume furthest above its 20-day average';
-    } else if (id === 'sharpe1y' || id === 'calmar') {
-      ranked = has('sortino').sort((a, b) => b.sortino - a.sortino);
-      criterion = 'Best return for the falls taken (Sortino)';
-    } else if (id === 'mom3m') {
-      ranked = has('r3m').sort((a, b) => b.r3m - a.r3m);
-      criterion = 'Highest 3-month return';
-    } else if (id === 'mom6m') {
-      ranked = has('r6m').sort((a, b) => b.r6m - a.r6m);
-      criterion = 'Highest 6-month return';
-    } else if (id === 'mom121' || id === 'rsleaders' || id === 'largecapmom' || id === 'midcapmom' || id === 'smallcapmom') {
-      ranked = has('r1y').sort((a, b) => b.r1y - a.r1y);
-      criterion = 'Highest 1-year return';
-    } else if (id === 'newhighs' || id === 'highs' || id === 'wk52' || id === 'turtle20' || id === 'turtle55') {
-      ranked = has('distHi52').sort((a, b) => b.distHi52 - a.distHi52);
-      criterion = 'Closest to the 52-week high';
-    } else if (id === 'nearlows' || id === 'turnaround' || id === 'drawdownrec') {
-      ranked = has('distHi52').sort((a, b) => a.distHi52 - b.distHi52);
-      criterion = 'Furthest below the 52-week high';
-    } else if (id === 'delivleaders' || id === 'delivdist' || id === 'delivmap' || id === 'delivscatter' || id === 'quietacc') {
-      ranked = has('deliveryPct').sort((a, b) => b.deliveryPct - a.deliveryPct);
-      criterion = 'Highest share of trades taken for delivery';
-    } else if (id === 'active' || id === 'turnovertop' || id === 'volume' || id === 'tradesize') {
-      ranked = has('turnoverCr').sort((a, b) => b.turnoverCr - a.turnoverCr);
-      criterion = 'Most money traded';
-    } else if (id === 'vcp' || id === 'narrowrange' || id === 'pocketpivot') {
-      ranked = has('sma50', 'volAnn').filter((s) => s.last > s.sma50).sort((a, b) => a.volAnn - b.volAnn);
-      criterion = 'Lowest volatility above the 50-day average';
-    } else {
-      ranked = has('r1d').sort((a, b) => Math.abs(b.r1d) - Math.abs(a.r1d));
-    }
+    const ranked: Snap[] = withFigures(snaps, 'r1d').sort((a, b) => Math.abs(b.r1d) - Math.abs(a.r1d));
+    const criterion = 'Largest moves of the day';
     if (!ranked.length) blocks.push({ type: 'verdict', title: criterion, badge: '0 stocks', tone: 'blue', summary: `None of ${snaps.length} leading stocks passes at the close of ${asOf}.` });
     else
       blocks.push({

@@ -24,14 +24,14 @@ interface StrategyHubModalProps {
 }
 
 const LIVE_SCREENERS = [
-  { title: 'Minervini Stage-2 Trend Template', cmd: '/minervini', badge: 'Momentum', desc: 'Price > 50/150/200 SMA, 50 SMA > 150 > 200, near 52W high across NSE & BSE leaders.' },
-  { title: 'VCP Volatility Contraction', cmd: '/vcp', badge: 'Breakout', desc: 'Tightening swing ranges & drying volume ahead of institutional breakout.' },
-  { title: 'Golden Cross (50/200 DMA)', cmd: '/golden', badge: 'Trend', desc: 'Stocks in confirmed bullish moving-average alignment with relative strength.' },
-  { title: 'RSI(2) Mean-Reversion Pullback', cmd: '/rsi2', badge: 'Pullback', desc: 'Short-term oversold dips inside healthy primary uptrends.' },
-  { title: 'Top 1Y Sharpe Compounders', cmd: '/sharpe1y', badge: 'Risk-Adj', desc: 'Highest risk-adjusted 1-year return per unit of realized volatility.' },
-  { title: 'NSE High-Delivery Leaders', cmd: '/delivleaders', badge: 'Flows', desc: 'Stocks seeing institutional delivery accumulation vs intraday churn.' },
+  { title: 'Steady uptrend near the high (Minervini)', cmd: '/minervini', badge: 'Trend', desc: 'Above the 50-day average, averages of 50, 150 and 200 days in order, within 15% of the 52-week high.' },
+  { title: 'Calming down near the high (VCP)', cmd: '/vcp', badge: 'Calm', desc: 'Within 15% of the 52-week high, with price swings and volume shrinking.' },
+  { title: 'Fresh golden cross', cmd: '/golden', badge: 'Trend', desc: 'The 50-day average rose above the 200-day in the last 20 sessions, newest first.' },
+  { title: 'Short dips inside an uptrend', cmd: '/rsi2', badge: 'Dip', desc: 'Above the 200-day average after a hard fall of a day or two (2-day RSI below 10).' },
+  { title: 'Best one-year return for the risk', cmd: '/sharpe1y', badge: 'Risk', desc: 'One-year return above cash, ranked against the size of the price swings (Sharpe ratio).' },
+  { title: 'Rose with high delivery', cmd: '/delivleaders', badge: 'Delivery', desc: 'NSE companies that rose with at least 60% of the shares traded delivered.' },
   { title: 'FII / DII / Pro F&O Participant OI', cmd: '/partoi', badge: 'Derivatives', desc: 'Net index & stock futures/options positioning across all 4 market participants.' },
-  { title: 'Live Anomaly & Signal Tape', cmd: '/tape', badge: 'Wire', desc: 'Bulk deals, block deals, delivery surges & BSE filings surfaced in one stream.' },
+  { title: 'What stood out', cmd: '/tape', badge: 'Day', desc: 'Big moves, heavy volume, high delivery, large deals and filings of the latest session, stock by stock.' },
   { title: 'BSE Corporate Filings & Notices', cmd: '/bse', badge: 'BSE', desc: 'Latest exchange disclosures, board meets, outcomes & corporate actions.' },
   { title: 'Bulk Deals Tape (NSE & BSE)', cmd: '/bulktape', badge: 'Deals', desc: 'Large institutional & HNI bulk prints across NSE and BSE cash segments.' },
   { title: 'Sector Rotation RRG (4 Quadrants)', cmd: '/niftyrot', badge: 'Rotation', desc: 'Leading, Weakening, Lagging & Improving NSE sector indices vs Nifty 50.' },

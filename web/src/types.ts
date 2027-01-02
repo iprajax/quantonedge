@@ -69,6 +69,8 @@ export interface BarRow {
   label: string;
   value: number;
   sub?: string;
+  /** Printed instead of the value, for a bar that is a share of something: "29 of 44". */
+  text?: string;
 }
 
 export interface KpiItem {
@@ -294,6 +296,9 @@ export interface UniverseStock {
   shard: string;
   /** An exchange-traded fund, not a company. Absent when the directory does not say. */
   fund?: boolean;
+  /** Highest and lowest close of the past year. Absent when less than a year of prices is held. */
+  hi52?: number;
+  lo52?: number;
 }
 
 export interface UniverseData {
