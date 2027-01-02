@@ -28,6 +28,7 @@ What the prices are and are not:
 - **Every session is there**, including the weekend ones (Budget day, Diwali trading, disaster-recovery drills). The scripts ask for every calendar day.
 - **Adjusted** for splits, bonuses, share consolidations and demergers. `corporate_actions.json` lists each one with its ratio. A consolidation is in no NSE list; it is read from the face value NSE publishes each day.
 - **Not adjusted** for dividends and rights issues. A one-day rise of more than 40% or fall of more than 30% that remains is listed there under `steps` with its reason. `restarted` lists companies that came back from a long suspension with a different number of shares; their older prices are left out.
+- **A day is stored whole or not at all.** The job waits for the next run while NSE's price file is shorter than 90% of the last one, while the index file has not arrived, or while the records that would explain a jump in a price (a split, a bonus) are missing. Each run also reads the newest stored day again and corrects it if NSE has changed its file.
 - If a source does not answer, the data job keeps what is stored, names the source under `missing` in `live_feeds.json` and tries again at the next run. The full rebuild stops and writes nothing.
 
 What the site does not hold: company accounts and quarterly results, shareholding, the P/E of single companies, each day's open, high and low, prices from during the day, overseas index levels and bond yields of today.
@@ -137,7 +138,6 @@ No header of their own, but `api.rss2json.com` fetches them and adds one. The re
 |---|---|
 | **PIB press releases** (government announcements, schemes, cabinet decisions) | `pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3` |
 | **PIB by topic** | Google News search with `site:pib.gov.in`, e.g. `PLI scheme site:pib.gov.in` |
-| **RBI press releases** | `rbi.org.in/pressreleases_rss.xml` |
 | **SEBI** | `sebi.gov.in/sebirss.xml` |
 | **Economic Times** markets and economy (read by the app) | `economictimes.indiatimes.com/…/rssfeeds/<id>.cms` |
 
@@ -145,7 +145,7 @@ No header of their own, but `api.rss2json.com` fetches them and adds one. The re
 
 These answer a script, but without the header. `scripts/kp/build-web-data.py` can read them and write static JSON that the page then loads; it uses NSE, PIB, RBI, SEBI, Economic Times, Mint, NDTV Profit, BusinessLine, CNBC-TV18, AMFI and the World Bank.
 
-Yahoo chart (`query1.finance.yahoo.com/v8/finance/chart/…`) · NSE archives (`nsearchives.nseindia.com`) · direct RSS of PIB, RBI, SEBI, Economic Times, Mint, Business Standard, Indian Express, NDTV Profit, Business Today · World Bank WITS trade statistics · UN Comtrade preview · Bing News and Google News RSS without the reader.
+Yahoo chart (`query1.finance.yahoo.com/v8/finance/chart/…`) · NSE archives (`nsearchives.nseindia.com`) · direct RSS of PIB, SEBI, Economic Times, Mint, Business Standard, Indian Express, NDTV Profit, Business Today · World Bank WITS trade statistics · UN Comtrade preview · Bing News and Google News RSS without the reader.
 
 ## 5. Checked and ruled out
 
@@ -169,6 +169,6 @@ Yahoo chart (`query1.finance.yahoo.com/v8/finance/chart/…`) · NSE archives (`
 
 ## 6. Official releases and search feeds in the build
 
-PIB's own feed is undated and not in English when a script fetches it, so PIB releases come from a Google News search limited to `pib.gov.in` over the last 7 days: titles and dates, no summary, with links that go through Google News. RBI and SEBI releases come from their own feeds. They are stored in `live_feeds.json` under `official`, and a search reads them on the device without a request.
+PIB's own feed is undated and not in English when a script fetches it, so PIB releases come from a Google News search limited to `pib.gov.in` over the last 7 days: titles and dates, no summary, with links that go through Google News. SEBI releases come from its own feed. RBI's feed addresses lead to its home page since it changed its website, so its releases come from `services.rbi.org.in/content/api/v1/listing/items`, the list its own press-release page reads: titles and dates, no summary. They are stored in `live_feeds.json` under `official`, and a search reads them on the device without a request.
 
 A browser source is added with its host in the search module's allow-list, a recorded real response under `src/core/__fixtures__/web/`, a line in the "what was sent" note on the card, and a row in [PRIVACY.md](../PRIVACY.md#the-browser-app).

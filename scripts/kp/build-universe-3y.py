@@ -36,10 +36,14 @@ def sessions(start: str, today: datetime.date, changes: nse.CodeChanges):
     if silent:
         sys.exit(f"NSE did not answer for {len(silent)} day(s), for example {silent[0]}. Nothing was written; run again.")
     last_close: dict[str, float] = {}
+    before = 0
     for iso in days:
         rows = nse.under_current_codes(nse.parse_prices(nse.price_text(iso)), iso, changes)
-        if len(rows) < 1000:
+        if not rows:
             continue
+        if len(rows) < store.WHOLE_DAY * before:
+            sys.exit(f"NSE's price file for {iso} has only {len(rows)} stocks. Nothing was written; run again.")
+        before = len(rows)
         if last_close and not store.follows_on(rows, last_close):
             sys.exit(f"The prices for {iso} do not follow on from the session before: one in between is missing. Nothing was written.")
         last_close.update({s: r.close for s, r in rows.items()})
@@ -108,13 +112,14 @@ def main():
         indices = nse.parse_indices(nse.index_text(iso))
         store.apply_indices(panel, indices, iso)
         store.fill_index_history(panel, indices, iso)
-        silent += [] if indices else [iso]
+        silent += [] if "nifty 50" in indices else [iso]
     if silent:
         sys.exit(f"No index file for {', '.join(silent)}. Nothing was written; run again.")
 
     ledger: dict = {}
-    corporate_actions.update(panel, shards, ledger, changes, lookback_days=None)
-    directory = stock_directory.build(shards, day, names, isins, industries, changes, bse, before)
+    if waiting := corporate_actions.update(panel, shards, ledger, changes, lookback_days=None):
+        sys.exit(f"NSE's records of share changes for {', '.join(sorted(waiting))} have not arrived. Nothing was written; run again.")
+    directory = stock_directory.build(shards, day, names, isins, industries, changes, bse, before, ledger["restarted"])
     stock_directory.refresh_members(panel, industries)
     store.finish(panel, shards, directory)
     store.save(panel, shards, ledger, directory)

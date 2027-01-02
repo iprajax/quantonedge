@@ -18,6 +18,7 @@ ACTIONS_PATH = DATA_DIR / "corporate_actions.json"
 UNIVERSE_PATH = DATA_DIR / "universe_latest.json"
 VERSION_PATH = DATA_DIR / "data_version.json"
 LETTERS = [*"ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0"]
+WHOLE_DAY = 0.9  # from one session to the next NSE's file never lost more than 4% of its stocks; one shorter than this is still being written
 
 
 def dump(data) -> str:
@@ -115,49 +116,83 @@ def follows_on(rows: dict[str, nse.Day], last_close: dict[str, float]) -> bool:
     return sum(abs(a - b) < 0.011 for a, b in both) > len(both) / 2
 
 
-def append_session(panel: dict, shards: list[dict], iso: str, rows: dict[str, nse.Day]) -> None:
-    """One more session for every stock. One that did not trade keeps its close with no volume; one never seen starts here."""
-    at = len(panel["dates"])
-    panel["dates"].append(iso)
+def traded(shards: list[dict]) -> int:
+    """How many stocks traded in the newest stored session."""
+    return sum(d["v"][-1] > 0 for sh in shards for d in sh["stocks"].values())
+
+
+def write_session(panel: dict, shards: list[dict], iso: str, rows: dict[str, nse.Day]) -> None:
+    """
+    One session for every stock, either the next one or the newest stored one again. A stock that did not trade keeps its
+    close with no volume; one never seen starts here.
+    """
+    for dates in (panel["dates"], *(sh["dates"] for sh in shards)):
+        if dates[-1] != iso:
+            dates.append(iso)
+    at = len(panel["dates"]) - 1
     panel["asOf"], panel["days"] = iso, at + 1
     for sym, s in panel["stocks"].items():
         r = rows.get(sym)
-        s["close"].append(r.close if r else s["close"][-1])
-        s["vol"].append(r.qty if r else 0)
-        s["valCr"].append(r.valCr if r else 0.0)
+        s["close"][at:] = [r.close if r else s["close"][at - 1]]
+        s["vol"][at:] = [r.qty if r else 0]
+        s["valCr"][at:] = [r.valCr if r else 0.0]
     for sh in shards:
-        sh["dates"].append(iso)
         sh["asOf"] = iso
-        for sym, d in sh["stocks"].items():
-            r = rows.get(sym)
-            d["c"].append(r.close if r else d["c"][-1])
-            d["v"].append(r.qty if r else 0)
+        for sym, d in list(sh["stocks"].items()):
+            r, k = rows.get(sym), at - d["o"]
+            if not r and not k:
+                del sh["stocks"][sym]
+                continue
+            d["c"][k:] = [r.close if r else d["c"][k - 1]]
+            d["v"][k:] = [r.qty if r else 0]
         for sym in sorted(rows):
             if stock_directory.shard_key(sym) == sh["shard"] and sym not in sh["stocks"] and not stock_directory.is_rights_entitlement(sym):
                 sh["stocks"][sym] = {"n": sym, "o": at, "c": [rows[sym].close], "v": [rows[sym].qty]}
 
 
-def add_sessions(panel: dict, shards: list[dict], today: datetime.date, changes: nse.CodeChanges) -> int:
+def repair_newest(panel: dict, shards: list[dict], changes: nse.CodeChanges) -> bool:
+    """Read the newest stored session again, and write it again if NSE has corrected or completed its file since."""
+    iso = panel["asOf"]
+    rows = {s: r for s, r in nse.under_current_codes(nse.parse_prices(nse.price_text(iso) or ""), iso, changes).items() if not stock_directory.is_rights_entitlement(s)}
+    had = {s: (d["c"][-1], d["v"][-1]) for sh in shards for s, d in sh["stocks"].items() if d["v"][-1]}
+    if len(rows) < WHOLE_DAY * len(had):
+        return False
+    now = {s: (r.close, r.qty) for s, r in rows.items() if r.qty}
+    if now == had:
+        return False
+    write_session(panel, shards, iso, rows)
+    print(f"  Session {iso} corrected from NSE's file: {len(set(now.items()) ^ set(had.items()))} values differed")
+    return True
+
+
+def add_sessions(panel: dict, shards: list[dict], until: datetime.date, changes: nse.CodeChanges) -> int:
     """
     Append every session after the stored ones, in order. NSE also opens on some weekends (Budget day, Diwali, disaster-recovery
-    drills), so every day is asked for. Stops at the first one that did not arrive: the next run carries on from there.
+    drills), so every day is asked for. Stops at the first one whose prices or indices are not complete: a day is stored whole
+    or not at all, and the next run carries on from there.
     """
     added = 0
     day = datetime.date.fromisoformat(panel["asOf"])
-    while (day := day + datetime.timedelta(days=1)) <= today:
+    while (day := day + datetime.timedelta(days=1)) <= until:
         iso = day.isoformat()
         text = nse.price_text(iso)
         if text is None:
             print(f"  NSE did not answer for {iso}; prices stay at {panel['asOf']} until the next run")
             break
         rows = nse.under_current_codes(nse.parse_prices(text), iso, changes)
-        if len(rows) < 1000:
+        if not rows:
             continue
+        if len(rows) < WHOLE_DAY * traded(shards):
+            print(f"  NSE's price file for {iso} has only {len(rows)} stocks so far; prices stay at {panel['asOf']} until the next run")
+            break
         if not follows_on(rows, {s: d["c"][-1] for sh in shards for s, d in sh["stocks"].items()}):
             print(f"  The prices for {iso} do not follow on from {panel['asOf']}: a session in between has not arrived. Nothing added")
             break
-        append_session(panel, shards, iso, rows)
         indices = nse.parse_indices(nse.index_text(iso))
+        if "nifty 50" not in indices:
+            print(f"  NSE's index file for {iso} has not arrived; prices stay at {panel['asOf']} until the next run")
+            break
+        write_session(panel, shards, iso, rows)
         apply_indices(panel, indices, iso)
         fill_index_history(panel, indices, iso)
         added += 1

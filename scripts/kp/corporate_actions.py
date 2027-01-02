@@ -67,10 +67,11 @@ def _from_bundle(iso: str, changes: nse.CodeChanges) -> list[Record]:
             if r.get("SERIES") in nse.SERIES and r.get("PURPOSE") and nse.day_of(r.get("EX_DT", "")) == iso]
 
 
-def load_records(start: str, end: str, bundle_days: list[str], changes: nse.CodeChanges, need_list: bool) -> dict[tuple[str, str], set[str]]:
+def load_records(start: str, end: str, bundle_days: list[str], changes: nse.CodeChanges, need_list: bool) -> tuple[dict[tuple[str, str], set[str]], set[str]]:
     """
-    {(code, ex-date): what NSE says happens}. The list covers any range but can refuse a cloud machine, so the end-of-day
-    bundles of `bundle_days` are read as well. With `need_list` a list NSE did not send stops the run.
+    ({(code, ex-date): what NSE says happens}, sessions neither source covers). The list covers any range but can refuse a
+    cloud machine, so the end-of-day bundles of `bundle_days` are read as well. With `need_list` a list NSE did not send stops
+    the run.
     """
     found, failed = _from_api(datetime.date.fromisoformat(start), datetime.date.fromisoformat(end))
     if failed and need_list:
@@ -83,7 +84,7 @@ def load_records(start: str, end: str, bundle_days: list[str], changes: nse.Code
     for sym, ex, text in found:
         if start <= ex <= end:
             out.setdefault((sym, ex), set()).add(text.strip())
-    return out
+    return out, {iso for iso in bundle_days if failed and not nse.daily_zip(iso)}
 
 
 def actions_in(records: dict[tuple[str, str], set[str]]) -> dict[tuple[str, str], dict]:
@@ -241,11 +242,14 @@ def _restart(panel: dict, shards: list[dict], sym: str, iso: str) -> None:
             d["o"], d["c"], d["v"] = at, d["c"][cut:], d["v"][cut:]
 
 
-def settle(panel: dict, shards: list[dict], ledger: dict, records: dict[tuple[str, str], set[str]], changes: nse.CodeChanges) -> list[dict]:
-    """Find a cause for each remaining jump. One whose files did not arrive is left out of the ledger, so the next run looks again."""
+def settle(panel: dict, shards: list[dict], ledger: dict, records: dict[tuple[str, str], set[str]], changes: nse.CodeChanges) -> tuple[list[dict], set[str]]:
+    """
+    Find a cause for each remaining jump. Returns what was applied, and the sessions with a jump that cannot be checked yet
+    because NSE's files for that day have not arrived.
+    """
     restarted = ledger.setdefault("restarted", [])
     known = {(s["symbol"], s["date"]): s["why"] for s in ledger.get("steps", [])}
-    steps, found = [], {}
+    steps, found, waiting = [], {}, set()
     for step in sorted(_steps(shards), key=lambda s: (s["date"], s["symbol"])):
         sym, on = step["symbol"], step["date"]
         if (sym, on) in known:
@@ -256,7 +260,8 @@ def settle(panel: dict, shards: list[dict], ledger: dict, records: dict[tuple[st
             found[(sym, on)] = merged
             continue
         if on >= "2024-02-01" and not capital_on(on, changes):
-            print(f"  {sym} moved x{step['now'] / step['was']:.2f} on {on}; NSE's share counts for that day have not arrived, so it waits for the next run")
+            print(f"  {sym} moved x{step['now'] / step['was']:.2f} on {on}; NSE's share counts for that day have not arrived, so it cannot be checked yet")
+            waiting.add(on)
             continue
         was, now = (capital_on(step[k], changes).get(sym) for k in ("before", "date"))
         if step["idle"] >= LONG_GAP and not (was and now and was.shares == now.shares):
@@ -267,20 +272,24 @@ def settle(panel: dict, shards: list[dict], ledger: dict, records: dict[tuple[st
         steps.append({"symbol": sym, "date": on, "was": step["was"], "now": step["now"], "why": _why(step, records)})
     gone = {r["symbol"]: r["date"] for r in restarted}
     ledger["steps"] = [s for s in steps if s["date"] > gone.get(s["symbol"], "")]
-    return adjust(panel, shards, ledger, found, changes) if found else []
+    return adjust(panel, shards, ledger, found, changes) if found else [], waiting
 
 
-def update(panel: dict, shards: list[dict], ledger: dict, changes: nse.CodeChanges, lookback_days: int | None = 45) -> list[dict]:
-    """Adjust the stored prices for actions in the last `lookback_days` (None: the whole history). Returns what was applied."""
+def update(panel: dict, shards: list[dict], ledger: dict, changes: nse.CodeChanges, lookback_days: int | None = 45) -> set[str]:
+    """
+    Adjust the stored prices for actions in the last `lookback_days` (None: the whole history). Returns the sessions whose
+    prices cannot be trusted yet: a split there would look like a fall, and NSE's records that would show it have not arrived.
+    """
     end, start = panel["asOf"], panel["dates"][0]
     if lookback_days is not None:
         start = max(start, (datetime.date.fromisoformat(end) - datetime.timedelta(days=lookback_days)).isoformat())
     days = [d for d in panel["dates"] if d >= start]
-    records = load_records(start, end, days if lookback_days is None else days[-6:], changes, need_list=lookback_days is None)
+    records, waiting = load_records(start, end, days if lookback_days is None else days[-6:], changes, need_list=lookback_days is None)
     actions = actions_in(records)
     fresh = adjust(panel, shards, ledger, actions, changes)
-    fresh += settle(panel, shards, ledger, records, changes)
+    settled, unsettled = settle(panel, shards, ledger, records, changes)
+    fresh += settled
     ledger["asOf"] = end
     print(f"Corporate actions {start}..{end}: {len(actions)} on record, {len(fresh)} newly applied, {len(ledger['applied'])} applied in all, "
           f"{len(ledger['skipped'])} skipped, {len(ledger['restarted'])} histories restarted, {len(ledger['steps'])} large moves left and explained")
-    return fresh
+    return waiting | unsettled

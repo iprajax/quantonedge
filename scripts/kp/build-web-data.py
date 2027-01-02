@@ -53,10 +53,11 @@ NSE_RSS = [
 ]
 
 # Official releases. None of these answers a browser directly (no CORS header), so they are fetched here and shipped
-# as static JSON. PIB's own feed is undated and not in English, so its releases come from a news search limited to
+# as static JSON. RBI's feed addresses lead to its home page since it changed its website, so its releases come from the list
+# its own page reads. PIB's own feed is undated and not in English, so its releases come from a news search limited to
 # pib.gov.in over the last 7 days.
 OFFICIAL_FEEDS = [
-    ("RBI", "https://www.rbi.org.in/pressreleases_rss.xml", 40),
+    ("RBI", "https://services.rbi.org.in/content/api/v1/listing/items?page=1&per_page=40&sort=newest&content_type=press_releases&lang=en", 40),
     ("SEBI", "https://www.sebi.gov.in/sebirss.xml", 40),
     ("PIB", "https://news.google.com/rss/search?q=site%3Apib.gov.in+when%3A7d&hl=en-IN&gl=IN&ceid=IN:en", 100),
 ]
@@ -90,7 +91,29 @@ def iso_date(raw: str) -> str:
     return d.astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def parse_rbi(text: str, limit: int) -> list[dict]:
+    try:
+        items = json.loads(text)["items"]
+    except (ValueError, KeyError, TypeError):
+        return []
+    seen, out = set(), []
+    for it in items[:limit]:
+        title, day = clean_html(it.get("title") or ""), str(it.get("date_iso") or "")
+        # The same release is sometimes listed twice under two numbers.
+        if not title or not it.get("slug") or (title, day[:10]) in seen:
+            continue
+        seen.add((title, day[:10]))
+        try:
+            when = datetime.datetime.fromisoformat(day).replace(tzinfo=IST).astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        except ValueError:
+            when = ""
+        out.append({"title": title[:200], "link": f"https://www.rbi.org.in/{it['slug'].lstrip('/')}", "source": "RBI", "pubDate": when, "summary": ""})
+    return out
+
+
 def parse_official(xml_text: str, source: str, limit: int) -> list[dict]:
+    if source == "RBI":
+        return parse_rbi(xml_text, limit)
     out = []
     if not xml_text.strip():
         return out
@@ -241,24 +264,33 @@ def refresh_prices(today: datetime.date, amfi_txt: str) -> tuple[dict, list[dict
     splits, and BSE's own stocks. Each part that does not arrive keeps what is stored. Returns (panel, history files, ledger,
     directory, the 500 most traded stocks with their delivery share; empty when the newest session's file did not arrive).
     """
-    panel, shards, ledger, directory = store.load()
     changes = nse.code_changes(today.isoformat())
     if not changes:  # without it a renamed stock would stop at its old code and start again under the new one
         print("NSE's list of changed codes did not arrive - prices stay as they are until the next run")
-        return panel, shards, ledger, directory, []
-    for old, new in store.join_renamed(panel, shards, ledger, changes):
-        print(f"  {old} is now {new}")
-    store.add_sessions(panel, shards, today, changes)
-    late = store.catch_up_indices(panel)
-    if late:
-        print(f"  {late} late index value(s) filled in")
-    ca.update(panel, shards, ledger, changes)
+        return *store.load(), []
+    until = today
+    while True:
+        panel, shards, ledger, directory = store.load()
+        stored = panel["asOf"]
+        for old, new in store.join_renamed(panel, shards, ledger, changes):
+            print(f"  {old} is now {new}")
+        store.repair_newest(panel, shards, changes)
+        store.add_sessions(panel, shards, until, changes)
+        late = store.catch_up_indices(panel)
+        if late:
+            print(f"  {late} late index value(s) filled in")
+        # A split without its record looks like a fall, so a new session waits until NSE has sent the records for that day.
+        waiting = {d for d in ca.update(panel, shards, ledger, changes) if d > stored}
+        if not waiting:
+            break
+        until = datetime.date.fromisoformat(min(waiting)) - datetime.timedelta(days=1)
+        print(f"  Session {min(waiting)} is not stored yet: NSE's records of share changes for that day have not arrived")
     day = ca.prices_on(panel["asOf"], changes)
-    if day:
+    if len(day) >= store.WHOLE_DAY * store.traded(shards):
         names, isins, missing = stock_directory.load_names(amfi_txt)
         industries = stock_directory.load_nifty500()
         bse = stock_directory.load_bse(panel["dates"][-stock_directory.RECENT_SESSIONS:])
-        directory = stock_directory.build(shards, day, names, isins, industries, changes, bse, directory)
+        directory = stock_directory.build(shards, day, names, isins, industries, changes, bse, directory, ledger["restarted"])
         stock_directory.refresh_members(panel, industries)
         store.finish(panel, shards, directory)
         print(f"  Directory: {directory['total']} listings, {directory['nseCount']} on NSE; BSE prices of {directory['bseDate']} "
