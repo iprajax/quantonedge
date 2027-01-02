@@ -3,7 +3,7 @@ import { level, num, pct, r2, toneOf } from '../format';
 import { niceDate } from '../kit';
 import { emaSeries, mean, rsiSeries, smaSeries, stdev } from '../quantMath';
 import { binned, channel, later, median, quantile, runs, shareBelow, swings, turningPoints } from './stockMath';
-import { answer, axisOf, extremes, listed, moved, plural, size, unitOf, windowOf, type Ask, type StockCommand } from './stockShared';
+import { answer, axisOf, daysBelow, extremes, listed, moved, plural, size, unitOf, windowOf, type Ask, type StockCommand } from './stockShared';
 
 const held = (v: (number | null)[]) => v.filter((x): x is number => x != null);
 const signed = (v: number, digits = 2) => `${v < 0 ? '−' : '+'}${num(Math.abs(v), digits)}`;
@@ -313,7 +313,7 @@ function squeezeCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Bollinger band squeeze',
     headline: on ? `In a squeeze: its bands are only ${level(now)} wide` : `No squeeze: its bands are ${level(now)} wide`,
-    sub: `Wider than on ${rank.toFixed(0)}% of days ${a.span}. A squeeze is the tightest 15%, under ${level(tight)}. To ${a.on}`,
+    sub: `Wider than on ${daysBelow(rank)} ${a.span}. A squeeze is the tightest 15%, under ${level(tight)}. To ${a.on}`,
     tone: on ? 'warn' : '',
     blocks: [
       {
@@ -332,7 +332,7 @@ function squeezeCard(a: Ask): CardPayload {
       },
       { type: 'note', text: starts.length >= 3 ? `After the ${starts.length} squeezes that began ${a.span} it moved ${level(jump(starts))} in 10 sessions on average, up or down, against ${level(jump(close.map((_, i) => i).slice(a.cut.start)))} from any day. A squeeze does not say which way.` : 'A squeeze says the price has been quiet. It does not say when it will move, or which way.' },
     ],
-    summary: `${a.name} is ${on ? 'in a squeeze' : 'not in a squeeze'} on ${a.on}: its Bollinger bands are ${level(now)} wide, wider than on ${rank.toFixed(0)}% of days ${a.span}. They run from ${a.price(avg[last]! - 2 * sd[last]!)} to ${a.price(avg[last]! + 2 * sd[last]!)}.`,
+    summary: `${a.name} is ${on ? 'in a squeeze' : 'not in a squeeze'} on ${a.on}: its Bollinger bands are ${level(now)} wide, wider than on ${daysBelow(rank)} ${a.span}. They run from ${a.price(avg[last]! - 2 * sd[last]!)} to ${a.price(avg[last]! + 2 * sd[last]!)}.`,
     next: ['breakout', 'volatility', 'zscore', 'rangeexp'],
     method: `Band width = 4 standard deviations of the last ${n} closes ÷ their average.`,
   });
@@ -593,7 +593,7 @@ function obvCard(a: Ask): CardPayload {
   const flow = obv[last] - obv[last - back];
   const agree = Math.sign(price) === Math.sign(flow);
   const { up, down } = volumeSides(a, last - back + 1);
-  const shares = (v: number) => `${num(v / 1e7, v >= 1e9 ? 0 : v >= 1e8 ? 1 : 2)} crore`;
+  const shares = (v: number) => `${v >= 1e9 ? num(Math.round(v / 1e7), 0) : num(v / 1e7, v >= 1e8 ? 1 : 2)} crore`;
   const w = windowOf(a, 250);
   const when = back === 63 ? 'over the last 3 months' : `over the last ${back} sessions`;
   return answer(a, {
@@ -642,7 +642,7 @@ function adxCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Strength of the trend, on closes',
     headline: `${level(now, 0)} of its moves went one way: ${word}`,
-    sub: `It ${moved(change)} over ${n} sessions to ${a.on}. Stronger than on ${rank.toFixed(0)}% of days ${a.span} (usual ${level(usual, 0)})`,
+    sub: `It ${moved(change)} over ${n} sessions to ${a.on}. Stronger than on ${daysBelow(rank)} ${a.span} (usual ${level(usual, 0)})`,
     tone: now >= strong ? (change >= 0 ? 'up' : 'down') : '',
     blocks: [
       { type: 'note', text: `This is not ADX: that needs ${NO_BARS}. Kaufman's efficiency ratio answers the same question, how strong the trend is, from closes alone.` },
@@ -938,7 +938,7 @@ const gapCard = (a: Ask) => notHeld(a, 'opening gaps', "A gap is the jump from o
 ]);
 
 export const TREND_COMMANDS: Record<string, StockCommand> = {
-  rsi: { what: 'its RSI, how fast it has risen or fallen', needs: 20, sized: true, card: rsiCard },
+  rsi: { what: 'its RSI (how fast it has risen or fallen)', needs: 20, sized: true, card: rsiCard },
   macd: { what: 'its MACD', needs: 60, card: macdCard },
   levels: { what: 'its support and resistance levels', needs: 40, card: levelsCard },
   fib: { what: 'its Fibonacci levels', needs: 20, card: fibCard },

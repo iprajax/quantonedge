@@ -9,7 +9,9 @@ import {
 import { median, rollingVol, shareBelow } from './stockMath';
 
 /** The close and the day's change, or the day it last traded when that is not the latest session. */
-const closeLine = (a: Ask) => `${a.price(a.snap.last)} (${a.snap.stale ? `last traded ${a.on}` : pct(a.snap.r1d, a.isIndex ? 2 : 1)})`;
+// NSE works out an index's change from more decimals than the closes held here have.
+const change = (a: Ask) => (a.isIndex ? a.ctx.panel.indices[a.sym]?.chg : null) ?? a.snap.r1d;
+const closeLine = (a: Ask) => `${a.price(a.snap.last)} (${a.snap.stale ? `last traded ${a.on}` : pct(change(a), a.isIndex ? 2 : 1)})`;
 const yearSpan = (a: Ask) => (a.snap.hi52 == null ? `since ${niceDate(a.snap.since)}` : 'of the past year');
 
 /** How far up its range the close is: 0 at the lowest close, 100 at the highest. */
@@ -74,7 +76,7 @@ function quoteCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Full quote',
     headline: closeLine(a),
-    sub: `${dayMove(a)}. ${place.toFixed(0)}% of the way from the lowest to the highest close ${yearSpan(a)}`,
+    sub: `${dayMove(a)}. ${place <= 0 || place >= 100 ? `The ${place <= 0 ? 'lowest' : 'highest'} close` : `${place.toFixed(0)}% of the way from the lowest to the highest close`} ${yearSpan(a)}`,
     tone: toneOf(snap.r1d),
     blocks: [
       {
@@ -91,7 +93,7 @@ function quoteCard(a: Ask): CardPayload {
       spanTable(a, `Change to ${a.on}`),
       splits.length > 0 && priceLine({ ...a, cut: cutPeriod('1Y', a.s.dates, a.s.close) }, 200),
     ],
-    summary: `${a.name} closed at ${closeLine(a)} on ${a.on}, ${place.toFixed(0)}% of the way from its lowest close ${yearSpan(a)} (${a.price(snap.lo)}) to its highest (${a.price(snap.hi)}). It ${moved(a.cut.change ?? 0)} ${a.span}.${busy ? ` ${busy.line}` : ''}`,
+    summary: `${a.name} closed at ${closeLine(a)} on ${a.on}, ${place <= 0 || place >= 100 ? `its ${place <= 0 ? 'lowest' : 'highest'} close ${yearSpan(a)}` : `${place.toFixed(0)}% of the way from its lowest close ${yearSpan(a)} (${a.price(snap.lo)}) to its highest (${a.price(snap.hi)})`}. It ${moved(a.cut.change ?? 0)} ${a.span}.${busy ? ` ${busy.line}` : ''}`,
     next: ['ta', 'returns', 'chart', 'news', 'fscore'],
     method: 'Highest and lowest are closing prices: the day\'s own high and low are not held here. Average price paid = value traded ÷ shares traded.',
   });

@@ -90,14 +90,31 @@ const ABOUT_ONE: [RegExp, string, string][] = [
   [/\b(?:share ?holding|promoters?|who owns|owner of|stake)\b/i, 'shareholding', 'Who owns it'],
   [/\b52[- ]?(?:week|w|wk)\b|\b(?:year|yearly) (?:high|low)\b/i, 'wk52', '52-week high and low'],
   [/\b(?:peers|competitors?|rivals?)\b/i, 'peers', 'Companies in the same business'],
-  [/\brsi\b/i, 'rsi', 'RSI'],
-  [/\bmacd\b/i, 'macd', 'MACD'],
-  [/\b(?:support|resistance|pivots?)\b/i, 'pivots', 'Support and resistance'],
   [/\b(?:dcf|fair value|intrinsic|valuation|overvalued|undervalued)\b/i, 'dcf', 'What the price assumes'],
-  [/\b(?:returns?|cagr|past performance)\b/i, 'returns', 'Past returns'],
-  [/\b(?:chart|graph)\b/i, 'chart', 'Price chart'],
-  [/\b(?:how risky|risk|volatility|volatile)\b/i, 'var', 'How much it moves on a bad day'],
 ];
+
+/** Questions about the price of one stock or index, most specific first. */
+const ABOUT_PRICE: [RegExp, string, string][] = [
+  [/\b(?:rsi|overbought|oversold)\b/i, 'rsi', 'RSI'],
+  [/\bmacd\b/i, 'macd', 'MACD'],
+  [/\b(?:support|resistance|pivots?)\b/i, 'levels', 'Support and resistance'],
+  [/\bfib(?:onacci)?\b/i, 'fib', 'Fibonacci levels'],
+  [/\b(?:one|single)[- ]day (?:fall|rise|loss|gain|drop)\b|\b(?:worst|best|biggest) days?\b/i, 'tailrisk', 'Its biggest one-day moves'],
+  [/\bdraw\s?downs?\b|\b(?:from|below|off) (?:its |the )?(?:high(?:est)?|peak|top)\b|\b(?:biggest|worst|deepest|maximum|max) (?:fall|crash|loss|drop)\b/i, 'drawdown', 'Falls from its high'],
+  [/\bseason\w*\b|\b(?:best|worst|which|every|each) months?\b/i, 'seasonality', 'How each month went'],
+  [/\b(?:in a row|streaks?|consecutive)\b/i, 'streaks', 'Closes in a row, up or down'],
+  [/\bhad\b.*\b(?:invested|bought|put)\b|\b(?:invested|bought|put)\b.*\bago\b/i, 'cagrbench', 'What the money would have become'],
+  [/\b(?:returns?|cagr|past performance|given|grown|beat(?:en)?|outperform\w*)\b|\bvs\.?\s+(?:the\s+)?nifty\b/i, 'returns', 'Past returns'],
+  [/\b(?:chart|graph)\b/i, 'chart', 'Price chart'],
+  [/\b(?:volatility|volatile)\b/i, 'volatility', 'How widely it swings'],
+  [/\b(?:how risky|risk)\b/i, 'var', 'How much it moves on a bad day'],
+  [/\bbeta\b/i, 'stockbeta', 'How far it moves with the Nifty 50'],
+  [/\b(?:volumes?|liquid\w*|value traded)\b/i, 'liquidity', 'How much of it is traded'],
+  [/\b(?:moving averages?|dma|sma|ema|(?:up|down)?-?trend\w*|technicals?)\b/i, 'ta', 'Price, trend and averages'],
+  [/\bhistor\w+\b|\b(?:last|past|previous) (?:week|month)\b|\byesterday\b|\bpast prices?\b/i, 'history', 'Past closes'],
+];
+/** Price commands that take a period or a date. */
+const TAKES_PERIOD = new Set(['returns', 'chart', 'history', 'drawdown', 'volatility', 'cagrbench']);
 
 const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -120,6 +137,32 @@ function marketOpenQuestion(t: string): string | null {
   if (day) return day[1].toLowerCase();
   if (holiday && !/\btoday\b|\baaj\b/i.test(t)) return /\bnext\b|\bupcoming\b/i.test(t) && !/\bholidays\b/i.test(t) ? 'next holiday' : 'holidays';
   return hours ? 'hours' : 'today';
+}
+
+const PERIOD_RE = /\b(\d{1,2})\s*-?\s*(years?|yrs?|months?|mos?|weeks?)\b/i;
+const ONE_RE = /\b(?:last|past|previous|one|an?)\s+(year|month|week)\b/i;
+
+/** The day, month, year or length of time a price question asks about, as the price commands take it: "15 mar 2026", "mar 2026", "2025", "3y". */
+function whenIn(t: string): string {
+  const day = DATE_RE.exec(t);
+  if (day?.[2]) return `${day[1].replace(/(\d)(?:st|nd|rd|th)/i, '$1')} ${day[2]}`;
+  const month = new RegExp(`\\b(${MONTH})\\s+(20\\d\\d)\\b`, 'i').exec(t);
+  if (month) return `${month[1]} ${month[2]}`;
+  const year = /\b(20\d\d)\b/.exec(t);
+  if (year) return year[1];
+  const span = PERIOD_RE.exec(t);
+  if (span) return `${span[1]}${span[2][0].toLowerCase()}`;
+  const single = ONE_RE.exec(t);
+  if (single) return `1${single[1][0].toLowerCase()}`;
+  return /\bthis year\b|\bytd\b/i.test(t) ? 'ytd' : '';
+}
+
+/** The command for a question about the price of a stock or an index, or null when it asks for something else. */
+function pricePlan(code: string, name: string, t: string): Plan | null {
+  const row = ABOUT_PRICE.find(([re]) => re.test(t));
+  if (!row) return null;
+  const when = TAKES_PERIOD.has(row[1]) ? whenIn(t) : '';
+  return one(`${name} · ${row[2]}`, row[2], `/${row[1]} ${code}${when ? ` ${when}` : ''}`);
 }
 
 const one = (goal: string, title: string, command: string, caution?: string): Plan => ({ goal, steps: [{ title, command }], ...(caution ? { caution } : {}) });
@@ -508,13 +551,25 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       };
     }
     for (const [re, id, title] of ABOUT_ONE) if (re.test(t)) return one(`${name} · ${title}`, title, `/${id} ${sym}`);
-    const rest = (t.slice(0, stocks[0].start) + t.slice(stocks[0].end)).replace(/\b(?:shares?|stocks?|ltd|limited|ka|ki|ke)\b|[?!.@\s]/gi, '');
+    const beside = `${t.slice(0, stocks[0].start)} ${t.slice(stocks[0].end)}`;
+    const price = pricePlan(sym, name, beside);
+    if (price) return price;
+    const rest = beside.replace(/\b(?:shares?|stocks?|ltd|limited|ka|ki|ke)\b|[?!.@\s]/gi, '');
+    const when = whenIn(beside);
+    if (when && PRICE_RE.test(t)) return one(`${name} price`, 'Past closes', `/history ${sym} ${when}`);
     if (PRICE_RE.test(t) || !rest) return one(`${name} price`, 'Last price', `/quote ${sym}`);
+    if (when && /\b(?:how|did|done|perform\w*|moved?|last|past)\b/i.test(beside)) return one(`${name} · Past returns`, 'Past returns', `/returns ${sym} ${when}`);
     if (/\b(?:how(?:'s| is)?|kais[aei]|doing|performing|outlook)\b/i.test(t)) return one(name, 'Price, trend and averages', `/ta ${sym}`);
     return null;
   }
 
   if (unclear.length) return one(`Which company is "${unclear[0].typed}"?`, 'Companies with that name', `/which ${unclear[0].typed}`);
+  const index = /\b(?:bank\s?nifty|nifty\s?bank)\b/i.test(t) ? 'BANKNIFTY' : /\bnifty(?:\s?50)?(?=\s+(?:returns?|chart|graph|history|rsi|macd|volatility|drawdown|support|seasonality|moving)\b|$|\?)/i.test(t) ? 'NIFTY' : null;
+  if (index) {
+    const name = index === 'NIFTY' ? 'Nifty 50' : 'Nifty Bank';
+    const about = pricePlan(index, name, t) ?? (/^(?:bank\s?nifty|nifty(?:\s?(?:50|bank))?)\??$/i.test(t) ? one(name, 'Last price', `/quote ${index}`) : null);
+    if (about) return about;
+  }
   const everyday = everydayPlan(t, ontology, profile);
   if (everyday) return everyday;
   // "Integrated industries share price": a share was asked for by a name no listed company has.

@@ -253,9 +253,10 @@ export function busyDay(a: Ask): { value: number; usual: number; quieter: number
 }
 
 /** A way to read 0 to 100: "higher than on 58% of the days of the past year". */
-export function rankWords(rank: number): string {
-  return rank >= 99.5 ? 'the highest of the past year' : rank < 0.5 ? 'the lowest of the past year' : `higher than on ${rank.toFixed(0)}% of days in the past year`;
-}
+export const rankWords = (rank: number): string => `higher than on ${daysBelow(rank)} in the past year`;
+
+/** The share of days below a reading: "58% of days", and never "0%" or "100%", which would claim a record. */
+export const daysBelow = (rank: number): string => `${rank < 1 ? 'under 1' : rank > 99 ? 'over 99' : rank.toFixed(0)}% of days`;
 
 /** Stocks to pick from when none was typed: the watchlist, or else what traded most. */
 export function whichStock(id: string, cmd: StockCommand, ctx: RunContext, words: string): CardPayload {

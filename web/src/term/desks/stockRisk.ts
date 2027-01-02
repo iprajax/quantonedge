@@ -4,7 +4,7 @@ import { CASH_RATE, coreSnaps, cutPeriod, niceDate, subjectOf } from '../kit';
 import { cagr, dailyReturns, drawdownSeries, mean, stdev } from '../quantMath';
 import { bellTail, binned, falls, median, moment, quantile, rollingVol, sampleStdev, shareBelow, weightedVol, yearMoves } from './stockMath';
 import {
-  answer, axisOf, onSameDays, plural, priceLine, rankWords, size, takeNumber, unitOf, windowOf, type Ask, type StockCommand,
+  answer, axisOf, onSameDays, plural, priceLine, rankWords, daysBelow, size, takeNumber, unitOf, windowOf, type Ask, type StockCommand,
 } from './stockShared';
 
 const DAY = Math.sqrt(252);
@@ -37,7 +37,7 @@ function volatilityCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Volatility',
     headline: `${level(now)} a year over the last ${n} sessions: ${volWord(rank)} for it`,
-    sub: `Higher than on ${rank.toFixed(0)}% of days ${a.span}, when it ran from ${level(lo)} to ${level(hi)}. To ${a.on}`,
+    sub: `Higher than on ${daysBelow(rank)} ${a.span}, when it ran from ${level(lo)} to ${level(hi)}. To ${a.on}`,
     tone: volTone(rank),
     blocks: [
       {
@@ -58,7 +58,7 @@ function volatilityCard(a: Ask): CardPayload {
         ],
       },
     ],
-    summary: `${a.name}'s ${n}-day volatility is ${level(now)} a year on ${a.on}, higher than on ${rank.toFixed(0)}% of days ${a.span} (range ${level(lo)} to ${level(hi)}, usual ${level(usual)}). That is about ±${(now / DAY).toFixed(2)}% on a usual day.`,
+    summary: `${a.name}'s ${n}-day volatility is ${level(now)} a year on ${a.on}, higher than on ${daysBelow(rank)} ${a.span} (range ${level(lo)} to ${level(hi)}, usual ${level(usual)}). That is about ±${(now / DAY).toFixed(2)}% on a usual day.`,
     next: ['volcone', 'volregime', 'var', 'tailrisk'],
     method: `Standard deviation of the last ${n} daily returns × √252. Worked out from closing prices, not from option prices.`,
   });
@@ -77,7 +77,7 @@ function volconeCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Volatility now against its own past',
     headline: `${level(main.now)} a year over ${main.n} sessions: ${volWord(main.rank)}`,
-    sub: `Higher than on ${main.rank.toFixed(0)}% of days ${a.span} (usual ${level(main.mid)}). Over ${long.n} sessions it is ${level(long.now)}, higher than on ${long.rank.toFixed(0)}%`,
+    sub: `Higher than on ${daysBelow(main.rank)} ${a.span} (usual ${level(main.mid)}). Over ${long.n} sessions it is ${level(long.now)}, higher than on ${daysBelow(long.rank)}`,
     tone: volTone(main.rank),
     blocks: [
       {
@@ -87,11 +87,11 @@ function volconeCard(a: Ask): CardPayload {
       },
       {
         type: 'table', title: 'Now against its own past', headers: ['Last', 'Now', 'Usual', 'Lowest to highest', 'Higher than'],
-        rows: rows.map((r) => ({ cells: [`${r.n} sessions`, level(r.now), level(r.mid), `${level(r.lo)} to ${level(r.hi)}`, `${r.rank.toFixed(0)}% of days`], tones: ['', volTone(r.rank), '', '', ''], highlight: r === main })),
+        rows: rows.map((r) => ({ cells: [`${r.n} sessions`, level(r.now), level(r.mid), `${level(r.lo)} to ${level(r.hi)}`, `${daysBelow(r.rank)}`], tones: ['', volTone(r.rank), '', '', ''], highlight: r === main })),
       },
       { type: 'note', text: `In the past year alone its 30-day volatility ran from ${level(year.lo)} to ${level(year.hi)} and is ${level(year.now)} now, ${rankWords(year.rank)}.` },
     ],
-    summary: `${a.name}'s ${main.n}-day volatility is ${level(main.now)} a year on ${a.on}, higher than on ${main.rank.toFixed(0)}% of days ${a.span} (usual ${level(main.mid)}, range ${level(main.lo)} to ${level(main.hi)}).`,
+    summary: `${a.name}'s ${main.n}-day volatility is ${level(main.now)} a year on ${a.on}, higher than on ${daysBelow(main.rank)} ${a.span} (usual ${level(main.mid)}, range ${level(main.lo)} to ${level(main.hi)}).`,
     next: ['volatility', 'volregime', 'volclusters', 'tailrisk'],
     method: 'Standard deviation of daily returns in each look-back × √252, for every day of the history.',
   });
@@ -668,10 +668,11 @@ function cmvoltCard(a: Ask): CardPayload {
   const years = all.map((x) => x.year);
   const rank = shareBelow(years, year);
   const mid = median(years);
+  const against = `${rank <= 0 ? 'Lower than any' : rank >= 100 ? 'Higher than any' : `Higher than ${rank.toFixed(0)}%`} of ${all.length} leading NSE stocks`;
   return answer(a, {
     about: "Volatility by NSE Clearing's method",
     headline: `±${level(day, 2)} a day, or ${level(year)} a year`,
-    sub: `${rank < 1 ? 'The lowest of' : `Higher than ${rank.toFixed(0)}% of`} ${all.length} leading NSE stocks; the middle one is at ${level(mid)}. To ${a.on}`,
+    sub: `${against}; the middle one is at ${level(mid)}. To ${a.on}`,
     tone: rank >= 80 ? 'warn' : '',
     blocks: [
       {
@@ -688,7 +689,7 @@ function cmvoltCard(a: Ask): CardPayload {
         ],
       },
     ],
-    summary: `By NSE Clearing's formula ${a.name}'s volatility is ±${level(day, 2)} a day (${level(year)} a year) on ${a.on}, higher than ${rank.toFixed(0)}% of ${all.length} leading NSE stocks. ${CLEARING}`,
+    summary: `By NSE Clearing's formula ${a.name}'s volatility is ±${level(day, 2)} a day (${level(year)} a year) on ${a.on}. ${against}. ${CLEARING}`,
     next: ['volatility', 'volcone', 'var', '/cmvolt'],
     method: 'Variance = 0.995 × the day before\'s + 0.005 × the day\'s squared log return, and × √365 for the yearly figure. NSE Clearing uses the daily figure to set margins.',
   });
@@ -829,7 +830,7 @@ function rangestatsCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'How far it moves in a day',
     headline: `${level(usual, 2)} on a usual day, from close to close`,
-    sub: `The day's high-to-low range needs ${NO_RANGES}. On ${a.on} it moved ${level(now, 2)}, more than on ${shareBelow(r, now).toFixed(0)}% of days ${a.span}`,
+    sub: `The day's high-to-low range needs ${NO_RANGES}. On ${a.on} it moved ${level(now, 2)}, more than on ${daysBelow(shareBelow(r, now))} ${a.span}`,
     tone: 'warn',
     blocks: [
       years.length > 1 && {

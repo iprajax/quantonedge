@@ -50,24 +50,25 @@ export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayloa
   const date = q?.date ?? held!.dates[held!.dates.length - 1];
   const name = q?.name || held?.name || sym;
   const why = held
-    ? `Only ${held.close.length} days of closing prices are held, from ${niceDate(held.dates[0])}.`
+    ? `Only ${held.close.length} closing prices are held, from ${niceDate(held.dates[0])}.`
     : q?.exchange === 'BSE'
       ? `${sym} trades on the BSE only, and price history is held for NSE stocks.`
       : `No price history is held for ${sym} yet.`;
   const untraded = q?.traded === false;
+  const limit = held ? `Only ${held.close.length} closes are held` : 'Latest price only, no history';
   const move = untraded ? 'not traded that day' : pct(q?.chg);
   return {
     card: {
       kicker: q?.bseCode ? `${name} · ${q.exchange === 'BSE' ? '' : 'NSE · '}BSE ${q.bseCode}` : `${name} · NSE`,
       accent: (q?.chg ?? 0) < 0 ? 'red' : 'green',
       headline: untraded ? `${sym} ${inr(close)}` : `${sym} ${inr(close)} (${move})`,
-      sub: untraded ? `Did not trade on ${niceDate(date)}: this is the last price it had. No history` : `Close on ${niceDate(date)}. Latest price only, no history`,
+      sub: untraded ? `Did not trade on ${niceDate(date)}: this is the last price it had. ${held ? limit : 'No history'}` : `Close on ${niceDate(date)}. ${limit}`,
       tone: toneOf(q?.chg),
       blocks: [
         {
           type: 'verdict',
-          title: 'Only the latest price is available',
-          badge: 'No price history',
+          title: held ? 'Too new to measure' : 'Only the latest price is available',
+          badge: held ? 'Short history' : 'No price history',
           tone: 'warn',
           summary: asked ? `${why} Without more, ${asked} cannot be shown.` : `${why} Returns, averages, RSI, volatility and charts need more, so none are shown.`,
         },
@@ -85,7 +86,7 @@ export function priceOnlyCard(sym: string, ctx: DataCtx, asked = ''): CardPayloa
     symbols: [sym],
     summary: untraded ? `${name} (${sym}) did not trade on ${niceDate(date)}. Its last price is ${inr(close)}. ${why}` : `${name} (${sym}) closed at ${inr(close)} (${move}) on ${niceDate(date)}. ${why}`,
     sources: [q?.exchange === 'BSE' ? 'BSE daily price list' : 'NSE daily price list'],
-    pills: [`/news ${sym}`, `/move 10 ${sym}`, '/movers', '/breadth'],
+    pills: [...(held ? [`/returns ${sym}`, `/history ${sym}`] : []), `/news ${sym}`, `/move 10 ${sym}`, '/movers', '/breadth'],
     _dataDate: date,
   };
 }

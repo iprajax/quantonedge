@@ -1,12 +1,12 @@
 import { betaVsIndex, indexHistory } from '../../core/indexHistory';
 import type { CardPayload, TableRow } from '../../types';
-import { num, pct, r2, toneOf } from '../format';
+import { level, num, pct, r2, toneOf } from '../format';
 import { CASH_RATE, correlationOf, niceDate, seriesOf, type Series } from '../kit';
 import { cagr, dailyReturns, mean, smaSeries, stdev } from '../quantMath';
 import { median, monthMoves, runs, shareBelow, yearMoves, type MonthMove } from './stockMath';
 import { cutToDates } from './stockPrice';
 import {
-  answer, datedIn, moved, niftyBetween, onSameDays, plural, priceLine, size, spanChanges, spanTable, windowOf, type Ask, type StockCommand,
+  answer, datedIn, daysBelow, listed, moved, niftyBetween, onSameDays, plural, priceLine, size, spanChanges, spanTable, windowOf, type Ask, type StockCommand,
 } from './stockShared';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -60,7 +60,7 @@ function returnsCard(a: Ask): CardPayload {
         caption: 'Each calendar year, from the last close of the year before.',
       },
     ],
-    summary: `${a.name} ${moved(change)} ${b.span}, from ${b.price(close[b.cut.start])} on ${niceDate(b.cut.from)} to ${b.price(close[close.length - 1])} on ${niceDate(end)}${rate == null ? '' : ` (${pct(rate)} a year)`}.${index == null ? '' : ` The Nifty 50 ${moved(index)} over the same days.`} Yearly volatility ${num(a.snap.volAnn, 1)}%. ${PRICE_ONLY}`,
+    summary: `${a.name} ${moved(change)} ${b.span}, from ${b.price(close[b.cut.start])} on ${niceDate(b.cut.from)} to ${b.price(close[close.length - 1])} on ${niceDate(end)}${rate == null ? '' : ` (${pct(rate)} a year)`}.${index == null ? '' : ` The Nifty 50 ${moved(index)} over the same days.`}${a.snap.volAnn == null ? '' : ` Yearly volatility ${level(a.snap.volAnn)}.`} ${PRICE_ONLY}`,
     next: ['chart', 'cagrbench', 'drawdown', 'sortino', 'monthheat', 'history'],
     method: 'Change = last close ÷ first close − 1, on closes adjusted for splits and bonuses. A yearly rate is given for periods over a year.',
   });
@@ -93,7 +93,7 @@ function cagrCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Yearly growth against the Nifty 50 and gold',
     headline: `${pct(own.rate)} ${unit}${others.length ? `, against ${others.map((l) => `${pct(l.rate)} for ${l.name === 'Gold' ? 'gold' : `the ${l.name}`}`).join(' and ')}` : ''}`,
-    sub: `Price growth ${a.span}, ${niceDate(dates[0])} to ${a.on}${others.length ? `. It beat ${beaten.length === others.length ? (others.length > 1 ? 'both' : 'it') : beaten.length ? `only ${beaten[0].name === 'Gold' ? 'gold' : `the ${beaten[0].name}`}` : others.length > 1 ? 'neither' : 'nothing here'}` : ''}`,
+    sub: `Price growth from ${niceDate(dates[0])} to ${a.on}${others.length ? `. ${others.length === 1 ? `${others[0].name === 'Gold' ? 'Gold' : `The ${others[0].name}`} grew ${beaten.length ? 'less' : 'more'}` : `It beat ${beaten.length === 2 ? 'both' : beaten.length ? `only ${beaten[0].name === 'Gold' ? 'gold' : `the ${beaten[0].name}`}` : 'neither'}`}` : ''}`,
     tone: others.length && beaten.length === others.length ? 'up' : beaten.length ? 'warn' : 'down',
     blocks: [
       {
@@ -111,7 +111,7 @@ function cagrCard(a: Ask): CardPayload {
         }),
       },
     ],
-    summary: `${a.name} grew ${pct(own.rate)} ${unit} ${a.span}${others.length ? `, against ${others.map((l) => `${pct(l.rate)} for ${l.name === 'Gold' ? 'gold (GOLDBEES)' : `the ${l.name}`}`).join(' and ')}` : ''}. ${PRICE_ONLY}`,
+    summary: `${a.name} ${moved(own.rate!)} ${unit} ${a.span}${others.length ? `, against ${others.map((l) => `${pct(l.rate)} for ${l.name === 'Gold' ? 'gold (GOLDBEES)' : `the ${l.name}`}`).join(' and ')}` : ''}. ${PRICE_ONLY}`,
     next: ['returns', 'sortino', 'rs', 'deepcompare'],
     method: 'Growth a year (CAGR) is the steady yearly rate that leads from the first close to the last. Periods under a year show the change in all.',
   });
@@ -137,7 +137,7 @@ function rocCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Rate of change',
     headline: `${pct(now)} over the last ${name}`,
-    sub: `${now >= 0 ? 'Above' : 'Below'} zero since ${niceDate(since)}. That is a bigger rise than on ${rank.toFixed(0)}% of days ${a.span}`,
+    sub: `${now >= 0 ? 'Above' : 'Below'} zero since ${niceDate(since)}. The ${n}-session change was lower than this on ${daysBelow(rank)} ${a.span}`,
     tone: toneOf(now),
     blocks: [
       {
@@ -147,7 +147,7 @@ function rocCard(a: Ask): CardPayload {
       },
       { type: 'bars', title: `Change to ${a.on}`, unit: '%', rows: spans.map((s) => ({ label: s.label, value: r2(s.change) })) },
     ],
-    summary: `${a.name} ${moved(now)} over the last ${name} to ${a.on}, a bigger rise than on ${rank.toFixed(0)}% of days ${a.span}. ${spans.map((s) => `${s.label} ${pct(s.change)}`).join(', ')}.`,
+    summary: `${a.name} ${moved(now)} over the last ${name} to ${a.on}. The ${n}-session change was lower than this on ${daysBelow(rank)} ${a.span}. ${spans.map((s) => `${s.label} ${pct(s.change)}`).join(', ')}.`,
     next: ['returns', 'rs', 'rsi', 'macd'],
     method: `Rate of change = close ÷ close ${n} sessions earlier − 1.`,
   });
@@ -220,7 +220,7 @@ function betaCard(a: Ask): CardPayload {
     return mine && !m.running ? [{ label: '', x: r2(m.change), y: r2(mine.change), color: mine.change >= 0 ? 'green' : 'red', note: `${MONTHS[m.month - 1]} ${m.year}` }] : [];
   });
   const corr = correlationOf(a.s, market);
-  const how = b.beta > 1.15 ? 'swings more than' : b.beta < 0.85 ? (b.beta < 0.1 ? 'hardly moves with' : 'swings less than') : 'moves about as much as';
+  const how = b.beta > 1.15 ? 'swings more than' : b.beta >= 0.85 ? 'moves about as much as' : b.beta >= 0.1 ? 'swings less than' : b.beta > -0.1 ? 'hardly moves with' : 'tends to move against';
   return answer(a, {
     about: 'Beta against the Nifty 50',
     headline: `Beta ${num(b.beta)}: it ${how} the Nifty 50`,
@@ -326,7 +326,7 @@ function monthheatCard(a: Ask): CardPayload {
   return answer(b, {
     about: 'Each calendar month',
     headline: now.all.length ? say(now) : `Strongest: ${say(best)}`,
-    sub: `Strongest ${FULL[best.month - 1]} ${pct(best.avg)}, weakest ${FULL[worst.month - 1]} ${pct(worst.avg)}. Only ${readings} of each month`,
+    sub: `${now.all.length ? `Strongest ${FULL[best.month - 1]} ${pct(best.avg)}, weakest` : 'Weakest'} ${FULL[worst.month - 1]} ${pct(worst.avg)}. Only ${readings} of each month`,
     tone: toneOf(now.all.length ? now.avg : best.avg),
     blocks: [
       {
@@ -437,7 +437,7 @@ function weekdayCard(a: Ask): CardPayload {
   const real = stats.filter((x) => Math.abs(x.gap) >= 2);
   const years = [...new Set(days.map((x) => x.date.slice(0, 4)))].filter((y) => days.filter((x) => x.date.startsWith(y)).length >= 40);
   const cell = (y: string, wd: number) => (days.filter((x) => x.date.startsWith(y) && x.wd === wd).reduce((p, x) => p * (1 + x.chg / 100), 1) - 1) * 100;
-  const finding = real.length ? `${real.map((x) => x.name).join(' and ')} stood apart by more than chance usually explains` : 'No weekday stands apart by more than chance can explain';
+  const finding = real.length ? `${listed(real.map((x) => x.name))} stood apart by more than chance usually explains` : 'No weekday stands apart by more than chance can explain';
   return answer(a, {
     about: 'Day of the week',
     headline: `Best on ${best.name}s: ${pct(best.avg, 2)} on average`,
@@ -598,7 +598,7 @@ function winrateCard(a: Ask): CardPayload {
 }
 
 export const RETURN_COMMANDS: Record<string, StockCommand> = {
-  returns: { what: 'its returns over each period', dated: true, card: returnsCard },
+  returns: { what: 'its returns over each period', needs: 2, dated: true, card: returnsCard },
   cagrbench: { what: 'its yearly growth against the Nifty 50 and gold', needs: 60, period: '3Y', card: cagrCard },
   roc: { what: 'how fast its price is changing', needs: 70, period: '2Y', sized: true, card: rocCard },
   rs: { what: 'its strength against the Nifty 50', needs: 260, card: strengthCard },
