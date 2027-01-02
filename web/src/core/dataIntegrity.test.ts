@@ -11,6 +11,7 @@ import { ipoPipeline } from './ipoBooks';
 import { latestTradingDayIst, runScheduledMarketRefresh, setTradingHolidays } from './marketRefresher';
 import type { OptionsData } from './optionsData';
 import { DEFAULT_PROFILE } from './personalization';
+import { niceDate } from './stockHistory';
 import { StockOntology } from './stockOntology';
 import { STOCK_COUNT_FLOOR } from './stockCount';
 import { labelStock, stocksIn } from './stockLookup';
@@ -107,7 +108,7 @@ describe('cards answer with their own data', () => {
   }, 60_000);
 
   it('says so first when the web version lacks the data', async () => {
-    for (const id of ['shareholding', 'salesgrowth', 'peband', 'results', 'divhistory', 'atr', 'ivsmile']) {
+    for (const id of ['shareholding', 'salesgrowth', 'peband', 'divhistory', 'atr', 'ivsmile']) {
       expect(missingDataFor(id), id).toBeTruthy();
       const first = (await run(`/${id} RELIANCE`)).card?.blocks[0];
       expect(first?.type === 'verdict' && first.badge, id).toBe('Data not available');
@@ -117,7 +118,7 @@ describe('cards answer with their own data', () => {
   it('shows FII and DII totals with the date NSE gave', async () => {
     const card = await run('/fiidii');
     const latest = feeds.fiidii![0];
-    expect(card.card?.headline).toContain(latest.date!);
+    expect(card.card?.headline).toContain(niceDate(new Date(`${latest.date} 12:00 UTC`).toISOString().slice(0, 10)));
     expect(text(card)).not.toContain('Archived reference');
   });
 

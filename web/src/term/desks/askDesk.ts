@@ -14,18 +14,18 @@ import { spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 
 const DAY_MS = 86_400_000;
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+export const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
-const addDays = (iso: string, n: number) => new Date(utc(iso).getTime() + n * DAY_MS).toISOString().slice(0, 10);
-const weekday = (iso: string) => utc(iso).getUTCDay();
-const longDate = (iso: string, year = false) =>
+export const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
+export const addDays = (iso: string, n: number) => new Date(utc(iso).getTime() + n * DAY_MS).toISOString().slice(0, 10);
+export const weekday = (iso: string) => utc(iso).getUTCDay();
+export const longDate = (iso: string, year = false) =>
   new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' as const } : {}), timeZone: 'UTC' }).format(utc(iso)).replace(/,/g, '');
-const crore = (v: number) => `₹${num(v)} Cr`;
+export const crore = (v: number) => `₹${num(v)} Cr`;
 const moved = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not move' : `${chg > 0 ? 'rose' : 'fell'} ${Math.abs(chg).toFixed(2)}%`);
-const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
-const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
+export const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
+export const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
 
 // ─── Is the market open ─────────────────────────────────────────────────────
 
@@ -45,6 +45,21 @@ function dayAsked(arg: string, today: string): string | null {
   const iso = formatIsoDate(year, month + 1, Number(day));
   if (new Date(`${iso}T00:00:00Z`).getUTCMonth() !== month) return null;
   return iso < today && !/\b20\d\d\b/.test(a) ? formatIsoDate(year + 1, month + 1, Number(day)) : iso;
+}
+
+/** The year's holidays on a time line, and the trading days each month is left with. */
+function holidayCharts(year: string, holidays: { date: string; name: string }[], today: string): CardBlock[] {
+  const inYear = holidays.filter((h) => h.date.startsWith(year) && weekday(h.date) % 6 !== 0);
+  const ahead = inYear.filter((h) => h.date >= today).slice(0, 8);
+  const sessions = MONTHS.map((m, i) => {
+    const days = Array.from({ length: new Date(Date.UTC(Number(year), i + 1, 0)).getUTCDate() }, (_, d) => formatIsoDate(Number(year), i + 1, d + 1));
+    return { label: m[0].toUpperCase() + m.slice(1), value: days.filter((d) => weekday(d) % 6 !== 0 && !inYear.some((h) => h.date === d)).length };
+  });
+  const total = sessions.reduce((t, s) => t + s.value, 0);
+  return [
+    ...(ahead.length ? [{ type: 'viz' as const, viz: 'calendar', height: 80 + ahead.length * 34, data: { today, events: ahead.map((h) => ({ date: h.date, kind: 'Holiday', title: h.name, upcoming: true })) }, caption: `The next ${ahead.length} weekday holidays on a time line.` }] : []),
+    { type: 'viz', viz: 'netbars', height: 190, data: { unit: '', color: 'blue', yLabel: 'Trading days', xLabel: `Month of ${year}`, items: sessions }, caption: `Trading days in each month of ${year}: weekdays less the holidays on NSE's list, ${total} in all. Special weekend sessions are not counted.` },
+  ];
 }
 
 function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayload {
@@ -75,7 +90,16 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
   let headline: string;
   let closed = false;
   const lost = ahead.filter((h) => !weekend(h.date)).length;
-  if (wantsList) headline = next ? `The market shuts on ${lost} more weekday${lost > 1 ? 's' : ''} in ${ahead[ahead.length - 1].date.slice(0, 4)}` : 'No more holidays in the list we hold';
+  const year = /\b20\d\d\b/.exec(arg)?.[0] || ahead[0]?.date.slice(0, 4) || today.slice(0, 4);
+  const month = wantsList ? MONTHS.findIndex((m) => new RegExp(`\\b${m}`, 'i').test(arg)) : -1;
+  const festival = wantsList ? arg.replace(/\b(?:holidays?|markets?|nse|bse|stock|trading|list|all|in|of|for|on|the|this|year|upcoming|20\d\d)\b/gi, ' ').replace(new RegExp(`\\b(?:${MONTHS.join('|')})[a-z]*`, 'gi'), ' ').replace(/\s+/g, ' ').trim() : '';
+  const byName = festival ? holidays.filter((h) => h.name.toLowerCase().includes(festival.toLowerCase())) : [];
+  const picked = byName.length ? byName : month >= 0 ? holidays.filter((h) => h.date.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`)) : null;
+  const MONTH = month >= 0 ? `${longDate(formatIsoDate(Number(year), month + 1, 1)).split(' ')[2]} ${year}` : '';
+  if (wantsList && !covered.has(year)) headline = `The ${year} holiday list is not in the website's data${covered.size ? `, which has ${[...covered].join(' and ')}` : ''}`;
+  else if (byName.length) headline = `${byName[0].name}: ${longDate(byName[0].date, true)}${weekend(byName[0].date) ? ', on a weekend' : ', market closed'}`;
+  else if (picked) headline = picked.some((h) => !weekend(h.date)) ? `The market shuts on ${picked.filter((h) => !weekend(h.date)).length} weekday${picked.filter((h) => !weekend(h.date)).length > 1 ? 's' : ''} in ${MONTH}` : `No weekday holiday in ${MONTH}`;
+  else if (wantsList) headline = next ? `The market shuts on ${lost} more weekday${lost > 1 ? 's' : ''} in ${ahead[ahead.length - 1].date.slice(0, 4)}` : 'No more holidays in the list we hold';
   else if (wantsNext) headline = next ? `Next holiday: ${longDate(next.date, true)}, ${next.name}` : 'No more holidays in the list we hold';
   else if (/^hours$/i.test(arg)) headline = 'NSE and BSE trade 9:15 am to 3:30 pm, Monday to Friday';
   else if (!day || day === today) {
@@ -94,7 +118,7 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
   const unknownYear = day && day !== today && !shut(day) && !covered.has(day.slice(0, 4)) ? day.slice(0, 4) : null;
   if (unknownYear) headline = `${longDate(day!, true)} is a weekday, but we do not hold the ${unknownYear} holiday list`;
 
-  const listed = wantsList ? ahead : ahead.slice(0, 4);
+  const listed = picked || (wantsList ? ahead : ahead.slice(0, 4));
   const rows: CardRow[] = listed.map((h) => {
     const wd = weekday(h.date);
     return {
@@ -109,7 +133,7 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
   const openNow = session === today && open === 'MARKET_OPEN';
   const weekends = ahead.length - lost;
   const then = [
-    wantsList && weekends ? `${weekends} more on the list fall${weekends === 1 ? 's' : ''} on a weekend.` : '',
+    wantsList && weekends && !picked && covered.has(year) ? `${weekends} more on the list fall${weekends === 1 ? 's' : ''} on a weekend.` : '',
     openNow && !later ? '' : `${sessionLabel}: ${sessionLine}.`,
     wantsNext ? '' : nextLine,
   ].filter(Boolean);
@@ -121,7 +145,9 @@ function marketOpenCard(arg: string, ctx: RunContext, nowMs: number): CardPayloa
         ...(next ? [{ label: 'Next holiday', value: longDate(next.date).replace(/^(\w{3})\w*/, '$1'), sub: next.name }] : []),
       ],
     },
-    ...(rows.length ? [{ type: 'rows' as const, title: wantsList ? `NSE trading holidays from today to ${longDate(ahead[ahead.length - 1].date, true)}` : 'Coming up', rows }] : []),
+    ...(rows.length ? [{ type: 'rows' as const, title: byName.length ? 'On the list' : picked ? `Holidays in ${MONTH}` : wantsList ? `NSE trading holidays from today to ${longDate(ahead[ahead.length - 1].date, true)}` : 'Coming up', rows }] : []),
+    ...(wantsList && covered.has(year) ? holidayCharts(year, holidays, today) : []),
+    ...(festival && !byName.length ? [{ type: 'note' as const, text: `No holiday on the list is called "${festival}", so it was left out. A month, such as /holidays march, or a festival, such as /holidays diwali, works.` }] : []),
     { type: 'note', text: `Shares on NSE and BSE trade from 9:15 am to 3:30 pm IST, with a pre-open session from 9:00. Special sessions, such as Diwali muhurat trading, are announced separately and are not in this list.` },
   ];
   return {
@@ -162,7 +188,7 @@ function sectorMove(sym: string, date: string, ctx: RunContext): { name: string;
   return null;
 }
 
-const ddMonYyyy = (s: string) => {
+export const ddMonYyyy = (s: string) => {
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(s.trim());
   return m ? formatIsoDate(Number(m[3]), MONTHS.indexOf(m[2].toLowerCase()) + 1, Number(m[1])) : '';
 };
@@ -275,41 +301,6 @@ function whyCard(sym: string, ctx: RunContext): CardPayload {
     symbols: [sym],
     pills: [`/ta ${sym}`, `/delivery ${sym}`, `/news ${sym}`, `/peers ${sym}`, `/var ${sym}`],
     _dataDate: date,
-  };
-}
-
-// ─── Deals in one stock ─────────────────────────────────────────────────────
-
-function dealsCard(sym: string, ctx: RunContext): CardPayload {
-  const deals = dealsOf(sym, ctx);
-  const all = allDeals(ctx.feeds);
-  const dates = all.map((d) => ddMonYyyy(d.date)).filter(Boolean).sort();
-  const day = dates.length ? dates[dates.length - 1] : '';
-  const span = !dates.length ? '' : dates[0] === day ? `on ${niceDate(day)}` : `between ${niceDate(dates[0])} and ${niceDate(day)}`;
-  const name = nameOf(sym, ctx);
-  const sum = (buy: boolean) => deals.filter((d) => d.buy === buy).reduce((t, d) => t + d.valueCr, 0);
-  const others = all.filter((d, i) => all.findIndex((x) => x.symbol === d.symbol) === i).slice(0, 5);
-  const headline = deals.length ? `${deals.length} bulk or block deal${deals.length > 1 ? 's' : ''} in ${sym}` : `No bulk or block deal in ${sym} ${span}`.trim();
-  return {
-    card: {
-      kicker: `Bulk and block deals · ${sym}${day ? ` · ${niceDate(day)}` : ''}`,
-      accent: 'blue',
-      headline,
-      sub: deals.length ? `${name} ${span}. A large sale and its purchase are often both listed.` : `The file covers ${all.length} deals in ${new Set(all.map((d) => d.symbol)).size} stocks ${span}. None is in ${name}.`,
-      tone: 'blue',
-      blocks: deals.length
-        ? [
-            { type: 'kpis', items: [{ label: 'Bought', value: crore(sum(true)) }, { label: 'Sold', value: crore(sum(false)) }] },
-            { type: 'rows', title: 'Who traded', rows: deals.map(dealRow) },
-            { type: 'note', text: 'A bulk deal is more than 0.5% of a company’s shares traded by one client in a day. A block deal is a large trade done in a separate window.' },
-          ]
-        : [{ type: 'rows', title: 'Largest deals in the file', rows: others.map((d) => ({ ...dealRow(d), title: `${d.symbol} · ${d.client}`, action: `/deals ${d.symbol}` })) }],
-    },
-    summary: deals.length ? `${headline} ${span}: ₹${num(sum(true))} Cr bought and ₹${num(sum(false))} Cr sold.` : `${headline}.`,
-    sources: ['NSE bulk and block deals'],
-    symbols: [sym],
-    pills: [`/why ${sym}`, `/delivery ${sym}`, `/ta ${sym}`, '/tape deals'],
-    ...(day ? { _dataDate: day } : {}),
   };
 }
 
@@ -453,15 +444,14 @@ function sensexCard(ctx: RunContext): CardPayload {
 /** Answers the commands listed here. Null hands the command on to the older code. */
 export async function askDesk(id: string, arg: string, ctx: RunContext, nowMs = Date.now()): Promise<CardPayload | null> {
   if (id === 'marketopen' || id === 'status') return marketOpenCard(arg || 'today', ctx, nowMs);
-  if (id === 'holidays') return marketOpenCard('holidays', ctx, nowMs);
+  if (id === 'holidays') return marketOpenCard(`holidays ${arg}`.trim(), ctx, nowMs);
   if (id === 'sensex') return sensexCard(ctx);
   if (id === 'whatif') return whatIfCard(arg, ctx);
   if (id === 'under') return Number(arg) > 0 ? underCard(Number(arg), ctx) : { error: 'Name a price, for example /under 50.', fix: 'It lists the shares that closed under that price.' };
   if (id === 'which') return arg.trim() ? whichCard(arg.trim(), ctx) : { error: 'Type part of a company name, for example /which Tata.', fix: 'It lists the companies with that name.' };
-  if (id !== 'why' && id !== 'deals') return null;
+  if (id !== 'why') return null;
   const sym = stocksIn(arg, ctx).symbols[0];
-  if (!sym) return id === 'why' ? { error: 'Name one stock, for example /why SBIN.', fix: 'For the whole market, type /pulse.' } : null;
-  if (id === 'deals') return dealsCard(sym, ctx);
+  if (!sym) return { error: 'Name one stock, for example /why SBIN.', fix: 'For the whole market, type /pulse.' };
   await loadHistory(sym, ctx);
   return whyCard(sym, ctx);
 }

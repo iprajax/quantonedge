@@ -1,5 +1,6 @@
 import type { CatalogData, CommandMeta, VisualSpec } from '../types';
 import { ALGO_COUNT } from './algoCount';
+import { EVENTS_CHARTS, EVENTS_WORDING } from './eventsWording';
 import drawable from './drawableVisuals.json';
 
 /**
@@ -46,7 +47,7 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
   alert: { help: 'A list of prices to watch for, kept in this browser and shown next to the latest close' },
   artifacts: { help: 'Browse every chart and table here by topic, and when to use each' },
   peersmap: { help: "A stock among its sector peers: 1-year return against volatility" },
-  redflags: { help: 'Warning signs in the stocks you watch or type: F&O ban, steep falls and high volatility' },
+  ...EVENTS_WORDING,
 };
 
 /**
@@ -66,6 +67,7 @@ const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse
   foban_table: { name: 'Stocks in the F&O ban', whenToUse: 'Read the full list of stocks in the ban period' },
   expmove_table: { name: 'Straddle and heaviest strikes by expiry', whenToUse: "Read each expiry's straddle cost, put-call ratio and the strikes with the most open contracts" },
   oiwall_table: { name: 'Heaviest strikes and the biggest changes', whenToUse: "Read the strikes where open contracts changed most today, and the heaviest strikes of each expiry" },
+  ...EVENTS_CHARTS,
   goal: { name: 'Goal progress and time', whenToUse: 'See how far a starting sum is from a target and the years it needs', decision: 'Whether the goal can be reached at a realistic return' },
 };
 

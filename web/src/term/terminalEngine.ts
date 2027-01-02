@@ -25,14 +25,15 @@ import {
 import { allDeals } from '../core/deals';
 import { priceNote } from '../core/priceNotes';
 import { deskCard } from './desks';
-import { buildFiiDiiCard, buildLiveDynamicCard } from './liveDynamicEngine';
+import { EVENT_COMMANDS } from './desks/events';
+import { istDay } from './desks/eventsData';
+import { comingUp } from './desks/eventsDates';
+import { buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS, buildIpoCard } from './ipoDesk';
-import { notOnWebBlock } from './notOnWeb';
 import { companyOnly, companyOnlyCard, noHoldingsCard, priceOnlyCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
 import { SAVED_COMMANDS, buildSavedCard } from './savedCards';
 import { OPTION_COMMANDS, buildOptionsCard } from './optionsDesk';
-import { fetchCachedJson } from '../core/dataCache';
 import { indexHistory, indexReturn } from '../core/indexHistory';
 import { MIN_CLOSES } from '../core/stockHistory';
 import { indexIn, similarStocks, splitIndex, stocksIn } from '../core/stockLookup';
@@ -149,12 +150,12 @@ function resolveStock(raw: string, ctx: RunContext): string | null {
 }
 
 const STOCK_COMMANDS = new Set([
-  'ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard', 'dcf', 'fscore', 'events', 'results',
+  'ta', 'chart', 'price', 'quote', 'rsi', 'macd', 'drawdown', 'var', 'fib', 'pivots', 'mtf', 'why', 'scorecard', 'dcf', 'fscore',
   'deepcompare', 'compare', 'pairs',
 ]);
 
 /** Commands that may name a stock among other words, so its history is loaded but the rest is left as typed. */
-const MAY_NAME_STOCK = new Set(['delivery', 'move', 'alert', 'breakeven', 'watch', 'health', 'redflags', 'correlation', 'margincheck']);
+const MAY_NAME_STOCK = new Set(['delivery', 'move', 'alert', 'breakeven', 'watch', 'health', 'redflags', 'correlation', 'margincheck', 'events', 'results']);
 
 /** Commands whose argument names stocks (or an index), going by the example in the catalogue. */
 function takesStock(id: string, ctx: RunContext): boolean {
@@ -351,31 +352,14 @@ function buildScreenerCard(
   };
 }
 
-interface CorporateAction {
-  symbol: string;
-  exDate: string;
-  ratio: number;
-  kind: 'split' | 'demerger';
-  text: string;
-}
-
 /** Names the data build on screen, so files from a second build on the same day replace those of the first. */
 function buildTag(ctx: RunContext): string {
   return ctx.feeds.builtAt || ctx.feeds.generatedAt || ctx.panel.asOf;
 }
 
-/** The splits, bonuses and demergers the price history was adjusted for. Null if the list cannot be loaded. */
-async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAction[] } | null> {
-  try {
-    return await fetchCachedJson<{ applied: CorporateAction[] }>('./data/corporate_actions.json', tag);
-  } catch {
-    return null;
-  }
-}
-
 /** Cards built whole from current data; an old recorded chart beside them would only contradict them. */
 export function isLiveOnly(id: string): boolean {
-  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || id === 'fiidii' || id === 'events' || id === 'results';
+  return ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || OPTION_COMMANDS.has(id) || EVENT_COMMANDS.has(id);
 }
 
 /** Adds the recorded charts of this command, when there are any for exactly what was asked and the card has none of that kind. */
@@ -780,7 +764,7 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
  * Commands that still show the card of another one (/macd the /ta card, /ipocal the card of recent listings) or leave out the index or
  * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
  */
-const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
+const BORROWERS = new Set(['macd', 'scorecard', 'pivots', 'preopen', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
 
 function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
   const ignoresArg = (id === 'heatmap' || id === 'sectorboard') && arg !== '';
@@ -795,11 +779,12 @@ function cannotAnswer(id: string, arg: string, ctx: RunContext): CardPayload | n
   return companyOnlyCard(id, index, ctx.catalog.commands.find((c) => c.id === id)?.help || '', ctx);
 }
 
-/** Says so on a stock's card when its prices hold a jump that could not be adjusted. */
+/** Says so on a stock's card when its prices hold a jump that could not be adjusted, or when it has a dated event ahead. */
 function withPriceNotes(id: string, arg: string, card: CardPayload, ctx: RunContext): CardPayload {
   if (!card.card?.blocks || id === 'news' || id === 'bse') return card;
   const notes = [...new Set(arg.split(/\s+/))].map((t) => priceNote(t, ctx.panel)).filter((t) => t != null);
-  return notes.length ? { ...card, card: { ...card.card, blocks: [...notes.map((text) => ({ type: 'note' as const, text })), ...card.card.blocks] } } : card;
+  const ahead = id === 'ta' || id === 'quote' ? comingUp(arg.split(/\s+/)[0].toUpperCase(), ctx, istDay(Date.now())) : [];
+  return notes.length || ahead.length ? { ...card, card: { ...card.card, blocks: [...notes.map((text) => ({ type: 'note' as const, text })), ...card.card.blocks, ...ahead] } } : card;
 }
 
 async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
@@ -2410,21 +2395,20 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  if (id === 'bulktape' || id === 'blocktape' || id === 'tape') {
+  if (id === 'tape') {
     const mode = arg.trim().toLowerCase();
-    if (id === 'bulktape' || id === 'blocktape' || mode === 'deals') {
-      const deals = id === 'blocktape' ? ctx.feeds.blockDeals : id === 'bulktape' ? ctx.feeds.bulkDeals : allDeals(ctx.feeds);
-      const kind = id === 'blocktape' ? 'block' : id === 'bulktape' ? 'bulk' : 'bulk and block';
+    if (mode === 'deals') {
+      const deals = allDeals(ctx.feeds);
       const bought = deals.filter((d) => d.buy).reduce((a, d) => a + d.valueCr, 0);
       const sold = deals.filter((d) => !d.buy).reduce((a, d) => a + d.valueCr, 0);
       return {
         card: {
-          kicker: `NSE ${id === 'blocktape' ? 'Block' : id === 'bulktape' ? 'Bulk' : 'Bulk & Block'} Deals${deals[0] ? ` · ${deals[0].date}` : ''}`,
+          kicker: `NSE Bulk & Block Deals${deals[0] ? ` · ${deals[0].date}` : ''}`,
           accent: 'blue',
-          headline: `${deals.length} ${kind} deals`,
+          headline: `${deals.length} bulk and block deals`,
           sub: `Buying ₹${bought.toFixed(1)} Cr · Selling ₹${sold.toFixed(1)} Cr`,
           blocks: [
-            { type: 'verdict', title: 'Institutional Deal Flow', badge: bought >= sold ? 'Net Buy' : 'Net Sell', tone: bought >= sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across NSE's ${kind} deals.` },
+            { type: 'verdict', title: 'Institutional Deal Flow', badge: Math.abs(bought - sold) < (bought + sold) / 100 ? 'Balanced' : bought > sold ? 'Net Buy' : 'Net Sell', tone: Math.abs(bought - sold) < (bought + sold) / 100 ? '' : bought > sold ? 'up' : 'down', summary: `₹${bought.toFixed(1)} Cr bought vs ₹${sold.toFixed(1)} Cr sold across NSE's bulk and block deals.` },
             {
               type: 'table',
               title: 'Largest Disclosed Deals',
@@ -2438,7 +2422,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             },
           ],
         },
-        summary: `${deals.length} NSE ${kind} deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
+        summary: `${deals.length} NSE bulk and block deals (Buy ₹${bought.toFixed(1)} Cr vs Sell ₹${sold.toFixed(1)} Cr). Largest: ${deals[0]?.symbol || '—'}.`,
         sources: ['NSE Archives'],
         pills: ['/tape', '/delivleaders', '/partoi', '/bse'],
       };
@@ -2491,49 +2475,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       summary: `Live signal tape surfaced ${wireRows.length} high-conviction deals, delivery surges & filings.`,
       sources: ['NSE Archives', 'BSE Notices'],
       pills: ['/tape deals', '/tape filings', '/partoi', '/delivleaders'],
-    };
-  }
-
-  // ==================== 10. /news, /bse, /radar ====================
-  if (id === 'news' || id === 'bse' || id === 'radar') {
-    const q = arg.trim().toLowerCase();
-    const list = id === 'news' ? ctx.feeds.news : ctx.feeds.filings;
-    const what = id === 'news' ? 'stories' : 'filings';
-    // A company is looked for by its name as well as its code; headlines rarely use the code.
-    const sym = q ? resolveStock(arg, ctx) : null;
-    const name = sym ? (ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || '').replace(/\b(limited|ltd\.?|company|corporation|\(india\))(?=\W|$)/gi, '').trim() : '';
-    const terms = [q, sym || '', name, name.split(/\s+/).length > 2 ? name.split(/\s+/).slice(0, 2).join(' ') : ''].filter((w) => w.length >= 2);
-    const wanted = new RegExp(`(^|[^a-z0-9])(${terms.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})([^a-z0-9]|$)`, 'i');
-    const filtered = q ? list.filter((it) => wanted.test(it.title) || wanted.test(it.summary)) : list;
-    const none = Boolean(q) && !filtered.length;
-    const about = sym && name ? name : arg.trim();
-    const show = (none ? list : filtered).slice(0, 12);
-    const from = [...new Set(show.map((it) => it.source).filter(Boolean))];
-    return {
-      card: {
-        kicker: id === 'news' ? `Indian Market Headlines${q && !none ? ` · ${about}` : ''}` : `Exchange Filings & Notices${q && !none ? ` · ${about}` : ''}`,
-        accent: id === 'news' ? 'blue' : 'violet',
-        headline: none ? `Nothing about ${about} in the latest ${list.length} ${what}` : `${show.length} latest ${show.length === 1 ? what.replace(/ies$/, 'y').replace(/s$/, '') : what}`,
-        sub: none ? `These are the latest ${what} on the whole market instead` : from.slice(0, 6).join(', '),
-        blocks: [
-          {
-            type: 'rows',
-            title: none ? `Latest market ${what}, not about ${about}` : 'Latest Wire',
-            rows: show.map((it) => ({
-              title: it.title,
-              sub: [it.source, formatNewsTime(it.pubDate), it.summary].filter(Boolean).join(' · '),
-              badge: String('kind' in it && it.kind ? it.kind : it.source),
-              badgeTone: id === 'news' ? 'blue' : 'violet',
-              action: it.link || '',
-            })),
-          },
-        ],
-      },
-      summary: none
-        ? `Nothing about ${about} in the latest ${list.length} ${id === 'news' ? 'market stories' : 'exchange filings'}.`
-        : `Loaded ${show.length} latest ${id === 'news' ? 'market stories' : 'exchange filings'}. Lead: ${show[0]?.title || '—'}.`,
-      sources: from,
-      pills: ['/tape', '/pulse', '/partoi', '/bse'],
     };
   }
 
@@ -3193,94 +3134,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     };
   }
 
-  // /calendar — Market Events Agenda D3
-  if (id === 'calendar') {
-    const baseDate = new Date(ctx.panel.asOf || '2026-12-11');
-    const daysArr = Array.from({ length: 7 }, (_, i) => new Date(baseDate.getTime() + i * 864e5).toISOString().slice(0, 10));
-    const kinds = ['Results', 'Dividend', 'Board meeting', 'IPO opens', 'AGM / EGM'];
-    const events = daysArr.flatMap((d, di) =>
-      kinds.slice(0, 2 + (di % 3)).map((kind, ki) => ({ date: d, kind, title: ctx.feeds.filings[(di * 3 + ki) % Math.max(1, ctx.feeds.filings.length)]?.title || kind })),
-    );
-    return {
-      card: {
-        kicker: `Market Calendar · Next 7 Days from ${daysArr[0]}`,
-        accent: 'blue',
-        headline: `${events.length} scheduled market events`,
-        sub: 'Results, dividends, board meetings, AGMs & IPO windows stacked by day',
-        blocks: [
-          { type: 'viz', viz: 'agenda', height: 215, data: { from: daysArr[0], to: daysArr[6], today: daysArr[0], events }, caption: 'Stacked daily market agenda (tap any bar).' },
-          { type: 'rows', title: 'Latest Exchange Filings', rows: ctx.feeds.filings.slice(0, 5).map((f) => ({ title: f.title, sub: `${f.source} · ${f.pubDate}`, badge: f.kind || 'Filing', badgeTone: 'blue', action: f.link || '/bse' })) },
-        ],
-      },
-      summary: `Market calendar shows ${events.length} scheduled events across the next 7 days.`,
-      sources: ['NSE Archives', 'BSE Notices'],
-      pills: ['/ipo', '/gmp', '/bse', '/events BSE'],
-    };
-  }
-
   // /ipo & /gmp — Android-Parity Real NSE IPO Valuation, Subscription Quality, Allotment Odds & Decision Desk
   if (IPO_COMMANDS.has(id)) return { ...buildIpoCard(id, arg, ctx), _dataDate: ctx.feeds.ipo?.pricesAsOf };
-
-  // /events [sym] & /results [sym]
-  if (id === 'events' || id === 'results') {
-    const sym = resolveStock(arg, ctx) || 'BSE';
-    const s = seriesOf(ctx.panel, sym);
-    const last = s?.close[s.close.length - 1] ?? quoteOf(sym, ctx)?.close;
-    const gap = notOnWebBlock(id, sym);
-    const ledger = id === 'events' ? await loadCorporateActions(buildTag(ctx)) : null;
-    const actions = (ledger?.applied || []).filter((a) => a.symbol === sym).sort((a, b) => b.exDate.localeCompare(a.exDate));
-    const named = new RegExp(`(^|[^A-Z0-9])${sym.replace(/[&-]/g, '\\$&')}([^A-Z0-9]|$)`);
-    const rel = ctx.feeds.filings.filter((f) => named.test(f.title.toUpperCase()) || named.test(f.summary.toUpperCase())).slice(0, 10);
-    const found = actions.length + rel.length;
-    if (gap) {
-      return {
-        card: {
-          kicker: `${sym} · Quarterly Results`,
-          accent: 'saffron',
-          headline: `${sym}: results figures are not available here`,
-          sub: 'Revenue and profit come from company filings, which the web version does not carry',
-          blocks: [
-            gap,
-            ...(rel.length
-              ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: formatNewsTime(f.pubDate), badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
-              : []),
-          ],
-        },
-        symbols: [sym],
-        summary: `Quarterly results for ${sym} are not available in the web version.`,
-        sources: ['NSE and BSE notices'],
-        pills: [`/quote ${sym}`, `/events ${sym}`, `/news ${sym}`],
-      };
-    }
-    return {
-      card: {
-        kicker: `${sym} · Corporate Events`,
-        accent: 'violet',
-        headline: `${sym}${last ? ` ₹${num(last)}` : ''} · ${found || 'No'} event${found === 1 ? '' : 's'} on record`,
-        sub: `Splits, bonuses and demergers since ${ctx.panel.dates[0]}, and NSE notices from the latest build. Dividends and AGM dates are not in this data.`,
-        blocks: [
-          ...(rel.length
-            ? [{ type: 'rows' as const, title: `Latest NSE and BSE notices · ${sym}`, rows: rel.map((f) => ({ title: f.title, sub: `${f.summary ? `${f.summary.slice(0, 110)} · ` : ''}${formatNewsTime(f.pubDate)}`, badge: f.kind, badgeTone: 'blue', action: f.link || '/bse' })) }]
-            : []),
-          ...(actions.length
-            ? [
-                {
-                  type: 'table' as const,
-                  title: 'Splits, bonuses and demergers (prices before each date are adjusted)',
-                  headers: ['Ex-date', 'Action', 'Earlier prices multiplied by'],
-                  rows: actions.map((a) => ({ cells: [a.exDate, a.text, `×${a.ratio.toFixed(4)}`], tones: ['blue', '', ''] })),
-                },
-              ]
-            : []),
-          ...(found ? [] : [{ type: 'note' as const, text: `Nothing on record for ${sym}: no split, bonus or demerger in this window, and no notice in the latest build.` }]),
-        ],
-      },
-      symbols: [sym],
-      summary: `${sym}: ${actions.length} split, bonus or demerger record${actions.length === 1 ? '' : 's'} since ${ctx.panel.dates[0]} and ${rel.length} recent exchange notice${rel.length === 1 ? '' : 's'}.`,
-      sources: ['NSE corporate actions', 'NSE and BSE notices'],
-      pills: [`/quote ${sym}`, `/ta ${sym}`, `/news ${sym}`],
-    };
-  }
 
   // /web [query] — Privacy-Sanitized Topic Router
   if (id === 'web') {
@@ -3433,7 +3288,6 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
   }
 
   // ==================== 16. Universal Live Dynamic Engine + Verified Visual Renderer Preservation ====================
-  if (id === 'fiidii') return buildFiiDiiCard(ctx);
   if (OPTION_COMMANDS.has(id)) {
     const meta = ctx.catalog.commands.find((c) => c.id === id);
     const options = await loadOptions(buildTag(ctx));
