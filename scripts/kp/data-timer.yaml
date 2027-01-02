@@ -1,0 +1,26 @@
+# Google Cloud Workflow "quantonedge-data-timer": starts the GitHub job that refreshes the market data.
+# GitHub's own schedule starts that job hours late. The GitHub key is kept in Secret Manager, never here.
+main:
+  steps:
+    - read_key:
+        call: googleapis.secretmanager.v1.projects.secrets.versions.accessString
+        args:
+          project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+          secret_id: quantonedge-github-dispatch
+          version: latest
+        result: key
+    - start_job:
+        try:
+          call: http.post
+          args:
+            url: https://api.github.com/repos/iprajax/quantonedge/actions/workflows/web-data.yml/dispatches
+            headers:
+              Authorization: ${"Bearer " + key}
+              Accept: application/vnd.github+json
+              X-GitHub-Api-Version: "2022-11-28"
+            body:
+              ref: main
+          result: answer
+        retry: ${http.default_retry}
+    - done:
+        return: ${answer.code}

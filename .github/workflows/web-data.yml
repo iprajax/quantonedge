@@ -3,8 +3,10 @@ name: Refresh Web Static Market Snapshot
 on:
   workflow_dispatch:
   schedule:
-    # NSE publishes the day's prices around 7 PM IST (13:30 UTC), some indices later. GitHub has been starting these runs 6 to 10
-    # hours late, so the new prices are usually on the site by the next morning.
+    # NSE publishes the day's prices around 7 pm IST (13:30 UTC), some indices later. A Google Cloud timer starts this job at
+    # 10:15 am, 7:15 pm and 9:15 pm IST on Monday to Friday and at 12:15 am IST on Tuesday to Saturday
+    # (scripts/kp/data-timer.yaml, explained in web/DATA_SOURCES.md). The two times below are the backup: GitHub may start
+    # them hours late.
     - cron: '43 13 * * 1-5'
     # Every day, because NSE also opens on some weekends (the Budget, Diwali, recovery drills).
     - cron: '17 16 * * *'
