@@ -98,7 +98,7 @@ describe('landing data file', () => {
     const row = (re: RegExp) => (feeds.fiidii as unknown as { category: string; date: string; netValue: string }[]).find((x) => re.test(x.category))!;
     expect([flows!.fii, flows!.dii]).toEqual([Number(row(/FII/).netValue), Number(row(/DII/).netValue)]);
     expect(new Date(`${flows!.date}T00:00:00Z`).getTime()).toBe(new Date(`${row(/FII/).date} UTC`).getTime());
-    const filed = read<{ fields: string[]; companies: Record<string, (number | string | null)[][]> }>('company/B2.json');
+    const filed = JSON.parse(read('public/data/company/B2.json')) as { fields: string[]; companies: Record<string, (number | string | null)[][]> };
     const last = filed.companies.BSE.at(-1)!;
     expect(core.facts!.results).toMatchObject({ quarter: last[filed.fields.indexOf('end')], profitCr: last[filed.fields.indexOf('ownersProfit')] });
     expect(fiiFutures!.date).toBe(feeds.participantDate);
