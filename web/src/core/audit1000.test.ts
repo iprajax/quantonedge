@@ -71,7 +71,7 @@ import {
   yearsToGoal,
 } from './whatIfMath';
 import { PLAYBOOK_ENTRIES, searchPlaybook } from './playbook';
-import { searchKnowledgeScreens, type KnowledgeBankData } from './knowledgeBank';
+import { findScreens, type KnowledgeBankData } from './knowledgeBank';
 import {
   DEFAULT_MODEL_PRESET,
   MODEL_PRESETS,
@@ -698,7 +698,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     // 9 real themes + 16 investor queries across all 500 community screens = 25
     const themes = ['Quality', 'Low debt', 'Growth', 'Value', 'Momentum/technical', 'Ownership', 'Size', 'Dividend', 'Other'];
     for (const t of themes) {
-      const res = searchKnowledgeScreens(kb.screens, '', t, 500);
+      const res = kb.screens.filter((s) => s.themes.includes(t));
       expect(res.length).toBeGreaterThan(0);
       count++;
     }
@@ -707,7 +707,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       'promoter', 'turnaround', 'PEG', 'cash flow', 'ROE', 'margin', 'small cap', 'nonexistentxyz999',
     ];
     for (const q of queries) {
-      const res = searchKnowledgeScreens(kb.screens, q, 'ALL', 20);
+      const res = findScreens(kb.screens, q).hits;
       if (q !== 'nonexistentxyz999') expect(res.length).toBeGreaterThan(0);
       else expect(res).toHaveLength(0);
       count++;

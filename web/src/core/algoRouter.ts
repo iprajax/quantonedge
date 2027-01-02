@@ -137,13 +137,6 @@ let cachedSeries = new Map<string, SeriesView>();
 let cachedCtxKey = '';
 let cachedCtx: AlgoContext | null = null;
 
-export function clearAlgoCaches(): void {
-  cachedPanelKey = '';
-  cachedSeries = new Map();
-  cachedCtxKey = '';
-  cachedCtx = null;
-}
-
 function sectorOf(sym: string, panel: MarketPanelData, universe?: UniverseIndex | null): string {
   const listed = Object.entries(panel.sectorMembers || {}).find(([, members]) => members?.includes(sym));
   return listed?.[0] || universe?.bySymbol.get(sym)?.sector || 'NSE Equity';

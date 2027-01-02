@@ -83,8 +83,3 @@ export function findScreens(screens: KnowledgeScreen[], rawQuery: string): Scree
     unknown: typed.filter((w) => !known.includes(w)),
   };
 }
-
-export function searchKnowledgeScreens(screens: KnowledgeScreen[], rawQuery: string, theme = 'ALL', limit = 40): KnowledgeScreen[] {
-  const pool = theme === 'ALL' ? screens : screens.filter((s) => s.themes.includes(theme));
-  return (rawQuery.trim() ? findScreens(pool, rawQuery).hits : pool).slice(0, limit);
-}
