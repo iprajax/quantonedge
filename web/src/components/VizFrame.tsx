@@ -250,7 +250,7 @@ export const VizFrame: React.FC<VizFrameProps> = React.memo(({
       {mounted ? (
         <iframe
           ref={iframeRef}
-          src="./viz/viz.html"
+          src={`./viz/viz.html?v=${__VIZ_VERSION__}`}
           title={`Chart: ${viz}`}
           className="kp-viz-frame"
           style={{ height: `${measuredH}px`, display: activeBucket ? 'none' : 'block' }}

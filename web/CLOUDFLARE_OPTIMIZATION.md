@@ -23,7 +23,7 @@ The browser app is static files in a Google Cloud Storage bucket, served at `pra
 
 Pages and the two files that name the newest data are uploaded last, once everything they point to is there. `node scripts/publish-gcs.mjs dist --bucket <bucket> --path /quantonedge` prints the plan with the size of each group and uploads nothing.
 
-The app adds the date of the data to the address of each large file (`?v=…`), so a copy of an older day at Cloudflare is not served for a newer one.
+The app adds the date of the data to the address of each large file (`?v=…`), so a copy of an older day at Cloudflare is not served for a newer one. Chart files carry a short fingerprint of their contents in the same way, so a new version of the site never draws with an old chart file.
 
 ## Cloudflare settings that fit
 

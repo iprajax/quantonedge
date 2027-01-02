@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -452,6 +453,11 @@ window.inkOn = function (color, opacity) {
   }
   count++;
 }
+// Each chart file is asked for by what is in it, so a browser or Cloudflare that holds an older copy never mixes it with a newer page.
+const page = path.join(dstViz, 'viz.html');
+const tagged = fs.readFileSync(page, 'utf8').replace(/"((?:r_\w+|d3\.min)\.js)"/g, (_, file) => `"${file}?v=${createHash('sha256').update(fs.readFileSync(path.join(dstViz, file))).digest('hex').slice(0, 10)}"`);
+if (/"[\w.]+\.js"/.test(tagged)) throw new Error('viz.html asks for a chart file without its version');
+fs.writeFileSync(page, tagged, 'utf8');
 console.log(`Synced ${count} single-source D3 chart assets (HyperLend skin) -> web/public/viz`);
 
 // DO NOT copy 123 MB of @litert-lm/core WASM into GCS static deploy!

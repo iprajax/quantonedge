@@ -1,7 +1,13 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const chartPage = new URL('./public/viz/viz.html', import.meta.url);
+
 export default defineConfig({
+  // The chart page's address changes when the page does, so no browser keeps an old one. npm run sync:viz writes the page.
+  define: { __VIZ_VERSION__: JSON.stringify(existsSync(chartPage) ? createHash('sha256').update(readFileSync(chartPage)).digest('hex').slice(0, 10) : '') },
   base: '/quantonedge/',
   plugins: [react()],
   build: {
