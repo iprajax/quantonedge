@@ -5,12 +5,12 @@
 import { formatNewsTime, toIstParts } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { pct, r2, toneOf } from '../format';
-import { indexFor, niceDate, seriesOf } from '../kit';
+import { crore, escaped, indexFor, niceDate, plural, seriesOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { crore, weekday } from './askDesk';
+import { weekday } from './askDesk';
 import {
-  type Ask, type Cards, type NewsKind, type Question, type Story,
-  companyFilings, dayRange, istDay, listed, marketEvents, meaning, plural, readAsk, stockName, stories, unknownNote, within, withoutCopies,
+  companyFilings, dayRange, istDay, listed, marketEvents, meaning, readAsk, stockName, stories, unknownNote, within, withoutCopies, type Ask,
+  type Cards, type NewsKind, type Question, type Story,
 } from './eventsData';
 import { eventRow, whose } from './eventsDates';
 
@@ -106,7 +106,6 @@ function mixed(list: Story[], rows: number): Story[] {
 /** Words the papers use for the same thing. */
 const ALSO_SAID: [RegExp, string][] = [[/^f[ip]i$/i, 'fiis?|fpis?|foreign (?:portfolio |institutional )?investors?'], [/^dii$/i, 'diis?|domestic (?:institutional )?investors?'], [/^(?:crude|oil|crude oil)$/i, 'crude|brent|oil prices?']];
 const wording = (w: string) => ALSO_SAID.find(([re]) => re.test(w))?.[1] || `${escaped(w)}s?`;
-const escaped = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function newsFeedCard(q: Question): CardPayload {
   const { ctx, today } = q;

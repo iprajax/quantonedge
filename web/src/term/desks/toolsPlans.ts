@@ -4,10 +4,10 @@ import { indexHistory } from '../../core/indexHistory';
 import { ASSUMED, ASSUMED_WHY, benchmarkRows, fdRate, fdValue, perRupee } from '../../core/whatIfMath';
 import type { CardPayload } from '../../types';
 import { pct, r2, shortInr, toneOf } from '../format';
-import { niceDate, readNumbers } from '../kit';
+import { needsAmount, niceDate, readNumbers } from '../kit';
 import { annualizedVol, cagr, dailyReturns, simulateMonteCarlo } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { assume, inflationUsed, MATHS, monthsText, needsAmount, outOfRange, ownSip, ownSpend, ownYears, pick, rate, readFigures, rs, spanText, strayNote, strayWords, usedBlocks, yearEnds, yearsUsed } from './toolsInputs';
+import { assume, inflationUsed, MATHS, monthsText, outOfRange, ownSip, ownSpend, ownYears, pick, rate, readFigures, rs, spanText, strayNote, strayWords, usedBlocks, yearEnds, yearsUsed } from './toolsInputs';
 
 // ─── Loan ───────────────────────────────────────────────────────────────────
 

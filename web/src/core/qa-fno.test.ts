@@ -105,7 +105,6 @@ describe('every command of the three groups', () => {
       const example = (c.usage || `/${c.id}`).replace(/\[[^\]]*\]/g, '').trim();
       const card = await run(example.startsWith(`/${c.id}`) ? example : `/${c.id}`);
       if (!card.card?.headline && !card.error) wrong.push(`/${c.id}: no headline`);
-      if (card.general) wrong.push(`/${c.id}: general`);
       if (/Panel/.test(card.provenance?.pulledFrom ?? '')) wrong.push(`/${c.id}: names no source of its own`);
       for (const p of [...(card.pills ?? []), ...tablesOf(card).flatMap((t) => t.rows.flatMap((r) => (r.action ? [r.action] : [])))]) {
         const id = /^\/(\S+)/.exec(p)?.[1];

@@ -2,7 +2,7 @@
  * The one place for figures that more than one card shows. A figure that needs more history than the stock has is null,
  * never a stand-in, so cards print "—" (format.ts does that) or the change since the stock listed.
  */
-import type { BarRow, CardBlock, LiveFeedsData, MarketPanelData, UniverseStock } from '../types';
+import type { BarRow, CardBlock, CardPayload, LiveFeedsData, MarketPanelData, UniverseStock } from '../types';
 import { fetchCachedJson } from '../core/dataCache';
 import { betaVsIndex, indexHistory } from '../core/indexHistory';
 import { niceDate, seriesOf, type Series } from '../core/stockHistory';
@@ -21,6 +21,14 @@ export interface DataCtx {
 // ─── History ────────────────────────────────────────────────────────────────
 
 export { niceDate, seriesOf, type Series };
+
+export const NIFTY = 'Nifty 50';
+export const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Whole days from one date to another. */
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+/** The days that have a figure. */
+export const held = (v: readonly (number | null)[]) => v.filter((x): x is number => x != null);
 
 /** Loads the 3-year history of a stock outside the leading ones. False when none is held (BSE-only and just-listed stocks). */
 export function loadHistory(sym: string, ctx: DataCtx): Promise<boolean> {
@@ -286,7 +294,7 @@ export interface MarketBreadth {
   leading: Breadth & { above50: number; has50: number; above200: number; has200: number };
 }
 
-function count(changes: number[], date: string, label: string): Breadth {
+function breadthOf(changes: number[], date: string, label: string): Breadth {
   const rose = changes.filter((c) => c > 0).length;
   const fell = changes.filter((c) => c < 0).length;
   const total = changes.length;
@@ -300,9 +308,9 @@ export function marketBreadth(ctx: DataCtx): MarketBreadth {
   const above = (k: 'sma50' | 'sma200') => core.filter((s) => s[k] != null && s.last > s[k]!).length;
   const has = (k: 'sma50' | 'sma200') => core.filter((s) => s[k] != null).length;
   return {
-    all: traded.length ? count(traded.map((u) => u.chg), ctx.universe!.asOf, 'NSE securities traded') : null,
+    all: traded.length ? breadthOf(traded.map((u) => u.chg), ctx.universe!.asOf, 'NSE securities traded') : null,
     leading: {
-      ...count(moved, ctx.panel.dates[ctx.panel.dates.length - 1], 'leading NSE stocks'),
+      ...breadthOf(moved, ctx.panel.dates[ctx.panel.dates.length - 1], 'leading NSE stocks'),
       above50: above('sma50'),
       has50: has('sma50'),
       above200: above('sma200'),
@@ -485,6 +493,31 @@ export function correlationOf(a: Series, b: Series): number | null {
 
 // ─── Words ──────────────────────────────────────────────────────────────────
 
+/** A whole number in Indian digits: 1,94,188. */
+export const count = (n: number) => Math.round(n).toLocaleString('en-IN');
+export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+/** "20, 50 and 200" */
+export const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** "rose 4.2%", "fell 1.1%" or "did not move". */
+export const moved = (v: number, digits = 1) => (Math.abs(v) < 0.005 ? 'did not move' : `${v > 0 ? 'rose' : 'fell'} ${pct(Math.abs(v), digits).slice(1)}`);
+/** A number with its sign, for changes that are not in %. */
+export const signed = (v: number, digits = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
+/** Money in crore, with no digits after the point once there are hundreds: none of them matters, and it fits a phone's table. */
+export const crore = (v: number) => `₹${v >= 100 ? count(v) : num(v, v < 1 ? 2 : 1)} Cr`;
+export const note = (text: string): CardBlock => ({ type: 'note', text });
+/** The words of a name as a pattern that matches only themselves. */
+export const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Keeps a short cell such as "11 of 15" or "+6.3 pts" on one line of a phone. */
+export function shortCells(block: CardBlock): CardBlock {
+  if (block.type !== 'table') return block;
+  return { ...block, rows: block.rows.map((r) => ({ ...r, cells: r.cells.map((c) => (String(c).length < 12 ? String(c).replace(/ /g, '\u00a0') : c)) })) };
+}
+
+/** For a calculator given nothing, zero or less where only a positive amount makes sense. */
+export const needsAmount = (example: string): CardPayload => ({ error: 'This needs an amount above zero.', fix: `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.` });
+
 const LOOSE_END = /(?:[\s,;:·(–—-]+|\s(?:and|or|a|an|the|by|as|of|with|against|over|to|in|on|for|from|at|vs|than|its|is|above|below|under))$/i;
 
 /**
@@ -502,11 +535,6 @@ export function shorten(text: string, max = 90): string {
   let out = cut > 0 ? head.slice(0, cut) : bare;
   while (LOOSE_END.test(out)) out = out.replace(LOOSE_END, '');
   return out;
-}
-
-/** What a command does, from the first sentence of its help text. */
-export function helpTitle(help: string): string {
-  return shorten(help.split(/\s—\s|\.(?=\s|$)|:\s/)[0].replace(/\s*\([^)]*\)/g, '').trim());
 }
 
 // ─── Groups of stocks ───────────────────────────────────────────────────────
@@ -571,7 +599,7 @@ export function buildTag(ctx: DataCtx): string {
 }
 
 /** The splits, bonuses and demergers the price history was adjusted for. Null if the list cannot be loaded. */
-export async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAction[] } | null> {
+async function loadCorporateActions(tag: string): Promise<{ applied: CorporateAction[] } | null> {
   try {
     return await fetchCachedJson<{ applied: CorporateAction[] }>('./data/corporate_actions.json', tag);
   } catch {
@@ -612,6 +640,11 @@ export function sectorOf(sym: string, ctx: DataCtx): Sector | null {
   const [list, members] = lists[0];
   const index = [INDUSTRY_INDEX[list] || list, ...lists.map(([name]) => name)].find((name) => ctx.panel.indices[name]);
   return { list, members, index: index ?? null };
+}
+
+/** The industry NSE puts a company in. Empty outside the larger companies, for which it names none. */
+export function industryOf(sym: string, ctx: DataCtx): string {
+  return ctx.universe?.bySymbol.get(sym)?.sector || industries(ctx).find(([, members]) => members.includes(sym))?.[0] || '';
 }
 
 /** The member list meant by a sector word or an index name: "IT", "bank", "Nifty Metal", "cement". Null when no list is held for it. */
@@ -660,16 +693,8 @@ export function daySplit(sym: string, move: number, date: string, ctx: DataCtx):
   return { date, move, market, beta, sector, marketPart, sectorPart: sector ? sector.move - marketPart : 0, ownPart: move - (sector?.move ?? marketPart) };
 }
 
-export interface ShareChange {
-  symbol: string;
-  exDate: string;
-  kind: 'split' | 'demerger';
-  text: string;
-}
-
 /** The splits, bonuses and demergers of one stock that its price history was adjusted for, latest first. Null if the list cannot be loaded. */
-export async function shareChangesOf(sym: string, ctx: DataCtx): Promise<ShareChange[] | null> {
-  const tag = ctx.feeds?.builtAt || ctx.feeds?.generatedAt || ctx.panel.asOf;
-  const list = await fetchCachedJson<{ applied: ShareChange[] }>('./data/corporate_actions.json', tag).catch(() => null);
-  return list ? (list.applied || []).filter((a) => a.symbol === sym).sort((a, b) => (a.exDate < b.exDate ? 1 : -1)) : null;
+export async function shareChangesOf(sym: string, ctx: DataCtx): Promise<CorporateAction[] | null> {
+  const list = await loadCorporateActions(buildTag(ctx));
+  return list && (list.applied || []).filter((a) => a.symbol === sym).sort((a, b) => (a.exDate < b.exDate ? 1 : -1));
 }

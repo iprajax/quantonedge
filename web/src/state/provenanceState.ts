@@ -74,29 +74,24 @@ export function parseIsoMs(iso?: string | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** Converts verbose pulledFrom strings into compact, scannable mobile-first source tags. */
+/** The source in a few words, for the line under a card's title. */
 export function compactSourceName(pulledFrom: string, origin: AnswerOrigin, isArchived: boolean): string {
   const s = (pulledFrom || '').trim();
   const low = s.toLowerCase();
   if (origin === 'live_web') {
-    if (low.includes('web search')) return 'Web Search';
-    if (low.includes('mfapi')) return 'MFAPI Live';
-    if (low.includes('world bank')) return 'World Bank API';
-    return 'Live Public API';
+    if (low.includes('web search')) return 'Web search';
+    if (low.includes('mfapi')) return 'mfapi.in';
+    if (low.includes('world bank')) return 'World Bank';
+    return 'Public website';
   }
   if (isArchived) {
     const m = /\(([^)\s]+\.json)/i.exec(s);
-    return m ? `Pack · ${m[1].replace(/\.json$/i, '')}` : s.replace(/,?\s*archived\b.*$/i, '') || 'Archived Pack';
+    return m ? `Recording · ${m[1].replace(/\.json$/i, '')}` : s.replace(/,?\s*archived\b.*$/i, '') || 'A recording';
   }
-  if (low.includes('652-algo') || low.includes('552-algo')) return '652-Algo · 3Y NSE';
-  if (low.includes('knowledge bank') || low.includes('screener')) return '500 Screens Bank';
-  if (low.includes('exchange feeds') || low.includes('live_feeds')) return 'NSE/BSE Feeds';
-  if (low.includes('scenario') || low.includes('quant engine')) return 'Quant Engine · 3Y';
-  if (low.includes('command catalog')) return 'Local Desk Router';
-  if (low.includes('3-year') || low.includes('3y nse') || low.includes('market_panel')) return '3Y NSE/BSE Panel';
-  if (origin === 'llm') return 'Browser AI Weights';
-  const stripped = s.split('(')[0].replace(/^Local\s+/i, '').trim();
-  return stripped.length > 24 ? `${stripped.slice(0, 22).trim()}…` : stripped || 'Local Dataset';
+  if (low.includes('3-year') || low.includes('3y nse') || low.includes('market_panel')) return 'NSE and BSE prices';
+  if (origin === 'llm') return 'AI model in your browser';
+  const first = s.split(/[(,]/)[0].trim();
+  return first.length > 30 ? `${first.slice(0, 28).trim()}…` : first || 'Saved on this website';
 }
 
 function compactFromAnsweredIst(answeredAtIst?: string, computedAtMs?: number, nowMs?: number): string {

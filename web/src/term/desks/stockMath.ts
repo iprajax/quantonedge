@@ -1,16 +1,6 @@
 /** Figures from a list of daily closes that only the cards about one stock need. Shared ones are in quantMath.ts. */
 import { dailyReturns, drawdownSeries, mean } from '../quantMath';
 
-/** The value a share q of the numbers lies below, between neighbours where it falls between two of them. */
-export function quantile(values: number[], q: number): number {
-  const v = [...values].sort((a, b) => a - b);
-  const at = (v.length - 1) * q;
-  const i = Math.floor(at);
-  return v[i] + (v[Math.min(i + 1, v.length - 1)] - v[i]) * (at - i);
-}
-
-export const median = (values: number[]): number => quantile(values, 0.5);
-
 /** How many % of the numbers are below v. */
 export const shareBelow = (values: number[], v: number): number => (values.filter((x) => x < v).length / values.length) * 100;
 

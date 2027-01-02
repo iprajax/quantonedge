@@ -2,14 +2,14 @@
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, shortInr, toneOf } from '../format';
-import { niceDate } from '../kit';
-import { drawdownSeries } from '../quantMath';
+import { count, daysBetween, niceDate, note, plural } from '../kit';
+import { drawdownSeries, median, quantile } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import {
   changeOver, fallsOver, findSchemes, instalments, kindOf, loadNavs, monthsEarlier, onOrBefore, rolling, schemesOf, thin, usualDay, xirr,
   type Found, type Navs, type Scheme,
 } from './fundsNav';
-import { chart, count, daysBetween, note, oneLine, plural, shortDate, unread } from './fundsShared';
+import { chart, oneLine, shortDate, unread } from './fundsShared';
 
 const SOURCE = 'AMFI daily NAV list';
 const LIVE_SOURCE = 'mfapi.in (AMFI NAV history)';
@@ -246,10 +246,9 @@ function sipCard(h: Navs, { amount, years }: Inputs): CardPayload {
   );
 }
 
-const quantile = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
 const spread = (rows: { v: number }[]) => {
   const v = rows.map((r) => r.v).sort((a, b) => a - b);
-  return { median: quantile(v, 0.5), low: quantile(v, 0.25), high: quantile(v, 0.75), worst: v[0], best: v[v.length - 1], lost: (v.filter((x) => x < 0).length / v.length) * 100 };
+  return { median: median(v), low: quantile(v, 0.25), high: quantile(v, 0.75), worst: v[0], best: v[v.length - 1], lost: (v.filter((x) => x < 0).length / v.length) * 100 };
 };
 
 function bands(values: number[], width: number) {
@@ -358,7 +357,7 @@ function lumpOrSip(h: Navs, { amount, years }: Inputs): CardPayload {
   if (starts.length < 2) return tooYoung(h, `comparing ${length} of SIP with a lump sum needs more than ${length} of NAVs`);
   const wins = starts.filter((s) => s.lead > 0).length;
   const sorted = starts.map((s) => s.lead).sort((a, b) => a - b);
-  const mid = quantile(sorted, 0.5);
+  const mid = median(sorted);
   const best = starts.reduce((a, b) => (b.lead > a.lead ? b : a));
   const worst = starts.reduce((a, b) => (b.lead < a.lead ? b : a));
   const last = starts[starts.length - 1];

@@ -1,15 +1,12 @@
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { CASH_RATE, coreSnaps, cutPeriod, niceDate, subjectOf } from '../kit';
-import { cagr, dailyReturns, drawdownSeries, mean, stdev } from '../quantMath';
-import { bellTail, binned, falls, median, moment, quantile, rollingVol, sampleStdev, shareBelow, weightedVol, yearMoves } from './stockMath';
-import {
-  answer, axisOf, onSameDays, plural, priceLine, rankWords, daysBelow, size, takeNumber, unitOf, windowOf, type Ask, type StockCommand,
-} from './stockShared';
+import { CASH_RATE, coreSnaps, cutPeriod, daysBetween, held, niceDate, plural, subjectOf } from '../kit';
+import { cagr, dailyReturns, drawdownSeries, mean, median, quantile, stdev } from '../quantMath';
+import { bellTail, binned, falls, moment, rollingVol, sampleStdev, shareBelow, weightedVol, yearMoves } from './stockMath';
+import { answer, axisOf, daysBelow, onSameDays, priceLine, rankWords, size, takeNumber, unitOf, windowOf, type Ask, type StockCommand } from './stockShared';
 
 const DAY = Math.sqrt(252);
 const WINDOWS = [10, 20, 30, 60, 120, 250];
-const held = (v: (number | null)[]) => v.filter((x): x is number => x != null);
 const daysOf = (a: Ask) => dailyReturns(a.s.close.slice(a.cut.start)).map((v) => v * 100);
 const shortDay = (iso: string) => niceDate(iso).replace(/ 20(\d\d)$/, " '$1");
 
@@ -358,7 +355,6 @@ function varCard(typed: Ask): CardPayload {
 
 // ─── /drawdown and /ulcer ───────────────────────────────────────────────────
 
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 function underwater(a: Ask, height: number, caption: string): CardBlock {
   const { dates, close } = a.s;

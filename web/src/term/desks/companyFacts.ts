@@ -4,11 +4,14 @@ import { formatNewsTime } from '../../core/marketRefresher';
 import { MIN_CLOSES } from '../../core/stockHistory';
 import type { CardBlock, CardPayload, CardRow, IpoListing, TableRow } from '../../types';
 import { inr, level, pct, r2, toneOf } from '../format';
-import { cutPeriod, isFund, loadHistory, niceDate, olderPrice, quoteOf, sectorOf, seriesOf, shareChangesOf, shortHistory, snapOf, volatilityOf, type Sector, type Series, type Snap } from '../kit';
+import {
+  crore, cutPeriod, industryOf, isFund, listed, loadHistory, niceDate, note, olderPrice, plural, quoteOf, sectorOf, seriesOf, shareChangesOf,
+  shortHistory, snapOf, volatilityOf, type Sector, type Series, type Snap,
+} from '../kit';
 import { maxDrawdown, mean, sma, spanReturn, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { crore, dealRow, dealsOf, nameOf } from './askDesk';
-import { asShown, count, historyOf, listed, note, type Asked } from './companyBase';
+import { dealRow, dealsOf, nameOf } from './askDesk';
+import { asShown, historyOf, type Asked } from './companyBase';
 import { filingWords, wireAbout } from './companyWire';
 
 const SIZE_LISTS: [string, string][] = [
@@ -18,7 +21,6 @@ const SIZE_LISTS: [string, string][] = [
   ['Nifty Smallcap 250', 'smaller companies'],
 ];
 const sizeOf = (sym: string, ctx: RunContext) => SIZE_LISTS.find(([list]) => ctx.panel.indexMembers?.[list]?.includes(sym));
-const industryOf = (sym: string, ctx: RunContext) => ctx.universe?.bySymbol.get(sym)?.sector || sectorOf(sym, ctx)?.list || '';
 const closedAt = (s: Snap, ctx: RunContext) => `${inr(s.last)}${s.stale ? ` (${olderPrice(s, ctx).mark})` : ` on ${niceDate(s.date)} (${pct(s.r1d, 2)})`}`;
 
 // ─── Who it is ──────────────────────────────────────────────────────────────
@@ -308,7 +310,7 @@ export function fscoreCard({ sym, ctx }: Asked): CardPayload {
           title: missed.length ? 'What it misses' : 'It misses none of them',
           badge: `${passed} of ${judged.length}`,
           tone,
-          summary: `${missed.length ? `${missed.slice(0, 4).join('; ').replace(/^./, (c) => c.toUpperCase())}${missed.length > 4 ? `; and ${missed.length - 4} more` : ''}.` : 'Every check that could be judged is passed.'}${left ? ` ${count(left, 'check')} could not be judged and ${left === 1 ? 'is' : 'are'} left out of the count.` : ''}`,
+          summary: `${missed.length ? `${missed.slice(0, 4).join('; ').replace(/^./, (c) => c.toUpperCase())}${missed.length > 4 ? `; and ${missed.length - 4} more` : ''}.` : 'Every check that could be judged is passed.'}${left ? ` ${plural(left, 'check')} could not be judged and ${left === 1 ? 'is' : 'are'} left out of the count.` : ''}`,
         },
         { type: 'table', title: 'Every check', headers: ['Check', sym, 'Result'], rows: checks.map((c) => ({ cells: [c.label, c.show, c.over == null ? 'Not judged' : c.passes ? 'Pass' : 'Miss'], tones: ['', '', c.over == null ? '' : c.passes ? 'up' : 'down'] })) },
         { type: 'viz', viz: 'divbars', height: 60 + judged.length * 24, data: { unit: '%', digits: 1, xLabel: 'Percentage points past the line', yLabel: 'Check', legend: ['Pass', 'Miss'], items: judged.map((c) => ({ label: c.short, value: asShown(c.over!), tone: c.passes ? 'up' : 'down', note: c.show })) }, caption: 'How far each figure is past the line it is checked against. To the right passes.' },
@@ -390,7 +392,7 @@ export async function corpdnaCard({ sym, ctx }: Asked): Promise<CardPayload> {
 }
 
 const named = (filings: number, news: number) =>
-  filings + news ? `${[filings && count(filings, 'filing'), news && count(news, 'headline')].filter(Boolean).join(' and ')} name${filings + news === 1 ? 's' : ''} it` : 'No filing or headline names it';
+  filings + news ? `${[filings && plural(filings, 'filing'), news && plural(news, 'headline')].filter(Boolean).join(' and ')} name${filings + news === 1 ? 's' : ''} it` : 'No filing or headline names it';
 
 /** For a question about peers, asked of a stock that is in none of the sector lists. */
 export function noSector(sym: string, ctx: RunContext): CardPayload {

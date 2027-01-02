@@ -7,11 +7,11 @@ import type { OptionExpiry } from '../../core/optionsData';
 import { indexHistory } from '../../core/indexHistory';
 import type { CardPayload } from '../../types';
 import { level, num, r2 } from '../format';
-import { CASH_RATE, loadHistory, niceDate, subjectOf } from '../kit';
+import { CASH_RATE, daysBetween, loadHistory, niceDate, note, subjectOf } from '../kit';
 import { annualizedVol, dailyReturns } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { optionsCard } from './fundsOptions';
-import { chart, daysBetween, note, plain, oneLine, shortDate, signedCount, straddleOf, type Chain } from './fundsShared';
+import { chart, oneLine, plain, shortDate, signedCount, straddleOf, type Chain } from './fundsShared';
 
 const RATE = CASH_RATE / 100;
 

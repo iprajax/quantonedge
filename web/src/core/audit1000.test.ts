@@ -927,7 +927,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     const rCtx = makeContext();
     const cmdMarket = await runTerminalCommand('/anomalies', rCtx);
     expect(cmdMarket.card.error).toBeUndefined();
-    expect(cmdMarket.card.provenance?.originLabel).toBe(`${ALGO_LIBRARY.length}-Algo Anomaly Engine`);
+    expect(cmdMarket.card.provenance?.originLabel).toBe(`${ALGO_LIBRARY.length} detectors`);
     expect(cmdMarket.card.card?.blocks.some((b) => b.type === 'viz' && b.viz === 'scatter')).toBe(true);
 
     const cmdStock = await runTerminalCommand('/anomalies BSE', rCtx);

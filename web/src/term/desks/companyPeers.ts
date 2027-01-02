@@ -3,15 +3,16 @@ import { MIN_CLOSES } from '../../core/stockHistory';
 import { stocksIn, type StocksInText } from '../../core/stockLookup';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { correlationOf, cutPeriod, indexFor, loadHistory, niceDate, olderPrice, readPeriod, sectorNamed, sectorOf, shortHistory, subjectOf, volatilityOf, type PeriodKey, type Snap, type Subject } from '../kit';
-import { maxDrawdown, mean, stdev } from '../quantMath';
+import {
+  correlationOf, crore, cutPeriod, indexFor, listed, loadHistory, moved, niceDate, note, olderPrice, plural, readPeriod, sectorNamed, sectorOf,
+  shortHistory, signed, subjectOf, volatilityOf, type PeriodKey, type Snap, type Subject,
+} from '../kit';
+import { maxDrawdown, mean, median, stdev } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { crore, moved } from './askDesk';
-import { asShown, count, historyOf, listed, note, signed } from './companyBase';
+import { asShown, historyOf } from './companyBase';
 import { BANDS, examplePeer, noSector, onBand, peersOf, shown } from './companyFacts';
 
 const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
-const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
 
 // ─── Peers ──────────────────────────────────────────────────────────────────
 
@@ -38,8 +39,8 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
   const index1 = sector.index ? ctx.panel.indices[sector.index] : null;
   const [top, low] = [ranked[0], ranked[ranked.length - 1]];
   const spread = `${rose} of ${ranked.length} ${sector.list} stocks rose and ${fell} fell on ${niceDate(day)}`;
-  const headline = own?.r1d != null ? `${own.sym} ${moved(own.r1d)} on ${niceDate(day)}, ${ordinal(ranked.indexOf(own) + 1)} best of ${ranked.length} in ${sector.list}` : spread;
-  const sub = [own?.r1d != null ? `${rose} rose, ${fell} fell` : '', index1 ? `${sector.index} ${moved(index1.chg)}` : '', `best ${top.sym} ${pct(top.r1d, 2)}, worst ${low.sym} ${pct(low.r1d, 2)}`].filter(Boolean).join('. ').replace(/\. best/, '; best');
+  const headline = own?.r1d != null ? `${own.sym} ${moved(own.r1d, 2)} on ${niceDate(day)}, ${ordinal(ranked.indexOf(own) + 1)} best of ${ranked.length} in ${sector.list}` : spread;
+  const sub = [own?.r1d != null ? `${rose} rose, ${fell} fell` : '', index1 ? `${sector.index} ${moved(index1.chg, 2)}` : '', `best ${top.sym} ${pct(top.r1d, 2)}, worst ${low.sym} ${pct(low.r1d, 2)}`].filter(Boolean).join('. ').replace(/\. best/, '; best');
   const rows = shown(all, sym || '', 30);
   const byYear = shown(all.filter((s) => s.r1y != null).sort((a, b) => b.r1y! - a.r1y!), sym || '', 16);
   const sized = shown(all.filter((s) => s.r1d != null && s.turnoverCr), sym || '', 30);
@@ -54,7 +55,7 @@ export async function peersCard(arg: string, ctx: RunContext): Promise<CardPaylo
         { type: 'viz', viz: 'treemap', height: 230, data: { items: sized.map((s) => ({ label: s.sym, value: s.turnoverCr, change: r2(s.r1d!), price: r2(s.last), mine: s.sym === sym })) }, caption: `Colour is the day’s change. A larger tile had more money traded.` },
         {
           type: 'table',
-          title: `${count(all.length, 'stock')}, most traded first${all.length > rows.length ? ` (${rows.length} shown)` : ''}`,
+          title: `${plural(all.length, 'stock')}, most traded first${all.length > rows.length ? ` (${rows.length} shown)` : ''}`,
           headers: ['Stock', 'Close', 'Day', '1 month', '1 year', 'Traded'],
           rows: rows.map((s) => ({ cells: [s.sym, `${inr(s.last)}${s.stale ? ` ${olderPrice(s, ctx).mark}` : ''}`, pct(s.r1d, 2), pct(s.r1m), pct(s.r1y), s.turnoverCr == null ? '—' : crore(s.turnoverCr)], tones: ['', '', toneOf(s.r1d), toneOf(s.r1m), toneOf(s.r1y), ''], highlight: s.sym === sym, action: `/quote ${s.sym}` })),
         },
@@ -220,7 +221,7 @@ export async function compareCard(arg: string, ctx: RunContext): Promise<CardPay
       tone: toneOf(best.change) || 'blue',
       blocks: [
         rebasedChart(sides, dates, closes),
-        { type: 'table', title: `${niceDate(dates[0])} to ${niceDate(last)}, ${count(dates.length, 'shared session')}`, headers: ['', 'Return', 'Volatility', 'Deepest fall', 'From', 'To'], rows: rows.map((r) => ({ cells: [r.s.code, pct(r.change), level(r.vol), pct(r.fall), r.s.price(r.from), r.s.price(r.to)], tones: ['', toneOf(r.change), '', '', '', ''], action: r.s.isIndex ? `/chart ${r.s.code}` : `/quote ${r.s.code}` })) },
+        { type: 'table', title: `${niceDate(dates[0])} to ${niceDate(last)}, ${plural(dates.length, 'shared session')}`, headers: ['', 'Return', 'Volatility', 'Deepest fall', 'From', 'To'], rows: rows.map((r) => ({ cells: [r.s.code, pct(r.change), level(r.vol), pct(r.fall), r.s.price(r.from), r.s.price(r.to)], tones: ['', toneOf(r.change), '', '', '', ''], action: r.s.isIndex ? `/chart ${r.s.code}` : `/quote ${r.s.code}` })) },
         note([
           (cut.note || (period.key === 'MAX' && period.asked)) && `You asked for ${period.asked}. ${shared.dates[0] > ctx.panel.dates[0] ? `The prices of all ${sides.length} go back together only to ${niceDate(shared.dates[0])}` : `Prices here start on ${niceDate(shared.dates[0])}`}, so that is what is used.`,
           period.unknown.length ? `"${period.unknown.join(' ')}" is not a period here: use 1w, 1m, 3m, 6m, ytd, 1y, 2y, 3y or max.` : '',
@@ -330,7 +331,7 @@ export async function pairsCard(arg: string, ctx: RunContext): Promise<CardPaylo
   if ('card' in got) return got.card;
   const { sides: [A, B], notes } = got;
   const { dates, closes } = sharedCloses([A, B]);
-  if (dates.length < FEWEST) return { error: `${A.code} and ${B.code} have ${count(dates.length, 'trading day')} in common, and this needs at least ${FEWEST}.`, fix: `Try /compare ${A.code} ${B.code}.` };
+  if (dates.length < FEWEST) return { error: `${A.code} and ${B.code} have ${plural(dates.length, 'trading day')} in common, and this needs at least ${FEWEST}.`, fix: `Try /compare ${A.code} ${B.code}.` };
   const ratios = dates.map((_, i) => closes[0][i] / closes[1][i]);
   const recent = ratios.slice(-WINDOW);
   const now = ratios[ratios.length - 1];

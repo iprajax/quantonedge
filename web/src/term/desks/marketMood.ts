@@ -2,14 +2,14 @@
 import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, isFund, marketBreadth, membersOf, niceDate, snapOf, tradedCompanies, withFigures, type Snap } from '../kit';
+import { coreSnaps, count, crore, isFund, marketBreadth, membersOf, niceDate, NIFTY, plural, snapOf, tradedCompanies, withFigures, type Snap } from '../kit';
 import { indexReturn } from '../../core/indexHistory';
 import type { RunContext } from '../terminalEngine';
 import { MOOD_PARTS, marketHistory, moodHistory, moodWord, regimeOf, type Mood } from './marketHistory';
-import { BIG_MOVE, bigMoves, closeDay, count, crore, noListCard, plural, readScope, wholeMarketNote } from './marketShared';
+import { BIG_MOVE, bigMoves, closeDay, noListCard, readScope, wholeMarketNote } from './marketShared';
 import { breadthInside } from './marketStocks';
+import { shortName } from './sectorKit';
 
-const NIFTY = 'Nifty 50';
 const size = (chg: number) => `${Math.abs(chg).toFixed(2)}%`;
 const wentTo = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not change' : `${chg > 0 ? 'rose' : 'fell'} ${size(chg)}`);
 
@@ -53,17 +53,9 @@ const sectorMoves = (ctx: RunContext, move: (name: string) => number | null) =>
     .filter((n) => n.startsWith('Nifty') && ctx.panel.indices[n])
     .flatMap((name) => {
       const v = move(name);
-      return v == null ? [] : [{ name, label: name.replace('Nifty ', '').replace(' Index', ''), v }];
+      return v == null ? [] : [{ name, label: shortName(name), v }];
     })
     .sort((a, b) => b.v - a.v);
-
-const sectorChart = (rows: { label: string; v: number }[], axis: string, caption: string): CardBlock => ({
-  type: 'viz',
-  viz: 'divbars',
-  height: 40 + rows.length * 19,
-  data: { unit: '%', digits: 2, xLabel: axis, yLabel: 'NSE sector', legend: ['Rose', 'Fell'], items: rows.map((r) => ({ label: r.label, value: r2(r.v) })) },
-  caption,
-});
 
 // ─── /mood ──────────────────────────────────────────────────────────────────
 
@@ -366,7 +358,7 @@ export function pulseCard(ctx: RunContext): CardPayload {
           type: 'tape',
           items: [NIFTY, 'Nifty Bank', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'India VIX'].flatMap((name) => {
             const idx = ctx.panel.indices[name];
-            return idx && idx.date === ctx.panel.asOf ? [{ label: name.replace('Nifty ', '').replace(/^50$/, 'Nifty 50'), value: num(idx.close, idx.close < 1000 ? 2 : 0), change: idx.chg }] : [];
+            return idx && idx.date === ctx.panel.asOf ? [{ label: name.replace('Nifty ', '').replace(/^50$/, 'Nifty 50'), value: num(idx.close, idx.close < 1000 ? 2 : 0), change: idx.chg, action: name === 'India VIX' ? '/vix' : `/sector ${name}` }] : [];
           }),
         },
         ...(market.hidden ? [{ type: 'note' as const, text: market.hidden }] : []),
@@ -379,7 +371,9 @@ export function pulseCard(ctx: RunContext): CardPayload {
           data: { items: busiest },
           caption: `The ${busiest.length} NSE stocks with the most money traded on ${day}. Bigger tile: more rupees. Colour: the day's move.`,
         },
-        ...(ends.length ? [sectorChart(ends, 'Change on the day', `The sector indices that rose and fell most on ${day}.`)] : []),
+        ...(ends.length
+          ? [{ type: 'bars' as const, title: `Sector indices that rose and fell most on ${day}`, unit: '%', rows: ends.map((r) => ({ label: r.label, value: r2(r.v), action: `/sector ${r.name}` })) }]
+          : []),
         ...(unusual.length ? [{ type: 'rows' as const, title: 'What stood out', rows: unusual }] : []),
         ...(news.length ? [{ type: 'rows' as const, title: 'Latest market headlines', rows: news.map((n) => ({ title: n.title, sub: `${n.source} · ${formatNewsTime(n.pubDate)}`, action: n.link })) }] : []),
       ],
@@ -415,7 +409,17 @@ export function briefCard(ctx: RunContext): CardPayload {
       tone: toneOf(nifty),
       blocks: [
         { type: 'kpis', items: [...indices.map((n) => ({ label: n.replace(/^Nifty (?=\D)/, ''), value: num(ctx.panel.indices[n].close, 0), change: r2(week(n)!) })), { label: 'Average leading stock', value: pct(typical, 2), sub: 'over the week' }] },
-        ...(sectors.length ? [sectorChart(sectors, `Change since ${niceDate(from)}`, `All ${sectors.length} NSE sector indices over five sessions, best first.`)] : []),
+        ...(sectors.length
+          ? [
+              {
+                type: 'viz' as const,
+                viz: 'divbars',
+                height: 40 + sectors.length * 19,
+                data: { unit: '%', digits: 2, xLabel: `Change since ${niceDate(from)}`, yLabel: 'NSE sector', legend: ['Rose', 'Fell'], items: sectors.map((r) => ({ label: r.label, value: r2(r.v) })) },
+                caption: `All ${sectors.length} NSE sector indices over five sessions, best first.`,
+              },
+            ]
+          : []),
         ...aboveLines(ctx, 189),
         { type: 'rows', title: `What stood out on ${day}`, rows: unusualRows(ctx) },
         ...(mine.length ? [{ type: 'rows' as const, title: 'Your watchlist over the week', rows: mine.slice(0, 6).map((s) => ({ title: s.sym, sub: `${pct(s.r1d, 2)} on the day`, value: pct(s.r1w), tone: toneOf(s.r1w), action: `/ta ${s.sym}` })) }] : []),

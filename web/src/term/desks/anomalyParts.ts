@@ -5,8 +5,6 @@ import { seriesOf, type DataCtx, type Snap } from '../kit';
 
 /** Small pieces the cards of the detector and strategy commands share. */
 
-/** "1 stock", "1,204 stocks" */
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
 /** A stock in a list of movers: its last month as a line, its price, and its change over that month. */
 export const monthRow = (s: Snap, sub: string, ctx: DataCtx): MoverRow => ({

@@ -1,12 +1,12 @@
 /** The companies inside indices and sectors: who they are, what each did, and where the trading is. Member lists are NSE's own. */
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
-import { marketBreadth, niceDate, seriesOf } from '../kit';
+import { crore, industryOf, marketBreadth, niceDate, NIFTY, seriesOf } from '../kit';
 import { mean, smaSeries } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import {
-  NIFTY, askNotes, changeRow, countMoves, crore, day, indexChange, industryOf, loadMembers, memberChange, memberFigures, membersOf, notAnIndex, overWords, pct2, r1, sectorCard, sectorNames, shortName, tick, wholeMarket, windowFrom,
-  type Ask, type Member, type Window,
+  askNotes, changeRow, countMoves, day, indexChange, loadMembers, memberChange, memberFigures, membersOf, notAnIndex, overWords, pct2, r1,
+  sectorCard, sectorNames, shortName, tick, wholeMarket, windowFrom, type Ask, type Member, type Window,
 } from './sectorKit';
 
 const CARDS: Record<string, (ask: Ask, ctx: RunContext) => Promise<CardPayload>> = {
@@ -76,7 +76,7 @@ interface Industry {
 function byIndustry(members: Member[], ctx: RunContext): Industry[] {
   const groups = new Map<string, Member[]>();
   for (const m of members) {
-    const name = industryOf(m.sym, ctx);
+    const name = (industryOf(m.sym, ctx) || 'Not stated');
     groups.set(name, [...(groups.get(name) || []), m]);
   }
   return [...groups].map(([name, ms]) => ({ name, members: ms, trade: ms.reduce((s, m) => s + m.valCr, 0) })).sort((a, b) => b.members.length - a.members.length || b.trade - a.trade);
@@ -171,7 +171,7 @@ async function memberRanking(ask: Ask, ctx: RunContext): Promise<CardPayload> {
           headers: ['Stock', 'Close', ...(w === '1D' ? ['1D', '1M'] : [w, '1D']), 'Traded', ...(groups.length > 1 ? ['Industry'] : [])],
           rows: shown.map(({ m, change }) => {
             const other = w === '1D' ? memberChange(m, '1M', ctx) : m.day;
-            const industry = groups.length > 1 ? [brief(industryOf(m.sym, ctx))] : [];
+            const industry = groups.length > 1 ? [brief(industryOf(m.sym, ctx) || 'Not stated')] : [];
             return { cells: [m.sym, m.close == null ? '—' : `₹${num(m.close)}`, pct2(change), pct(other), crore(m.valCr), ...industry], tones: ['blue', '', toneOf(change), toneOf(other), '', ''], action: `/stock ${m.sym}` };
           }),
         },

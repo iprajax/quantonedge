@@ -173,9 +173,6 @@ export const noStock = (typed: string, example: string, ctx: RunContext): CardPa
   return { error: `No NSE or BSE stock or index matches "${typed}".`, fix: like.length ? `Names that start the same way: ${like.join(', ')}.` : `Check the spelling or use its NSE code, for example ${example}.` };
 };
 
-/** For a calculator given nothing, zero or less where only a positive amount makes sense. */
-export const needsAmount = (example: string): CardPayload => ({ error: 'This needs an amount above zero.', fix: `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.` });
-
 /** Null when every rate and number of years can be worked with. */
 export function outOfRange(checks: { rates?: number[]; years?: number[]; maxYears?: number }, example: string): CardPayload | null {
   const { rates = [], years = [], maxYears = 60 } = checks;

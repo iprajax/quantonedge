@@ -29,7 +29,7 @@ export interface PlanDone {
   card?: CardPayload;
 }
 
-const NO_CALLS = "Educational desk analysis — not a buy or sell recommendation.";
+const NO_CALLS = 'For learning only, not a recommendation to buy or sell.';
 const NO_PICKS = 'We do not pick stocks.';
 
 const DAY_RE = /^(?:please |can you )?(?:what should i (?:do|look at|focus on)(?: today| now)?|plan my (?:day|week)|give me (?:a |my )?(?:daily |morning )?(?:plan|brief|briefing)|daily plan)\s*[?.!]*$/i;
@@ -119,7 +119,7 @@ const ABOUT_PRICE: [RegExp, string, string][] = [
 const TAKES_PERIOD = new Set(['returns', 'chart', 'history', 'drawdown', 'volatility', 'cagrbench']);
 
 const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
-const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+export const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const DATE_RE = new RegExp(`\\b(\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?)(?:,?\\s+(20\\d\\d))?\\b`, 'i');
 
 /** "Is the market open on Monday", "next trading holiday", "market timings", "kal market band hai kya". */
@@ -275,8 +275,8 @@ function firePlan(t: string, amount: number | undefined, profile?: Personalizati
   return {
     goal: corpus ? `Retiring on ${shortInr(corpus)}: about ${shortInr(spend)} a month` : `Retiring on ${shortInr(spend)} a month`,
     steps: [
-      { title: 'FIRE corpus & withdrawal math', command: `/fire ${spend}` },
-      { title: 'Monte Carlo wealth fan', command: '/montecarlo' },
+      { title: 'The savings it takes', command: `/fire ${spend}` },
+      { title: 'How savings could grow, in good and bad years', command: '/montecarlo' },
       { title: 'What a year of parked cash leaves after tax', command: '/cashpark 1000000', optional: true },
     ],
     caution: corpus
@@ -293,12 +293,12 @@ function firePlan(t: string, amount: number | undefined, profile?: Personalizati
 
 function marketPlan(): Plan {
   return {
-    goal: "What's Moving the Indian Market",
+    goal: "What moved the market",
     steps: [
-      { title: 'Market pulse, mood & breadth', command: '/pulse' },
-      { title: 'All NSE sectors ranked', command: '/sectorboard' },
-      { title: 'FII / DII / Pro F&O positioning', command: '/partoi' },
-      { title: 'Top Indian market headlines', command: '/news' },
+      { title: 'Rises, falls and the main indices', command: '/pulse' },
+      { title: 'NSE sectors, best first', command: '/sectorboard' },
+      { title: 'Who holds index futures', command: '/partoi' },
+      { title: 'News, newest first', command: '/news' },
     ],
   };
 }
@@ -354,7 +354,11 @@ function fundsAndMacroPlan(t: string, sym?: string): Plan | null {
   }
   if (has(/\bvix\b/i) && !has(/\b(?:us|cboe)\b/i)) return one('India VIX', 'The swing traders expect in the Nifty', '/vix');
   if (has(/^(?:what (?:is|are|does)|explain|define|meaning of|how (?:does|do))\b/i) && !has(/\b(?:today|now|rate|price|india(?:'s)?|us)\b/i)) return null;
-  if (has(/\bban(?:ned)?\b/i) && has(/(?:\bf\s?&\s?o\b|\bfno\b|\bf and o\b|\bfutures\b|\bban list\b)/i)) return one('F&O ban', 'Stocks in the F&O ban', `/foban${sym ? ` ${sym}` : ''}`);
+  if (has(/\bban(?:ned)?\b/i) && has(/(?:\bf\s?&\s?o\b|\bfno\b|\bf and o\b|\bfutures\b|\bban list\b)/i)) {
+    // "Is sail in the F&O ban": a name that is also a word goes along as typed, and the card reads it.
+    const named = sym || /^is\s+(?!any\b|there\b|the\b)(.{2,30}?)\s+(?:in|on|under)\b/i.exec(t)?.[1];
+    return one('F&O ban', 'Stocks in the F&O ban', `/foban${named ? ` ${named}` : ''}`);
+  }
   if (has(/\b(?:fiis?|diis?|fpis?|foreign investors?)\b/i) && has(/\b(?:futures?|longs?|short|positions?|open interest)\b/i) && !has(/\blong[- ]term\b/i)) return one('Who holds index futures', 'Who holds index futures', '/partoi');
   if (has(/\b(?:sgbs?|sovereign gold bonds?)\b/i)) return one('Sovereign gold bonds', 'Gold bonds at the last close', '/sgb');
   const ranks = has(/\b(?:best|top|good|which|highest|rank\w*|should i)\b/i);
@@ -386,9 +390,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   if (HELLO_RE.test(t)) return one('What you can ask', 'Every command, by subject', '/help');
   if (DAY_RE.test(t)) {
     return {
-      goal: 'Your Morning Market Desk Plan',
+      goal: 'The market today, in four steps',
       steps: [
-        { title: 'Take the market pulse & mood', command: '/pulse' },
+        { title: 'Where the market stands', command: '/pulse' },
         { title: 'Who holds index futures', command: '/partoi' },
         { title: 'Stocks that stood out', command: '/tape' },
         { title: 'Stocks in a steady uptrend', command: '/minervini', optional: true },
@@ -414,12 +418,12 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
     if (pair) {
       const [a, b] = pair.syms;
       return {
-        goal: `Head-to-Head Decision: ${nameOf(a)} (${a}) vs ${nameOf(b)} (${b})`,
+        goal: `${nameOf(a)} (${a}) against ${nameOf(b)} (${b})`,
         steps: [
           { title: 'Returns, risk and delivery, side by side', command: `/deepcompare ${a} ${b}` },
           { title: 'Price ratio against its usual range', command: `/pairs ${a} ${b}`, optional: true },
           { title: `Nine price and delivery checks · ${a}`, command: `/fscore ${a}`, optional: true },
-          { title: `Latest market news · ${a}`, command: `/news ${a}`, optional: true },
+          { title: `Latest news · ${a}`, command: `/news ${a}`, optional: true },
         ],
         caution: /long|investor|5y|valuation|better|buy/i.test(t) ? NO_CALLS : undefined,
       };
@@ -438,7 +442,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       if (/\bmax pain\b/i.test(t)) return one('Max pain', 'Where option buyers would be paid the least', `/maxpain ${on}`);
       if (optionsAsked && !/\boption chain\b/i.test(t)) return one('Put-call ratio', 'Open puts for each open call', `/pcr ${on}`);
       return {
-        goal: `Derivatives & Option Chain · ${on}`,
+        goal: `Options on ${on}`,
         steps: [
           { title: 'Open calls and puts at each strike', command: `/optionchain ${on}` },
           { title: 'Put-call ratio by expiry', command: `/pcr ${on}` },
@@ -454,12 +458,12 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
 
   if (TECH_RE.test(t) && sym) {
     return {
-      goal: `Technical Desk · ${sym}`,
+      goal: `${nameOf(sym)}: trend and price levels`,
       steps: [
-        { title: 'Moving averages & Bollinger overlay', command: `/ta ${sym}` },
-        { title: 'Multi-timeframe trend alignment', command: `/mtf ${sym}` },
-        { title: '52-week Fibonacci & pivot zones', command: `/fib ${sym}` },
-        { title: 'Historical VaR tail-risk histogram', command: `/var ${sym}`, optional: true },
+        { title: 'Price, averages and usual range', command: `/ta ${sym}` },
+        { title: 'Trend over days, weeks and months', command: `/mtf ${sym}` },
+        { title: 'Levels between the year\'s high and low', command: `/fib ${sym}` },
+        { title: 'How much it moves on a bad day', command: `/var ${sym}`, optional: true },
       ],
     };
   }
@@ -468,12 +472,12 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   if (ts) {
     if (sym) {
       return {
-        goal: `Desk Tear-Sheet · ${nameOf(sym)} (${sym})`,
+        goal: `${nameOf(sym)} (${sym}) in short`,
         steps: [
-          { title: 'Live price, trend & technical setup', command: `/ta ${sym}` },
+          { title: 'Price, trend and averages', command: `/ta ${sym}` },
           { title: 'Nine price and delivery checks', command: `/fscore ${sym}` },
-          { title: 'What its price counts on', command: `/dcf ${sym}`, optional: true },
-          { title: 'Latest news & exchange filings', command: `/news ${sym}`, optional: true },
+          { title: 'What the price assumes', command: `/dcf ${sym}`, optional: true },
+          { title: 'News and exchange filings', command: `/news ${sym}`, optional: true },
         ],
         caution: NO_CALLS,
       };
@@ -484,7 +488,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
         goal: `Index Desk · ${ent.name}`,
         steps: [
           { title: 'Market pulse & mood', command: '/pulse' },
-          { title: 'All NSE sectors ranked', command: '/sectorboard' },
+          { title: 'NSE sectors, best first', command: '/sectorboard' },
           { title: 'Who holds index futures', command: '/partoi' },
         ],
       };
@@ -535,11 +539,11 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
     if (sym && move !== null) {
       const shown = `${move > 0 ? '+' : ''}${move}%`;
       return {
-        goal: `What-If Scenario · ${sym} (${shown})`,
+        goal: `What if ${nameOf(sym)} moves ${shown}?`,
         steps: [
-          { title: `Projected move curve (${shown})`, command: `/move ${move} ${sym}` },
-          { title: `Current technical trend · ${sym}`, command: `/ta ${sym}` },
-          { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
+          { title: `The price after a move of ${shown}`, command: `/move ${move} ${sym}` },
+          { title: 'Price, trend and averages', command: `/ta ${sym}` },
+          { title: 'How much it moves on a bad day', command: `/var ${sym}`, optional: true },
         ],
         caution: NO_CALLS,
       };
@@ -554,8 +558,8 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
         goal: `Anything unusual in ${nameOf(sym)} (${sym})`,
         steps: [
           { title: `Run all ${ALGO_COUNT} detectors on ${sym}`, command: `/anomalies ${sym}` },
-          { title: `Technical trend & Bollinger bands · ${sym}`, command: `/ta ${sym}` },
-          { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
+          { title: 'Price, trend and averages', command: `/ta ${sym}` },
+          { title: 'How much it moves on a bad day', command: `/var ${sym}`, optional: true },
         ],
       };
     }
@@ -580,9 +584,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       goal: isLowVol ? 'Stocks that swing the least' : 'Stocks in a steady uptrend near their high',
       steps: [
         { title: isLowVol ? 'Calmest risers' : 'Steady uptrends near the high', command: isLowVol ? '/lowvol' : '/minervini' },
-        ...(isLowVol ? [{ title: 'Low-volatility playbook', command: '/learn lowvol' }] : []),
+        ...(isLowVol ? [{ title: 'About low-volatility investing', command: '/learn lowvol' }] : []),
         { title: 'Best one-year return for the risk', command: '/sharpe1y' },
-        { title: 'NSE & BSE market breadth & mood', command: '/pulse', optional: true },
+        { title: 'Where the market stands', command: '/pulse', optional: true },
       ],
     };
   }
@@ -677,18 +681,15 @@ function clipWords(s: string, max: number): string {
   return base.replace(/[\s·,:;(\/-]+$/, '') + '…';
 }
 
-/**
- * 1:1 port of Android's Planner.wrapUpCard: closes EVERY multi-step plan with a sleek
- * visual Executive Decision Card (Verdict Banner + Findings Matrix Table), zero prose wall.
- */
+/** Closes a plan of several steps: the first finding in full, then one row for each step. */
 export function buildPlanWrapUpCard(plan: Plan, done: PlanDone[], nextPills: string[]): CardPayload {
   const ran = done.filter((d) => !d.error && d.summary);
   const failed = done.filter((d) => d.error && !d.step.optional);
   const total = Math.max(ran.length, done.filter((d) => !d.step.optional || !d.error).length);
   const tally = ran.map((d) => d.card?.tally).find(Boolean);
-  const badge = tally || `${ran.length} / ${total} live`;
+  const badge = tally || `${ran.length} of ${total} done`;
   const tone = failed.length > 0 ? 'warn' : ran.length === 0 ? 'down' : 'up';
-  const lead = ran[0]?.summary ? firstSentence(ran[0].summary) : `Completed ${ran.length} of ${total} desk steps.`;
+  const lead = ran[0]?.summary ? firstSentence(ran[0].summary) : `${ran.length} of ${total} steps gave an answer.`;
 
   const chips = ran.slice(0, 4).map((d) => ({
     label: clipWords(d.step.title.split(':')[0], 30),
@@ -711,15 +712,15 @@ export function buildPlanWrapUpCard(plan: Plan, done: PlanDone[], nextPills: str
 
   return {
     card: {
-      kicker: 'Executive Decision Summary · QuantOnEdge Desk',
+      kicker: 'In short',
       accent: failed.length === 0 ? 'blue' : 'saffron',
       headline: plan.goal,
-      sub: plan.caution || `Synthesized from ${ran.length} live desk modules · tap any row to inspect`,
+      sub: plan.caution || `From ${ran.length} ${ran.length === 1 ? 'card' : 'cards'} above. Tap a row to open one.`,
       tone,
       blocks: [
         {
           type: 'verdict',
-          title: 'Decision Takeaway',
+          title: 'First finding',
           badge,
           tone,
           summary: lead,
@@ -729,8 +730,8 @@ export function buildPlanWrapUpCard(plan: Plan, done: PlanDone[], nextPills: str
           ? [
               {
                 type: 'table' as const,
-                title: 'Desk Findings Matrix',
-                headers: ['Module', 'Key Finding', 'Status'],
+                title: 'Every step',
+                headers: ['Step', 'What it found', 'Status'],
                 rows,
               },
             ]
@@ -738,7 +739,7 @@ export function buildPlanWrapUpCard(plan: Plan, done: PlanDone[], nextPills: str
       ],
     },
     summary: `${plan.goal}: ${lead}`,
-    sources: ['QuantOnEdge Desk'],
+    sources: [...new Set(ran.flatMap((d) => d.card?.sources || []))],
     pills: nextPills.slice(0, 5),
   };
 }

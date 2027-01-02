@@ -19,12 +19,12 @@ import { SESSIONS_AFTER, passesByChance, signalRecord, withoutJumps, type Signal
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, MoverRow } from '../../types';
 import { inr, pct, r2, toneOf } from '../format';
-import { isFund, loadHistory, niceDate } from '../kit';
+import { isFund, loadHistory, niceDate, plural } from '../kit';
 import { priceOnlyCard } from '../plainCards';
 import type { RunContext } from '../terminalEngine';
 import { aceCard } from './anomalyAce';
 import { findCard } from './anomalyFind';
-import { LISTED, count, groupNamed } from './anomalyParts';
+import { groupNamed, LISTED } from './anomalyParts';
 import { screenCard, screensCard, strategiesCard } from './anomalyScreens';
 
 /** Answers the commands this desk has rebuilt. Null hands the command on to the older code. */
@@ -187,7 +187,7 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
       title: `The ${algoStats.length} ${algoStats.length === 1 ? 'detector' : 'detectors'} that ran. Tap one for how often it was right`,
       rows: algoStats.map((s) => ({
         title: s.algo.name,
-        sub: `${s.hitCount || 'None'} of ${count(s.checked, 'stock')}${s.topSym ? ` · strongest ${s.topSym}, ${s.topMetric}` : ''}`,
+        sub: `${s.hitCount || 'None'} of ${plural(s.checked, 'stock')}${s.topSym ? ` · strongest ${s.topSym}, ${s.topMetric}` : ''}`,
         badge: READ_AS[s.algo.direction].word,
         badgeTone: READ_AS[s.algo.direction].tone || 'blue',
         action: `/runalgo ${s.algo.id}`,
@@ -203,11 +203,11 @@ export function buildMarketAnomalyCard(report: MarketAnomalyScanReport, opts?: {
       kicker: `Market scan · ${report.algosRun.length} of ${ALGO_LIBRARY.length} detectors`,
       accent: regime.tone === 'down' ? 'red' : regime.tone === 'up' ? 'green' : 'blue',
       headline,
-      sub: first.length ? `${up + down ? `${count(up + down, 'signal')} with a direction: ${sides(up, down)}` : 'These signals have no direction'}. ${regime.label} that day` : `${regime.label} that day`,
+      sub: first.length ? `${up + down ? `${plural(up + down, 'signal')} with a direction: ${sides(up, down)}` : 'These signals have no direction'}. ${regime.label} that day` : `${regime.label} that day`,
       tone: 'blue',
       blocks,
     },
-    summary: `${headline}. ${ALGO_LIBRARY.length}-Algo Anomaly Scan: ran ${report.algosRun.length} detectors over ${report.scannedStocks} NSE stocks and found ${count(report.totalHits, 'signal')}${first.length ? `, led by ${first.slice(0, 4).map((s) => s.sym).join(', ')}` : ''}. ${chosen}`,
+    summary: `${headline}. ${ALGO_LIBRARY.length}-Algo Anomaly Scan: ran ${report.algosRun.length} detectors over ${report.scannedStocks} NSE stocks and found ${plural(report.totalHits, 'signal')}${first.length ? `, led by ${first.slice(0, 4).map((s) => s.sym).join(', ')}` : ''}. ${chosen}`,
     sources: [`NSE closes, volume and delivery (${report.asOf})`],
     pills: [first[0] ? `/anomalies ${first[0].sym}` : '/breadth', '/anomalies high delivery', '/anomalies volatility squeeze', '/anomalies new high', '/algos'],
     nothingToday: !first.length,
@@ -222,7 +222,7 @@ async function profileCard(sym: string, ctx: RunContext, words = '', others: str
   if (!p) return priceOnlyCard(sym, ctx);
   const day = niceDate(p.date);
   const shown = p.hits.slice(0, 14);
-  const which = `${count(p.checkable, 'detector')}${algos.length ? ` for "${words}"` : ''}`;
+  const which = `${plural(p.checkable, 'detector')}${algos.length ? ` for "${words}"` : ''}`;
   const blocks: CardBlock[] = [];
   if (unknown.length || others.length) {
     blocks.push({
@@ -296,7 +296,7 @@ async function algosCard(arg: string, ctx: RunContext): Promise<CardPayload> {
     return { error: `No detector or stock goes by ${missing || `"${query}"`}.`, fix: 'Try /algos volume, /algos rsi divergence or /algos for the whole list.' };
   }
   const shown = family ? pickAcrossKinds(algos, query, 30) : algos.slice(0, 20);
-  const headline = family ? `${algos.length} detectors: ${family.title.toLowerCase()}` : `${count(algos.length, 'detector')} ${algos.length === 1 ? 'fits' : 'fit'} "${query}"`;
+  const headline = family ? `${algos.length} detectors: ${family.title.toLowerCase()}` : `${plural(algos.length, 'detector')} ${algos.length === 1 ? 'fits' : 'fit'} "${query}"`;
   return {
     card: {
       kicker: `Detectors · ${algos.length} of ${ALGO_LIBRARY.length}`,
@@ -462,7 +462,7 @@ const share = (v: number) => `${v.toFixed(1)}%`;
 
 function recordWords(r: SignalRecord): string {
   const gap = r.signals.beat - r.anyDay.beat;
-  return `After ${count(r.signals.days, 'past signal')}, the stock beat the Nifty 50 over the next ${SESSIONS_AFTER} sessions ${share(r.signals.beat)} of the time, against ${share(r.anyDay.beat)} after any day${Math.abs(gap) < 0.05 ? '' : ` (${Math.abs(gap).toFixed(1)} points ${gap > 0 ? 'more' : 'less'})`}.`;
+  return `After ${plural(r.signals.days, 'past signal')}, the stock beat the Nifty 50 over the next ${SESSIONS_AFTER} sessions ${share(r.signals.beat)} of the time, against ${share(r.anyDay.beat)} after any day${Math.abs(gap) < 0.05 ? '' : ` (${Math.abs(gap).toFixed(1)} points ${gap > 0 ? 'more' : 'less'})`}.`;
 }
 
 /** "How often did this signal work?": what came after it, next to what came after any other day. */

@@ -1,11 +1,11 @@
 /** Company facts, comparisons, valuation and filings of one stock. Each command is answered here or says plainly which data is missing. */
 import { indexIn, stocksIn } from '../../core/stockLookup';
 import { pct } from '../format';
-import { daySplit, loadHistory, niceDate, seriesOf } from '../kit';
+import { crore, daySplit, listed, loadHistory, niceDate, note, seriesOf, signed } from '../kit';
 import type { CardBlock, CardPayload } from '../../types';
 import type { RunContext } from '../terminalEngine';
-import { crore, dealRow, dealsOf } from './askDesk';
-import { fundCard, listed, note, signed, type Asked } from './companyBase';
+import { dealRow, dealsOf } from './askDesk';
+import { fundCard, type Asked } from './companyBase';
 import { corpdnaCard, fscoreCard, membershipsCard, mindmapCard, profileCard, scorecardCard, snapshotCard, storylineCard, vintageCard } from './companyFacts';
 import { accountsCard, filingsCard } from './companyFilings';
 import { compareCard, deepcompareCard, pairsCard, peersCard, peersmapCard } from './companyPeers';

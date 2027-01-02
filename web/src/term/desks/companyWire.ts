@@ -1,7 +1,7 @@
 import { newsTimeMs } from '../../core/marketRefresher';
 import { stocksInSentence } from '../../core/sentenceStocks';
 import type { LiveFeedsData } from '../../types';
-import { niceDate, shorten } from '../kit';
+import { escaped, niceDate, sentence, shorten } from '../kit';
 import type { RunContext } from '../terminalEngine';
 
 /** The filings and headlines in the latest feeds that name one company, and what each one says. */
@@ -9,7 +9,6 @@ import type { RunContext } from '../terminalEngine';
 export type Filing = LiveFeedsData['filings'][number];
 export type Story = LiveFeedsData['news'][number];
 
-const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Whether a title names this company and not one with a longer name: "ITC Hotels" is not ITC. */
 function names(title: string, sym: string, ctx: RunContext): boolean {
@@ -39,7 +38,6 @@ export function wireAbout(sym: string, ctx: RunContext): Wire {
   return { filings, news: ctx.feeds.news.filter((n) => names(n.title, sym, ctx)) };
 }
 
-const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** "INTERIM DIVIDEND - RS 6/- PER SHARE" as "Interim dividend, ₹6 per share". */
 const calm = (s: string) => sentence((s === s.toUpperCase() ? s.toLowerCase() : s).replace(/\brs\.?\s*/gi, '₹').replace(/\/-/g, '').replace(/\s+-\s+/g, ', '));
 

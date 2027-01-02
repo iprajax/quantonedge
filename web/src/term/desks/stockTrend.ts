@@ -1,11 +1,10 @@
 import type { CardBlock, CardPayload } from '../../types';
 import { level, num, pct, r2, toneOf } from '../format';
-import { niceDate } from '../kit';
-import { emaSeries, mean, rsiSeries, smaSeries, stdev } from '../quantMath';
-import { binned, channel, later, median, quantile, shareBelow, swings, turningPoints } from './stockMath';
-import { answer, axisOf, daysBelow, extremes, listed, moved, plural, size, unitOf, windowOf, type Ask, type StockCommand } from './stockShared';
+import { held, listed, moved, niceDate, plural } from '../kit';
+import { emaSeries, mean, median, quantile, rsiSeries, smaSeries, stdev } from '../quantMath';
+import { binned, channel, later, shareBelow, swings, turningPoints } from './stockMath';
+import { answer, axisOf, daysBelow, extremes, size, unitOf, windowOf, type Ask, type StockCommand } from './stockShared';
 
-const held = (v: (number | null)[]) => v.filter((x): x is number => x != null);
 const signed = (v: number, digits = 2) => `${v < 0 ? '−' : '+'}${num(Math.abs(v), digits)}`;
 /** The look-back typed, kept to one that can be worked out. */
 const look = (a: Ask, usual: number, most = 100) => Math.max(2, Math.min(a.size ?? usual, most, a.s.close.length - 2));

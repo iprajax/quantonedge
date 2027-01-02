@@ -3,12 +3,12 @@ import { stocksIn } from '../../core/stockLookup';
 import { betaVsIndex } from '../../core/indexHistory';
 import type { CardPayload } from '../../types';
 import { pct, r2, toneOf } from '../format';
-import { correlationOf, niceDate, subjectOf, type Series } from '../kit';
+import { correlationOf, listed, niceDate, NIFTY, subjectOf, type Series } from '../kit';
 import { emaSeries, smaSeries } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import {
-  NIFTY, againstNifty, askNotes, changeOver, day, homeOf, indexChange, overWords, pct2, pickSector, r1, sectorCard, sectorNames, shortName, startOf, tick, windowFrom,
-  type Ask, type Window,
+  againstNifty, askNotes, changeOver, day, homeOf, indexChange, overWords, pct2, pickSector, r1, sectorCard, sectorNames, shortName, startOf, tick,
+  windowFrom, type Ask, type Window,
 } from './sectorKit';
 
 const CARDS: Record<string, (ask: Ask, ctx: RunContext) => CardPayload> = {
@@ -22,7 +22,6 @@ export function rotationCard(id: string, ask: Ask, ctx: RunContext): CardPayload
 const seriesOfIndex = (name: string, ctx: RunContext): Series => subjectOf(name, ctx)!.series;
 const upTo = (s: Series, end: number) => ({ dates: s.dates.slice(0, end), close: s.close.slice(0, end) });
 /** "1, 2 and 3". */
-const listed = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
 /** A difference between two % changes, in points. */
 const pts = (v: number | null, digits = 1) => (v == null ? '—' : `${pct(v, digits).replace('%', '')} pts`);
 

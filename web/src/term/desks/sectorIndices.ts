@@ -1,13 +1,13 @@
 /** What indices cost, pay and did: P/E, yield, returns, range and risk. Today's valuation figures come from NSE; their past values are held only in dated recordings. */
 import type { CardBlock, CardPayload } from '../../types';
 import { level, num, pct, r2, toneOf } from '../format';
-import { correlationOf, niceDate, subjectOf } from '../kit';
-import { annualizedVol, dailyReturns, drawdownSeries, maxDrawdown, spanStart, type Span } from '../quantMath';
+import { correlationOf, niceDate, NIFTY, subjectOf } from '../kit';
+import { annualizedVol, dailyReturns, drawdownSeries, maxDrawdown, quantile, spanStart, type Span } from '../quantMath';
 import { recordedSection } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import {
-  GROUP_WORDS, NIFTY, askNotes, barName, changeRow, close, day, groupOf, indexChange, indexRows, indicesIn, notAnIndex, overWords, pct2, pickSector, r1, sectorCard, sectorNames, shortName, tick, times, trackedIndices,
-  type Ask, type IndexGroup, type IndexRow, type Window,
+  askNotes, barName, changeRow, close, day, GROUP_WORDS, groupOf, indexChange, indexRows, indicesIn, notAnIndex, overWords, pct2, pickSector, r1,
+  sectorCard, sectorNames, shortName, tick, times, trackedIndices, type Ask, type IndexGroup, type IndexRow, type Window,
 } from './sectorKit';
 
 const CARDS: Record<string, (ask: Ask, ctx: RunContext) => CardPayload | Promise<CardPayload>> = {
@@ -422,7 +422,6 @@ function percentile(closes: number[]): number {
   return (closes.filter((c) => c < last).length / closes.length) * 100;
 }
 
-const quantile = (sorted: number[], q: number) => sorted[Math.round((sorted.length - 1) * q)];
 
 function rangeRow(label: string, closes: number[]) {
   const s = [...closes].sort((a, b) => a - b);

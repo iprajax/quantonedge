@@ -82,7 +82,6 @@ describe('every company command answers for what was typed', () => {
     for (const id of [...FACTS, ...FILINGS, ...ACCOUNTS, ...PAIRS]) {
       const card = await run(`/${id} ${PAIRS.includes(id) ? 'SBIN TATASTEEL' : 'SBIN'}`);
       expect(card.card, id).toBeTruthy();
-      expect(card.general, id).toBeUndefined();
       expect(text(card), id).toMatch(/SBIN|State Bank of India/);
       expect(text(card), id).not.toMatch(/\bNaN\b|undefined|Infinity|\[object/);
       if (FACTS.includes(id)) {

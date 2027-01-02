@@ -2,12 +2,12 @@
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, pct, r2, toneOf } from '../format';
-import { niceDate } from '../kit';
+import { count, niceDate, note, plural } from '../kit';
 import { annualizedVol, dailyReturns, maxDrawdown } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { daysEarlier, findSchemes, houseOf, inTurns, kindOf, kindTyped, loadNavs, monthsEarlier, onOrBefore, schemesOf, usualDay, type FundGroup, type Navs, type Scheme } from './fundsNav';
 import { schemeTable } from './fundsSchemes';
-import { chart, count, note, plural, unread } from './fundsShared';
+import { chart, unread } from './fundsShared';
 
 const SOURCE = 'AMFI daily NAV list';
 const GROUP_COLOUR: Record<FundGroup, string> = { Equity: 'blue', Debt: 'green', Hybrid: 'violet', 'Index and ETF': 'saffron', Other: 'muted' };

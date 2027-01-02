@@ -194,7 +194,6 @@ describe('filings', () => {
     for (const cmd of ['/insidermap', '/insidernet', '/promoterbuys', '/pitmix', '/asmmap', '/gsmlist', '/survmix', '/shorts', '/varmargin', '/filingrush', '/divyield SBIN']) {
       const card = await run(cmd);
       expect(card.card?.headline, cmd).toContain("not in the website's data");
-      expect(card.general, cmd).toBeFalsy();
       for (const d of allDeals(feeds).slice(0, 5)) expect(words(card), cmd).not.toContain(d.client);
     }
   });
@@ -228,7 +227,7 @@ describe('bulk and block deals', () => {
 
   it('/blocktape names no winner when both sides are the same trade', async () => {
     const card = await at('/blocktape');
-    expect(card.card?.headline).toBe('₹250.00 Cr of Wipro changed hands in block deals');
+    expect(card.card?.headline).toBe('₹250 Cr of Wipro changed hands in block deals');
     expect(words(card)).not.toMatch(/Net (?:Buy|Sell)/);
   });
 
@@ -310,12 +309,11 @@ describe('the market report and yields', () => {
 });
 
 describe('every command here', () => {
-  it('answers for a large stock, a small one, an index, a wrong word and nothing, and is never a general card', async () => {
+  it('answers for a large stock, a small one, an index, a wrong word and nothing', async () => {
     const small = [...universe.bySymbol.values()].find((u) => u.ex === 'BSE' && !panel.stocks[u.sym])!.sym;
     for (const id of EVENT_COMMANDS)
       for (const arg of ['', 'SBIN', small, 'nifty bank', 'xyzzy']) {
         const card = await run(`/${id} ${arg}`.trim());
-        expect(card.general, `/${id} ${arg}`).toBeFalsy();
         expect(Boolean(card.card?.headline || card.error), `/${id} ${arg}`).toBe(true);
         expect(words(card), `/${id} ${arg}`).not.toMatch(/undefined|NaN|\[object|Archived reference/);
         if (arg === 'xyzzy') expect(words(card), `/${id} ${arg}`).toMatch(/xyzzy/i);
@@ -351,7 +349,8 @@ describe('every command here', () => {
       ['who bought cupid shares', '/deals CUPID'],
       ['board meetings next week', '/boardmeets next week'],
       ['irctc ex dividend date', '/events IRCTC'],
-      ['is sail in f&o ban', '/riskflags sail'],
+      ['is sail in f&o ban', '/foban sail'],
+      ['is sail in the ban', '/riskflags sail'],
       ['market holidays in march', '/marketopen holidays march'],
     ];
     for (const [q, command] of asked) expect(planQuery(q, ontology)?.steps.map((s) => s.command), q).toEqual([command]);

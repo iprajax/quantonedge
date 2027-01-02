@@ -8,9 +8,10 @@ import { stocksInSentence } from '../../core/sentenceStocks';
 import { similarStocks, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, LiveFeedsData } from '../../types';
 import { num, r2 } from '../format';
-import { niceDate } from '../kit';
+import { MONTHS, niceDate, plural, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { addDays, longDate, MONTHS, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
+import { addDays, longDate, nameOf, plainName, utc, weekday, WEEKDAYS } from './askDesk';
+import { MONTH } from '../planner';
 
 export const istDay = (ms: number): string => {
   const p = toIstParts(ms);
@@ -26,7 +27,6 @@ export interface Span {
   said: string;
 }
 
-const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const DAY_WORDS = new RegExp(
   String.raw`\b(?:day after tomorrow|today|tomorrow|yesterday|(?:(?:this|next|last|past|coming)\s+)?(?:week|month)|(?:next|last|past|coming)\s+\d{1,3}\s+(?:days?|weeks?|months?)` +
     String.raw`|(?:(?:this|next|last|coming)\s+)?(?:${WEEKDAYS.join('|')})|\d{4}-\d\d-\d\d|\d{1,2}[/-]\d{1,2}[/-]20\d\d|\d{1,2}(?:st|nd|rd|th)?[\s-]*${MONTH}(?:[\s,-]*20\d\d)?` +
@@ -125,13 +125,11 @@ export function readAsk(arg: string, ctx: RunContext, nowMs: number, knows: RegE
 /** "this week, 28 December to 3 January" and "tomorrow" need no word before them; "January 2027" and a date do. */
 export const during = (span: Span): string => (/^(?:this|next|last|today|tomorrow|yesterday|the day)\b/.test(span.said) ? span.said : `${span.from === span.to ? 'on' : 'in'} ${span.said}`);
 export const within = (iso: string, span: Span | null) => !span || (iso >= span.from && iso <= span.to);
-export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 export const listed = (names: string[], max = 3) => {
   const some = names.slice(0, max);
   if (names.length > max) return `${some.join(', ')} and ${names.length - max} more`;
   return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some[some.length - 1]}` : some[0] || '';
 };
-export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** For typed words that name nothing: the card says so in place of showing something else. */
 export function unknownNote(typed: string, id: string, ctx: RunContext, tries: string, lead = `"${typed}" matches no stock, sector or date here, so it was left out.`): CardBlock[] {

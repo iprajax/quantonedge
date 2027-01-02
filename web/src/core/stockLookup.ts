@@ -11,7 +11,7 @@ export interface LookupCtx {
 const OPTION = /^(?:[+-]?[\d.,]+%?|\d+(?:[dwmy]|mo|yr)s?|ytd|max|days?|weeks?|months?|years?|daily|weekly|monthly|yearly)$/i;
 /** What a number before it counts: the "lakh" of "5 lakh" is not Lakhotia Polyesters. */
 const UNIT = /^(?:lakhs?|lacs?|crores?|cr|thousand|million|billion|percent|pct|rupees?|rs)$/i;
-const JOINER = /^(?:vs\.?|versus|and|with|or|,|&)$/i;
+export const JOINER = /^(?:vs\.?|versus|and|with|or|,|&)$/i;
 
 const isListed = (sym: string, ctx: LookupCtx) => Boolean(ctx.panel?.stocks?.[sym] || ctx.universe?.bySymbol.has(sym));
 

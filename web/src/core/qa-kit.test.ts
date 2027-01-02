@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_VISUALS } from '../components/HexVizHero';
 import { deskCard } from '../term/desks';
-import { coreSnaps, helpTitle, isFund, marketBreadth, olderPrice, quoteOf, readInputs, readNumbers, readPeriod, seriesOf, shorten, snapOf } from '../term/kit';
+import { coreSnaps, isFund, marketBreadth, olderPrice, quoteOf, readInputs, readNumbers, readPeriod, seriesOf, shorten, snapOf } from '../term/kit';
 import { spanReturn } from '../term/quantMath';
 import { RECORDED } from '../term/recorded';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
@@ -291,7 +291,7 @@ describe('words', () => {
     expect(short.length).toBeLessThanOrEqual(61);
     expect(long.split(' ')).toEqual(expect.arrayContaining(short.replace('…', '').trim().split(' ')));
     for (const c of catalog.commands) {
-      const title = helpTitle(c.help);
+      const title = shorten(c.help);
       expect(title, c.id).not.toMatch(/[\s(,;:]$/);
       expect(title.length, c.id).toBeLessThanOrEqual(91);
     }

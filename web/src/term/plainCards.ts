@@ -8,11 +8,8 @@ import { niceDate, quoteOf, seriesOf, type DataCtx } from './kit';
 /** Commands about a company itself. An index has no accounts, filings or owners. */
 const COMPANY_ONLY =
   /^(dcf|fscore|events|wacc|ddm|flow|announcements|filings|companyacts|actlanes|actcal|insider|insiderlanes|concall|storyline|whatdoes|corpdna|profile|snapshot|memberships|vintage)$/;
-const COMPANY_DATA = /^(quarterly results|shareholding filings|insider-trading disclosures by company|earnings-call filings|P\/E history by company|dividend records)$/;
 
-export function companyOnly(id: string): boolean {
-  return COMPANY_ONLY.test(id) || COMPANY_DATA.test(missingDataFor(id) || '');
-}
+export const companyOnly = (id: string): boolean => COMPANY_ONLY.test(id) || missingDataFor(id) != null;
 
 export function companyOnlyCard(id: string, index: string, help: string, ctx: DataCtx): CardPayload {
   const idx = ctx.panel.indices[index];

@@ -1,9 +1,9 @@
 /** The latest session over the whole of NSE: what rose, fell, traded most, and closed at a high, a low or a likely price limit. */
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, industries, isFund, marketBreadth, niceDate, quoteOf, type Snap } from '../kit';
+import { coreSnaps, count, crore, industries, isFund, marketBreadth, niceDate, plural, quoteOf, type Snap } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { big, bigMoveBlocks, closeDay, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
+import { bigMoveBlocks, closeDay, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, stockTable, unknownNote, watched, type Scope } from './marketShared';
 
 const FLOOR = 5;
 const nseNoun = (whole: boolean) => (whole ? 'NSE companies' : 'leading NSE stocks');
@@ -33,7 +33,7 @@ export function notTraded(id: string, sym: string, ctx: RunContext): CardPayload
 // ─── /movers ────────────────────────────────────────────────────────────────
 
 const moverTable = (title: string, rows: UniverseStock[], ctx: RunContext) =>
-  stockTable(title, ['Stock', 'Close', 'Traded', 'Move'], rows.map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why');
+  stockTable(title, ['Stock', 'Close', 'Traded', 'Move'], rows.map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why');
 
 export async function moversCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const side = /\b(?:losers?|fall(?:en|ers|ing)?|fell|down|worst)\b/i.test(arg) ? 'down' : /\b(?:gainers?|ris(?:en|ers|ing)|rose|up|best)\b/i.test(arg) ? 'up' : null;
@@ -66,7 +66,7 @@ export async function moversCard(arg: string, ctx: RunContext): Promise<CardPayl
                 type: 'viz' as const,
                 viz: 'divbars',
                 height: 44 + bars.length * 19,
-                data: { unit: '%', digits: 1, xLabel: 'Change from the close before', yLabel: 'Stock', legend: ['Rose', 'Fell'], items: bars.map((u) => ({ label: u.sym, value: u.chg, note: `${inr(u.close)} · ${big(u.valCr)} traded` })) },
+                data: { unit: '%', digits: 1, xLabel: 'Change from the close before', yLabel: 'Stock', legend: ['Rose', 'Fell'], items: bars.map((u) => ({ label: u.sym, value: u.chg, note: `${inr(u.close)} · ${crore(u.valCr)} traded` })) },
                 caption: 'Measured from one close to the next.',
               },
             ]
@@ -142,13 +142,13 @@ export async function activeCard(arg: string, ctx: RunContext): Promise<CardPayl
   if (!top.length) return nothingHere('active', noun, ctx);
   const sum = total(list);
   const byShares = [...list].sort((a, b) => b.vol - a.vol).slice(0, 8);
-  const headline = `${top[0].sym} had the most money traded: ${big(top[0].valCr)}`;
+  const headline = `${top[0].sym} had the most money traded: ${crore(top[0].valCr)}`;
   return {
     card: {
       kicker: `Most active stocks · ${day}`,
       accent: 'blue',
       headline,
-      sub: `${level((top[0].valCr / sum) * 100)} of the ${big(sum)} traded in ${count(list.length)} ${noun} on ${day}. By number of shares: ${byShares[0].sym}, ${shares(byShares[0].vol)}`,
+      sub: `${level((top[0].valCr / sum) * 100)} of the ${crore(sum)} traded in ${count(list.length)} ${noun} on ${day}. By number of shares: ${byShares[0].sym}, ${shares(byShares[0].vol)}`,
       blocks: [
         ...unknownNote(scope, 'the whole of NSE is shown', ctx),
         {
@@ -158,13 +158,13 @@ export async function activeCard(arg: string, ctx: RunContext): Promise<CardPayl
           data: { unit: '₹ Cr', digits: 0, xLabel: 'Money traded, ₹ crore', yLabel: 'Stock', legend: ['Price rose', 'Price fell', 'No change'], items: top.map((u) => ({ label: u.sym, value: Math.round(u.valCr), tone: toneOf(u.chg) || 'flat', note: `${pct(u.chg, 2)} on the day` })) },
           caption: 'Length: rupees traded. Green: the price rose on the day; red: it fell.',
         },
-        stockTable(`By money traded: ${firstOf(Math.min(8, list.length), list.length)}`, ['Stock', 'Traded', 'Delivered', 'Move'], top.slice(0, 8).map((u) => ({ cells: [u.sym, big(u.valCr), u.delivPct ? level(u.delivPct) : '—', pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why'),
+        stockTable(`By money traded: ${firstOf(Math.min(8, list.length), list.length)}`, ['Stock', 'Traded', 'Delivered', 'Move'], top.slice(0, 8).map((u) => ({ cells: [u.sym, crore(u.valCr), u.delivPct ? level(u.delivPct) : '—', pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why'),
         stockTable('By number of shares', ['Stock', 'Shares', 'Close', 'Move'], byShares.map((u) => ({ cells: [u.sym, shares(u.vol), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why'),
         ...bigMoveBlocks(list, ctx),
         { type: 'note', text: 'Ranking by shares favours low-priced stocks, where the same money buys many more of them. Money traded is the fairer yardstick.' },
       ],
     },
-    summary: `${headline} on ${day}, ${level((top[0].valCr / sum) * 100)} of the ${big(sum)} traded in ${count(list.length)} ${noun}. Next: ${top.slice(1, 5).map((u) => `${u.sym} ${big(u.valCr)}`).join(', ')}. Most shares: ${byShares.slice(0, 3).map((u) => `${u.sym} ${shares(u.vol)}`).join(', ')}.`,
+    summary: `${headline} on ${day}, ${level((top[0].valCr / sum) * 100)} of the ${crore(sum)} traded in ${count(list.length)} ${noun}. Next: ${top.slice(1, 5).map((u) => `${u.sym} ${crore(u.valCr)}`).join(', ')}. Most shares: ${byShares.slice(0, 3).map((u) => `${u.sym} ${shares(u.vol)}`).join(', ')}.`,
     sources: ['NSE Archives'],
     pills: ['/turnovertop', '/volume', '/movers', '/delivmap'],
   };
@@ -203,13 +203,13 @@ export async function turnovertopCard(arg: string, ctx: RunContext): Promise<Car
   const points = [[0, 0], ...list.map((u, i) => [i + 1, r2(((run += u.valCr) / sum) * 100)])];
   const thin = points.filter(([x]) => x <= 60 || x % Math.ceil(list.length / 120) === 0 || x === list.length);
   const headline = `The ${first} most traded stocks made ${level((total(top) / sum) * 100, 0)} of all trading`;
-  const row = (u: UniverseStock) => ({ cells: [u.sym, big(u.valCr), level((u.valCr / sum) * 100), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] });
+  const row = (u: UniverseStock) => ({ cells: [u.sym, crore(u.valCr), level((u.valCr / sum) * 100), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] });
   return {
     card: {
       kicker: `How concentrated trading was · ${day}`,
       accent: 'blue',
       headline,
-      sub: `${big(sum)} changed hands in ${count(list.length)} ${noun} on ${day}. Half of it was in ${plural(half, 'stock')}, 80% in ${count(most)}`,
+      sub: `${crore(sum)} changed hands in ${count(list.length)} ${noun} on ${day}. Half of it was in ${plural(half, 'stock')}, 80% in ${count(most)}`,
       blocks: [
         ...unknownNote(scope, 'the whole of NSE is shown', ctx),
         {
@@ -230,7 +230,7 @@ export async function turnovertopCard(arg: string, ctx: RunContext): Promise<Car
         ...(scope.members ? [] : [{ type: 'note' as const, text: 'Shares of companies only: funds are left out of the total. The website holds the total of each day for the leading stocks alone, so this cannot be compared with an earlier day.' }]),
       ],
     },
-    summary: `${headline} on ${day}: ${big(total(top))} of ${big(sum)} in ${count(list.length)} ${noun}. Half of all trading was in ${plural(half, 'stock')} and 80% in ${count(most)}. Most traded: ${top.slice(0, 4).map((u) => `${u.sym} ${big(u.valCr)}`).join(', ')}.`,
+    summary: `${headline} on ${day}: ${crore(total(top))} of ${crore(sum)} in ${count(list.length)} ${noun}. Half of all trading was in ${plural(half, 'stock')} and 80% in ${count(most)}. Most traded: ${top.slice(0, 4).map((u) => `${u.sym} ${crore(u.valCr)}`).join(', ')}.`,
     sources: ['NSE Archives'],
     pills: ['/active', '/updownvol', '/delivmap', '/movers'],
   };
@@ -249,10 +249,10 @@ function turnoverRank(id: string, sym: string, all: UniverseStock[], whole: bool
       kicker: `${sym} · trading · ${day}`,
       accent: 'blue',
       headline,
-      sub: `${shares(u.vol)} shares of ${plainName(u.name)} changed hands on ${day}, ${num((u.valCr / sum) * 100)}% of the ${big(sum)} in all ${nseNoun(whole)}`,
+      sub: `${shares(u.vol)} shares of ${plainName(u.name)} changed hands on ${day}, ${num((u.valCr / sum) * 100)}% of the ${crore(sum)} in all ${nseNoun(whole)}`,
       blocks: [
         { type: 'kpis', items: [{ label: 'Close', value: inr(u.close), change: u.chg }, { label: 'Average price paid', value: inr((u.valCr * 1e7) / u.vol), sub: 'money ÷ shares' }, { label: 'Delivered', value: u.delivPct ? level(u.delivPct) : '—' }] },
-        stockTable('Its neighbours in the ranking', ['Stock', 'Traded', 'Shares', 'Move'], around(sorted, sym, 7).map((x) => ({ cells: [x.sym, big(x.valCr), shares(x.vol), pct(x.chg, 2)], tones: ['', '', '', toneOf(x.chg)], ...(x.sym === sym ? { highlight: true } : {}) })), ctx, '/why'),
+        stockTable('Its neighbours in the ranking', ['Stock', 'Traded', 'Shares', 'Move'], around(sorted, sym, 7).map((x) => ({ cells: [x.sym, crore(x.valCr), shares(x.vol), pct(x.chg, 2)], tones: ['', '', '', toneOf(x.chg)], ...(x.sym === sym ? { highlight: true } : {}) })), ctx, '/why'),
       ],
     },
     summary: `${headline} on ${day} (${shares(u.vol)} shares, ${num((u.valCr / sum) * 100)}% of all trading in ${nseNoun(whole)}).`,
@@ -324,7 +324,7 @@ export async function heatmapCard(arg: string, ctx: RunContext): Promise<CardPay
       },
       caption: `All ${count(list.length)} ${noun} by how far they moved. Tap a bar to list its stocks${bands.some((b) => b.stocks.length > LISTED) ? `, the ${LISTED} most traded at most` : ''}.`,
     },
-    stockTable(ranked.length <= 16 ? 'Every stock, best first' : `The five best and five worst${scope.members ? '' : ` with at least ₹${FLOOR} Cr traded`}`, ['Stock', 'Close', 'Traded', 'Move'], (ranked.length <= 16 ? ranked : [...ranked.slice(0, 5), ...ranked.slice(-5)]).map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)], ...(u.sym === asked ? { highlight: true } : {}) })), ctx, '/why'),
+    stockTable(ranked.length <= 16 ? 'Every stock, best first' : `The five best and five worst${scope.members ? '' : ` with at least ₹${FLOOR} Cr traded`}`, ['Stock', 'Close', 'Traded', 'Move'], (ranked.length <= 16 ? ranked : [...ranked.slice(0, 5), ...ranked.slice(-5)]).map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)], ...(u.sym === asked ? { highlight: true } : {}) })), ctx, '/why'),
     ...(asked ? [{ type: 'note' as const, text: `${asked} belongs to ${scope.name}, so this is that sector. It was number ${ranked.findIndex((u) => u.sym === asked) + 1} of ${ranked.length} on the day.` }] : []),
   ];
   const { leading } = marketBreadth(ctx);
@@ -369,7 +369,7 @@ export async function highsCard(arg: string, ctx: RunContext, oneStock: (arg: st
   const moved = [...highs, ...lows].filter((u) => scope.members || u.valCr >= FLOOR).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)).slice(0, 12).sort((a, b) => b.chg - a.chg);
   const isHigh = new Set(highs.map((u) => u.sym));
   const list = (title: string, stocks: UniverseStock[]) =>
-    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/wk52')] : [];
+    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/wk52')] : [];
   return {
     card: {
       kicker: `New 52-week highs and lows · ${day}`,
@@ -444,7 +444,7 @@ export async function limitsCard(id: string, arg: string, ctx: RunContext): Prom
   const headline = both.length ? `${count(both.length)} stocks closed at what looks like a price limit` : 'No stock closed at what looks like a price limit';
   const dots = both.filter((u) => u.hi52).slice(0, 80).map((u) => ({ label: u.sym, x: r2((u.close / u.hi52! - 1) * 100), size: u.valCr, color: u.chg > 0 ? 'green' : 'red', note: `${pct(u.chg, 2)} on the day` }));
   const rows = (stocks: UniverseStock[], title: string) =>
-    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why')] : [];
+    stocks.length ? [stockTable(`${title}: ${firstOf(Math.min(8, stocks.length), stocks.length)}, most traded first`, ['Stock', 'Close', 'Traded', 'Move'], stocks.slice(0, 8).map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why')] : [];
   const five = hits[0].up.length + hits[0].down.length;
   return {
     card: {
@@ -545,7 +545,7 @@ export async function preopenCard(ctx: RunContext): Promise<CardPayload> {
             { title: 'Latest headlines', sub: 'What came out since the last close', action: '/news' },
           ],
         },
-        ...(top.length ? [stockTable(`Biggest moves at the last close, ${day} (₹25 Cr or more traded)`, ['Stock', 'Close', 'Traded', 'Move'], top.map((u) => ({ cells: [u.sym, inr(u.close), big(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why')] : []),
+        ...(top.length ? [stockTable(`Biggest moves at the last close, ${day} (₹25 Cr or more traded)`, ['Stock', 'Close', 'Traded', 'Move'], top.map((u) => ({ cells: [u.sym, inr(u.close), crore(u.valCr), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/why')] : []),
         { type: 'note', text: 'These are moves over the whole day, from one close to the next. They are not opening gaps.' },
       ],
     },
@@ -579,7 +579,7 @@ export async function tradesizeCard(arg: string, ctx: RunContext): Promise<CardP
               headers: ['Stocks', 'Middle stock', 'Together', 'Delivered'],
               rows: tiers.flatMap(([from, to, label]) => {
                 const part = sorted.slice(from, to);
-                return part.length ? [{ cells: [label, crore(middle(part.map((x) => x.valCr)) ?? 0), big(total(part)), level(middle(part.filter((x) => x.delivPct > 0).map((x) => x.delivPct)))] }] : [];
+                return part.length ? [{ cells: [label, crore(middle(part.map((x) => x.valCr)) ?? 0), crore(total(part)), level(middle(part.filter((x) => x.delivPct > 0).map((x) => x.delivPct)))] }] : [];
               }),
             },
         { type: 'rows', title: 'Close to what you asked', rows: [{ title: 'Large single trades', sub: 'Bulk and block deals with the buyer and the seller', action: '/tape deals' }, { title: u ? `${u.sym}: how much was delivered` : 'Who was bought to keep', sub: 'Share of the day\'s trading that was delivered', action: u ? `/delivery ${u.sym}` : '/delivmap' }] },
@@ -634,18 +634,18 @@ export async function seriesmixCard(ctx: RunContext): Promise<CardPayload> {
       kicker: `Trading by segment · ${day}`,
       accent: 'blue',
       headline: funds.length ? `Companies made ${level((total(companies) / sum) * 100)} of NSE trading, funds ${level((total(funds) / sum) * 100)}` : 'The list of funds has not loaded, so the split is not known yet',
-      sub: `${big(sum)} on ${day}. The data here does not say which board a stock trades on, so the SME, trade-for-trade, REIT and bond shares are not known`,
+      sub: `${crore(sum)} on ${day}. The data here does not say which board a stock trades on, so the SME, trade-for-trade, REIT and bond shares are not known`,
       blocks: [
         ...(funds.length
           ? [
-              { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: big(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: '₹ Cr', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
-              stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, big(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
+              { type: 'viz' as const, viz: 'donut', height: 165, data: { centre: crore(sum), centreLabel: 'traded', nameLabel: 'Kind', valueLabel: '₹ Cr', unit: '₹ Cr', items: [{ label: 'Companies', value: Math.round(total(companies)), color: 'blue' }, { label: 'Funds (ETFs)', value: Math.round(total(funds)), color: 'saffron' }] }, caption: `${count(companies.length)} companies and ${count(funds.length)} exchange-traded funds traded on ${day}.` },
+              stockTable(`Most traded funds: ${firstOf(Math.min(6, funds.length), funds.length)}`, ['Fund', 'Traded', 'Close', 'Move'], funds.slice(0, 6).map((u) => ({ cells: [u.sym, crore(u.valCr), inr(u.close), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/quote'),
             ]
           : []),
         { type: 'note', text: 'A fund (ETF) is bought and sold like a share but holds gold, an index or cash.' },
       ],
     },
-    summary: `${funds.length ? `On ${day} companies made ${level((total(companies) / sum) * 100)} and exchange-traded funds ${level((total(funds) / sum) * 100)} of the ${big(sum)} traded on NSE. ` : ''}The data here does not say which board a stock trades on, so the SME, trade-for-trade, REIT and bond shares are not known.`,
+    summary: `${funds.length ? `On ${day} companies made ${level((total(companies) / sum) * 100)} and exchange-traded funds ${level((total(funds) / sum) * 100)} of the ${crore(sum)} traded on NSE. ` : ''}The data here does not say which board a stock trades on, so the SME, trade-for-trade, REIT and bond shares are not known.`,
     sources: ['NSE Archives'],
     pills: ['/turnovertop', '/active', '/ipo'],
   };

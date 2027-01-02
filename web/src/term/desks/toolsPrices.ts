@@ -4,11 +4,11 @@ import { indexIn, stocksIn } from '../../core/stockLookup';
 import { ASSUMED, ASSUMED_WHY, benchmarkRows, CESS, fdRate, projectMove } from '../../core/whatIfMath';
 import type { CardBlock, CardPayload } from '../../types';
 import { level, num, pct, r2, shortInr, toneOf } from '../format';
-import { niceDate, olderPrice, quoteOf, readNumbers, shortHistory, subjectOf } from '../kit';
+import { needsAmount, niceDate, olderPrice, quoteOf, readNumbers, shortHistory, subjectOf } from '../kit';
 import { priceOnlyCard } from '../plainCards';
 import { cagr, spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { MATHS, needsAmount, noHistory, noStock, outOfRange, pick, rate, rs, spanText, strayNote, subject, typedWithName, usedBlocks, type From, type Used } from './toolsInputs';
+import { MATHS, noHistory, noStock, outOfRange, pick, rate, rs, spanText, strayNote, subject, typedWithName, usedBlocks, type From, type Used } from './toolsInputs';
 
 // ─── What a move would do ───────────────────────────────────────────────────
 

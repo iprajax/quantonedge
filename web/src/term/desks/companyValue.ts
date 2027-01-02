@@ -1,14 +1,14 @@
 /** What a price is worth against earnings, dividends and a required return. The website has no company accounts, so those figures are typed or marked as assumed. */
 import { indexHistory } from '../../core/indexHistory';
 import { MIN_CLOSES } from '../../core/stockHistory';
-import type { CardBlock, CardPayload } from '../../types';
+import type { CardPayload } from '../../types';
 import { inr, num, pct, r2 } from '../format';
-import { CASH_RATE, niceDate, readInputs, sectorOf, seriesOf, snapOf, type Snap } from '../kit';
-import { notOnWebBlock } from '../notOnWeb';
+import { CASH_RATE, listed, niceDate, note, readInputs, sectorOf, seriesOf, snapOf, type Snap } from '../kit';
+import { missingBlock } from '../notOnWeb';
 import { priceOnlyCard } from '../plainCards';
 import { dcfValue, impliedGrowth } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { historyOf, listed, note, type Asked } from './companyBase';
+import { historyOf, type Asked } from './companyBase';
 
 /** Return asked of shares over cash, % a year: the usual textbook figure for India. Shown as an assumption and replaced by a typed one. */
 const SHARE_PREMIUM = 5.5;
@@ -190,8 +190,6 @@ export function waccCard({ sym, arg, ctx }: Asked): CardPayload {
 
 // ─── Dividends, P/E and earnings yield from a typed figure ──────────────────
 
-/** First block of a card whose main figure is not on the website. The cards in this group all start with it. */
-const missingBlock = (id: string, sym: string, summary: string): CardBlock => ({ ...(notOnWebBlock(id, sym) as Extract<CardBlock, { type: 'verdict' }>), title: 'Not on the website', summary });
 const usable = (sym: string, ctx: RunContext): Snap | null => { const s = snapOf(sym, ctx); return s && s.sessions >= MIN_CLOSES ? s : null; };
 /** A price is all these need, so a stock with no history can be answered too. */
 function priceOf(sym: string, ctx: RunContext): { last: number; date: string } | null {
@@ -219,7 +217,7 @@ export function ddmCard({ id, sym, arg, ctx }: Asked): CardPayload {
         sub: `For example /ddm ${sym} ₹10 6%: ₹10 a share each year, growing 6%`,
         tone: 'warn',
         blocks: [
-          missingBlock(id, sym, `With its yearly dividend per share, this card works out the return that today’s price of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
+          missingBlock('Not on the website', `With its yearly dividend per share, this card works out the return that today’s price of ${inr(p.last)} gives if the dividend keeps growing. The company’s results or its NSE page have the figure.`),
           ...(yieldRows.length ? [{ type: 'table' as const, title: 'For comparison: dividends as a share of price', headers: ['Index', 'Yield', 'On'], rows: yieldRows }] : []),
         ],
       },
@@ -274,7 +272,7 @@ export function multipleCard({ id, sym, arg, ctx }: Asked): CardPayload {
         sub: of.length ? `For comparison: ${rest}` : `Type its earnings per share, for example /${id} ${sym} 50`,
         tone: 'warn',
         blocks: [
-          missingBlock(id, sym, `Type its earnings per share over the past 12 months and this card works it out at today’s price of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
+          missingBlock('Not on the website', `Type its earnings per share over the past 12 months and this card works it out at today’s price of ${inr(p.last)}: /${id} ${sym} 50 means ₹50 a share. The company’s results have the figure.`),
           ...(rows.length ? [{ type: 'table' as const, title: 'What is known today', headers: [head[0], head[1], head[3]], rows: rows.map((r) => ({ cells: [r.cells[0], r.cells[1], r.cells[3]] })) }] : []),
           note('NSE publishes P/E for its indices each day. Only the latest is held here, not its history.'),
         ],

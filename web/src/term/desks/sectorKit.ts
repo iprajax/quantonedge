@@ -2,12 +2,14 @@
 import { splitIndex, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, IndexEntry, TableRow } from '../../types';
 import { num, pct, toneOf } from '../format';
-import { coreSnaps, cutPeriod, indexSnap, loadHistory, marketBreadth, niceDate, quoteOf, readPeriod, seriesOf, snapOf, subjectOf, type PeriodKey, type Snap } from '../kit';
+import {
+  coreSnaps, cutPeriod, indexSnap, industryOf, loadHistory, marketBreadth, niceDate, NIFTY, quoteOf, readPeriod, seriesOf, shortCells, snapOf,
+  subjectOf, type PeriodKey, type Snap,
+} from '../kit';
 import { THEMES } from '../planner';
 import { spanReturn, type Span } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 
-export const NIFTY = 'Nifty 50';
 
 /** Commands of the index and sector cards. They call for a recorded chart themselves where one still adds something. */
 export const SECTOR_COMMANDS = new Set(
@@ -119,11 +121,6 @@ export function membersOf(name: string, ctx: RunContext): MemberList | null {
   if (own) return { codes: own, own: true };
   const industry = industryNamed(name, ctx);
   return industry ? { codes: ctx.panel.sectorMembers[industry], own: false } : null;
-}
-
-/** The industry NSE puts a company in. Known for the companies of the Nifty 500. */
-export function industryOf(sym: string, ctx: RunContext): string {
-  return Object.keys(ctx.panel.sectorMembers).find((n) => !ctx.panel.indices[n] && ctx.panel.sectorMembers[n].includes(sym)) || ctx.universe?.bySymbol.get(sym)?.sector || 'Not stated';
 }
 
 export interface Member {
@@ -295,7 +292,6 @@ export const pct2 = (v: number | null | undefined) => pct(v, 2);
 export const times = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}×`);
 export const day = (ctx: RunContext) => niceDate(ctx.panel.asOf);
 /** "₹83,050 Cr". */
-export const crore = (v: number) => `₹${v >= 100 ? Math.round(v).toLocaleString('en-IN') : num(v, 1)} Cr`;
 export const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** Notes that belong at the top: words not understood, and a period cut to the history held. */
@@ -357,12 +353,6 @@ interface Draft {
   pills: string[];
   sources?: string[];
   index?: string;
-}
-
-/** Keeps a short cell such as "11 of 15" or "+6.3 pts" on one line of a phone. */
-export function shortCells(block: CardBlock): CardBlock {
-  if (block.type !== 'table') return block;
-  return { ...block, rows: block.rows.map((r) => ({ ...r, cells: r.cells.map((c) => (String(c).length < 12 ? String(c).replace(/ /g, '\u00a0') : c)) })) };
 }
 
 export function sectorCard(d: Draft, ctx: RunContext): CardPayload {

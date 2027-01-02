@@ -15,6 +15,8 @@ const DESKS = [askDesk, marketDesk, sectorDesk, eventsDesk, stockDesk, companyDe
 
 /** The first desk that answers a command, asked before any older code. */
 export async function deskCard(id: string, arg: string, ctx: RunContext): Promise<CardPayload | null> {
+  // "/constructor" is a property of every lookup table, not a command.
+  if (id in {}) return null;
   for (const desk of DESKS) {
     const card = await desk(id, arg, ctx);
     if (card) return card;

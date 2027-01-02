@@ -2,13 +2,12 @@
 import { indexHistory } from '../../core/indexHistory';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, cutPeriod, niceDate, readPeriod, withFigures, type Snap } from '../kit';
-import { emaSeries, spanReturn, spanStart, type Span } from '../quantMath';
+import { coreSnaps, count, crore, cutPeriod, niceDate, NIFTY, plural, readPeriod, withFigures, type Snap } from '../kit';
+import { emaSeries, quantile, spanReturn, spanStart, type Span } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { AVERAGES, marketHistory, risingShare, rolling, type MarketHistory } from './marketHistory';
-import { closeDay, count, crore, groupNoun, middle, noListCard, plural, readScope, stockTable, unknownNote } from './marketShared';
+import { closeDay, groupNoun, middle, noListCard, readScope, stockTable, unknownNote } from './marketShared';
 
-const NIFTY = 'Nifty 50';
 
 interface Window {
   h: MarketHistory;
@@ -488,7 +487,6 @@ export async function updownvolCard(arg: string, ctx: RunContext): Promise<CardP
 
 const STEP = 2.5;
 const EDGE = 30;
-const quantile = (sorted: number[], q: number) => sorted[Math.round(q * (sorted.length - 1))];
 function ridge(label: string, values: number[], note = '') {
   const sorted = [...values].sort((a, b) => a - b);
   const counts = new Array<number>((2 * EDGE) / STEP).fill(0);

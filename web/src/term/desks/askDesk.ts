@@ -9,25 +9,21 @@ import { stocksInSentence } from '../../core/sentenceStocks';
 import { indexIn, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, CardRow, KpiItem, UniverseStock } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
-import { daySplit, indexDayMove, isFund, loadHistory, niceDate, quoteOf, sectorOf, seriesOf, type DaySplit } from '../kit';
+import { crore, daySplit, indexDayMove, isFund, loadHistory, MONTHS, moved, niceDate, quoteOf, sectorOf, seriesOf, signed, type DaySplit } from '../kit';
 import { priceOnlyCard } from '../plainCards';
 import { MIN_CLOSES } from '../../core/stockHistory';
 import { spanStart } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { signed } from './companyBase';
 import { filingWords, wireAbout } from './companyWire';
 
 const DAY_MS = 86_400_000;
 export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-export const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 export const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
 export const addDays = (iso: string, n: number) => new Date(utc(iso).getTime() + n * DAY_MS).toISOString().slice(0, 10);
 export const weekday = (iso: string) => utc(iso).getUTCDay();
 export const longDate = (iso: string, year = false) =>
   new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' as const } : {}), timeZone: 'UTC' }).format(utc(iso)).replace(/,/g, '');
-export const crore = (v: number) => `₹${num(v)} Cr`;
-export const moved = (chg: number) => (Math.abs(chg) < 0.005 ? 'did not move' : `${chg > 0 ? 'rose' : 'fell'} ${Math.abs(chg).toFixed(2)}%`);
 export const plainName = (name: string) => name.replace(/\s+(?:Limited|Ltd\.?)$/i, '');
 export const nameOf = (sym: string, ctx: RunContext) => plainName(ctx.ontology.resolveExact(sym)?.shortName || ctx.universe?.bySymbol.get(sym)?.name || ctx.panel.names[sym] || sym);
 
@@ -201,9 +197,9 @@ function mostly(parts: DaySplit): { title: string; text: string } {
   const point = (v: number) => `${signed(v)} point${Math.abs(v) === 1 ? '' : 's'}`;
   const text = [
     parts.beta == null
-      ? `The Nifty 50 ${moved(parts.market)}. There is too little history to say how closely this stock follows it, so that move is taken as the market’s part.`
-      : `The Nifty 50 ${moved(parts.market)}, and this stock usually moves ${parts.beta.toFixed(2)}% for each 1% of it: about ${point(parts.marketPart)}.`,
-    parts.sector ? `Its sector index, ${parts.sector.name}, ${moved(parts.sector.move)}: a further ${point(parts.sectorPart)}.` : 'No sector index here fits it.',
+      ? `The Nifty 50 ${moved(parts.market, 2)}. There is too little history to say how closely this stock follows it, so that move is taken as the market’s part.`
+      : `The Nifty 50 ${moved(parts.market, 2)}, and this stock usually moves ${parts.beta.toFixed(2)}% for each 1% of it: about ${point(parts.marketPart)}.`,
+    parts.sector ? `Its sector index, ${parts.sector.name}, ${moved(parts.sector.move, 2)}: a further ${point(parts.sectorPart)}.` : 'No sector index here fits it.',
     `The remaining ${point(parts.ownPart)} ${Math.abs(parts.ownPart) === 1 ? 'is' : 'are'} its own.`,
   ].join(' ');
   return { title: same && Math.abs(same.part) >= Math.abs(parts.move) / 2 ? same.title : 'A mix of all three', text };
@@ -254,7 +250,7 @@ function whyCard(sym: string, ctx: RunContext): CardPayload {
     headlines.length ? `${headlines.length} recent headline${headlines.length > 1 ? 's name' : ' names'} it.` : 'No headline in the latest file names it.',
     recent.length ? `${recent.length} exchange filing${recent.length > 1 ? 's' : ''}.` : 'No exchange filing in the latest file.',
   ].filter(Boolean);
-  const against = quiet && market !== null ? `The Nifty 50 ${moved(market)} on the same day.` : '';
+  const against = quiet && market !== null ? `The Nifty 50 ${moved(market, 2)} on the same day.` : '';
 
   const kpis: KpiItem[] = [
     { label: 'Close', value: `₹${num(last)}`, change: r2(chg), sub: `from ₹${num(prev)}` },

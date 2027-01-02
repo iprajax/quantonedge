@@ -3,25 +3,18 @@ import { loadOptions, type OptionExpiry, type OptionsData } from '../../core/opt
 import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload } from '../../types';
 import { num } from '../format';
-import { buildTag, niceDate, readNumbers, readPeriod, type Period, type PeriodCut, type PeriodKey } from '../kit';
+import { buildTag, count, MONTHS, niceDate, note, readNumbers, readPeriod, type Period, type PeriodCut, type PeriodKey } from '../kit';
 import type { RunContext } from '../terminalEngine';
 
 const DAY_MS = 86_400_000;
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 export const chart = (viz: string, height: number, data: Record<string, unknown>, caption: string): CardBlock => ({ type: 'viz', viz, height, data, caption });
-export const note = (text: string): CardBlock => ({ type: 'note', text });
 export const shortDate = (iso: string) => niceDate(iso, false);
 /** Keeps a date or an option's name on one line in a narrow table. */
 export const oneLine = (text: string) => text.replace(/ /g, '\u00a0');
-/** A whole number in Indian digits: 1,94,188. */
-export const count = (v: number) => Math.round(v).toLocaleString('en-IN');
 export const signedCount = (v: number) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${count(Math.abs(v))}`);
-export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 /** An index level or price without needless decimals: 25,300 and 1,162.5. */
 export const plain = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-
-export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 
 /** Trading days after one date up to and including another, leaving out weekends and the holidays NSE has listed. */
 export function sessionsBetween(from: string, to: string, ctx: Pick<RunContext, 'feeds'>): number {

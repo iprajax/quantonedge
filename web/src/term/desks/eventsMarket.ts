@@ -1,16 +1,100 @@
 /** The day's market report, warning signs in chosen stocks, dividend yields, and what foreign and domestic institutions traded. */
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
-import { type PeriodKey, type Snap, coreSnaps, loadHistory, marketBreadth, niceDate, readPeriod, seriesOf, snapOf } from '../kit';
-import { buildFiiDiiCard } from '../liveDynamicEngine';
+import { coreSnaps, loadHistory, marketBreadth, niceDate, plural, readPeriod, sentence, seriesOf, snapOf, type PeriodKey, type Snap } from '../kit';
 import { SESSIONS_BACK } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { type Cards, type Question, companyFilings, listed, marketEvents, plural, readAsk, sentence, stockName, stories, unknownNote } from './eventsData';
+import { companyFilings, listed, marketEvents, readAsk, stockName, stories, unknownNote, type Cards, type Question } from './eventsData';
 import { eventRow } from './eventsDates';
 
 const SECTORS = ['Nifty Auto', 'Nifty Bank', 'Nifty Consumer Durables', 'Nifty Energy', 'Nifty FMCG', 'Nifty Financial Services', 'Nifty Healthcare Index', 'Nifty IT', 'Nifty Media', 'Nifty Metal', 'Nifty Oil & Gas', 'Nifty Pharma', 'Nifty PSU Bank', 'Nifty Private Bank', 'Nifty Realty'];
 const short = (index: string) => index.replace(/^Nifty /, '').replace(/ Index$/, '');
 const moveWord = (chg: number) => (Math.abs(chg) < 0.05 ? 'little changed' : `${chg > 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)}%`);
+
+// ─── Foreign and domestic institutions, used by /fiidii and /report ─────────
+
+/** FII and DII cash-market totals: NSE's latest day, and the earlier days this site has recorded. */
+function flowsCard(ctx: RunContext): CardPayload {
+  const days = new Map<string, { fii?: number[]; dii?: number[] }>();
+  for (const r of ctx.feeds.fiidii || []) {
+    if (!r.date || !r.category) continue;
+    const d = days.get(r.date) || {};
+    d[/FII/i.test(r.category) ? 'fii' : 'dii'] = [Number(r.buyValue), Number(r.sellValue), Number(r.netValue)];
+    days.set(r.date, d);
+  }
+  const rows = [...days.entries()].filter(([, d]) => d.fii && d.dii) as [string, { fii: number[]; dii: number[] }][];
+  const sources = ['NSE FII/DII cash-market totals'];
+  const pills = ['/partoi', '/pulse', '/deals', '/news fii'];
+  if (!rows.length) {
+    return {
+      card: { kicker: 'NSE Cash Market · FII & DII', accent: 'blue', headline: 'FII/DII totals have not loaded', sub: 'NSE sent no totals in this data build. Run /sync to try again.', blocks: [] },
+      summary: 'FII/DII cash totals are not available right now.',
+      sources,
+      pills,
+    };
+  }
+  const [given, { fii, dii }] = rows[0];
+  const iso = new Date(`${given} 12:00 UTC`).toISOString().slice(0, 10);
+  const date = niceDate(iso);
+  const cr = (n: number) => `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+  const verb = (n: number) => (n >= 0 ? 'bought' : 'sold');
+  const line = `FIIs ${verb(fii[2])} a net ${cr(Math.abs(fii[2]))} and DIIs ${verb(dii[2])} a net ${cr(Math.abs(dii[2]))} on ${date}`;
+  return {
+    card: {
+      kicker: `NSE Cash Market · FII & DII · ${date}`,
+      accent: fii[2] + dii[2] >= 0 ? 'green' : 'red',
+      headline: line,
+      sub: iso < ctx.panel.asOf ? `Latest totals NSE gave us are for ${date}; prices here are to ${niceDate(ctx.panel.asOf)}` : 'Shares bought and sold in the cash market, ₹ crore',
+      tone: fii[2] + dii[2] >= 0 ? 'up' : 'down',
+      blocks: [
+        {
+          type: 'kpis',
+          items: [
+            { label: 'FII / FPI net', value: cr(fii[2]), sub: `Bought ${cr(fii[0])} · sold ${cr(fii[1])}` },
+            { label: 'DII net', value: cr(dii[2]), sub: `Bought ${cr(dii[0])} · sold ${cr(dii[1])}` },
+            { label: 'Together', value: cr(fii[2] + dii[2]), sub: date },
+          ],
+        },
+        {
+          type: 'viz',
+          viz: 'netbars',
+          height: 190,
+          data: {
+            unit: '₹ Cr',
+            signed: true,
+            yLabel: 'Net bought (₹ Cr)',
+            xLabel: 'Investor group',
+            items: [
+              { label: 'FII/FPI', value: fii[2] },
+              { label: 'DII', value: dii[2] },
+              { label: 'Combined', value: Math.round((fii[2] + dii[2]) * 100) / 100 },
+            ],
+          },
+          caption: `Bought minus sold on ${date}, ₹ crore. Above zero is net buying.`,
+        },
+        {
+          type: 'viz',
+          viz: 'groupbars',
+          height: 200,
+          data: { unit: '₹ Cr', xLabel: 'Investor group', series: ['Sold', 'Bought'], items: [{ label: 'FII/FPI', values: [fii[1], fii[0]] }, { label: 'DII', values: [dii[1], dii[0]] }] },
+          caption: `Shares bought and sold by each group on ${date}, ₹ crore.`,
+        },
+        ...(rows.length > 1
+          ? [{
+              type: 'table' as const,
+              title: 'Net bought, ₹ crore, day by day',
+              headers: ['Date', 'FII', 'DII'],
+              rows: rows.slice(0, 20).map(([d, x]) => ({ cells: [d, cr(x.fii[2]), cr(x.dii[2])], tones: ['blue', x.fii[2] >= 0 ? 'up' : 'down', x.dii[2] >= 0 ? 'up' : 'down'] })),
+            }]
+          : []),
+      ],
+    },
+    summary: `${line}.`,
+    sources: [`${sources[0]} (${date})`],
+    pills,
+    _dataDate: iso,
+  };
+}
 
 // ─── /report ────────────────────────────────────────────────────────────────
 
@@ -29,7 +113,7 @@ function reportCard(q: Question): CardPayload {
   const fifty = (indexMembers?.['Nifty 50'] || []).flatMap((m) => snaps.get(m) || []).filter((s) => s.r1d !== null).sort((a, b) => b.r1d! - a.r1d!);
   const mover = (s: Snap): MoverRow => ({ symbol: s.sym, sub: s.name, price: s.last, change: r2(s.r1d!), spark: seriesOf(ctx.panel, s.sym)?.close.slice(-22) });
   const watched = ctx.watchlist.flatMap((w) => snapOf(w.toUpperCase(), ctx) || []);
-  const flows = buildFiiDiiCard(ctx);
+  const flows = flowsCard(ctx);
   const kpi = flows.card?.blocks.find((b) => b.type === 'kpis');
   const coming = marketEvents(ctx).filter((e) => e.date >= today).slice(0, 5);
   const vix = indices['India VIX'];
@@ -224,7 +308,7 @@ function divYieldCard(q: Question): CardPayload {
 
 function fiiDiiCard(q: Question): CardPayload {
   const { ctx } = q;
-  const card = buildFiiDiiCard(ctx);
+  const card = flowsCard(ctx);
   const ask = readAsk(q.arg, ctx, q.nowMs, /fiis?|diis?|fpis?|flows?|cash|net|foreign|domestic|institutions?|investors?|activity|buying|selling/, true);
   const only = ctx.feeds.fiidii?.[0]?.date;
   const note = (text: string): CardBlock[] => [{ type: 'note', text }];

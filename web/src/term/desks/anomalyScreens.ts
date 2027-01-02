@@ -5,9 +5,9 @@ import { breathe } from '../../core/signalRecord';
 import { PRICE_RULES, RULE_BY_ID, YEAR_LIMITS, matchesOn, ruleData, ruleYear, yearSpan, type PriceRule, type RuleData, type RuleMatch, type RuleYear } from '../../core/strategyRules';
 import type { CardBlock, CardPayload } from '../../types';
 import { pct, r2, toneOf } from '../format';
-import { niceDate, snapOf } from '../kit';
+import { niceDate, plural, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { LISTED, alsoNote, count, monthRow } from './anomalyParts';
+import { alsoNote, LISTED, monthRow } from './anomalyParts';
 
 const entryOf = (id: string) => PLAYBOOK_ENTRIES.find((e) => e.id === id)!;
 const dataFor = (ctx: RunContext) => ruleData(ctx.panel, ctx.feeds, ctx.universe);
@@ -120,7 +120,7 @@ function ruleCard(rule: PriceRule, e: PlaybookEntry, rest: string, fallback: boo
   const day = niceDate(ctx.panel.asOf);
   const symbols = picks.map((m) => m.sv.sym);
   const limited = fits.length > picks.length;
-  const headline = picks.length ? `${count(picks.length, 'stock')} on ${day}: ${e.name}` : `No stock fits ${e.name} on ${day}`;
+  const headline = picks.length ? `${plural(picks.length, 'stock')} on ${day}: ${e.name}` : `No stock fits ${e.name} on ${day}`;
   const notes = [
     fallback && `No strategy was named, so this is ${e.name}. The others: ${PRICE_RULES.filter((r) => r !== rule).map((r) => r.id).join(', ')}.`,
     rest && (placeOf(rest, rule, fits, ctx) || (/^\d+ ?(?:y|yr|m|mo|d|w|year|month|week|day)s?$/i.test(rest) && year
@@ -320,7 +320,7 @@ export async function screensCard(arg: string, ctx: RunContext): Promise<CardPay
   if (sym) return { error: `${sym} is a stock, and these are screens that other people saved on Screener.in.`, fix: `Type /screen ${sym} for the strategies that pick it, or /anomalies ${sym} for what stands out in it.` };
   if (!hits.length) return { error: `No community screen mentions "${query}".`, fix: 'Try an idea such as /screens low debt, /screens dividend, /screens roce or /screens promoter.' };
   const about = query.split(/\s+/).filter((w) => !unknown.includes(w.toLowerCase())).join(' ');
-  const headline = all ? `${count(hits.length, 'community screen')} about ${about}` : `No screen has all of those words. ${hits.length} ${hits.length === 1 ? 'has' : 'have'} the most of them`;
+  const headline = all ? `${plural(hits.length, 'community screen')} about ${about}` : `No screen has all of those words. ${hits.length} ${hits.length === 1 ? 'has' : 'have'} the most of them`;
   return {
     card: {
       kicker: `Community screens · ${hits.length} of ${screens.length}`,

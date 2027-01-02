@@ -2,13 +2,13 @@
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { niceDate, readNumbers } from '../kit';
-import { mean } from '../quantMath';
+import { count, niceDate, note, readNumbers } from '../kit';
+import { mean, median } from '../quantMath';
 import { recordedCharts } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { getJson, onOrBefore } from './fundsNav';
 import { recordedDay } from './fundsPositions';
-import { chart, count, note, plain, unread, yearTyped } from './fundsShared';
+import { chart, plain, unread, yearTyped } from './fundsShared';
 
 /** The recorded chart of one kind, for the figures in it. */
 export const drawnIn = <T>(charts: CardBlock[], viz: string): T | null => {
@@ -213,11 +213,6 @@ async function growthCard(id: 'gdp' | 'inflation', arg: string, ctx: RunContext)
     ...(fetched ? { _liveSync: true } : {}),
   };
 }
-
-const median = (v: number[]) => {
-  const s = [...v].sort((a, b) => a - b);
-  return (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2;
-};
 
 /** Years with both growth and inflation. */
 const bothYears = (ctx: RunContext) => {

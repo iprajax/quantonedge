@@ -3,23 +3,17 @@ import { loadOptions } from '../../core/optionsData';
 import { similarStocks, stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, TableRow, UniverseStock } from '../../types';
 import { level, pct, r2, toneOf } from '../format';
-import { coreSnaps, indexFor, industries, membersOf, niceDate, tradedCompanies, type DataCtx } from '../kit';
+import { coreSnaps, count, crore, indexFor, industries, membersOf, niceDate, tradedCompanies, type DataCtx } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { crore, plainName } from './askDesk';
+import { plainName } from './askDesk';
+import { median } from '../quantMath';
 
 export type Tone = 'up' | 'down' | 'warn' | 'blue';
 export const ACCENT: Record<Tone, string> = { up: 'green', down: 'red', warn: 'saffron', blue: 'blue' };
 
-export const count = (n: number) => n.toLocaleString('en-IN');
-/** Money in crore, without paise once there are hundreds: it fits a phone's table and no smaller digit matters. */
-export const big = (v: number) => (v >= 100 ? `₹${count(Math.round(v))} Cr` : crore(v));
-export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 export const closeDay = (ctx: DataCtx) => niceDate(ctx.panel.asOf);
 export const watched = (ctx: RunContext) => new Set(ctx.watchlist.map((s) => s.toUpperCase()));
-export const middle = (values: number[]): number | null => {
-  const v = [...values].sort((a, b) => a - b);
-  return v.length ? (v[Math.floor((v.length - 1) / 2)] + v[Math.ceil((v.length - 1) / 2)]) / 2 : null;
-};
+export const middle = (values: number[]): number | null => (values.length ? median(values) : null);
 
 // ─── What was typed after the command ───────────────────────────────────────
 
@@ -139,7 +133,7 @@ export function bigMoveBlocks(stocks: UniverseStock[], ctx: RunContext, max = 5)
     stockTable(
       `Big move, little delivery: ${firstOf(Math.min(max, hits.length), hits.length)}`,
       ['Stock', 'Move', 'Traded', 'Delivered'],
-      hits.slice(0, max).map((u) => ({ cells: [u.sym, pct(u.chg, 2), big(u.valCr), level(u.delivPct)], tones: ['', toneOf(u.chg), '', 'warn'] })),
+      hits.slice(0, max).map((u) => ({ cells: [u.sym, pct(u.chg, 2), crore(u.valCr), level(u.delivPct)], tones: ['', toneOf(u.chg), '', 'warn'] })),
       ctx,
       '/delivery',
     ),

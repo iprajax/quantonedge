@@ -5,10 +5,10 @@
 import { allDeals } from '../../core/deals';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { num, pct, r2, toneOf } from '../format';
-import { niceDate } from '../kit';
+import { crore as inCrore, niceDate, plural } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { crore as inCrore, ddMonYyyy } from './askDesk';
-import { type Cards, type Question, calmName, listed, plural, readAsk, stockName, unknownNote, within } from './eventsData';
+import { ddMonYyyy } from './askDesk';
+import { calmName, listed, readAsk, stockName, unknownNote, within, type Cards, type Question } from './eventsData';
 import { whose } from './eventsDates';
 
 interface Deal {

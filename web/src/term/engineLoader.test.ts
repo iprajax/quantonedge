@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ALGO_COUNT } from '../core/algoCount';
 import { ALGO_LIBRARY } from '../core/algoLibrary';
@@ -20,5 +20,20 @@ describe('engines load on demand', () => {
       .filter((f) => !allowed.test(f))
       .filter((f) => /^import (?!type)[^;]*from '[^']*(terminalEngine|algoRouter|algoLibrary|desks(\/\w+)?)'/m.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
+  });
+
+  it('nothing on the first screen brings them in through another file', () => {
+    const reached = new Set<string>();
+    const open = (f: string) => {
+      if (reached.has(f)) return;
+      reached.add(f);
+      for (const [, from] of readFileSync(f, 'utf8').matchAll(/^(?:import|export) (?!type\b)(?:[^;']*? from )?'(\.[^']*)'/gm)) {
+        const file = ['.tsx', '.ts'].map((ext) => join(dirname(f), from + ext)).find(existsSync);
+        if (file) open(file);
+      }
+    };
+    open(join(SRC, 'main.tsx'));
+    expect(reached.has(join(SRC, 'App.tsx'))).toBe(true);
+    expect([...reached].filter((f) => /term\/(?:terminalEngine|ipoDesk|desks)|core\/algo(?:Router|Library)/.test(f))).toEqual([]);
   });
 });

@@ -14,15 +14,5 @@ export function missingDataFor(id: string): string | null {
   return NEEDS.find(([, ids]) => ids.test(id))?.[0] ?? null;
 }
 
-/** Put first on the card, so nobody takes the price figures below for the answer. */
-export function notOnWebBlock(id: string, subject: string): CardBlock | null {
-  const needs = missingDataFor(id);
-  if (!needs) return null;
-  return {
-    type: 'verdict',
-    title: `/${id} can't be answered on the web version`,
-    badge: 'Data not available',
-    tone: 'warn',
-    summary: `This question needs ${needs}, which the web version does not have for ${subject}. What follows is the price data it does have.`,
-  };
-}
+/** The box that says what is missing. It comes first, so nobody takes the figures below it for the answer. */
+export const missingBlock = (title: string, summary: string): CardBlock => ({ type: 'verdict', title, badge: 'Data not available', tone: 'warn', summary });

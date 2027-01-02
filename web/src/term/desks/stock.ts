@@ -1,7 +1,7 @@
 import { MIN_CLOSES } from '../../core/stockHistory';
-import { splitIndex, stocksIn } from '../../core/stockLookup';
+import { JOINER, splitIndex, stocksIn } from '../../core/stockLookup';
 import type { CardPayload } from '../../types';
-import { niceDate, subjectOf } from '../kit';
+import { niceDate, shareChangesOf, subjectOf } from '../kit';
 import { priceOnlyCard } from '../plainCards';
 import type { RunContext } from '../terminalEngine';
 import { RETURN_COMMANDS } from './stockReturns';
@@ -9,12 +9,11 @@ import { RISK_COMMANDS, cmvoltMarketCard } from './stockRisk';
 import { TREND_COMMANDS } from './stockTrend';
 import { NOT_HELD_COMMANDS } from './stockNotHeld';
 import { PRICE_COMMANDS, deliveryMarketCard } from './stockPrice';
-import { actionsOf, readWords, tooShort, whichStock, type Ask, type StockCommand } from './stockShared';
+import { readWords, tooShort, whichStock, type Ask, type StockCommand } from './stockShared';
 
 /** Every card about the price of one stock or index, each worked out from daily closes and the value traded. */
 const COMMANDS = new Map<string, StockCommand>(Object.entries({ ...PRICE_COMMANDS, ...RETURN_COMMANDS, ...RISK_COMMANDS, ...TREND_COMMANDS, ...NOT_HELD_COMMANDS }));
 
-const JOINER = /^(?:vs\.?|versus|and|with|or|,|&)$/i;
 
 /** Whether a command is answered here, from current prices. */
 export const isStockDesk = (id: string): boolean => COMMANDS.has(id);
@@ -58,7 +57,7 @@ export async function stockDesk(id: string, arg: string, ctx: RunContext): Promi
   const { series: s, snap, name, isIndex, price } = subject;
   const a: Ask = {
     id, ctx, sym: code, name, isIndex, s, snap, price, on: niceDate(snap.date), other: typed.other, assumed: !typed.code,
-    actions: isIndex ? [] : await actionsOf(code, ctx), ...readWords(typed.words, cmd, s),
+    actions: isIndex ? [] : ((await shareChangesOf(code, ctx)) || []).reverse(), ...readWords(typed.words, cmd, s),
   };
   const card = snap.sessions < (cmd.needs ?? MIN_CLOSES) ? tooShort(a, cmd) : cmd.card(a);
   const answers = (pill: string) => {

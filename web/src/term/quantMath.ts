@@ -1,9 +1,5 @@
 /** Pure on-device quantitative & Indian wealth math (zero network, deterministic). */
 
-export function cleanCloses(arr: (number | null)[]): number[] {
-  return arr.filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
-}
-
 /** How many sessions count: where a stock stops trading, the files repeat its last close with no volume. */
 export function tradedLength(vol: readonly (number | null)[]): number {
   let end = vol.length;
@@ -25,6 +21,16 @@ export function mean(xs: number[]): number {
   for (const x of xs) s += x;
   return s / xs.length;
 }
+
+/** The value a share q of the numbers lies below, between neighbours where it falls between two of them. */
+export function quantile(values: number[], q: number): number {
+  const v = [...values].sort((a, b) => a - b);
+  const at = (v.length - 1) * q;
+  const i = Math.floor(at);
+  return v[i] + (v[Math.min(i + 1, v.length - 1)] - v[i]) * (at - i);
+}
+
+export const median = (values: number[]): number => quantile(values, 0.5);
 
 export function stdev(xs: number[]): number {
   if (xs.length < 2) return 0;

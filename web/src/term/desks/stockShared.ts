@@ -1,11 +1,12 @@
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr, num, pct, r2, toneOf } from '../format';
 import {
-  buildTag, coreSnaps, cutPeriod, loadCorporateActions, niceDate, olderPrice, readNumbers, readPeriod, shortHistory, type CorporateAction, type PeriodCut, type PeriodKey,
-  type Series, type Snap,
+  coreSnaps, crore, cutPeriod, MONTHS, niceDate, olderPrice, plural, readNumbers, readPeriod,
+  shortHistory, type CorporateAction, type PeriodCut, type PeriodKey, type Series, type Snap,
 } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { median, spaced } from './stockMath';
+import { spaced } from './stockMath';
+import { median } from '../quantMath';
 
 /** One question about one stock or index, with everything its card is worked out from. */
 export interface Ask {
@@ -99,7 +100,6 @@ export function readWords(text: string, cmd: StockCommand, s: Series): Pick<Ask,
 }
 
 const MONTH = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i;
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 export interface Dated {
   kind: 'day' | 'month' | 'year';
@@ -130,12 +130,6 @@ export function datedIn(text: string, latest: string): Dated | null {
     return { kind: 'month', from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-31`, words: `${month![1][0].toUpperCase()}${month![1].slice(1).toLowerCase()} ${y}` };
   }
   return typedYear ? { kind: 'year', from: `${typedYear}-01-01`, to: `${typedYear}-12-31`, words: String(typedYear) } : null;
-}
-
-/** The splits, bonuses and demergers of a stock, oldest first. */
-export async function actionsOf(sym: string, ctx: RunContext): Promise<CorporateAction[]> {
-  const list = await loadCorporateActions(buildTag(ctx));
-  return (list?.applied || []).filter((x) => x.symbol === sym).sort((x, y) => (x.exDate < y.exDate ? -1 : 1));
 }
 
 /** Puts a card together: its name, its date, what was not understood, and what to ask next. */
@@ -169,12 +163,8 @@ export function answer(a: Ask, c: Answer): CardPayload {
 
 // ─── Words and pieces many cards share ──────────────────────────────────────
 
-export const crore = (v: number): string => `₹${v >= 100 ? num(Math.round(v), 0) : num(v, v < 1 ? 2 : 1)} Cr`;
 export const unitOf = (a: Ask): string => (a.isIndex ? '' : '₹');
 export const axisOf = (a: Ask): string => (a.isIndex ? 'Index level' : 'Price (₹)');
-export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
-/** "rose 4.2%", "fell 1.1%" or "did not move". */
-export const moved = (v: number, digits = 1): string => (Math.abs(v) < 0.005 ? 'did not move' : `${v > 0 ? 'rose' : 'fell'} ${pct(Math.abs(v), digits).slice(1)}`);
 /** A change with no sign, for after "fell" or "rose". */
 export const size = (v: number, digits = 1): string => pct(Math.abs(v), digits).replace('+', '');
 
@@ -191,8 +181,6 @@ export function windowOf(a: Ask, max = 170) {
   };
 }
 
-/** "20, 50 and 200" */
-export const listed = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 /** Highest and lowest close of the period with their days. */
 export function extremes(a: Pick<Ask, 's' | 'cut'>) {

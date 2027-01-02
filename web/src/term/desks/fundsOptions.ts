@@ -2,9 +2,9 @@
 import type { OptionExpiry, StrikeRow } from '../../core/optionsData';
 import type { CardBlock, CardPayload, TableRow } from '../../types';
 import { level, num, pct, r2, shortInr } from '../format';
-import { loadHistory, niceDate, subjectOf } from '../kit';
+import { count, daysBetween, loadHistory, niceDate, note, plural, subjectOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { chainFor, chart, count, daysBetween, impliedMove, note, plain, plural, price, sessionsBetween, shortDate, signedCount, straddleOf, type Chain, oneLine } from './fundsShared';
+import { chainFor, chart, impliedMove, oneLine, plain, price, sessionsBetween, shortDate, signedCount, straddleOf, type Chain } from './fundsShared';
 
 interface Answer {
   headline: string;

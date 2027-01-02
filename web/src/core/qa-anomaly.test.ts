@@ -333,7 +333,6 @@ describe('/screen and /strategies', () => {
   it('gives each strategy its own card', async () => {
     const cards = await Promise.all(PRICE_RULES.map((r) => run(`/screen ${r.id}`)));
     PRICE_RULES.forEach((r, i) => {
-      expect(cards[i].general, r.id).toBeFalsy();
       expect(words(cards[i]), r.id).toContain(JSON.stringify(r.rule).slice(1, -1));
     });
     expect(new Set(cards.map((c) => JSON.stringify(c.card!.blocks.find((b) => b.type === 'movers')))).size).toBe(PRICE_RULES.length);

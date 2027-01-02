@@ -1,13 +1,17 @@
 /** Sums about cash, fund costs and monthly buying. What was not typed is an assumption, and each card says which. */
 import { isOwnFigure } from '../../core/personalization';
-import type { CardPayload } from '../../types';
+import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, pct, r2, shortInr, toneOf } from '../format';
-import { niceDate, readInputs, readNumbers, snapOf, subjectOf } from '../kit';
-import { exampleNote, type RunContext } from '../terminalEngine';
+import { count, needsAmount, niceDate, note, plural, readInputs, readNumbers, snapOf, subjectOf } from '../kit';
+import type { RunContext } from '../terminalEngine';
 import { xirr } from './fundsNav';
-import { chart, count, note, oneLine, plain, plural, unread } from './fundsShared';
+import { chart, oneLine, plain, unread } from './fundsShared';
 
-const noAmount = (example: string): CardPayload => ({ error: 'This needs an amount above zero.', fix: `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.` });
+/** Says which figures the visitor never gave. Empty when every one is their own. */
+function exampleNote(figures: (string | false)[], typing: string): CardBlock[] {
+  const made = figures.filter(Boolean);
+  return made.length ? [note(`Examples, not your figures: ${made.join(', ')}. Save your own in Profile & Notes, or ${typing}.`)] : [];
+}
 /** Words of the request that are neither a number nor its unit. */
 const strayWords = (arg: string, known: RegExp) => arg.replace(/[₹%\d.,+−-]+/g, ' ').replace(/\b(?:rs|inr|rupees?|lakhs?|lacs?|l|crores?|cr|k|thousand|percent|pct|y|yrs?|years?|months?|mo|m|a|per|for|at|of|in|on|and|the|with|month|monthly|year)\b/gi, ' ').replace(known, ' ').replace(/\s+/g, ' ').trim();
 
@@ -27,7 +31,7 @@ function cashPark(arg: string, ctx: RunContext): CardPayload {
   // One percentage of 15 or more is a tax slab: no safe place for cash pays that.
   else if (typed.slab == null && typed.yield != null && typed.yield >= 15) [typed.slab, typed.yield] = [typed.yield, undefined];
   const amount = typed.amount ?? 1_000_000;
-  if (amount <= 0) return noAmount('/cashpark 10 lakh');
+  if (amount <= 0) return needsAmount('/cashpark 10 lakh');
   const before = typed.yield ?? ASSUMED_YIELD;
   const own = typed.slab != null || isOwnFigure(ctx.profile, 'taxSlab');
   const slab = typed.slab ?? (ctx.profile.taxSlab || 30);
@@ -78,7 +82,7 @@ const ASSUMED_GAP = 1;
 function costGap(arg: string, ctx: RunContext): CardPayload {
   const typed: { sip?: number; years?: number; back?: number; gap?: number } = readInputs(arg, [['sip', 'amount'], ['years', 'years'], ['back', 'percent'], ['gap', 'percent']]);
   const sip = typed.sip ?? (isOwnFigure(ctx.profile, 'monthlySip') ? ctx.profile.monthlySip : 25_000);
-  if (sip <= 0) return noAmount('/tergap 25000 15');
+  if (sip <= 0) return needsAmount('/tergap 25000 15');
   const years = Math.round(typed.years ?? 15);
   // A single small figure is the cost gap: no one expects a return of 0.75% a year.
   if (typed.gap == null && typed.back != null && typed.back <= 3) [typed.gap, typed.back] = [typed.back, undefined];
@@ -126,7 +130,7 @@ function rupeeCost(arg: string, ctx: RunContext): CardPayload {
   const time = numbers.find((n) => n.kind === 'years');
   const rest = numbers.filter((n) => n !== time && n.kind !== 'percent');
   const amount = rest[0]?.value ?? 10_000;
-  if (amount <= 0) return noAmount('/rupeecost 10000');
+  if (amount <= 0) return needsAmount('/rupeecost 10000');
   const wanted = Math.round(time ? time.value * 12 : rest[1]?.value ?? 36);
   const s = subjectOf('Nifty 50', ctx)!;
   const { dates, close } = s.series;

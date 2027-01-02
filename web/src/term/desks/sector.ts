@@ -3,13 +3,14 @@ import { stocksIn } from '../../core/stockLookup';
 import type { CardBlock, CardPayload, MoverRow } from '../../types';
 import { IPO_COMMANDS, buildIpoCard } from '../ipoDesk';
 import { level, num, pct, r2, toneOf } from '../format';
-import { indexSnap, niceDate, seriesOf, subjectOf } from '../kit';
+import { indexSnap, niceDate, NIFTY, seriesOf, subjectOf } from '../kit';
 import { mean } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
 import { indexCard } from './sectorIndices';
 import {
-  NIFTY, SECTOR_COMMANDS, againstNifty, askNotes, changeRow, close, countMoves, day, homeOf, indexChange, indexRows, loadMembers, memberChange, memberFigures, membersOf,
-  overWords, pct2, pickSector, rankedSectors, readAsk, sectorCard, sectorNames, shortName, startOf, tick, times, type Ask, type Member, type Place, type Ranked, type Window,
+  againstNifty, askNotes, changeRow, close, countMoves, day, homeOf, indexChange, indexRows, loadMembers, memberChange, memberFigures, membersOf,
+  overWords, pct2, pickSector, rankedSectors, readAsk, SECTOR_COMMANDS, sectorCard, sectorNames, shortName, startOf, tick, times, type Ask,
+  type Member, type Place, type Ranked, type Window,
 } from './sectorKit';
 import { memberCard } from './sectorMembers';
 import { rotationCard } from './sectorRotation';

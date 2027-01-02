@@ -1,7 +1,6 @@
 import type {
   AnswerOrigin,
   AnswerProvenance,
-  CardBlock,
   CardPayload,
   CatalogData,
   LiveFeedsData,
@@ -14,7 +13,6 @@ import {
   describeDataFreshness,
   describeDataRecency,
   formatIstTimestamp,
-  latestTradingDayIst,
   readRefreshRuns,
   type LiveRefreshResult,
 } from '../core/marketRefresher';
@@ -28,25 +26,16 @@ import { PLACES_OWN_CHARTS } from './desks/funds';
 import { isLiveMarket } from './desks/market';
 import { SECTOR_COMMANDS } from './desks/sectorKit';
 import { isStockDesk } from './desks/stock';
-import { buildLiveDynamicCard } from './liveDynamicEngine';
 import { IPO_COMMANDS } from './ipoDesk';
 import { companyOnly, companyOnlyCard, noHoldingsCard } from './plainCards';
 import { clearRecordedCache, recordedCharts } from './recorded';
 import { indexIn, similarStocks, stocksIn } from '../core/stockLookup';
 import { parseIsoMs, resolveProvenanceState } from '../state/provenanceState';
 import type { StockOntology } from '../core/stockOntology';
-import { coreSymbols, type UniverseIndex } from '../core/universeLoader';
+import { type UniverseIndex } from '../core/universeLoader';
 import { NEEDS_HOLDINGS } from '../core/webCatalog';
 import { ALGO_LIBRARY } from '../core/algoLibrary';
-import { cleanCommandLabel, level, num, pct, r2, toneOf } from './format';
-import {
-  loadHistory,
-  withFigures,
-  type Known,
-  type Snap,
-} from './kit';
-import {
-} from './quantMath';
+import { loadHistory } from './kit';
 
 export interface RunContext {
   catalog: CatalogData;
@@ -76,19 +65,6 @@ export function clearPackCache(): void {
 
 function cardErr(message: string, fix?: string): CardPayload {
   return { error: message, fix };
-}
-
-/** For a calculator given nothing, zero or less where only a positive amount makes sense. */
-const needsAmount = (example: string) => cardErr('This needs an amount above zero.', `For example ${example}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.`);
-
-/** Says which figures the visitor never gave. Empty when every one is their own. */
-export function exampleNote(figures: (string | false)[], typing = ''): CardBlock[] {
-  const made = figures.filter(Boolean);
-  return made.length ? [{ type: 'note', text: `Examples, not your figures: ${made.join(', ')}. Save your own in Profile & Notes${typing && `, or ${typing}`}.` }] : [];
-}
-
-function resolveStock(raw: string, ctx: RunContext): string | null {
-  return stocksIn(raw, ctx).symbols[0] || null;
 }
 
 const STOCK_COMMANDS = new Set([
@@ -129,7 +105,7 @@ async function loadNamedStocks(id: string, arg: string, ctx: RunContext): Promis
 }
 
 /** 1:1 port of Android's Terminal.withSeeAlso — appends sibling view pills automatically. */
-export function attachSeeAlso(id: string, arg: string, card: CardPayload, catalog: CatalogData): CardPayload {
+function attachSeeAlso(id: string, arg: string, card: CardPayload, catalog: CatalogData): CardPayload {
   if (card.error) return card;
   const a = arg.trim();
   const extra: string[] = [];
@@ -152,124 +128,8 @@ export function attachSeeAlso(id: string, arg: string, card: CardPayload, catalo
   return { ...card, pills };
 }
 
-const median = (v: number[]): number | null => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : null);
-
-/** A screen nothing passes today is an answer, not an error. */
-function emptyScreenCard(title: string, scanned: number, ctx: RunContext): CardPayload {
-  return {
-    card: {
-      kicker: `${title} · ${ctx.panel.asOf}`,
-      accent: 'blue',
-      headline: 'No leading stock passes this screen today',
-      sub: `${scanned} leading NSE stocks checked at the close of ${ctx.panel.asOf}`,
-      blocks: [{ type: 'verdict', title, badge: '0 stocks', tone: 'blue', summary: 'Nothing meets the conditions at this close. The screen is worked out again after every trading day.' }],
-    },
-    summary: `${title}: none of ${scanned} leading NSE stocks passes at the close of ${ctx.panel.asOf}.`,
-    sources: ['NSE History'],
-    pills: ['/movers', '/breadth', '/anomalies'],
-    nothingToday: true,
-  };
-}
-
-interface Screen {
-  title: string;
-  tone: 'up' | 'down' | 'warn' | 'blue';
-  /** The stocks that pass, best first. Those without one of the figures the screen compares are left out. */
-  hits: (snaps: Snap[]) => Snap[];
-  metric: (s: Snap) => string;
-}
-
-function screen<K extends keyof Snap>(
-  title: string,
-  tone: Screen['tone'],
-  needs: K[],
-  rule: { filter: (s: Known<K>) => boolean; rank: (s: Known<K>) => number; metric: (s: Known<K>) => string },
-): Screen {
-  return {
-    title,
-    tone,
-    hits: (snaps) => withFigures(snaps, ...needs).filter(rule.filter).sort((a, b) => rule.rank(b) - rule.rank(a)),
-    metric: (s) => rule.metric(s as Known<K>),
-  };
-}
-
-function buildScreenerCard(
-  title: string,
-  tone: 'up' | 'down' | 'warn' | 'blue',
-  snaps: Snap[],
-  hits: Snap[],
-  metric: (s: Snap) => string,
-  ctx: RunContext,
-): CardPayload {
-  if (!hits.length) return emptyScreenCard(title, snaps.length, ctx);
-  const watched = new Set(ctx.watchlist.map((s) => s.toUpperCase()));
-  const top = hits[0];
-  const med1y = median(withFigures(hits, 'r1y').map((h) => h.r1y));
-  const medVol = median(withFigures(hits, 'volAnn').map((h) => h.volAnn));
-  return {
-    card: {
-      kicker: `${title} · ${ctx.panel.asOf}`,
-      accent: tone === 'up' ? 'green' : tone === 'down' ? 'red' : tone === 'warn' ? 'saffron' : 'blue',
-      headline: `${hits.length} qualifying stocks`,
-      sub: `${snaps.length} leading NSE stocks checked · First: ${top.sym} (${metric(top)})`,
-      tone,
-      blocks: [
-        {
-          type: 'verdict',
-          title: `${title} Signal`,
-          badge: `${hits.length} hits`,
-          tone,
-          summary: `Led by ${hits.slice(0, 3).map((s) => s.sym).join(', ')} · Median 1Y ${pct(med1y)}, yearly volatility ${level(medVol)}.`,
-          items: [
-            { label: 'Top Ranked', detail: `${top.sym} (${metric(top)})`, tone: 'up' },
-            { label: 'Median 1Y', detail: pct(med1y), tone: toneOf(med1y) },
-            { label: 'Median Vol', detail: level(medVol), tone: 'blue' },
-            { label: 'In Watchlist', detail: `${hits.filter((h) => watched.has(h.sym)).length} matched`, tone: 'warn' },
-          ],
-        },
-        {
-          type: 'viz',
-          viz: 'quadrant',
-          height: 220,
-          data: {
-            xLabel: '3M Momentum (%)',
-            yLabel: '1Y Return (%)',
-            xUnit: '%',
-            yUnit: '%',
-            quads: ['STEADY', 'LEADERS', 'LAGGING', 'BOUNCING'],
-            points: withFigures(hits, 'r1y', 'r3m', 'turnoverCr').map((s) => ({
-              label: s.sym,
-              x: r2(s.r3m),
-              y: r2(s.r1y),
-              size: Math.max(15, Math.min(2000, s.turnoverCr)),
-              color: watched.has(s.sym) ? 'saffron' : s.r1y >= (med1y ?? 0) && s.r3m >= 0 ? 'green' : 'blue',
-              note: `₹${num(s.last)} · Vol ${level(s.volAnn)} · ${metric(s)}`,
-            })),
-          },
-          caption: '3M vs 1Y momentum quadrant (bubble = turnover). Tap any stock to inspect.',
-        },
-        {
-          type: 'table',
-          title: 'Top Ranked Matches (Tap any stock)',
-          headers: ['Stock', 'LTP', 'Signal', '1Y'],
-          rows: hits.map((s) => ({
-            cells: [s.sym, `₹${num(s.last)}`, metric(s), pct(s.r1y)],
-            tones: [watched.has(s.sym) ? 'warn' : '', '', tone === 'blue' ? toneOf(s.r1m) : tone, toneOf(s.r1y)],
-            action: `/ta ${s.sym}`,
-            highlight: watched.has(s.sym),
-          })),
-        },
-        { type: 'note', text: `Worked out from ${ctx.panel.days} NSE sessions to ${ctx.panel.asOf}. A filter, not advice.` },
-      ],
-    },
-    summary: `${title} (${ctx.panel.asOf}) matched ${hits.length} leading NSE stocks led by ${hits.slice(0, 4).map((s) => `${s.sym} (${metric(s)})`).join(', ')}.`,
-    sources: ['NSE History'],
-    pills: ['/tape', '/delivery', '/niftyrot', '/artifacts screeners'],
-  };
-}
-
 /** Cards built whole from current data, where an old recorded chart would only contradict them, or which place their own recordings. */
-export function isLiveOnly(id: string): boolean {
+function isLiveOnly(id: string): boolean {
   return isStockDesk(id) || ALGO_COMMANDS.has(id) || IPO_COMMANDS.has(id) || SECTOR_COMMANDS.has(id) || PLACES_OWN_CHARTS.has(id) || EVENT_COMMANDS.has(id) || isLiveMarket(id);
 }
 
@@ -281,178 +141,79 @@ async function withRecordedCharts(id: string, arg: string, card: CardPayload, ct
   return recorded.length ? { ...card, card: { ...card.card, blocks: [...card.card.blocks, ...recorded] } } : card;
 }
 
-const FEED_COMMANDS = new Set([
-  'tape', 'delivery', 'delivleaders', 'delivdist', 'intradaychurn',
-  'bulk', 'block', 'bulktape', 'blocktape', 'news', 'bse', 'radar',
-  'filings', 'web', 'fiidii', 'events', 'results',
-]);
+/** Cards from the daily exchange lists, which have a date of their own. */
+const FEED_COMMANDS = new Set(['tape', 'delivery', 'delivleaders', 'delivdist', 'intradaychurn', 'bulk', 'block', 'bulktape', 'blocktape', 'news', 'bse', 'radar', 'filings', 'fiidii', 'events', 'results']);
 
-const SCENARIO_COMMANDS = new Set([
+const CALCULATORS = new Set([
   'move', 'tax', 'fire', 'goal', 'regret', 'margincheck', 'breakeven', 'fd', 'montecarlo',
   'grow', 'sip', 'stepup', 'swp', 'emi', 'retire', 'lumpsum', 'regime80c', 'debtladder', 'glidepath', 'xirr', 'divladder',
 ]);
 
-const ALGO_COMMANDS = new Set([
-  'anomalies', 'anomaly', 'algo', 'algos', 'scan', 'detect', 'runalgo',
-]);
-
-export { buildMarketAnomalyCard } from './desks/anomaly';
+const ALGO_COMMANDS = new Set(['anomalies', 'anomaly', 'algo', 'algos', 'scan', 'detect', 'runalgo']);
 
 function attachProvenance(id: string, arg: string, card: CardPayload, ctx: RunContext, ms: number): CardPayload {
   if (card.provenance) return card;
-  const sources = card.sources || ['Local NSE & BSE Dataset'];
-
+  const sources = card.sources?.length ? card.sources : ['QuantOnEdge'];
   // Only a card that really fetched something says so; a source's name is no proof of it.
-  const isLiveWeb = Boolean(card._liveSync);
-  const isFeed = FEED_COMMANDS.has(id);
-  const isKnowledge = id === 'screens' || id === 'learn';
-  const isScenario = SCENARIO_COMMANDS.has(id);
+  const live = Boolean(card._liveSync);
+  const origin: AnswerOrigin = live ? 'live_web' : 'dataset';
+  const sums = !live && CALCULATORS.has(id);
   const usesPrices = /nse|bse/i.test(sources.join(' '));
-  const isAlgo = ALGO_COMMANDS.has(id);
   const nowMs = Date.now();
   const answeredAtIst = formatIstTimestamp(nowMs);
-  const expectedLatest = latestTradingDayIst(nowMs);
-  let origin: AnswerOrigin = 'dataset';
-  let originLabel = '3Y NSE & BSE Dataset';
-  let pulledFrom = 'Local 3-Year NSE & BSE Panel (market_panel.json)';
   const ownDate = typeof card._dataDate === 'string' && card._dataDate ? card._dataDate : null;
-  let dataDate = ownDate || ctx.panel.asOf;
-  let freshInfo = describeDataFreshness(dataDate, nowMs);
-  let freshness = freshInfo.label;
-  let isLatest = freshInfo.fresh;
+  const savedDate = (FEED_COMMANDS.has(id) && (ctx.feeds.deliveryDate || ctx.feeds.generatedAt?.slice(0, 10))) || ctx.panel.asOf;
+  const dataDate = live ? `${ownDate || istDay(nowMs)} (Live)` : ownDate || savedDate;
+  const fresh = describeDataFreshness(dataDate, nowMs);
+  const originLabel = live
+    ? 'Fetched just now'
+    : sums
+      ? usesPrices ? 'Calculator, with closing prices' : 'Calculator'
+      : ALGO_COMMANDS.has(id) ? `${ALGO_LIBRARY.length} detectors` : 'Prices and lists saved on this website';
+  const pulledFrom = live
+    ? `Live Public API (${sources.join(', ')})`
+    : sums
+      ? `Arithmetic in your browser${usesPrices ? ', with the closing prices saved here' : ''}`
+      : sources[0];
 
-  if (isLiveWeb) {
-    origin = 'live_web';
-    originLabel = 'Live Web Fetch';
-    pulledFrom = `Live Public API (${sources.join(', ')})`;
-    const todayIso = new Date(nowMs + 330 * 60 * 1000).toISOString().slice(0, 10);
-    dataDate = `${ownDate || todayIso} (Live)`;
-    freshness = `Live fetch at ${answeredAtIst} IST`;
-    isLatest = true;
-  } else if (isKnowledge) {
-    origin = 'dataset';
-    originLabel = 'Strategy Knowledge Bank';
-    pulledFrom = 'Local Strategy Knowledge Bank (500 Screener rules + 25 Playbook)';
-    dataDate = ctx.panel.asOf;
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = `500 community screens + 25 Playbook rules · ${freshInfo.label}`;
-    isLatest = freshInfo.fresh;
-  } else if (isFeed) {
-    origin = 'dataset';
-    originLabel = 'NSE & BSE Feeds Dataset';
-    pulledFrom = 'Local NSE & BSE Exchange Feeds (live_feeds.json)';
-    const feedDate =
-      ownDate ||
-      ctx.feeds.deliveryDate ||
-      ctx.feeds.generatedAt?.slice(0, 10) ||
-      ctx.panel.asOf;
-    dataDate = feedDate;
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = `${freshInfo.label} · NSE & BSE EOD archives`;
-    isLatest = freshInfo.fresh;
-  } else if (isAlgo) {
-    origin = 'dataset';
-    originLabel = `${ALGO_LIBRARY.length}-Algo Anomaly Engine`;
-    dataDate = ctx.panel.asOf;
-    pulledFrom = `${ALGO_LIBRARY.length}-Algo Time-Series Engine + 3Y NSE Panel (${dataDate}) + Today Delivery Tape`;
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = `${ctx.panel.days} sessions (${ctx.panel.dates[0] || '2023-12-11'} → ${dataDate}) · ${freshInfo.label}`;
-    isLatest = freshInfo.fresh;
-  } else if (isScenario) {
-    origin = 'dataset';
-    originLabel = usesPrices ? 'Calculator, with closing prices' : 'Calculator';
-    pulledFrom = usesPrices ? 'Arithmetic in your browser, with the closing prices saved here' : 'Arithmetic in your browser';
-    dataDate = ctx.panel.asOf;
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = usesPrices ? `Closing prices of ${dataDate} (${freshInfo.label})` : 'No market prices were needed';
-    isLatest = freshInfo.fresh;
-  } else if (ownDate) {
-    pulledFrom = sources[0];
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = `${sources[0]} · ${freshInfo.label}`;
-    isLatest = freshInfo.fresh;
-  } else {
-    freshInfo = describeDataFreshness(dataDate, nowMs);
-    freshness = `${ctx.panel.days} sessions (${ctx.panel.dates[0] || '2023-12-11'} → ${dataDate}) · ${freshInfo.label}`;
-    isLatest = freshInfo.fresh;
-  }
-
-  const feedGenMs = parseIsoMs(ctx.feeds?.generatedAt);
-  const browserSyncMs = typeof localStorage !== 'undefined' ? readRefreshRuns()['daily-prices'] || null : null;
-  // Always prefer the real exchange-archive sync timestamp (feeds.generatedAt) over browser check time!
-  const datasetSyncedMs =
-    isLiveWeb
-      ? null
-      : feedGenMs || browserSyncMs || null;
-  const syncedAtIst = datasetSyncedMs ? formatIstTimestamp(datasetSyncedMs) : undefined;
-
-  const stateView = resolveProvenanceState({
-    origin,
-    isArchived: false,
-    dataDate,
-    syncedAtMs: datasetSyncedMs,
-    syncedAtIst,
-    computedAtMs: nowMs,
-    answeredAtIst,
-    ms,
-    pulledFrom,
-    originLabel,
-    isLatestOverride: isLatest,
-    nowMs,
+  // The time the exchange files were fetched says more than the time this browser last looked for newer ones.
+  const syncedAtMs = live ? null : parseIsoMs(ctx.feeds?.generatedAt) || (typeof localStorage !== 'undefined' && readRefreshRuns()['daily-prices']) || null;
+  const syncedAtIst = syncedAtMs ? formatIstTimestamp(syncedAtMs) : undefined;
+  const view = resolveProvenanceState({
+    origin, isArchived: false, dataDate, syncedAtMs, syncedAtIst, computedAtMs: nowMs, answeredAtIst, ms, pulledFrom, originLabel, isLatestOverride: live || fresh.fresh, nowMs,
   });
-  const recency = describeDataRecency(dataDate, nowMs, isLiveWeb);
-  const freshnessBadge = stateView.topRightBadge;
-
-  const blockCount = card.card?.blocks?.length || 0;
-  const vizTypes = (card.card?.blocks || [])
-    .filter((b): b is Extract<CardBlock, { type: 'viz' }> => b.type === 'viz')
-    .map((b) => b.viz.toUpperCase());
-
-  const cmdFull = `/${id}${arg ? ` ${arg}` : ''}`;
-  const steps: string[] = [
-    `State: ${stateView.state} (${stateView.connectivity.toUpperCase()}) · Computed at ${answeredAtIst} IST (expected latest EOD: ${expectedLatest}).`,
-    `Parsed command ${cmdFull} via deterministic desk router (no LLM inference required).`,
-    isLiveWeb
-        ? `Fetched public live figures from ${pulledFrom} with zero personal data sent.`
-        : isKnowledge
-          ? `Searched ${pulledFrom} via browser BM25 ranking.`
-          : isScenario
-          ? `${pulledFrom}${usesPrices ? `, up to ${dataDate}` : ''}.`
-          : isFeed
-            ? `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.feeds.delivery.length} delivery EQ, ${ctx.feeds.bulkDeals.length} bulk deals, ${ctx.feeds.filings.length} BSE filings).`
-            : `Pulled from ${pulledFrom} dated ${dataDate}${syncedAtIst ? ` (synced ${syncedAtIst} IST)` : ''} (${ctx.panel.days} sessions × ${coreSymbols(ctx.panel).length} leading NSE stocks, ${Object.keys(ctx.panel.indices).length} indices).`,
-    vizTypes.length
-      ? `Rendered ${blockCount} decision blocks including ${vizTypes.length} interactive chart(s): ${vizTypes.slice(0, 4).join(', ')}.`
-      : `Rendered ${blockCount} structured decision blocks (tables, verdicts & action rows).`,
-  ];
 
   const provenance: AnswerProvenance = {
     origin,
     originLabel,
-    connectivity: stateView.connectivity,
-    dataAgeLabel: recency.ageText,
-    syncedAtMs: datasetSyncedMs,
-    syncedAtIso: !isLiveWeb ? ctx.feeds?.generatedAt : undefined,
+    connectivity: view.connectivity,
+    dataAgeLabel: describeDataRecency(dataDate, nowMs, live).ageText,
+    syncedAtMs,
+    syncedAtIso: live ? undefined : ctx.feeds?.generatedAt,
     syncedAtIst,
     computedAtMs: nowMs,
     pulledFrom,
     dataDate,
     panelAsOf: ctx.panel.asOf,
     answeredAtIst,
-    isLatest: stateView.isLatest,
-    freshnessBadge,
-    dataFreshness: freshness,
-    modelUsed: 'Instant Quant Engine (Deterministic · No LLM)',
-    command: cmdFull,
-    steps,
+    isLatest: view.isLatest,
+    freshnessBadge: view.topRightBadge,
+    dataFreshness: live ? `Fetched at ${answeredAtIst} IST` : sums && !usesPrices ? 'No market prices were needed' : fresh.label,
+    modelUsed: 'None: no AI wrote this card',
+    command: `/${id}${arg ? ` ${arg}` : ''}`,
+    steps: [
+      `Worked out in your browser at ${answeredAtIst} IST.`,
+      live
+        ? `Fetched from ${sources.join(', ')}.`
+        : sums && !usesPrices
+          ? 'No market prices were needed.'
+          : `Figures from ${sources.join(', ')}, up to ${dataDate}${syncedAtIst ? `. This website last collected new data at ${syncedAtIst} IST` : ''}.`,
+      'Every figure comes from that source or is calculated from it by a fixed rule.',
+    ],
     sources,
-    privacyNote: isLiveWeb
-      ? 'Zero-leak public API call (NoHoldingInRequests enforced)'
-      : 'Worked out in your browser',
-    groundingNote: 'Exact verified figures (0 hallucinations)',
+    privacyNote: live ? 'Only what you asked about was sent' : 'Worked out in your browser',
     ms,
   };
-
   return { ...card, provenance };
 }
 
@@ -468,21 +229,11 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   const { arg, problem } = withStockCodes(id, typed, ctx);
 
   await loadNamedStocks(id, arg, ctx);
-  const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || borrowed(id, arg, await dispatchCommand(id, arg, ctx));
+  const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || cardErr(`Unknown command "/${id}". Type / to search all ${ctx.catalog.counts.commands} commands or run /artifacts.`);
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
   const withSeeAlso = attachSeeAlso(id, arg, withPriceNotes(id, arg, withDayOf(id, arg, hydrated, ctx), ctx), ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
-}
-
-/**
- * Commands that still show the card of another one (/scorecard the old /ta card) or leave out the index or
- * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
- */
-const BORROWERS = new Set<string>([]);
-
-function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
-  return BORROWERS.has(id) ? { ...card, general: true } : card;
 }
 
 /** The commands no desk can answer: about the user's holdings, or about a company when an index was named. */
@@ -501,37 +252,6 @@ function withPriceNotes(id: string, arg: string, card: CardPayload, ctx: RunCont
   return notes.length || ahead.length ? { ...card, card: { ...card.card, blocks: [...notes.map((text) => ({ type: 'note' as const, text })), ...card.card.blocks, ...ahead] } } : card;
 }
 
-async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promise<CardPayload> {
-  // ==================== 16. Universal Live Dynamic Engine + Verified Visual Renderer Preservation ====================
-  const liveDynamic = buildLiveDynamicCard(id, arg, ctx);
-  if (liveDynamic) return liveDynamic;
-
-  // ==================== 17. Fallback for any Catalogued Command ====================
-  const meta = ctx.catalog.commands.find((c) => c.id === id);
-  if (meta) {
-    return {
-      card: {
-        kicker: `${meta.groupTitle} · /${meta.id}`,
-        accent: 'blue',
-        headline: cleanCommandLabel(`/${meta.id}${arg ? ` ${arg}` : ''}`),
-        sub: meta.help,
-        blocks: [
-          {
-            type: 'verdict',
-            title: `/${meta.id} (${meta.visualCount} declared visuals)`,
-            badge: meta.needsWeb ? 'Static Snapshot' : 'Offline',
-            tone: 'blue',
-            summary: meta.method || meta.help,
-          },
-        ],
-      },
-      summary: `/${meta.id}: ${meta.help}`,
-      sources: ['QuantOnEdge Terminal'],
-      pills: ['/artifacts', '/pulse', '/tape'],
-    };
-  }
-
-  return cardErr(`Unknown command "/${id}". Type / to search all ${ctx.catalog.counts.commands} commands or run /artifacts.`);
-}
-
+// The app asks the loaded engine for these, so neither is in the first download.
+export { buildMarketAnomalyCard } from './desks/anomaly';
 export { ipoFacts } from './ipoDesk';

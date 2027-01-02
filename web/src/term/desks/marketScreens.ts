@@ -5,10 +5,10 @@
  */
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, toneOf } from '../format';
-import { CASH_RATE, coreSnaps, loadHistory, membersOf, niceDate, sectorSpread, seriesOf, shortHistory, snapOf, type Snap } from '../kit';
+import { CASH_RATE, coreSnaps, count, crore, loadHistory, membersOf, niceDate, sectorSpread, seriesOf, shortHistory, snapOf, type Snap } from '../kit';
 import { mean, smaSeries } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { ACCENT, closeDay, cornersChart, count, crore, firstOf, groupNoun, middle, noListCard, plainName, readScope, spreadChart, stockTable, unknownNote, watched, type Scope, type Tone } from './marketShared';
+import { ACCENT, closeDay, cornersChart, firstOf, groupNoun, middle, noListCard, plainName, readScope, spreadChart, stockTable, unknownNote, watched, type Scope, type Tone } from './marketShared';
 
 interface Row extends Snap {
   dates: string[];

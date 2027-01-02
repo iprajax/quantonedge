@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECORDED } from '../term/recorded';
-import { NIFTY, SECTOR_COMMANDS, barName } from '../term/desks/sectorKit';
-import { IPO_COMMANDS, buildIpoCard, findIpo, minApplication } from '../term/ipoDesk';
+import { SECTOR_COMMANDS, barName } from '../term/desks/sectorKit';
+import { IPO_COMMANDS, buildIpoCard, minApplication } from '../term/ipoDesk';
+import { findIpo } from './ipoBooks';
+import { NIFTY } from '../term/kit';
 import { planQuery } from '../term/planner';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
 import type { CardBlock, CardPayload, CatalogData, IpoBook, IpoFeed, IpoListing, LiveFeedsData, MarketPanelData, TableBlock, UniverseData } from '../types';
@@ -68,7 +70,6 @@ describe('every index, sector and IPO command', () => {
         const c = await run(`/${id} ${arg}`.trim());
         const where = `/${id} ${arg}`;
         expect(c.error, where).toBeUndefined();
-        expect((c as { general?: boolean }).general, where).toBeFalsy();
         for (const t of tables(c)) expect(t.rows.length, `${where}: ${t.title}`).toBeGreaterThan(0);
         for (const t of tables(c)) for (const r of t.rows) expect(r.cells.length, `${where}: ${t.title}`).toBe(t.headers.length);
         expect(text(c), where).not.toMatch(/undefined|NaN|\bnull%|Infinity/);
@@ -119,12 +120,13 @@ describe('sector names and periods', () => {
   });
 
   it('opens the sector from its row, bar or tape on other cards', async () => {
-    for (const cmd of ['/sectorboard', '/sectors', '/niftyrot', '/mood', '/pulse']) {
+    const sectors = new Set(Object.keys(panel.sectorMembers).map((n) => n.replace('Nifty ', '')));
+    for (const cmd of ['/sectorboard', '/sectors', '/niftyrot', '/pulse']) {
       const c = await run(cmd);
       const named = c.card!.blocks.flatMap((b) => (b.type === 'table' ? b.rows.map((r) => ({ label: r.cells[0], action: r.action })) : b.type === 'bars' ? b.rows : b.type === 'tape' ? b.items : []));
-      const metal = named.filter((r) => /^(Nifty )?Metal$/.test(r.label));
-      expect(metal.length, cmd).toBeGreaterThan(0);
-      for (const r of metal) expect(r.action, cmd).toMatch(/^\/sector (Nifty )?Metal/);
+      const mine = named.map((r) => ({ name: r.label.replace('Nifty ', ''), action: r.action?.replace('Nifty ', '') })).filter((r) => sectors.has(r.name));
+      expect(mine.length, cmd).toBeGreaterThan(5);
+      for (const r of mine) expect(r.action?.startsWith(`/sector ${r.name}`), `${cmd}: ${r.name} opens ${r.action}`).toBe(true);
     }
   });
 

@@ -302,7 +302,7 @@ export const ExplainabilityPanel: React.FC<{
       <div className="kp-explain-head">
         <span className={`kp-prov-mode ${view.cssModeClass}`}>
           {stateModeIcon(view.state)}
-          <span>{view.modeChip} · {view.state}</span>
+          <span>{view.modeChip}</span>
         </span>
         <span className="kp-explain-desc">{view.modeDesc}</span>
         {onRefreshClick && view.connectivity === 'offline' && view.state !== 'OFFLINE_LLM_ONLY' && (

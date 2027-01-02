@@ -1,5 +1,5 @@
 import type { StockOntology } from '../core/stockOntology';
-import { ipoNameIn } from './ipoDesk';
+import { ipoNameIn } from '../core/ipoBooks';
 import { THEMES, type Plan } from './planner';
 
 /** Which command answers a plain question about IPOs, sectors or indices, with the name and the period that were typed. */

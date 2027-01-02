@@ -1,14 +1,14 @@
 /** Overseas markets and how different kinds of investment compare. What is held is worked out; the rest is the last recording, named as such. */
 import type { CardBlock, CardPayload } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { correlationOf, cutPeriod, indexSnap, loadHistory, niceDate, snapOf, subjectOf, type Snap, type Subject } from '../kit';
+import { correlationOf, cutPeriod, indexSnap, loadHistory, niceDate, note, signed, snapOf, subjectOf, type Snap, type Subject } from '../kit';
 import { smaSeries, spanStart } from '../quantMath';
 import { recordedCharts } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { etfsOf, overYear } from './fundsEtf';
 import { dollarOf, drawnIn } from './fundsMacro';
 import { recordedDay } from './fundsPositions';
-import { chart, inSpan, note, oneLine, periodTyped, startsNote, unread, yearTyped } from './fundsShared';
+import { chart, inSpan, oneLine, periodTyped, startsNote, unread, yearTyped } from './fundsShared';
 
 const PRICES = 'NSE closing prices';
 
@@ -250,7 +250,6 @@ async function crossAsset(arg: string, ctx: RunContext): Promise<CardPayload> {
 }
 
 const LINK_NOTE = 'The figure runs from +1, always up and down on the same days, through 0, no link, to −1, always opposite. It uses each day\'s change over the past year.';
-const signed = (r: number) => `${r < 0 ? '−' : r > 0 ? '+' : ''}${Math.abs(r).toFixed(2)}`;
 const reading = (r: number) => (r >= 0.7 ? 'strong link' : r >= 0.3 ? 'loose link' : r > -0.3 ? 'little link' : 'opposite');
 
 async function assetCorr(arg: string, ctx: RunContext): Promise<CardPayload> {

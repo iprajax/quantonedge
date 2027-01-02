@@ -170,7 +170,6 @@ describe('stock screens', () => {
     expect(rows).toHaveLength(Math.min(12, pass.size));
     expect(rows.filter((s) => !pass.has(s))).toEqual([]);
     expect(text(card)).toContain(day);
-    expect(card.general).toBeFalsy();
     expect(MARKET_WORDING[id].help).toBeTruthy();
   });
 
@@ -434,14 +433,13 @@ describe('correlation, volatility and the tape', () => {
 describe('every market command', () => {
   const ids = [...Object.keys(ctx.catalog.commands.reduce<Record<string, 1>>((a, c) => (isLiveMarket(c.id) ? { ...a, [c.id]: 1 } : a), {}))];
 
-  it('is answered by a card of its own, never a general or a recorded one', async () => {
+  it('is answered by a card of its own, never a recorded one', async () => {
     expect(ids.length).toBeGreaterThan(65);
     for (const id of ids) {
       for (const arg of ['', ' SBIN', ' bank', ' nifty 50', ' tata motors', ' xyzzy']) {
         const card = await run(`/${id}${arg}`);
         const t = text(card);
         expect(card.error, `/${id}${arg}`).toBeFalsy();
-        expect(card.general, `/${id}${arg}`).toBeFalsy();
         expect(t, `/${id}${arg}`).not.toMatch(/Live Screen|Top Live Movers|undefined|NaN|Infinity/);
         expect(t.includes(RECORDED), `/${id}${arg}`).toBe(false);
         if (arg === ' xyzzy') expect(notes(card), `/${id}${arg}`).toContain('"xyzzy"');

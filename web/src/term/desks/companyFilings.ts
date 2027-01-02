@@ -2,12 +2,12 @@
 import { formatNewsTime } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr } from '../format';
-import { niceDate, quoteOf, sectorOf, shareChangesOf } from '../kit';
-import { missingDataFor, notOnWebBlock } from '../notOnWeb';
+import { listed, niceDate, note, plural, quoteOf, sectorOf, shareChangesOf } from '../kit';
+import { missingBlock, missingDataFor } from '../notOnWeb';
 import { recordedCard, recordedCharts, recordedFile } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { dealRow, dealsOf, nameOf } from './askDesk';
-import { count, listed, note, worksFor, type Asked } from './companyBase';
+import { worksFor, type Asked } from './companyBase';
 import { filingWords, lastDay, spanOf, wireAbout, type Filing, type Story } from './companyWire';
 
 const filingRow = (f: Filing, sym: string, ctx: RunContext): CardRow => {
@@ -54,8 +54,8 @@ export async function filingsCard({ id, sym, ctx }: Asked): Promise<CardPayload>
   const recorded = (await recordedCharts(id, sym, ctx)).length > 0;
   const name = nameOf(sym, ctx);
   const sector = sectorOf(sym, ctx);
-  const checked = `the latest ${count(pool.length, 'filing and notice', 'filings and notices')}${withNews ? ` and ${count(ctx.feeds.news.length, 'headline')}` : ''}, up to ${lastDay([...pool, ...(withNews ? ctx.feeds.news : [])])}`;
-  const found = [filings.length && count(filings.length, 'filing'), news.length && count(news.length, 'headline')].filter((x): x is string => Boolean(x));
+  const checked = `the latest ${plural(pool.length, 'filing and notice', 'filings and notices')}${withNews ? ` and ${plural(ctx.feeds.news.length, 'headline')}` : ''}, up to ${lastDay([...pool, ...(withNews ? ctx.feeds.news : [])])}`;
+  const found = [filings.length && plural(filings.length, 'filing'), news.length && plural(news.length, 'headline')].filter((x): x is string => Boolean(x));
   const lead = filings[0] && !onlyNews ? filingWords(filings[0], sym, ctx).subject : news[0]?.title;
   const headline = found.length
     ? `${listed(found)} name${filings.length + news.length === 1 ? 's' : ''} ${name} in the latest feeds`
@@ -168,7 +168,7 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
     : older.length
       ? `See ${listed(older.map((o) => `/${o} ${sym}`))}. Newer ones are on the NSE website`
       : insider
-        ? `The feed has ${count(pool.length, 'disclosure')}, filed ${spanOf(pool)}, and none is about it`
+        ? `The feed has ${plural(pool.length, 'disclosure')}, filed ${spanOf(pool)}, and none is about it`
         : `The NSE website has them.${price && both.length === 1 ? ` Here: ${sym} closed at ${price}` : ' Here there are prices, not accounts'}`;
   return {
     card: {
@@ -178,11 +178,7 @@ export async function accountsCard({ id, sym, ctx }: Asked, both = [sym]): Promi
       sub,
       tone: 'warn',
       blocks: [
-        {
-          ...(notOnWebBlock(id, who) as Extract<CardBlock, { type: 'verdict' }>),
-          title: 'What is missing',
-          summary: `/${id} shows ${ACCOUNTS[id]}. ${older.length ? `The website does not have that view for ${who}, only the recording below.` : `That needs ${missingDataFor(id)}, which the website does not have for ${who}.`} ${insider && near.length ? 'The feed says only that a disclosure was filed: open the document for who traded and how much.' : 'Nothing is estimated in their place.'}`,
-        },
+        missingBlock('What is missing', `/${id} shows ${ACCOUNTS[id]}. ${older.length ? `The website does not have that view for ${who}, only the recording below.` : `That needs ${missingDataFor(id)}, which the website does not have for ${who}.`} ${insider && near.length ? 'The feed says only that a disclosure was filed: open the document for who traded and how much.' : 'Nothing is estimated in their place.'}`),
         ...(near.length ? [{ type: 'rows' as const, title: 'In the latest exchange feed', rows: near }] : []),
         { type: 'rows', title: 'What does work', rows: [...older.map((o) => ({ title: `Recorded: ${ACCOUNTS[o]}`, sub: `/${o} ${sym}, with the date its figures go up to`, badge: 'Recording', badgeTone: 'warn', action: `/${o} ${sym}` })), ...works] },
       ],

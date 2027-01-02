@@ -2,15 +2,14 @@
 import { outsideCallsAllowed } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { cutPeriod, indexSnap, loadHistory, niceDate, seriesOf, snapOf, type Snap } from '../kit';
+import { count, crore, cutPeriod, daysBetween, indexSnap, loadHistory, niceDate, note, plural, seriesOf, snapOf, type Snap } from '../kit';
 import { spanStart } from '../quantMath';
 import { recordedCharts } from '../recorded';
 import type { RunContext } from '../terminalEngine';
 import { askMfapi, loadNavs, monthsEarlier, onOrBefore, schemesOf, wordsOf, type Scheme } from './fundsNav';
-import { chart, count, daysBetween, inSpan, note, oneLine, periodTyped, plural, startsNote, unread, yearTyped } from './fundsShared';
+import { chart, inSpan, oneLine, periodTyped, startsNote, unread, yearTyped } from './fundsShared';
 
 const SOURCE = 'NSE and BSE closing prices';
-const crore = (v: number) => `₹${num(v)} Cr`;
 
 // ─── What an ETF holds ──────────────────────────────────────────────────────
 

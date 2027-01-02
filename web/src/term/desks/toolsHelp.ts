@@ -7,11 +7,9 @@ import { PLAYBOOK_ENTRIES, searchPlaybook, type PlaybookEntry } from '../../core
 import { getLoadedShardCount, coreSymbols } from '../../core/universeLoader';
 import type { CardBlock, CardPayload, CardRow, CommandMeta, FamilyMeta, TableRow } from '../../types';
 import { commandChoice, commandList, suggestCommands } from '../commandList';
-import { niceDate } from '../kit';
+import { count, niceDate, plural } from '../kit';
 import type { RunContext } from '../terminalEngine';
 
-const count = (n: number) => n.toLocaleString('en-IN');
-const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 
 // ─── Commands ───────────────────────────────────────────────────────────────
 

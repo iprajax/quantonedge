@@ -5,12 +5,13 @@
 import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import type { CardBlock, CardPayload, CardRow } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { loadHistory, niceDate, quoteOf, seriesOf } from '../kit';
+import { loadHistory, niceDate, plural, quoteOf, sentence, seriesOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { addDays, longDate, plainName } from './askDesk';
 import {
-  type Ask, type Cards, type EventKind, type MarketEvent, type PastAction, type Question, type Story,
-  calmName, companyFilings, dayLabel, dayRange, during, feedDay, holdBy, istDay, listed, marketEvents, meaning, notHeld, pastActions, plural, readAsk, sentence, stockName, stories, termsOf, unknownNote, withoutCopies, within,
+  calmName, companyFilings, dayLabel, dayRange, during, feedDay, holdBy, istDay, listed, marketEvents, meaning, notHeld, pastActions, readAsk,
+  stockName, stories, termsOf, unknownNote, within, withoutCopies, type Ask, type Cards, type EventKind, type MarketEvent, type PastAction,
+  type Question, type Story,
 } from './eventsData';
 
 const KIND_WORDS: [EventKind, string][] = [

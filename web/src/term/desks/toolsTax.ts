@@ -2,9 +2,9 @@
 import { CESS, DP_CHARGE, inHandAfterTax, LTCG_EXEMPT, LTCG_RATE, STCG_RATE, TAX_SOURCE, TAX_YEAR, type TaxKind } from '../../core/whatIfMath';
 import type { CardPayload } from '../../types';
 import { r2, shortInr } from '../format';
-import { readAmounts, readInputs, readNumbers } from '../kit';
+import { needsAmount, readAmounts, readInputs, readNumbers } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { MATHS, needsAmount, outOfRange, pick, rate, rs, strayNote, strayWords, usedBlocks, type From } from './toolsInputs';
+import { MATHS, outOfRange, pick, rate, rs, strayNote, strayWords, usedBlocks, type From } from './toolsInputs';
 
 // ─── Tax on shares ──────────────────────────────────────────────────────────
 

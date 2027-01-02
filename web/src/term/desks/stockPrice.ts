@@ -1,12 +1,9 @@
 import type { CardBlock, CardPayload, KpiItem } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { cutPeriod, niceDate, shortHistory } from '../kit';
-import { mean, rsiSeries, smaSeries, stdev } from '../quantMath';
-import {
-  actionLine, actionsIn, answer, axisOf, busyDay, crore, datedIn, extremes, listed, moved, plural, priceLine, rankWords, size, spanTable, unitOf, windowOf,
-  type Ask, type Dated, type StockCommand,
-} from './stockShared';
-import { median, rollingVol, shareBelow } from './stockMath';
+import { crore, cutPeriod, listed, moved, niceDate, plural, shortHistory } from '../kit';
+import { mean, median, rsiSeries, smaSeries, stdev } from '../quantMath';
+import { actionLine, actionsIn, answer, axisOf, busyDay, datedIn, extremes, priceLine, rankWords, size, spanTable, unitOf, windowOf, type Ask, type Dated, type StockCommand } from './stockShared';
+import { rollingVol, shareBelow } from './stockMath';
 
 /** The close and the day's change, or the day it last traded when that is not the latest session. */
 // NSE works out an index's change from more decimals than the closes held here have.

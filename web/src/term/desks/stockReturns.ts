@@ -1,13 +1,11 @@
 import { betaVsIndex, indexHistory } from '../../core/indexHistory';
 import type { CardPayload, TableRow } from '../../types';
 import { level, num, pct, r2, toneOf } from '../format';
-import { CASH_RATE, correlationOf, niceDate, seriesOf, type Series } from '../kit';
-import { cagr, dailyReturns, mean, smaSeries, stdev } from '../quantMath';
-import { median, monthMoves, runs, shareBelow, yearMoves, type MonthMove } from './stockMath';
+import { CASH_RATE, correlationOf, listed, moved, niceDate, plural, seriesOf, type Series } from '../kit';
+import { cagr, dailyReturns, mean, median, smaSeries, stdev } from '../quantMath';
+import { monthMoves, runs, shareBelow, yearMoves, type MonthMove } from './stockMath';
 import { cutToDates } from './stockPrice';
-import {
-  answer, datedIn, daysBelow, listed, moved, niftyBetween, onSameDays, plural, priceLine, size, spanChanges, spanTable, windowOf, type Ask, type StockCommand,
-} from './stockShared';
+import { answer, datedIn, daysBelow, niftyBetween, onSameDays, priceLine, size, spanChanges, spanTable, windowOf, type Ask, type StockCommand } from './stockShared';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

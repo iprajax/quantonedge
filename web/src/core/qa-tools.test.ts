@@ -52,9 +52,8 @@ describe('every calculator, help and settings command', () => {
         const own = await deskCard(id, arg, { ...ctx });
         expect(own, `/${id} ${arg}`).toBeTruthy();
         const c = await run(`/${id} ${arg}`.trim());
-        expect(c.general, `/${id} ${arg}`).toBeFalsy();
         expect(Boolean(c.error && c.fix) || Boolean(c.card?.headline), `/${id} ${arg}`).toBe(true);
-        expect(text(c), `/${id} ${arg}`).not.toMatch(/Computed Result|computed live|undefined|NaN|Infinity|\bD3\b|Recorded|ARCHIVE/);
+        expect(text(c), `/${id} ${arg}`).not.toMatch(/Computed Result|computed live|undefined|NaN|Infinity|\bD3\b|Archived reference|ARCHIVE/);
         // Headlines may be about any company.
         if (id !== 'web') expect(text(c), `/${id} ${arg}`).not.toMatch(/INFY|Infosys/);
       }

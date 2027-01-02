@@ -2,10 +2,10 @@ import { strategyNamed } from '../../core/playbook';
 import { stocksIn } from '../../core/stockLookup';
 import type { CardPayload } from '../../types';
 import { level, num, pct, r2 } from '../format';
-import { coreSnaps, niceDate, seriesOf, withFigures, type DataCtx, type Snap } from '../kit';
+import { coreSnaps, niceDate, plural, seriesOf, withFigures, type DataCtx, type Snap } from '../kit';
 import { SESSIONS_BACK, mean, spanReturn } from '../quantMath';
 import type { RunContext } from '../terminalEngine';
-import { LISTED, alsoNote, count, groupNamed, monthRow } from './anomalyParts';
+import { alsoNote, groupNamed, LISTED, monthRow } from './anomalyParts';
 
 /** One thing asked of a stock, in the words the card shows. */
 interface Check {
@@ -426,7 +426,7 @@ export function findCard(arg: string, ctx: RunContext): CardPayload {
               caption: `Further right: further above the average of 200 days, so more stretched.${placed.length < hits.length ? ` The first ${placed.length} with enough history.` : ''}`,
             }]
           : []),
-        ...(short ? [{ type: 'note' as const, text: `${count(short, 'stock')} could not be checked in full, as a figure is missing or the price history is too short.` }] : []),
+        ...(short ? [{ type: 'note' as const, text: `${plural(short, 'stock')} could not be checked in full, as a figure is missing or the price history is too short.` }] : []),
       ],
     },
     summary: `${headline}: ${checks.map((c) => c.label.toLowerCase().replace(/rsi/, 'RSI')).join('; ')}.${hits.length ? ` First: ${hits.slice(0, 5).map((h) => `${h.s.sym} (${figures(h)})`).join(', ')}.` : ''} ${[left, unable].filter(Boolean).join(' ')}`.trim(),

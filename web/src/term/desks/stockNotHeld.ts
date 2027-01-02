@@ -1,7 +1,7 @@
 import type { CardPayload, CardRow } from '../../types';
 import { level, pct, toneOf } from '../format';
-import { mean } from '../quantMath';
-import { median, runs } from './stockMath';
+import { mean, median } from '../quantMath';
+import { runs } from './stockMath';
 import { answer, type Ask, type StockCommand } from './stockShared';
 import { turnLevels } from './stockTrend';
 

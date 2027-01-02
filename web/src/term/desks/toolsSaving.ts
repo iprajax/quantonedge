@@ -4,9 +4,9 @@ import { monthlySince, type PastResult } from '../../core/pastReturns';
 import { ASSUMED, ASSUMED_WHY, formatYears, once, perRupee, yearsToGoal } from '../../core/whatIfMath';
 import type { CardBlock, CardPayload } from '../../types';
 import { pct, r2, shortInr, toneOf } from '../format';
-import { loadHistory, niceDate, subjectOf } from '../kit';
+import { loadHistory, needsAmount, niceDate, subjectOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { assume, inflationUsed, MATHS, monthsText, monthYear, needsAmount, noHistory, NOT_A_FORECAST, outOfRange, ownSip, ownSpend, ownYears, pick, rate, readFigures, rs, someYears, spanText, strayNote, strayWords, thin, typedWithName, usedBlocks, yearEnds, yearsUsed } from './toolsInputs';
+import { assume, inflationUsed, MATHS, monthsText, monthYear, noHistory, NOT_A_FORECAST, outOfRange, ownSip, ownSpend, ownYears, pick, rate, readFigures, rs, someYears, spanText, strayNote, strayWords, thin, typedWithName, usedBlocks, yearEnds, yearsUsed } from './toolsInputs';
 
 // ─── SIP ────────────────────────────────────────────────────────────────────
 

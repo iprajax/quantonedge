@@ -69,7 +69,6 @@ describe('a card for each command about one stock', () => {
       expect(isStockDesk(id), id).toBe(true);
       const c = await run(`/${id} ${SYM}`);
       expect(c.error, id).toBeUndefined();
-      expect(c.general, id).toBeFalsy();
       expect(c.card!.kicker, id).toContain('State Bank of India');
       expect(text(c), id).not.toMatch(/NaN|undefined|Infinity|INFY|Infosys|Archived reference/);
       expect(text(c), id).toContain(day);

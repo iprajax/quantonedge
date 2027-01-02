@@ -4,10 +4,14 @@ import { formatNewsTime } from '../../core/marketRefresher';
 import { ddMonYyyy } from './askDesk';
 import type { CardBlock, CardPayload, UniverseStock } from '../../types';
 import { inr, level, num, pct, r2, toneOf } from '../format';
-import { coreSnaps, loadHistory, niceDate, quoteOf, sectorSpread, snapOf } from '../kit';
+import { coreSnaps, count, crore, listed, loadHistory, niceDate, plural, quoteOf, sectorSpread, shorten, snapOf } from '../kit';
 import type { RunContext } from '../terminalEngine';
 import { notTraded } from './marketMovers';
-import { big, bigMoveBlocks, closeDay, cornersChart, count, crore, firstOf, groupNoun, middle, noListCard, plainName, plural, readScope, sessionStocks, spreadChart, stockTable, unknownNote, watched, type Dot } from './marketShared';
+import {
+  bigMoveBlocks, closeDay, cornersChart, firstOf, groupNoun, middle, noListCard, plainName, readScope, sessionStocks, spreadChart, stockTable,
+  unknownNote, watched, type Dot,
+} from './marketShared';
+import { quantile } from '../quantMath';
 
 /** Money traded, in ₹ crore, below which a day's delivery says little: one buyer can be most of it. */
 const FLOOR = 10;
@@ -18,8 +22,8 @@ const SOURCES = ['NSE Archives'];
 const kept = (u: UniverseStock) => (u.valCr * u.delivPct) / 100;
 const total = (list: UniverseStock[], f: (u: UniverseStock) => number) => list.reduce((a, u) => a + f(u), 0);
 const withDelivery = (list: UniverseStock[], floor: number) => list.filter((u) => u.delivPct > 0 && u.valCr >= floor);
-const dot = (u: UniverseStock): Dot => ({ label: u.sym, x: u.delivPct, y: u.chg, size: u.valCr, color: u.chg > 0 ? 'green' : u.chg < 0 ? 'red' : 'muted', note: `${big(u.valCr)} traded` });
-const row = (u: UniverseStock) => ({ cells: [u.sym, level(u.delivPct), big(u.valCr), pct(u.chg, 2)], tones: ['' as const, '' as const, '' as const, toneOf(u.chg)] });
+const dot = (u: UniverseStock): Dot => ({ label: u.sym, x: u.delivPct, y: u.chg, size: u.valCr, color: u.chg > 0 ? 'green' : u.chg < 0 ? 'red' : 'muted', note: `${crore(u.valCr)} traded` });
+const row = (u: UniverseStock) => ({ cells: [u.sym, level(u.delivPct), crore(u.valCr), pct(u.chg, 2)], tones: ['' as const, '' as const, '' as const, toneOf(u.chg)] });
 const HEADERS = ['Stock', 'Delivered', 'Traded', 'Move'];
 
 /** What every card here starts from: the stocks asked about that have a delivery figure and enough trading. */
@@ -190,7 +194,7 @@ export async function deliveryListCard(id: string, arg: string, ctx: RunContext)
         ...unknownNote(scope, 'the whole of NSE was checked', ctx),
         ...(id === 'intradaychurn' ? bigMoveBlocks(list, ctx) : []),
         ...(hits.length ? [stockTable(`${want.title}: ${firstOf(Math.min(10, hits.length), hits.length)}, ${id === 'intradaychurn' ? 'lowest' : 'highest'} delivery first`, HEADERS, hits.slice(0, 10).map(row), ctx, '/delivery')] : []),
-        ...(id === 'delivery' ? [stockTable('Most money delivered', ['Stock', 'Delivered', 'Share', 'Move'], richest.slice(0, 6).map((u) => ({ cells: [u.sym, big(kept(u)), level(u.delivPct), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/delivery')] : []),
+        ...(id === 'delivery' ? [stockTable('Most money delivered', ['Stock', 'Delivered', 'Share', 'Move'], richest.slice(0, 6).map((u) => ({ cells: [u.sym, crore(kept(u)), level(u.delivPct), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/delivery')] : []),
         ...cornersChart([...others.map((u) => ({ ...dot(u), color: 'muted' })), ...hits.slice(0, 25).map(dot)], { x: 'Share delivered', y: 'Change on the day', xMid: r2(usual ?? 50), yMid: 0, corners: ['Rose, traded fast', 'Rose, kept', 'Fell, traded fast', 'Fell, kept'] }, `Coloured: on this list${hits.length > 25 ? ' (first 25)' : ''}. Grey: the most traded of the others. Right of the line: more delivered than the middle stock.`),
         ...spreadChart(list.map((u) => ({ value: u.delivPct, picked: inHits.has(u.sym) })), { label: 'Share delivered', unit: '%', of: 'All checked' }, [{ x: usual, label: 'Middle' }], `All ${count(list.length)} stocks by the share delivered; the filled part is on this list.`),
         ...sectorSpread(hits.map((u) => u.sym), ctx, want.tone),
@@ -217,13 +221,13 @@ export async function delivmapCard(arg: string, ctx: RunContext): Promise<CardPa
   const share = (total(list, kept) / total(list, (u) => u.valCr)) * 100;
   const tiles = sorted.slice(0, 40);
   const busiest = [...list].sort((a, b) => b.valCr - a.valCr).slice(0, 60);
-  const headline = `${big(total(list, kept))} of shares were delivered, ${level(share)} of what was traded`;
+  const headline = `${crore(total(list, kept))} of shares were delivered, ${level(share)} of what was traded`;
   return {
     card: {
       kicker: `Where the delivered money went · ${day}`,
       accent: 'blue',
       headline,
-      sub: `${count(list.length)} ${noun} on ${day}. Most delivered: ${sorted[0].sym}, ${big(kept(sorted[0]))}`,
+      sub: `${count(list.length)} ${noun} on ${day}. Most delivered: ${sorted[0].sym}, ${crore(kept(sorted[0]))}`,
       blocks: [
         ...unknownNote(scope, 'the whole of NSE is shown', ctx),
         {
@@ -237,20 +241,19 @@ export async function delivmapCard(arg: string, ctx: RunContext): Promise<CardPa
           type: 'viz',
           viz: 'strip',
           height: 190,
-          data: { xLabel: 'Share delivered', unit: '%', digits: 0, sizeLabel: 'Bigger dot: more traded', legend: [['Price rose', 'green'], ['Price fell', 'red']], refs: [{ value: r2(share), label: `All ${level(share, 0)}` }], rows: [{ label: '', points: busiest.map((u, i) => ({ label: u.sym, x: u.delivPct, size: u.valCr, color: u.chg >= 0 ? 'green' : 'red', note: `${big(u.valCr)} traded, ${pct(u.chg, 2)}`, tag: i < 6 })) }] },
+          data: { xLabel: 'Share delivered', unit: '%', digits: 0, sizeLabel: 'Bigger dot: more traded', legend: [['Price rose', 'green'], ['Price fell', 'red']], refs: [{ value: r2(share), label: `All ${level(share, 0)}` }], rows: [{ label: '', points: busiest.map((u, i) => ({ label: u.sym, x: u.delivPct, size: u.valCr, color: u.chg >= 0 ? 'green' : 'red', note: `${crore(u.valCr)} traded, ${pct(u.chg, 2)}`, tag: i < 6 })) }] },
           caption: `The ${busiest.length} most traded. Right: kept by buyers. Left: sold again the same day.`,
         },
-        stockTable(`Most money delivered: ${firstOf(Math.min(8, list.length), list.length)}`, ['Stock', 'Delivered', 'Share', 'Move'], sorted.slice(0, 8).map((u) => ({ cells: [u.sym, big(kept(u)), level(u.delivPct), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/delivery'),
+        stockTable(`Most money delivered: ${firstOf(Math.min(8, list.length), list.length)}`, ['Stock', 'Delivered', 'Share', 'Move'], sorted.slice(0, 8).map((u) => ({ cells: [u.sym, crore(kept(u)), level(u.delivPct), pct(u.chg, 2)], tones: ['', '', '', toneOf(u.chg)] })), ctx, '/delivery'),
         { type: 'note', text: `${WHAT} Delivered money is the day's trading times the share delivered.` },
       ],
     },
-    summary: `${headline}, in ${count(list.length)} ${noun} on ${day}. Most delivered: ${sorted.slice(0, 5).map((u) => `${u.sym} ${big(kept(u))} (${level(u.delivPct)})`).join(', ')}.`,
+    summary: `${headline}, in ${count(list.length)} ${noun} on ${day}. Most delivered: ${sorted.slice(0, 5).map((u) => `${u.sym} ${crore(kept(u))} (${level(u.delivPct)})`).join(', ')}.`,
     sources: SOURCES,
     pills: ['/delivscatter', '/delivery', '/turnovertop', '/intradaychurn'],
   };
 }
 
-const quantile = (sorted: number[], q: number) => sorted[Math.round(q * (sorted.length - 1))];
 
 export async function delivscatterCard(arg: string, ctx: RunContext): Promise<CardPayload> {
   const { scope, list, noun, usual, stop } = await pool('delivscatter', arg, ctx);
@@ -358,14 +361,13 @@ function standouts(ctx: RunContext, keep: (sym: string) => boolean): Signals[] {
     .sort((a, b) => b.kinds.length - a.kinds.length || (list.get(b.sym)!.valCr - list.get(a.sym)!.valCr));
 }
 
-const shorten = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 function dealRows(deals: ReturnType<typeof allDeals>, max: number): CardBlock {
   return {
     type: 'table',
     title: `Large deals: ${firstOf(Math.min(max, deals.length), deals.length)}, biggest first`,
     headers: ['Stock', 'Who', 'Value', 'Side'],
-    rows: deals.slice(0, max).map((d) => ({ cells: [d.symbol, shorten(d.client, 24), big(d.valueCr), d.buy ? 'Bought' : 'Sold'], tones: ['', '', '', d.buy ? 'up' : 'down'], action: `/deals ${d.symbol}` })),
+    rows: deals.slice(0, max).map((d) => ({ cells: [d.symbol, shorten(d.client, 24), crore(d.valueCr), d.buy ? 'Bought' : 'Sold'], tones: ['', '', '', d.buy ? 'up' : 'down'], action: `/deals ${d.symbol}` })),
   };
 }
 
@@ -448,7 +450,6 @@ function ordinary(sym: string, ctx: RunContext): CardBlock[] {
   return [{ type: 'kpis', items: [{ label: 'Close', value: inr(u.close), change: u.chg }, { label: 'Volume', value: volume == null ? '—' : `${num(volume, 1)}×`, sub: 'its 20-day average' }, { label: 'Delivered', value: u.delivPct ? level(u.delivPct) : '—' }, { label: 'Traded', value: crore(u.valCr) }] }];
 }
 
-const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 function tapeDeals(ctx: RunContext): CardPayload {
   const deals = allDeals(ctx.feeds);

@@ -6,12 +6,12 @@ import { formatNewsTime, newsTimeMs } from '../../core/marketRefresher';
 import { stocksInSentence } from '../../core/sentenceStocks';
 import type { CardBlock, CardPayload, CardRow, LiveFeedsData } from '../../types';
 import { num, pct, r2 } from '../format';
-import { niceDate, quoteOf } from '../kit';
+import { crore, niceDate, plural, quoteOf, sentence } from '../kit';
 import type { RunContext } from '../terminalEngine';
-import { crore, longDate, plainName } from './askDesk';
+import { longDate, plainName } from './askDesk';
 import {
-  type Act, type Ask, type Cards, type Filing, type NewsKind, type Question, type Story,
-  calmName, companyFilings, dayRange, feedDay, istDay, listed, marketEvents, meaning, notHeld, plural, readAsk, sentence, stockName, stories, unknownNote, withoutCopies, within,
+  calmName, companyFilings, dayRange, feedDay, istDay, listed, marketEvents, meaning, notHeld, readAsk, stockName, stories, unknownNote, within,
+  withoutCopies, type Act, type Ask, type Cards, type Filing, type NewsKind, type Question, type Story,
 } from './eventsData';
 import { eventRow, newsRows, whose } from './eventsDates';
 
