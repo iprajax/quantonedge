@@ -100,7 +100,7 @@ async function alertCard(arg: string, ctx: RunContext): Promise<CardPayload> {
 
   const m = /^(.+?)\s+(above|over|below|under|moves?)\s+(?:₹|rs\.?|inr)?\s*([\d,]*\.?\d+)\s*%?$/i.exec(arg);
   const value = Number(m?.[3].replace(/,/g, ''));
-  if (!m || !(value > 0)) return { error: `"${arg}" was not understood, so no alert was saved.`, fix: ALERT_HELP };
+  if (!m || !(value > 0)) return { error: `An alert needs a stock, a direction and a number. "${arg}" was not saved.`, fix: ALERT_HELP };
   const index = indexIn(m[1], ctx.panel);
   if (index) return { error: `Alerts work on stocks, not on an index such as ${index}. Nothing was saved.`, fix: ALERT_HELP };
   const { symbols, unknown } = stocksIn(m[1], ctx);
@@ -192,9 +192,9 @@ function forgetCard(q: string, ctx: RunContext): CardPayload {
 }
 
 function rememberCard(text: string, ctx: RunContext): CardPayload {
-  if (!text) return { error: 'Tell me what to remember — e.g. /remember My goal is ₹1 crore by 2035.' };
+  if (!text) return { error: 'There is nothing to remember yet.', fix: 'Write it after the command: /remember My goal is ₹1 crore by 2035.' };
   const secret = /\b(password|otp|pin|cvv|aadhaar|pan\s*(number|no|card)|account number)\b/i.test(text) || /\b[A-Z]{5}\d{4}[A-Z]\b|\b\d{9,}\b/.test(text);
-  if (secret) return { error: 'Refused for your safety: looks like a PAN, OTP, Aadhaar, or sensitive ID. Secrets and IDs are never stored.' };
+  if (secret) return { error: 'Refused for your safety: this looks like a PAN, an OTP, an Aadhaar number or another secret. It was not saved.', fix: 'Write the note without the number.' };
   const notes = ctx.memories ?? [];
   const known = notes.some((m) => m.text.toLowerCase() === text.toLowerCase());
   if (!known && notes.length >= MAX_NOTES) {

@@ -15,7 +15,6 @@ const CHAT_COMMANDS: CommandMeta[] = [
 
 /** The catalogue describes the phone app, which can notify and summarise. These do what is said here. */
 const HELP: Record<string, string> = {
-  alert: 'Price alerts on closing prices: above, below, or a big move in a day. Checked while this site is open',
   remember: 'Save a note about yourself in this browser',
   memory: 'Your saved notes',
   forget: 'Remove one saved note, or all of them',

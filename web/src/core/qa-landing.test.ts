@@ -246,7 +246,7 @@ describe('What-If sends the question that is on screen', () => {
     expect((await run('/move 25 BSE 150 2628')).sub).toContain('150 shares bought at ₹2,628');
     expect(JSON.stringify((await run('/move -25 BSE 10 6000')).blocks)).toContain(`"cost":60000`);
     expect((await run('/move 10 SBIN')).sub).toContain('100 shares');
-    expect((await run(`/fd 2 100000 ${Math.round(close)}`)).sub).toContain('Behind FD');
+    expect((await run(`/fd 2 100000 ${Math.round(close)}`)).sub).toMatch(/^₹1 L became .*so yours is ₹[\d.,]+ (?:L )?behind$/);
     const tax = inHandAfterTax(200000, 900000, 'STCG');
     expect(JSON.stringify((await run('/tax 200000 900000 stcg')).blocks)).toContain(`"in_hand":${Math.round(tax.inHand)}`);
     expect((await run('/goal 5000000 417000')).sub).toContain('₹4.17 L');

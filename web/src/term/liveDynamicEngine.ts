@@ -2,11 +2,9 @@ import type { CardBlock, CardPayload } from '../types';
 import type { RunContext } from './terminalEngine';
 import { betaVsIndex } from '../core/indexHistory';
 import { allDeals } from '../core/deals';
-import { formatIstTimestamp, formatNewsTime, measureDynamicFreshness } from '../core/marketRefresher';
-import { stockCountText } from '../core/stockCount';
+import { formatNewsTime } from '../core/marketRefresher';
 import { indexIn, stocksIn } from '../core/stockLookup';
-import { inr } from './format';
-import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, readInputs, shorten, snapOf, subjectOf, withFigures, type Known, type Snap, type Subject } from './kit';
+import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, shorten, snapOf, subjectOf, withFigures, type Known, type Snap, type Subject } from './kit';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
 import { priceOnlyCard } from './plainCards';
 import { smaSeries, spanStart } from './quantMath';
@@ -625,143 +623,6 @@ function buildMacroLiveCard(
   };
 }
 
-interface Sum {
-  label: string;
-  value: string;
-  working: string;
-  /** What was read from the command, so a misread amount is seen at once. */
-  inputs: [string, string][];
-}
-
-/** The calculators that have no card of their own. Null when an amount is zero or less. */
-function calculate(id: string, arg: string): Sum | null {
-  const years = (n: number) => `${Number(n.toFixed(1))} ${n === 1 ? 'year' : 'years'}`;
-  /** Value of ₹1 paid at the start of every month. */
-  const monthly = (rate: number, n: number) => {
-    const r = rate / 1200;
-    return r === 0 ? n * 12 : ((Math.pow(1 + r, n * 12) - 1) / r) * (1 + r);
-  };
-  if (id === 'swp') {
-    const { corpus = 1e7, out = 80000, rate = 8 } = readInputs(arg, [['corpus', 'amount'], ['out', 'amount'], ['rate', 'percent']] as const);
-    if (corpus <= 0 || out <= 0) return null;
-    const r = rate / 1200;
-    const ends = r === 0 || (corpus * r) / out < 1;
-    const months = !ends ? Infinity : Math.floor(r === 0 ? corpus / out : -Math.log(1 - (corpus * r) / out) / Math.log(1 + r));
-    return {
-      label: 'How long it lasts',
-      value: ends ? years(months / 12) : 'It never runs out',
-      working: ends ? `${inr(corpus)} earning ${rate}% a year pays ${inr(out)} a month for ${months} months` : `${inr(corpus)} at ${rate}% a year earns at least the ${inr(out)} a month taken out`,
-      inputs: [['Money at the start', inr(corpus)], ['Taken out a month', inr(out)], ['Yearly return', `${rate}%`]],
-    };
-  }
-  const typed = readInputs(arg, [['amount', 'amount'], ['rate', 'percent'], ['years', 'years']] as const);
-  if (id === 'emi') {
-    const { amount = 5e6, rate = 8.5, years: n = 20 } = typed;
-    if (amount <= 0 || n <= 0) return null;
-    const r = rate / 1200;
-    const months = Math.round(n * 12);
-    const emi = r === 0 ? amount / months : (amount * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1);
-    return {
-      label: 'EMI a month',
-      value: fmtInr(emi),
-      working: `${inr(amount)} at ${rate}% over ${years(n)}: ${months} instalments, ${inr(emi * months)} paid in all, of which ${inr(emi * months - amount)} is interest`,
-      inputs: [['Loan', inr(amount)], ['Interest', `${rate}% a year`], ['Time', years(n)]],
-    };
-  }
-  const { amount = 1.2e6, rate = 12, years: n = 10 } = typed;
-  if (amount <= 0 || n <= 0) return null;
-  const spread = (amount / (n * 12)) * monthly(rate, n);
-  return {
-    label: 'Value at the end',
-    value: fmtInr(amount * Math.pow(1 + rate / 100, n)),
-    working: `${inr(amount)} invested at once, at ${rate}% a year for ${years(n)}. The same money spread over ${Math.round(n * 12)} months would reach ${inr(spread)}`,
-    inputs: [['Invested once', inr(amount)], ['Yearly return', `${rate}%`], ['Time', years(n)]],
-  };
-}
-
-function buildToolsLiveCard(
-  id: string,
-  arg: string,
-  title: string,
-  help: string,
-  ctx: RunContext,
-): CardPayload {
-  const nowMs = Date.now();
-  const fresh = measureDynamicFreshness(ctx.panel, ctx.feeds, nowMs);
-  const blocks: CardBlock[] = [];
-  if (id === 'data') {
-    blocks.push(
-      {
-        type: 'verdict',
-        title: `Live Data Freshness Audit · ${fresh.phaseLabel}`,
-        badge: fresh.needsDownload ? 'Auto-Downloading' : 'Up To Date',
-        tone: fresh.needsDownload ? 'warn' : 'up',
-        summary: `${fresh.summary}. IST clock: ${fresh.nowIst} IST · Expected latest trading day: ${fresh.expectedLatestTradingDay}.`,
-      },
-      {
-        type: 'table',
-        title: 'Every Browser-Local Market Layer Measured Live',
-        headers: ['Data Layer', 'Current Date / Age', 'Expected', 'Status'],
-        rows: [
-          { cells: [`3Y NSE & BSE Panel (${stockCountText(ctx.panel.universeCount)} stocks)`, fresh.panelDate, fresh.expectedLatestTradingDay, fresh.panelUpToDate ? 'Latest ✓' : 'Auto-Retrying'], tones: ['blue', '', '', fresh.panelUpToDate ? 'up' : 'warn'] },
-          { cells: ['NSE Delivery & Bulk/Block Deals', fresh.deliveryDate, fresh.expectedLatestTradingDay, fresh.feedsUpToDate ? 'Latest ✓' : 'Auto-Retrying'], tones: ['blue', '', '', fresh.feedsUpToDate ? 'up' : 'warn'] },
-          { cells: ['FII / DII / Pro Participant OI', fresh.participantDate, fresh.expectedLatestTradingDay, fresh.participantDate >= fresh.expectedLatestTradingDay ? 'Latest ✓' : 'Updating'], tones: ['blue', '', '', fresh.participantDate >= fresh.expectedLatestTradingDay ? 'up' : 'warn'] },
-          { cells: ['Indian Market News Wire', fresh.newsAgeMin != null ? `${fresh.newsAgeMin}m ago` : 'n/a', '< 3h', fresh.newsFresh ? 'Live ✓' : 'Refreshing'], tones: ['blue', '', '', fresh.newsFresh ? 'up' : 'warn'] },
-          { cells: ['Live FX (USD/INR)', fresh.fxUpdatedAt ? fresh.fxUpdatedAt.slice(0, 16) : 'Pending sync', 'Live', fresh.fxUpdatedAt ? 'Live ✓' : 'Click /sync'], tones: ['blue', '', '', fresh.fxUpdatedAt ? 'up' : 'warn'] },
-          { cells: ['AMFI Mutual Fund NAVs', fresh.amfiDate || 'n/a', 'Latest EOD', 'Synced ✓'], tones: ['blue', '', '', 'up'] },
-        ],
-      },
-    );
-  } else {
-    if (!/^(emi|lumpsum|swp)$/.test(id)) {
-      return {
-        card: {
-          kicker: `/${id}`,
-          accent: 'saffron',
-          headline: `/${id} cannot be worked out on the website yet`,
-          sub: help,
-          blocks: [{ type: 'verdict', title: 'Not available yet', badge: 'Coming later', tone: 'warn', summary: 'No figure is shown, because a figure from another calculator would mislead. These calculators work now: /sip, /lumpsum, /emi, /swp, /goal, /grow and /tax.' }],
-        },
-        summary: `/${id} cannot be worked out on the website yet.`,
-        sources: ['QuantOnEdge'],
-        pills: ['/sip 25000 12 15', '/lumpsum 12 lakh 12% 10y', '/emi 50 lakh 8.5% 20y', '/swp 1 crore 80000 8%'],
-      };
-    }
-    const sum = calculate(id, arg);
-    if (!sum) return { error: 'This needs an amount above zero.', fix: `For example ${ctx.catalog.commands.find((c) => c.id === id)?.usage || `/${id}`}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.` };
-    blocks.push(
-      { type: 'kpis', items: [{ label: sum.label, value: sum.value }, ...sum.inputs.map(([label, value]) => ({ label, value }))] },
-      { type: 'verdict', title: `${sum.label}: ${sum.value}`, badge: 'Worked out', tone: 'up', summary: `${sum.working}. ${id === 'emi' ? 'Assumes the rate stays the same for the whole loan.' : 'Assumes the same rate every year; real returns vary.'}` },
-    );
-    return {
-      card: {
-        kicker: `Calculator · /${id}`,
-        accent: 'blue',
-        headline: `${sum.label}: ${sum.value}`,
-        sub: sum.inputs.map(([label, value]) => `${label} ${value}`).join(' · '),
-        tone: 'up',
-        blocks,
-      },
-      summary: `${sum.label}: ${sum.value}. ${sum.working}.`,
-      sources: ['Worked out in your browser'],
-      pills: ['/emi 50 lakh 8.5% 20y', '/lumpsum 12 lakh 12% 10y', '/sip 25000 12 15', '/goal 1 crore'],
-    };
-  }
-  return {
-    card: {
-      kicker: `Live Financial Tools · /${id} · ${ctx.panel.asOf}`,
-      accent: 'blue',
-      headline: `${title} · Live (${ctx.panel.asOf})`,
-      sub: help,
-      tone: 'up',
-      blocks,
-    },
-    summary: `/${id} computed live at ${formatIstTimestamp(nowMs)} IST (${fresh.summary}).`,
-    sources: [`QuantOnEdge Live Math`, `NSE Panel (${ctx.panel.asOf})`],
-    pills: ['/sync', '/data', '/pulse', '/sip 25000 12 15'],
-  };
-}
-
 /** The general card for a catalogued command that has no card of its own, by the group it belongs to. */
 export function buildLiveDynamicCard(id: string, arg: string, ctx: RunContext): CardPayload | null {
   const meta = ctx.catalog.commands.find((c) => c.id === id);
@@ -774,6 +635,5 @@ export function buildLiveDynamicCard(id: string, arg: string, ctx: RunContext): 
   if (group === 'Derivatives') return general(buildDerivativesLiveCard(id, arg, title, help, ctx));
   if (group === 'Funds & gold') return general(buildFundsLiveCard(id, arg, title, help, ctx));
   if (group === 'Global & macro') return general(buildMacroLiveCard(id, title, help, ctx));
-  if (group === 'Tools' || group === 'Chat') return buildToolsLiveCard(id, arg, title, help, ctx);
   return null;
 }
