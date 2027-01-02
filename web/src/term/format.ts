@@ -1,4 +1,4 @@
-import { NEEDS_HOLDINGS, webExample } from '../core/webCatalog';
+import { ALGO_COUNT } from '../core/algoCount';
 
 export function r2(v: number): number {
   return Math.round(v * 100) / 100;
@@ -100,23 +100,14 @@ const NICE_LABELS: Record<string, (arg: string) => string> = {
   margincheck: () => 'Margin survival curve',
   breakeven: () => 'Drawdown recovery math',
   sync: () => 'Sync local data',
-  anomalies: (a) => (a ? `652-Algo Anomalies · ${a}` : 'Market anomaly scan'),
-  anomaly: (a) => (a ? `652-Algo Anomalies · ${a}` : 'Market anomaly scan'),
+  anomalies: (a) => (a ? `${ALGO_COUNT}-Algo Anomalies · ${a}` : 'Market anomaly scan'),
+  anomaly: (a) => (a ? `${ALGO_COUNT}-Algo Anomalies · ${a}` : 'Market anomaly scan'),
   algo: (a) => (a ? `Algo Scan · ${a}` : 'Market anomaly scan'),
-  algos: (a) => (a ? `652 Algos · ${a}` : '652 Anomaly Detectors'),
+  algos: (a) => (a ? `${ALGO_COUNT} Algos · ${a}` : `${ALGO_COUNT} Anomaly Detectors`),
   scan: (a) => (a ? `Anomaly Scan · ${a}` : 'Market anomaly scan'),
   detect: (a) => (a ? `Detect Anomalies · ${a}` : 'Market anomaly scan'),
   runalgo: (a) => (a ? `Run Algo · ${a}` : 'Run Quant Algorithm'),
 };
-
-export { NEEDS_HOLDINGS as REMOVED_PORTFOLIO_CMDS, webExample as normalizeNseBseExample };
-
-/** True if an example command is about the market or an allowed company, and needs no holdings. */
-export function isNseBseShowcaseCommand(raw: string): boolean {
-  const norm = webExample(raw);
-  const cmdId = norm.replace(/^\//, '').split(/\s+/)[0].toLowerCase();
-  return !/\bINFY\b/i.test(norm) && !NEEDS_HOLDINGS.has(cmdId);
-}
 
 /** Clean human-readable label for pills and user chat bubbles (never exposes raw /slash noise). */
 export function cleanCommandLabel(cmd: string): string {

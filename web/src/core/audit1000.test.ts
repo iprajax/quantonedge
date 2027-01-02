@@ -59,7 +59,7 @@ import {
   selectAlgosForQuery,
 } from './algoRouter';
 import { buildContextPills, pillLabel } from '../term/contextPills';
-import { isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
+import { NEEDS_HOLDINGS, webExample } from './webCatalog';
 import { toWebCatalog } from './webCatalog';
 import {
   benchmarkRows,
@@ -567,7 +567,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     }
     // 8 disabled portfolio command checks -> must return graceful market-only notice (never crash)
     for (const badCmd of ['/holdings', '/xray', '/stress', '/healthscore', '/harvest', '/positions', '/margins', '/orders']) {
-      expect(isNseBseShowcaseCommand(badCmd)).toBe(false);
+      expect(NEEDS_HOLDINGS.has(badCmd.slice(1))).toBe(true);
       count++;
     }
     expect(count).toBe(100);
@@ -743,16 +743,16 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
       count += 3;
     }
 
-    // 30 normalizeNseBseExample conversions (verifying dynamic INFY commands map cleanly to NSE & BSE)
+    // 30 webExample conversions (INFY examples become an allowed company)
     const sampleDynamic = [
       '/deepcompare INFY TCS', '/compare INFY TCS 6m', '/pairs INFY TCS', '/dcf INFY', '/fscore INFY',
       '/ta INFY', '/chart INFY', '/var INFY', '/fib INFY', '/pivots INFY',
       '/mtf INFY', '/drawdown INFY', '/move 25 INFY', '/events INFY', '/results INFY',
     ];
     for (const cmd of sampleDynamic) {
-      const norm = normalizeNseBseExample(cmd);
+      const norm = webExample(cmd);
       expect(norm).not.toMatch(/\bINFY\b/i);
-      expect(isNseBseShowcaseCommand(norm)).toBe(true);
+      expect(norm.split(' ')[0]).toBe(cmd.split(' ')[0]);
       count += 2;
     }
 
@@ -782,7 +782,7 @@ describe('QuantOnEdge — 1,000+ Scenario Exhaustive App Audit', () => {
     expect(uiFiles).toHaveLength(20);
     for (const rel of uiFiles) {
       const txt = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
-      // Strip comments/guard regexes (like !/INFY/i or normalizeNseBseExample helper itself) before checking UI literals
+      // Strip comments/guard regexes (like !/INFY/i) before checking UI literals
       const stripped = txt
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/\/\/[^\n]*/g, '')

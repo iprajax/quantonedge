@@ -1,3 +1,4 @@
+import { ALGO_COUNT } from '../core/algoCount';
 import type { OntologySeed } from '../types';
 import type { StockOntology } from '../core/stockOntology';
 import type { ConversationContext } from '../state/conversationContext';
@@ -160,7 +161,7 @@ export function pillLabel(raw: string): string {
     cashpark: 'Cash Parking',
     optionchain: 'Option Chain',
     pcr: 'PCR & Max Pain',
-    algos: '652 Algos',
+    algos: `${ALGO_COUNT} Algos`,
     runalgo: 'Run Algo',
     iposize: 'IPO Sizes',
     ace: 'ACE Playbook',

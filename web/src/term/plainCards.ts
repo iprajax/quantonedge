@@ -54,13 +54,14 @@ export function priceOnlyCard(sym: string, ctx: DataCtx): CardPayload {
     : q?.exchange === 'BSE'
       ? `${sym} trades on the BSE only, and price history is held for NSE stocks.`
       : `No price history is held for ${sym} yet.`;
-  const move = q?.traded === false ? 'not traded that day' : pct(q?.chg);
+  const untraded = q?.traded === false;
+  const move = untraded ? 'not traded that day' : pct(q?.chg);
   return {
     card: {
       kicker: q?.bseCode ? `${name} · ${q.exchange === 'BSE' ? '' : 'NSE · '}BSE ${q.bseCode}` : `${name} · NSE`,
       accent: (q?.chg ?? 0) < 0 ? 'red' : 'green',
-      headline: `${sym} ${inr(close)} (${move})`,
-      sub: `Close on ${niceDate(date)}. Latest price only, no history`,
+      headline: untraded ? `${sym} ${inr(close)}` : `${sym} ${inr(close)} (${move})`,
+      sub: untraded ? `Did not trade on ${niceDate(date)}: this is the last price it had. No history` : `Close on ${niceDate(date)}. Latest price only, no history`,
       tone: toneOf(q?.chg),
       blocks: [
         {
@@ -73,7 +74,7 @@ export function priceOnlyCard(sym: string, ctx: DataCtx): CardPayload {
         {
           type: 'stats',
           items: [
-            { label: 'Close', value: inr(close) },
+            { label: untraded ? 'Last price' : 'Close', value: inr(close) },
             { label: 'Change on the day', value: move },
             ...(q ? [{ label: 'Value traded', value: `₹${num(q.turnoverCr)} Cr` }] : []),
             ...(q?.deliveryPct ? [{ label: 'Delivered', value: `${q.deliveryPct.toFixed(1)}%` }] : []),
@@ -82,7 +83,7 @@ export function priceOnlyCard(sym: string, ctx: DataCtx): CardPayload {
       ],
     },
     symbols: [sym],
-    summary: `${name} (${sym}) closed at ${inr(close)} (${move}) on ${niceDate(date)}. ${why}`,
+    summary: untraded ? `${name} (${sym}) did not trade on ${niceDate(date)}. Its last price is ${inr(close)}. ${why}` : `${name} (${sym}) closed at ${inr(close)} (${move}) on ${niceDate(date)}. ${why}`,
     sources: [q?.exchange === 'BSE' ? 'BSE daily price list' : 'NSE daily price list'],
     pills: [`/news ${sym}`, `/move 10 ${sym}`, '/movers', '/breadth'],
     _dataDate: date,

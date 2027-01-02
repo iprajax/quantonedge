@@ -3011,7 +3011,7 @@ export const App: React.FC = () => {
                 badge: runtimeMode.shortBadge,
                 tone: 'blue',
                 summary:
-                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & ${catalog.commands.length} tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and we will automatically answer your question locally — zero cloud uploads.`,
+                  `Because no AI model is loaded yet, we searched your local NSE & BSE data, 25 learning playbooks & ${catalog.commands.length} tools instantly. Download ${defaultSpec.shortName} (${defaultSpec.sizeMB} MB, cached once) or ultra-light SmolLM2 (140 MB) below and it will answer your question here, on this device.`,
                 items: [
                   { label: 'Works Now (0 MB)', detail: `${stockCountText(panel?.universeCount)} stocks, ${ALGO_COUNT} algos, 500 screens, 25 playbooks, /ipo desk, ${catalog.counts.visuals.toLocaleString('en-IN')} charts and tables`, tone: 'up' },
                   { label: 'Needs Local AI', detail: 'Open-ended finance tutoring, prose answers & AI-picked anomaly scans', tone: 'violet' },
@@ -3869,7 +3869,6 @@ export const App: React.FC = () => {
             void ensureFullDatasets();
             setSetupHubTab(tab);
           }}
-          onOpenStrategies={(tab = 'screens') => setStrategyHubTab(tab)}
           onTickerClick={(sym, anchor, strict) => {
             void ensureFullDatasets();
             openTickerWheel(sym, anchor, strict);

@@ -90,7 +90,7 @@ export const AlgoLabModal: React.FC<AlgoLabModalProps> = ({
 
   const catalogSummary = useMemo(() => getAlgoCatalogSummary(), []);
 
-  // Tab 1: Live multi-family non-static scan over today's real 520-stock NSE panel
+  // Tab 1: Live multi-family non-static scan over today's leading NSE stocks
   const liveReport = useMemo(() => {
     if (!panel) return null;
     const sel = selectAlgosForQuery('', panel, feeds, universe, 10);
@@ -213,7 +213,7 @@ export const AlgoLabModal: React.FC<AlgoLabModalProps> = ({
                   onClick={() => launch('/anomalies')}
                   style={{ whiteSpace: 'nowrap', padding: '7px 14px', fontSize: 12.5 }}
                 >
-                  Open Full D3 Scan <ArrowRight size={13} />
+                  Open the Full Scan <ArrowRight size={13} />
                 </button>
               </div>
 
@@ -460,7 +460,7 @@ export const AlgoLabModal: React.FC<AlgoLabModalProps> = ({
                             style={{ fontSize: 11, whiteSpace: 'nowrap', padding: '5px 10px' }}
                             onClick={() => launch(`/runalgo ${h.algoId}`)}
                           >
-                            Scan 520 Peers →
+                            Scan the Leading Stocks →
                           </button>
                         </div>
                       ))}

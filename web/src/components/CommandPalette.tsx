@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Sparkles, X } from 'lucide-react';
 import type { CatalogData, CommandMeta } from '../types';
-import { isNseBseShowcaseCommand, normalizeNseBseExample } from '../term/format';
 import { commandChoice, commandList } from '../term/commandList';
 import { useDialog } from './useDialog';
 
@@ -56,8 +55,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
 
   const allFilteredVisuals = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = catalog.visuals
-      .map((v) => ({ ...v, command: normalizeNseBseExample(v.command) }))
+    return catalog.visuals
       .filter((v) => familyFilter === 'ALL' || v.family === familyFilter)
       .filter(
         (v) =>
@@ -70,8 +68,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
           v.command.toLowerCase().includes(q) ||
           String(v.num) === q.replace(/^#/, ''),
       );
-    if (q) return list;
-    return [...list].sort((a, b) => Number(isNseBseShowcaseCommand(b.command)) - Number(isNseBseShowcaseCommand(a.command)));
   }, [catalog, query, familyFilter]);
 
   const filteredCommands = allFilteredCommands.slice(0, limit);
@@ -229,7 +225,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ catalog, onRun, 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                     {idx === safeIdx && <span className="kp-ac-kbd">{'fill' in commandChoice(c) ? '↵ Write' : '↵ Run'}</span>}
                     <span className="mono" style={{ fontSize: 11, color: 'var(--kp-text-3)', whiteSpace: 'nowrap' }}>
-                      {normalizeNseBseExample(c.usage).slice(0, 26)}
+                      {c.usage.slice(0, 26)}
                     </span>
                   </div>
                 </button>

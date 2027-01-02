@@ -8,10 +8,10 @@
  *   - Settings -> AI Runtime & Models tab
  *
  * Clearly separates the two operational modes at every stage:
- *   1. INSTANT DESK MODE (0 MB download — every NSE & BSE stock, 552 anomaly detectors,
+ *   1. INSTANT DESK MODE (0 MB download — every NSE & BSE stock, every anomaly detector,
  *      500 strategy screens, 25 learn playbooks, every command & chart works immediately)
  *   2. FULL LOCAL AI MODE (On-browser Qwen3.5 0.8B default / Gemma 4 / 11 models — unlocks
- *      freeform finance Q&A, dynamic AI algorithm picking, and memory-aware learning with 0 bytes sent)
+ *      freeform finance Q&A, dynamic AI algorithm picking, and memory-aware learning, on the device)
  */
 import {
   DEFAULT_MODEL_PRESET,
@@ -155,7 +155,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
           id: 'local_ai',
           title: `Local Browser AI (${activePreset.shortName})`,
           status: 'done',
-          detail: `Running locally on ${st.state === 'ready' ? st.device.toUpperCase() : activePreset.deviceLabel} · 0 bytes sent`,
+          detail: `Running locally on ${st.state === 'ready' ? st.device.toUpperCase() : activePreset.deviceLabel}`,
           actionLabel: 'Switch model',
           actionToken: '@@open-models',
         }
@@ -222,7 +222,7 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
       status: profilePersonalized ? 'done' : 'pending',
       detail: profilePersonalized
         ? `${input.profile?.name ? `${input.profile.name} · ` : ''}${input.profile?.riskStyle || 'balanced'} · ${input.memoriesCount || 0} saved note(s) on device`
-        : 'Tell us your goals or risk style in chat or Settings (stored 100% locally)',
+        : 'Tell us your goals or risk style in chat or Settings (kept in this browser)',
       actionLabel: profilePersonalized ? 'Edit Profile' : 'Personalize',
       actionToken: '@@open-profile',
     },
@@ -377,10 +377,10 @@ export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeModeSnapshot
         isBusyLoading: false,
         shortBadge: `Full Local AI · ${activePreset.shortName} (${dev})`,
         sidebarTitle: 'Full Local AI Mode',
-        sidebarSub: `${activePreset.shortName} · ${dev} Live · 0 Cloud`,
+        sidebarSub: `${activePreset.shortName} · running on ${dev}`,
         topbarLabel: `${activePreset.shortName} Live`,
         headline: `Full Local Finance AI Active (${activePreset.shortName})`,
-        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, ${ALGO_COUNT} algos, IPO desk, 500 screens, ${visuals}) and local ${activePreset.shortName} (${dev}) are live inside your browser with zero server uploads.`,
+        summary: `Both Instant Desk (${stockCountLabel} NSE/BSE stocks, ${ALGO_COUNT} algos, IPO desk, 500 screens, ${visuals}) and local ${activePreset.shortName} (${dev}) run inside your browser. Questions the model answers stay on this device.`,
         whatIsDone: [
           ...working,
           `On-browser ${activePreset.shortName} (${dev}) live for open-ended finance Q&A, learning & AI-chosen anomaly scans`,

@@ -1,3 +1,4 @@
+import { ALGO_COUNT } from '../core/algoCount';
 import type { CardPayload, CommandMeta, OntologySeed, PersonalizationProfile } from '../types';
 import { EVERYDAY_WORDS, QUESTION_WORDS } from '../core/everydayWords';
 import { isOwnFigure } from '../core/personalization';
@@ -459,9 +460,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
   if (isAnomalyIntentQuery(t)) {
     if (sym && /\b(?:on|for|of|in|check|profile|scan)\b/i.test(t)) {
       return {
-        goal: `652-Algo Anomaly Diagnostic · ${nameOf(sym)} (${sym})`,
+        goal: `${ALGO_COUNT}-Algo Anomaly Diagnostic · ${nameOf(sym)} (${sym})`,
         steps: [
-          { title: `Run all 652 time-series & valuation algos on ${sym}`, command: `/anomalies ${sym}` },
+          { title: `Run all ${ALGO_COUNT} time-series & valuation algos on ${sym}`, command: `/anomalies ${sym}` },
           { title: `Technical trend & Bollinger bands · ${sym}`, command: `/ta ${sym}` },
           { title: `Historical VaR tail-risk · ${sym}`, command: `/var ${sym}`, optional: true },
         ],

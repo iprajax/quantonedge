@@ -7,7 +7,6 @@ import {
   Brain,
   Briefcase,
   ChevronDown,
-  Compass,
   Cpu,
   Database,
   Flame,
@@ -68,7 +67,6 @@ interface LandingPageProps {
   onOpenPalette: () => void;
   onOpenSettings: (tab: 'profile' | 'ace' | 'ai') => void;
   onOpenSetup: (tab?: 'setup' | 'artifacts' | 'schedule') => void;
-  onOpenStrategies: (tab?: 'screens' | 'playbook' | 'live') => void;
   onTickerClick: (ticker: string, anchor?: { x: number; y: number }, strict?: boolean) => void;
 }
 
@@ -205,7 +203,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenPalette,
   onOpenSettings,
   onOpenSetup,
-  onOpenStrategies,
   onTickerClick,
 }) => {
   // Mobile-First Feature Tap Section Switcher (keeps mobile clean & 1-tap — Desktop shows all folds!)

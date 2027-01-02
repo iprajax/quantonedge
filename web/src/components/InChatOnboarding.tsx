@@ -144,7 +144,7 @@ export const InChatOnboarding: React.FC<InChatOnboardingProps> = ({
       <div>
         <h1 className="kp-home-title">{greetingTitle}</h1>
         <p className="kp-home-sub">
-          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, {ALGO_COUNT} anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional on-device AI with zero server uploads.
+          Your private, browser-local Indian finance &amp; learning desk — {stockCountText()} NSE &amp; BSE stocks, {ALGO_COUNT} anomaly detectors, NSE IPO valuation desk, ACE self-improving memory, and optional AI that runs on your device.
         </p>
       </div>
 

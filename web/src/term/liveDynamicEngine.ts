@@ -688,7 +688,6 @@ function buildToolsLiveCard(
 ): CardPayload {
   const nowMs = Date.now();
   const fresh = measureDynamicFreshness(ctx.panel, ctx.feeds, nowMs);
-  const df = describeDataFreshness(ctx.panel.asOf, nowMs);
   const blocks: CardBlock[] = [];
   if (id === 'data') {
     blocks.push(

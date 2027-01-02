@@ -16,6 +16,7 @@ import {
 import { formatElapsed, formatEta } from './ChatProgressLine';
 import type { CatalogData, LiveFeedsData, MarketPanelData, MemoryBullet } from '../types';
 import { MODEL_PRESETS, MODEL_PRESET_LIST, type LlmStatus, type ModelPresetId, type WebGpuProbe } from '../ai/litertEngine';
+import { ALGO_COUNT } from '../core/algoCount';
 import { loadKnowledgeBank } from '../core/knowledgeBank';
 import { PLAYBOOK_ENTRIES } from '../core/playbook';
 import { ALL_SHARDS, cacheAllHistoryShards, savedHistoryLetters, type UniverseIndex } from '../core/universeLoader';
@@ -192,7 +193,6 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
 
   const marketReady = Boolean(panel && panel.days > 0);
   const modelReady = llmStatus.state === 'ready';
-  const modelBusy = llmStatus.state === 'downloading' || llmStatus.state === 'compiling';
 
   const toggleChosen = (id: SetupStepId) => {
     setChosen((prev) => {
@@ -294,7 +294,7 @@ export const SetupDataModal: React.FC<SetupDataModalProps> = ({
       icon: <Database size={16} className="tone-up" />,
       title: `Core 3-Year NSE & BSE Panel + ${stockCountText(universe?.total)} Ticker Directory`,
       size: full ? `${full.coreCount} leading stocks × ${full.days} sessions · ${Object.keys(full.indices).length} indices · ${freshness.label}` : 'Loads when you open the terminal',
-      why: 'Powers live charts, 652 anomaly detectors, stock compares, DCF valuation & IPO analysis with 0 MB AI download',
+      why: `Powers the charts, ${ALGO_COUNT} anomaly detectors, stock compares, DCF valuation & IPO analysis with 0 MB AI download`,
       ready: marketReady,
       badge: marketReady ? `✓ ${panel?.asOf || 'Ready'}` : 'Loading…',
       tone: freshness.fresh ? 'up' : 'warn',

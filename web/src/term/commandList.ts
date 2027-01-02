@@ -1,10 +1,14 @@
 import type { CatalogData, CommandMeta } from '../types';
-import { REMOVED_PORTFOLIO_CMDS, normalizeNseBseExample } from './format';
+import { NEEDS_HOLDINGS, webExample } from '../core/webCatalog';
 
 const CHAT = { group: 'CHAT', groupTitle: 'Chat', needsWeb: false, method: '', visualCount: 0, renderers: [] };
 
-/** Commands the chat answers itself. They are suggested while typing; the catalogue, and every count of it, leaves them out. */
+/** Commands that work but are not in the catalogue. They are suggested while typing; the catalogue, and every count of it, leaves them out. */
 const CHAT_COMMANDS: CommandMeta[] = [
+  { id: 'marketopen', usage: '/marketopen', help: 'Is the NSE open now, when it opens next, and the next holiday', ...CHAT },
+  { id: 'whatif', usage: '/whatif', help: 'What a fall or rise in the market could mean for a stock, from how it moved before', ...CHAT },
+  { id: 'which', usage: '/which <name>', help: 'Companies with a word in their name, most traded first', ...CHAT },
+  { id: 'under', usage: '/under <price>', help: 'Shares that closed under a price, most traded first', ...CHAT },
   { id: 'mode', usage: '/mode', help: 'What works now, and what an AI model on your device would add', ...CHAT },
   { id: 'ace', usage: '/ace', help: 'What the site has learned from your likes and dislikes, kept in this browser', ...CHAT },
 ];
@@ -22,8 +26,8 @@ const HELP: Record<string, string> = {
 /** Shown when only "/" has been typed. */
 const FIRST = ['pulse', 'ta', 'anomalies', 'deepcompare', 'ipo', 'news', 'alert', 'mode'];
 
-/** These save what the person types, so a sample must never be run for them. */
-const WANTS_WORDS = new Set(['alert', 'remember']);
+/** These save or need what the person types, so a sample must never be run for them. */
+const WANTS_WORDS = new Set(['alert', 'remember', 'which', 'under']);
 
 export function commandList(catalog: CatalogData): CommandMeta[] {
   return catalog.commands.map((c) => (HELP[c.id] ? { ...c, help: HELP[c.id] } : c));
@@ -34,15 +38,15 @@ export function commandChoice(c: CommandMeta): { run: string } | { fill: string 
   if (WANTS_WORDS.has(c.id)) return { fill: `/${c.id} ` };
   // Optional parts go first: some hold a "|" themselves, as in "/mfcat [equity|debt]".
   const sample = c.usage.replace(/<[^>]*>|\[[^\]]*\]/g, '').split('|')[0].replace(/\s+/g, ' ').trim();
-  return { run: normalizeNseBseExample(sample) || `/${c.id}` };
+  return { run: webExample(sample) || `/${c.id}` };
 }
 
 /** True when the word is a command, or a short form of one that works here, and so runs as typed. */
 export function isCommand(word: string, catalog: CatalogData): boolean {
   const id = word.toLowerCase();
   const target = catalog.aliases[id] || id;
-  if (REMOVED_PORTFOLIO_CMDS.has(target)) return false;
-  return /^(mode|welcome|status|ace|playbook|anomal(y|ies)|algos?|scan|detect|runalgo|help)$/.test(id) || catalog.commands.some((c) => c.id.toLowerCase() === target);
+  if (NEEDS_HOLDINGS.has(target)) return false;
+  return /^(mode|welcome|status|ace|playbook|anomal(y|ies)|algos?|scan|detect|runalgo|help|marketopen|whatif|which|under|sensex)$/.test(id) || catalog.commands.some((c) => c.id.toLowerCase() === target);
 }
 
 /** The best matches for what has been typed after "/": by name first, then by what the command does. */

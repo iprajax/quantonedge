@@ -158,7 +158,7 @@ export function createSeedAcePlaybook(): AcePlaybookState {
     {
       id: 'ace_seed_visual',
       section: 'AVOID_PITFALL',
-      content: 'Avoid walls of unstructured prose when a D3 visual, decision verdict, or compact comparison table answers the investor question faster.',
+      content: 'Avoid walls of unstructured prose when a chart, decision verdict, or compact comparison table answers the investor question faster.',
       helpful: 2,
       harmful: 0,
       source: 'seed',
@@ -416,7 +416,7 @@ export function reflectOnTurn(
     deltas.push({
       op: 'ADD',
       section: 'TOOL_ROUTING',
-      content: `After ${cmd || 'initial check'}, offer complementary valuation (/dcf), tail risk (/var), or 652-algo anomaly scan (/anomalies) for full decision depth.`,
+      content: `After ${cmd || 'initial check'}, offer complementary valuation (/dcf), tail risk (/var), or the anomaly scan (/anomalies) for full decision depth.`,
       rewireTrigger: cmdId || undefined,
       rewireTools: cmdId === 'dcf' ? ['/fscore', '/var'] : ['/dcf', '/anomalies'],
       source: 'reflector',

@@ -96,7 +96,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             <div>
               <div className="kp-modal-title">Personalization &amp; On-Device AI</div>
               <div style={{ fontSize: 11.5, color: 'var(--kp-text-3)' }}>
-                100% browser-local storage · Zero backend · Never uploaded anywhere
+                Kept in this browser, and left out of every web search
               </div>
             </div>
           </div>
@@ -564,7 +564,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                       </div>
                       <ul>
                         <li>Freeform finance Q&amp;A, plain-English tutoring &amp; memory-aware replies</li>
-                        <li>AI-chosen anomaly scans with NumberGuard grounding (0 bytes sent)</li>
+                        <li>AI-chosen anomaly scans with NumberGuard grounding</li>
                       </ul>
                     </div>
                   </div>

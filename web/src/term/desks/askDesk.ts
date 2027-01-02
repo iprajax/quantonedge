@@ -456,8 +456,8 @@ export async function askDesk(id: string, arg: string, ctx: RunContext, nowMs = 
   if (id === 'holidays') return marketOpenCard('holidays', ctx, nowMs);
   if (id === 'sensex') return sensexCard(ctx);
   if (id === 'whatif') return whatIfCard(arg, ctx);
-  if (id === 'under') return Number(arg) > 0 ? underCard(Number(arg), ctx) : null;
-  if (id === 'which') return arg.trim() ? whichCard(arg.trim(), ctx) : null;
+  if (id === 'under') return Number(arg) > 0 ? underCard(Number(arg), ctx) : { error: 'Name a price, for example /under 50.', fix: 'It lists the shares that closed under that price.' };
+  if (id === 'which') return arg.trim() ? whichCard(arg.trim(), ctx) : { error: 'Type part of a company name, for example /which Tata.', fix: 'It lists the companies with that name.' };
   if (id !== 'why' && id !== 'deals') return null;
   const sym = stocksIn(arg, ctx).symbols[0];
   if (!sym) return id === 'why' ? { error: 'Name one stock, for example /why SBIN.', fix: 'For the whole market, type /pulse.' } : null;

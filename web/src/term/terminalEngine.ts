@@ -68,7 +68,6 @@ import {
 } from '../core/algoRouter';
 import { cleanCommandLabel, inr, level, num, pct, r2, shortInr, toneOf } from './format';
 import {
-  CASH_RATE,
   coreSnaps,
   correlationOf,
   cutPeriod,
@@ -93,18 +92,14 @@ import {
   type Snap,
 } from './kit';
 import {
-  annualizedVol,
   cagr,
-  correlation,
   dailyReturns,
   dcfValue,
   drawdownSeries,
   impliedGrowth,
-  maxDrawdown,
   mean,
   rsiSeries,
   simulateMonteCarlo,
-  sma,
   smaSeries,
   spanStart,
   stdev,

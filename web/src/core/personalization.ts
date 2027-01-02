@@ -1,3 +1,4 @@
+import { ALGO_COUNT } from './algoCount';
 import type { MemoryBullet, PersonaId, PersonalizationProfile } from '../types';
 
 export const DEFAULT_PROFILE: PersonalizationProfile = {
@@ -78,7 +79,7 @@ export function personalizedStarters(profile: PersonalizationProfile): { label: 
     list.push({ label: 'FII / DII / Pro F&O Positioning', prompt: '/partoi', badge: 'Derivatives' });
   } else {
     list.push({ label: 'IPO Valuation & Demand Desk', prompt: '/ipo', badge: 'IPO Desk' });
-    list.push({ label: 'Full 652-Algo Stock Profile · BSE', prompt: '/anomalies BSE', badge: '652 Algos' });
+    list.push({ label: `Full ${ALGO_COUNT}-Algo Stock Profile · BSE`, prompt: '/anomalies BSE', badge: `${ALGO_COUNT} Algos` });
   }
 
   list.push({ label: 'FII / DII Cash & Participant OI', prompt: '/partoi', badge: 'Flows' });
