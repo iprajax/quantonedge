@@ -73,7 +73,7 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
   pivots: { help: "Pivot points need the day's high and low, which are not held here: see the nearest measures that work" },
   mtf: { help: 'Its trend over the short, medium and long term: the close against its 20, 50 and 200-day averages' },
   avwap: { help: 'The average price paid for it since a year ago, since its highest and since its lowest close' },
-  gapcheck: { help: "Opening gaps need each day's opening price, which is not held here: see the nearest measures that work" },
+  gapcheck: { help: "Overnight against daytime moves need each day's opening price, which is not held here: see what closes do show" },
   stockbeta: { help: 'Beta against the Nifty 50: how far it moves when the index moves 1%, and how much the index explains' },
   skew: { help: 'The shape of its daily returns: whether the big surprises were falls or rises, and how often they came' },
   hurst: { help: 'Hurst exponent: whether its moves tend to carry on or turn back, tested against pure chance' },

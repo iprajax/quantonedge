@@ -1,8 +1,8 @@
-import type { CardBlock, CardPayload, CardRow } from '../../types';
+import type { CardBlock, CardPayload } from '../../types';
 import { level, num, pct, r2, toneOf } from '../format';
 import { niceDate } from '../kit';
 import { emaSeries, mean, rsiSeries, smaSeries, stdev } from '../quantMath';
-import { binned, channel, later, median, quantile, runs, shareBelow, swings, turningPoints } from './stockMath';
+import { binned, channel, later, median, quantile, shareBelow, swings, turningPoints } from './stockMath';
 import { answer, axisOf, daysBelow, extremes, listed, moved, plural, size, unitOf, windowOf, type Ask, type StockCommand } from './stockShared';
 
 const held = (v: (number | null)[]) => v.filter((x): x is number => x != null);
@@ -101,7 +101,7 @@ function macdCard(a: Ask): CardPayload {
       },
       closeUnder(a, w, [{ name: '12-day average', color: 'saffron', v: w.pick(fast) }, { name: '26-day average', color: 'violet', v: w.pick(slow) }]),
       crosses.length > 1 && {
-        type: 'table', title: `Last crossings of ${crosses.length}`, headers: ['Date', 'MACD went', 'Close then', 'Price until the next'],
+        type: 'table', title: `Last crossings of ${crosses.length}`, headers: ['Date', 'MACD', 'Close', 'Until the next'],
         rows: crosses.map((c, k) => ({ c, k })).slice(-6).reverse().map(({ c, k }) => ({
           cells: [niceDate(dates[c]), gap[c] > 0 ? 'Above' : 'Below', a.price(close[c]), `${pct(until(k))}${c === now ? ' so far' : ''}`],
           tones: ['', gap[c] > 0 ? 'up' : 'down', '', toneOf(until(k))], highlight: c === now,
@@ -118,7 +118,7 @@ function macdCard(a: Ask): CardPayload {
 // ─── /levels and /fib ───────────────────────────────────────────────────────
 
 /** Prices where closes turned at least once, close ones put together, lowest first. */
-function turnLevels(a: Ask): { value: number; turns: number; last: number }[] {
+export function turnLevels(a: Ask): { value: number; turns: number; last: number }[] {
   const { close } = a.s;
   const turns = turningPoints(close, 10).filter((t) => t.at >= a.cut.start).map((t) => t.at).sort((x, y) => close[x] - close[y]);
   const groups: number[][] = [];
@@ -154,7 +154,7 @@ function levelsCard(a: Ask): CardPayload {
         caption: 'S: below the price, where falls stopped or rises stalled before (support). R: above it (resistance). S1 and R1 are the nearest.',
       },
       {
-        type: 'table', title: 'Each level', headers: ['Level', 'Price', 'From the close', 'Closes turned here'],
+        type: 'table', title: 'Each level', headers: ['Level', 'Price', 'Distance', 'Turned here'],
         rows: [
           ...edge('Highest close', x.hi, x.hiOn),
           ...named.map((l) => ({ cells: [l.label, a.price(l.value), gap(l.value), times(l)], tones: ['', '', l.up ? 'up' : 'down', ''] })),
@@ -178,7 +178,7 @@ function fibCard(a: Ask): CardPayload {
   const rows = FIBS.map((f) => ({ f, label: f === 0 ? 'Highest close' : f === 1 ? 'Lowest close' : `${num(f * 100, f === 0.5 ? 0 : 1)}%`, value: x.hi - f * (x.hi - x.lo) }));
   const under = rows.find((r) => r.value < last);
   const over = [...rows].reverse().find((r) => r.value > last);
-  const zone = (v: number) => (Math.abs(v / last - 1) < 0.0005 ? 'At the price' : v > last ? 'Above price (resistance)' : 'Below price (support)');
+  const zone = (v: number) => (Math.abs(v / last - 1) < 0.0005 ? 'At the price' : v > last ? 'Resistance' : 'Support');
   const w = windowOf(a);
   const say = (r: { label: string; value: number }) => `${/%/.test(r.label) ? `the ${r.label} level` : `its ${r.label.toLowerCase()}`} (${a.price(r.value)})`;
   return answer(a, {
@@ -192,7 +192,7 @@ function fibCard(a: Ask): CardPayload {
         caption: `The range between the highest and the lowest close ${a.span}, split at the usual Fibonacci shares, measured down from the high.`,
       },
       {
-        type: 'table', title: 'Each level', headers: ['Level', 'Price', 'From the close', 'Where it is'],
+        type: 'table', title: 'Support is below the price, resistance above it', headers: ['Level', 'Price', 'Distance', 'Zone'],
         rows: rows.map((r) => ({ cells: [r.label, a.price(r.value), pct((r.value / last - 1) * 100), zone(r.value)], tones: ['', '', toneOf(r.value - last), ''], highlight: r === under || r === over })),
       },
       { type: 'note', text: 'These are fixed shares of the last range, not prices where anything has to happen. People watch them because others do.' },
@@ -207,14 +207,14 @@ function fibCard(a: Ask): CardPayload {
 function mtfCard(a: Ask): CardPayload {
   const { close } = a.s;
   const last = close.length - 1;
-  const rows = ([['Short term', 20, 5, 21], ['Medium term', 50, 10, 63], ['Long term', 200, 20, 250]] as const).map(([name, n, back, span]) => {
+  const rows = ([['Short term', 20, 5], ['Medium term', 50, 10], ['Long term', 200, 20]] as const).map(([name, n, back]) => {
     const avg = smaSeries(close, n);
     const now = avg[last];
     const was = avg[last - back];
     const gap = now == null ? null : (close[last] / now - 1) * 100;
     const slope = now == null || was == null ? null : (now / was - 1) * 100;
     const trend = gap == null || slope == null ? 'Too short' : gap > 0 && slope > 0 ? 'Up' : gap < 0 && slope < 0 ? 'Down' : 'Mixed';
-    return { name, n, back, now, gap, slope, trend, change: last >= span ? (close[last] / close[last - span] - 1) * 100 : null, span };
+    return { name, n, now, gap, slope, trend };
   });
   const known = rows.filter((r) => r.gap != null && r.slope != null);
   const same = known.length > 1 && known.every((r) => r.trend === known[0].trend) ? known[0].trend : '';
@@ -228,15 +228,16 @@ function mtfCard(a: Ask): CardPayload {
     tone,
     blocks: [
       {
-        type: 'table', title: 'Time frames', headers: ['Time frame', 'Close against its average', 'The average is', 'Price change', 'Trend'],
+        type: 'table', title: 'Close against its averages: short, medium and long term', headers: ['Over', 'Trend', 'Distance', 'The average'],
         rows: rows.map((r) => ({
-          cells: [`${r.name}, ${r.n} days`, r.gap == null ? `Needs ${r.n} closes` : `${pct(r.gap)} (${a.price(r.now)})`, r.slope == null ? '—' : r.slope > 0 ? 'Rising' : 'Falling', r.change == null ? '—' : `${pct(r.change)} in ${r.span === 250 ? '250 sessions' : r.span === 21 ? 'a month' : '3 months'}`, r.trend],
-          tones: ['', toneOf(r.gap), '', toneOf(r.change), tones[r.trend as keyof typeof tones]],
+          cells: [`${r.n} days`, r.trend, r.gap == null ? `Needs ${r.n} closes` : pct(r.gap), r.now == null ? '—' : `${a.price(r.now)}${r.slope == null ? '' : r.slope > 0 ? ', rising' : ', falling'}`],
+          tones: ['', tones[r.trend as keyof typeof tones], toneOf(r.gap), ''],
         })),
       },
       {
         type: 'viz', viz: 'divbars', height: 52 + known.length * 28,
         data: { unit: '%', digits: 1, xLabel: 'Close above (+) or below (−) the average', yLabel: 'Average', legend: ['Above', 'Below'], items: known.map((r) => ({ label: `${r.n} days`, value: r2(r.gap!), note: `${a.price(a.snap.last)} against ${a.price(r.now)}` })) },
+        caption: 'How far the close is from each average, in %.',
       },
       { type: 'note', text: 'Up: the close is above the average and the average is rising. Down: below it and falling. Mixed: one of each, which is common when a trend is turning.' },
     ],
@@ -268,7 +269,7 @@ function trendageCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Age of the long trend',
     headline: `${now.up ? 'Up' : 'Down'}-trend, ${crossed ? '' : 'at least '}${plural(days(now), 'session')} old`,
-    sub: `Its 50-day average ${crossed ? `went ${now.up ? 'above' : 'below'} the 200-day one on ${niceDate(dates[now.from])}` : `has been ${now.up ? 'above' : 'below'} the 200-day one since the first day both are known, ${niceDate(dates[now.from])}`}. The price ${moved(move(now))} since`,
+    sub: `Its 50-day average ${crossed ? `went ${now.up ? 'above' : 'below'} the 200-day one on ${niceDate(dates[now.from])}` : `has been ${now.up ? 'above' : 'below'} the 200-day one since the first day both are known, ${niceDate(dates[now.from])}`}. Price change from then to ${a.on}: ${pct(move(now))}`,
     tone: now.up ? 'up' : 'down',
     blocks: [
       {
@@ -282,7 +283,7 @@ function trendageCard(a: Ask): CardPayload {
       },
       { type: 'note', text: `${finished.length ? `The ${plural(finished.length, 'finished trend')} held here lasted ${finished.length > 1 ? `${Math.min(...finished)} to ${Math.max(...finished)} sessions` : plural(finished[0], 'session')}. ` : ''}Averages follow the price: by the time they cross, much of the move has happened.` },
     ],
-    summary: `${a.name} is in ${now.up ? 'an up' : 'a down'}-trend that is ${crossed ? '' : 'at least '}${plural(days(now), 'session')} old on ${a.on}: its 50-day average is ${size(gap)} ${gap >= 0 ? 'above' : 'below'} the 200-day one. The price ${moved(move(now))} since ${niceDate(dates[now.from])}.`,
+    summary: `${a.name} is in ${now.up ? 'an up' : 'a down'}-trend that is ${crossed ? '' : 'at least '}${plural(days(now), 'session')} old on ${a.on}: its 50-day average is ${size(gap)} ${gap >= 0 ? 'above' : 'below'} the 200-day one. The price change since ${niceDate(dates[now.from])} is ${pct(move(now))}.`,
     next: ['mtf', 'swingmap', 'ta', 'macd'],
   });
 }
@@ -367,7 +368,7 @@ function breakoutCard(a: Ask): CardPayload {
         caption: `The close with the highest and lowest close of the ${n} sessions before each day. The shaded range is the same over ${wide}.`,
       },
       {
-        type: 'table', title: 'Distance to each edge', headers: ['Sessions before', 'Highest close', 'Lowest close', 'Now'],
+        type: 'table', title: 'Distance to each edge', headers: ['Sessions', 'Highest', 'Lowest', 'Now'],
         rows: [[n, near], [wide, far]].map(([days, c]) => {
           const { hi: h, lo: l } = c as typeof near;
           const word = now > h[last]! ? 'Above it' : now < l[last]! ? 'Below it' : 'Inside';
@@ -377,7 +378,7 @@ function breakoutCard(a: Ask): CardPayload {
       { type: 'note', text: `${s === 0 && before >= 0 ? `It last closed outside the ${n}-day range ${ago(a, before)}, ${state(before) > 0 ? 'above' : 'below'} it. ` : ''}Upward breakouts since ${niceDate(a.s.dates[0])}: ${afterwards(a, starts(1), 20)}` },
     ],
     summary: `${a.name} ${s > 0 ? `broke out above its ${n}-day high of ${a.price(hi)}` : s < 0 ? `broke down below its ${n}-day low of ${a.price(lo)}` : `is inside its ${n}-day range of ${a.price(lo)} to ${a.price(hi)}`}, closing at ${a.price(now)} on ${a.on}.`,
-    next: ['squeeze', 'levels', 'liquidity', '/breakouts'],
+    next: ['squeeze', 'levels', 'liquidity', '/screen breakout'],
     method: 'From closing prices, so a high or low touched within a day does not count.',
   });
 }
@@ -406,10 +407,10 @@ function zscoreCard(a: Ask): CardPayload {
         caption: `How far each close was from its ${n}-day average, in standard deviations of those ${n} closes. 0 is right on the average.`,
       },
       {
-        type: 'table', title: 'Against other averages', headers: ['Average of', 'Average', 'Close against it', 'Standard deviations'],
+        type: 'table', title: 'Against other averages (sd: standard deviations)', headers: ['Sessions', 'Average', 'Distance', 'In sd'],
         rows: sizes.map((k) => {
           const b = bands(close, k);
-          return { cells: [`${k} sessions`, a.price(b.avg[last]), pct((a.snap.last / b.avg[last]! - 1) * 100), b.z[last] == null ? '—' : signed(b.z[last]!)], tones: ['', '', toneOf(a.snap.last - b.avg[last]!), ''], highlight: k === n };
+          return { cells: [String(k), a.price(b.avg[last]), pct((a.snap.last / b.avg[last]! - 1) * 100), b.z[last] == null ? '—' : signed(b.z[last]!)], tones: ['', '', toneOf(a.snap.last - b.avg[last]!), ''], highlight: k === n };
         }),
       },
       { type: 'note', text: `When it went more than 2 ${now >= 0 ? 'above' : 'below'} before: ${afterwards(a, starts, 10)}` },
@@ -593,7 +594,8 @@ function obvCard(a: Ask): CardPayload {
   const flow = obv[last] - obv[last - back];
   const agree = Math.sign(price) === Math.sign(flow);
   const { up, down } = volumeSides(a, last - back + 1);
-  const shares = (v: number) => `${v >= 1e9 ? num(Math.round(v / 1e7), 0) : num(v / 1e7, v >= 1e8 ? 1 : 2)} crore`;
+  const crores = (v: number) => (v >= 1e9 ? num(Math.round(v / 1e7), 0) : num(v / 1e7, v >= 1e8 ? 1 : 2));
+  const shares = (v: number) => `${crores(v)} crore`;
   const w = windowOf(a, 250);
   const when = back === 63 ? 'over the last 3 months' : `over the last ${back} sessions`;
   return answer(a, {
@@ -608,11 +610,11 @@ function obvCard(a: Ask): CardPayload {
         caption: 'On-balance volume adds the shares traded on a day the price rises and takes them off on a day it falls. Both lines are drawn from their own lowest (0) to highest point (100).',
       },
       {
-        type: 'table', title: 'Shares traded on rising and falling days', headers: ['Last', 'Price', 'Up days', 'Down days', 'Up ÷ down'],
+        type: 'table', title: 'Crore shares traded on rising and falling days', headers: ['Sessions', 'Price', 'Rising', 'Falling', 'Ratio'],
         rows: [21, 63, 126, 250].filter((d) => d <= last).map((d) => {
           const v = volumeSides(a, last - d + 1);
           const c = (close[last] / close[last - d] - 1) * 100;
-          return { cells: [`${d} sessions`, pct(c), shares(v.up), shares(v.down), v.down ? `${num(v.up / v.down)}×` : '—'], tones: ['', toneOf(c), '', '', ''], highlight: d === back };
+          return { cells: [String(d), pct(c), crores(v.up), crores(v.down), v.down ? `${num(v.up / v.down)}×` : '—'], tones: ['', toneOf(c), '', '', ''], highlight: d === back };
         }),
       },
       { type: 'note', text: 'When the two lines part, trading was heavier on the days against the trend. That is worth a look, not a forecast.' },
@@ -663,8 +665,10 @@ function adxCard(a: Ask): CardPayload {
 /** First session whose share count can be compared with today's: shares before a demerger were shares of a bigger company. */
 function comparableFrom(a: Ask): { at: number; note: string } {
   const split = [...a.actions].reverse().find((x) => x.kind === 'demerger' && x.exDate > a.s.dates[a.cut.start]);
-  if (!split) return { at: a.cut.start, note: '' };
-  return { at: Math.max(a.cut.start, a.s.dates.findIndex((d) => d >= split.exDate)), note: `This starts on ${niceDate(split.exDate)}, the day of its demerger: shares traded before it were shares of a bigger company. ` };
+  // A period's change counts from the close before it, so its own trading begins a day later.
+  const first = a.cut.start ? a.cut.start + 1 : 0;
+  if (!split) return { at: first, note: '' };
+  return { at: Math.max(first, a.s.dates.findIndex((d) => d >= split.exDate)), note: `This starts on ${niceDate(split.exDate)}, the day of its demerger: shares traded before it were shares of a bigger company. ` };
 }
 
 function avwapCard(typed: Ask): CardPayload {
@@ -685,7 +689,7 @@ function avwapCard(typed: Ask): CardPayload {
   };
   const last = close.length - 1;
   const anchors = [
-    { name: `Since ${niceDate(dates[at])}`, short: 'Whole period', color: 'blue', at },
+    { name: `Since ${niceDate(dates[at])}`, short: 'Whole period', color: 'saffron', at },
     { name: `Since the high, ${x.hiOn}`, short: 'Since the high', color: 'red', at: x.hiAt },
     { name: `Since the low, ${x.loOn}`, short: 'Since the low', color: 'green', at: x.loAt },
   ].filter((r, i) => i === 0 || (r.at !== at && last - r.at >= 5)).map((r) => ({ ...r, v: paid(r.at) }));
@@ -746,6 +750,13 @@ function volprofileCard(typed: Ask): CardPayload {
   const where = now > vah ? 'above' : now < val ? 'below' : 'inside';
   const w = windowOf(a, 130);
   const share = (v: number) => (v / total) * 100;
+  const width = bins[0].hi - bins[0].lo;
+  const digits = width >= 2 ? 0 : width >= 0.2 ? 1 : 2;
+  const most = Math.max(...bins.flatMap((b) => [b.up, b.down]));
+  // The axis has room for two figures, so the count is given in the unit that leaves two.
+  const power = most < 800 ? 0 : Math.min(8, Math.floor(Math.log10(most / 8)));
+  const per = 10 ** power;
+  const unit = ['', '', 'hundred', 'thousand', '10 thousand', 'lakh', '10 lakh', 'crore', '10 crore'][power];
   const row = (label: string, v: number, highlight = false) => ({ cells: [label, a.price(v), pct((v / now - 1) * 100)], tones: ['', '', toneOf(v - now)], highlight });
   return answer(a, {
     about: 'Volume by closing price',
@@ -755,15 +766,15 @@ function volprofileCard(typed: Ask): CardPayload {
       {
         type: 'viz', viz: 'volprofile', height: 290,
         data: { unit: '₹', yLabel: 'Price (₹)', xLabel: 'Date, and shares traded at each price', t: w.t, c: w.price, poc: r2(poc), vah: r2(vah), val: r2(val), last: now, bins: bins.map((b) => ({ lo: r2(b.lo), hi: r2(b.hi), v: Math.round(b.v), share: Number(share(b.v).toFixed(1)) })) },
-        caption: `${note}Each day's shares are counted at its closing price, because trading within the day is not held here. A true volume profile would spread them over the day's range.`,
+        caption: `${note}Each day's shares are counted at its closing price, because trading within the day is not held here. A true volume profile would spread them over the day's range. POC marks the busiest price, and the value area is the busy zone.`,
       },
       {
-        type: 'table', title: 'Where the shares changed hands', headers: ['Level', 'Price', 'From the close'],
+        type: 'table', title: 'Where the shares changed hands', headers: ['Level', 'Price', 'Distance'],
         rows: [row('Top of the busy zone', vah), row('Busiest price', poc, true), row('Bottom of the busy zone', val)],
       },
       {
         type: 'viz', viz: 'butterfly', height: 300,
-        data: { left: 'Falling days', right: 'Rising days', spot: now, unit: '₹', yLabel: 'Closing price (₹)', xLabel: 'Shares traded', rows: bins.filter((b) => b.v > 0).map((b) => ({ strike: Math.round((b.lo + b.hi) / 2), left: Math.round(b.down), right: Math.round(b.up) })) },
+        data: { left: 'Falling days', right: 'Rising days', spot: now, unit: '₹', yLabel: 'Closing price (₹)', xLabel: unit ? `Shares traded (${unit})` : 'Shares traded', rows: bins.filter((b) => b.v > 0).map((b) => ({ strike: Number(((b.lo + b.hi) / 2).toFixed(digits)), left: r2(b.down / per), right: r2(b.up / per) })) },
         caption: 'The same shares, split by whether the price fell or rose that day.',
       },
       { type: 'note', text: 'The busy zone is the span of prices around the busiest one that holds 70% of the shares traded.' },
@@ -867,99 +878,23 @@ function rangeexpCard(a: Ask): CardPayload {
   });
 }
 
-/** For a question closes cannot answer: what is missing, and what they do show about the same thing for this stock. */
-function notHeld(a: Ask, what: string, needs: string, rows: CardRow[]): CardPayload {
-  const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
-  return answer(a, {
-    about: what[0].toUpperCase() + what.slice(1),
-    headline: `The data here can't show ${what}`,
-    sub: `${needs}, and only each day's closing price and the value traded are held here. ${a.sym} closed at ${a.price(a.snap.last)} on ${a.on}`,
-    tone: 'warn',
-    blocks: [{ type: 'rows', title: `What its closes do show`, rows }],
-    summary: `${needs}, and only closing prices are held here, so this can't be shown for ${a.name}. Its closes do show: ${rows.map((r) => `${lower(r.title)} ${r.value}`).join('; ')}.`,
-    next: rows.map((r) => r.action!).filter((v, i, all) => all.indexOf(v) === i),
-  });
-}
-
-const runRow = (a: Ask): CardRow => {
-  const run = runs(a.s.close).pop();
-  const on = run && run.end === a.s.close.length - 1 ? run : null;
-  return { title: 'Closes in a row', sub: 'How long the present run is, and how long its runs last', value: on ? `${on.days} ${on.up ? 'up' : 'down'}` : 'Unchanged', tone: on ? (on.up ? 'up' : 'down') : '', action: `/streaks ${a.sym}` };
-};
-const trendRow = (a: Ask): CardRow => ({ title: 'Against its 50-day average', sub: 'The trend on three time frames', value: a.snap.sma50 == null ? 'Too short' : pct((a.snap.last / a.snap.sma50 - 1) * 100), tone: a.snap.sma50 == null ? '' : toneOf(a.snap.last - a.snap.sma50), action: `/mtf ${a.sym}` });
-const moveRow = (a: Ask): CardRow => ({ title: 'Usual move in a day', sub: 'From one close to the next, over the past year', value: level(median(a.s.close.slice(-250).slice(1).map((c, i) => Math.abs(c / a.s.close.slice(-250)[i] - 1) * 100)), 2), action: `/rangestats ${a.sym}` });
-const worstRow = (a: Ask): CardRow => {
-  const year = a.s.close.slice(-250);
-  return { title: 'Biggest fall in a day', sub: 'Its extreme days, from close to close', value: pct(Math.min(...year.slice(1).map((c, i) => (c / year[i] - 1) * 100))), tone: 'down', action: `/tailrisk ${a.sym}` };
-};
-const channelRow = (a: Ask): CardRow => {
-  const near = a.s.close.slice(-21, -1);
-  return { title: 'Its range of the 20 sessions before', sub: 'Whether it broke out of it', value: `${a.price(Math.min(...near))} to ${a.price(Math.max(...near))}`, action: `/breakout ${a.sym}` };
-};
-
-function pivotsCard(a: Ask): CardPayload {
-  const all = turnLevels(a);
-  const below = all.filter((l) => l.value < a.snap.last).pop();
-  const above = all.find((l) => l.value >= a.snap.last);
-  return notHeld(a, 'pivot points', "Pivot points are worked out from the last session's high, low and close", [
-    { title: 'Nearest level above', sub: 'Where its close turned before, over the past year', value: above ? a.price(above.value) : 'None', action: `/levels ${a.sym}` },
-    { title: 'Nearest level below', sub: 'Where its close turned before, over the past year', value: below ? a.price(below.value) : 'None', action: `/levels ${a.sym}` },
-    channelRow(a),
-    { title: 'Middle of its one-year range', sub: 'With the other Fibonacci levels', value: a.price((a.snap.hi + a.snap.lo) / 2), action: `/fib ${a.sym}` },
-  ]);
-}
-
-const supertrendCard = (a: Ask) => notHeld(a, 'the Supertrend line', "Supertrend is drawn from each day's high and low", [
-  trendRow(a),
-  { title: 'Against its 200-day average', sub: 'How old the long trend is', value: a.snap.sma200 == null ? 'Too short' : pct((a.snap.last / a.snap.sma200 - 1) * 100), tone: a.snap.sma200 == null ? '' : toneOf(a.snap.last - a.snap.sma200), action: `/trendage ${a.sym}` },
-  channelRow(a),
-]);
-
-const heikinCard = (a: Ask) => notHeld(a, 'Heikin-Ashi candles', "Heikin-Ashi candles are built from each day's open, high, low and close", [
-  runRow(a),
-  trendRow(a),
-  { title: 'Change over the past month', sub: 'Its closing line with the value traded', value: a.snap.r1m == null ? '—' : pct(a.snap.r1m), tone: toneOf(a.snap.r1m), action: `/chart ${a.sym}` },
-]);
-
-const candlestatsCard = (a: Ask) => {
-  const year = a.s.close.slice(-250);
-  const up = year.slice(1).filter((c, i) => c > year[i]).length;
-  return notHeld(a, 'candle patterns', "Candles need each day's open, high, low and close", [
-    { title: 'Days it closed higher', sub: 'How often it rose by the day, week and month', value: `${up} of ${year.length - 1}`, action: `/winrate ${a.sym}` },
-    runRow(a),
-    moveRow(a),
-  ]);
-};
-
-const gapCard = (a: Ask) => notHeld(a, 'opening gaps', "A gap is the jump from one day's close to the next day's opening price", [
-  { title: `Move on ${a.on}`, sub: 'From the close before, gap included', value: pct(a.snap.r1d), tone: toneOf(a.snap.r1d), action: `/history ${a.sym}` },
-  worstRow(a),
-  moveRow(a),
-]);
-
 export const TREND_COMMANDS: Record<string, StockCommand> = {
-  rsi: { what: 'its RSI (how fast it has risen or fallen)', needs: 20, sized: true, card: rsiCard },
-  macd: { what: 'its MACD', needs: 60, card: macdCard },
-  levels: { what: 'its support and resistance levels', needs: 40, card: levelsCard },
-  fib: { what: 'its Fibonacci levels', needs: 20, card: fibCard },
-  mtf: { what: 'its trend on three time frames', needs: 60, card: mtfCard },
-  trendage: { what: 'how old its long trend is', needs: 220, period: 'MAX', card: trendageCard },
-  squeeze: { what: 'whether its price has gone quiet', needs: 80, sized: true, card: squeezeCard },
-  breakout: { what: 'whether it broke out of its recent range', needs: 30, period: '6M', sized: true, card: breakoutCard },
-  zscore: { what: 'how far it is from its average', needs: 60, sized: true, card: zscoreCard },
-  stoch: { what: 'where it stands in its recent range', needs: 30, period: '6M', sized: true, card: stochCard },
-  cci: { what: 'its Commodity Channel Index', needs: 40, period: '6M', sized: true, card: cciCard },
-  mfi: { what: 'its Money Flow Index', needs: 30, period: '6M', sized: true, card: mfiCard },
-  obv: { what: 'whether volume backs its moves', needs: 40, card: obvCard },
-  adx: { what: 'how strong its trend is', needs: 60, sized: true, card: adxCard },
-  avwap: { what: 'the average price paid for it', needs: 20, card: avwapCard },
-  volprofile: { what: 'at what prices most shares traded', needs: 40, period: '6M', card: volprofileCard },
-  swingmap: { what: 'its big swings up and down', needs: 40, period: '2Y', sized: true, card: swingmapCard },
-  rangeexp: { what: 'whether its daily moves are growing', needs: 150, card: rangeexpCard },
-  pivots: { what: 'the levels nearest to its price', needs: 30, card: pivotsCard },
-  supertrend: { what: 'its trend', needs: 30, card: supertrendCard },
-  heikin: { what: 'its trend from day to day', needs: 30, card: heikinCard },
-  candlestats: { what: 'how often it closes higher', needs: 30, card: candlestatsCard },
-  gapcheck: { what: 'its jumps from one day to the next', needs: 30, card: gapCard },
-  gapstats: { what: 'its jumps from one day to the next', needs: 30, card: gapCard },
+  rsi: { what: 'its RSI (how fast it has risen or fallen)', needs: 20, sized: true, least: '1M', card: rsiCard },
+  macd: { what: 'its MACD', needs: 60, least: '1M', card: macdCard },
+  levels: { what: 'its support and resistance levels', needs: 40, least: '3M', card: levelsCard },
+  fib: { what: 'its Fibonacci levels', needs: 20, least: '1W', card: fibCard },
+  mtf: { what: 'its trend on three time frames', needs: 60, fixed: 'it always looks at the last 20, 50 and 200 sessions', card: mtfCard },
+  trendage: { what: 'how old its long trend is', needs: 220, period: 'MAX', least: '3M', card: trendageCard },
+  squeeze: { what: 'whether its price has gone quiet', needs: 80, sized: true, least: '3M', card: squeezeCard },
+  breakout: { what: 'whether it broke out of its recent range', needs: 30, period: '6M', sized: true, least: '1M', card: breakoutCard },
+  zscore: { what: 'how far it is from its average', needs: 60, sized: true, least: '1M', card: zscoreCard },
+  stoch: { what: 'where it stands in its recent range', needs: 30, period: '6M', sized: true, least: '1M', card: stochCard },
+  cci: { what: 'its Commodity Channel Index', needs: 40, period: '6M', sized: true, least: '1M', card: cciCard },
+  mfi: { what: 'its Money Flow Index', needs: 30, period: '6M', sized: true, least: '1M', card: mfiCard },
+  obv: { what: 'whether volume backs its moves', needs: 40, least: '1W', card: obvCard },
+  adx: { what: 'how strong its trend is', needs: 60, sized: true, least: '3M', card: adxCard },
+  avwap: { what: 'the average price paid for it', needs: 20, least: '1W', card: avwapCard },
+  volprofile: { what: 'at what prices most shares traded', needs: 40, period: '6M', least: '1M', card: volprofileCard },
+  swingmap: { what: 'its big swings up and down', needs: 40, period: '2Y', sized: true, least: '1M', card: swingmapCard },
+  rangeexp: { what: 'whether its daily moves are growing', needs: 150, least: '1M', card: rangeexpCard },
 };

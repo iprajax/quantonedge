@@ -4,7 +4,7 @@ import type { StockOntology } from '../core/stockOntology';
 import type { ConversationContext } from '../state/conversationContext';
 
 /** Commands that compute from a stock's daily closes, so they have nothing to say about one without them. */
-const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|pivots|mtf|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery)$/i;
+const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|levels|mtf|volatility|volcone|stockbeta|seasonality|monthheat|yearpath|trendage|sortino|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery)$/i;
 
 /**
  * Follow-up suggestions under an answer. People ask questions; they do not think in commands. So the row is a small

@@ -43,6 +43,10 @@ export interface StockCommand {
   needs?: number;
   /** The period covered when none is typed: a year when not given. */
   period?: PeriodKey;
+  /** The shortest period that says anything. A shorter one typed is widened to it, and the card says so. */
+  least?: PeriodKey;
+  /** What the card always covers, when a period typed cannot change it. */
+  fixed?: string;
   /** What is answered for when nothing is typed, instead of asking which stock. */
   bare?: string;
   /** True when a bare number typed sets the look-back. */
@@ -81,9 +85,15 @@ export function readWords(text: string, cmd: StockCommand, s: Series): Pick<Ask,
   // Nothing goes back more than about three years, so four or ten years asks for all there is.
   const beyond = longer && Number(longer[1]) > 3 ? `${Number(longer[1])} years` : '';
   const p = readPeriod(beyond ? text.replace(longer![0], ' max ') : text, cmd.period ?? '1Y');
-  const cut = cutPeriod(p.key, s.dates, s.close);
+  let cut = cutPeriod(cmd.fixed ? cmd.period ?? '1Y' : p.key, s.dates, s.close);
   if (beyond) cut.note = `The price history starts on ${niceDate(s.dates[0])}, so this covers less than ${beyond}.`;
+  if (cmd.fixed) cut.note = `A period changes nothing here: ${cmd.fixed}.`;
   if (!p.typed) cut.note = '';
+  const least = cmd.least && cutPeriod(cmd.least, s.dates, s.close);
+  if (p.typed && least && cut.start > least.start) {
+    const held = `Only ${plural(s.dates.length - 1 - cut.start, 'session')} ${SPAN_WORDS[cut.label] ?? cut.label}, too few for this`;
+    cut = { ...least, note: `${held}, so it is worked out ${SPAN_WORDS[least.label] ?? least.label} instead.` };
+  }
   const size = cmd.sized ? /(?:^|\s)(\d{1,3})(?=\s|$)/.exec(p.unknown) : null;
   return { typed: p.typed, cut, span: SPAN_WORDS[cut.label] ?? cut.label, size: size ? Number(size[1]) : null, words: (size ? p.unknown.replace(size[0], ' ') : p.unknown).trim() };
 }
@@ -256,7 +266,7 @@ export function busyDay(a: Ask): { value: number; usual: number; quieter: number
 export const rankWords = (rank: number): string => `higher than on ${daysBelow(rank)} in the past year`;
 
 /** The share of days below a reading: "58% of days", and never "0%" or "100%", which would claim a record. */
-export const daysBelow = (rank: number): string => `${rank < 1 ? 'under 1' : rank > 99 ? 'over 99' : rank.toFixed(0)}% of days`;
+export const daysBelow = (rank: number): string => `${rank < 1 ? 'fewer than 1' : rank > 99 ? 'more than 99' : rank.toFixed(0)}% of days`;
 
 /** Stocks to pick from when none was typed: the watchlist, or else what traded most. */
 export function whichStock(id: string, cmd: StockCommand, ctx: RunContext, words: string): CardPayload {
@@ -347,7 +357,7 @@ export function spanTable(a: Ask, title: string): CardBlock {
     title,
     headers: own ? ['Period', 'From', 'Change'] : ['Period', 'Change', 'Nifty 50', 'Difference'],
     rows: rows.map((r) => ({
-      cells: own ? [r.label, niceDate(r.from), pct(r.change)] : [r.label, pct(r.change), pct(r.nifty), r.nifty == null ? '—' : pct(r.change - r.nifty)],
+      cells: own ? [r.label, niceDate(r.from), pct(r.change)] : [r.label, pct(r.change), pct(r.nifty), r.nifty == null ? '—' : pct(r.change - r.nifty).replace('%', ' pts')],
       tones: own ? ['', '', toneOf(r.change)] : ['', toneOf(r.change), toneOf(r.nifty), toneOf(r.nifty == null ? null : r.change - r.nifty)],
       highlight: a.typed && r.from === a.cut.from,
     })),

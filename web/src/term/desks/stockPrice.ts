@@ -82,12 +82,13 @@ function quoteCard(a: Ask): CardPayload {
       {
         type: 'viz',
         viz: 'gauge',
-        height: 120,
+        height: 150,
         data: {
           title: `Closes ${yearSpan(a)}`, axis: axisOf(a), unit: unitOf(a), min: r2(snap.lo), max: r2(snap.hi), value: r2(snap.last),
           minLabel: 'Lowest close', maxLabel: 'Highest close', valueLabel: a.on,
           marks: snap.sma200 ? [{ label: '200-day average', value: r2(snap.sma200) }] : [],
         },
+        caption: `Where the latest close sits between the lowest and the highest close ${yearSpan(a)}.`,
       },
       { type: 'kpis', items },
       spanTable(a, `Change to ${a.on}`),
@@ -336,7 +337,7 @@ function taCard(a: Ask): CardPayload {
         data: {
           t: w.t, price: w.price, name: a.sym, unit: unitOf(a), yLabel: axisOf(a),
           lines: [
-            { name: '20-day', color: 'blue', v: w.pick(s20) },
+            { name: '20-day', color: 'green', v: w.pick(s20) },
             { name: '50-day', color: 'saffron', v: w.pick(smaSeries(close, 50)) },
             { name: '200-day', color: 'violet', v: w.pick(smaSeries(close, 200)) },
           ].filter((l) => l.v.some((v) => v != null)),
@@ -350,7 +351,7 @@ function taCard(a: Ask): CardPayload {
         viz: 'divbars',
         height: 56 + levels.length * 22,
         data: {
-          unit: '%', digits: 1, xLabel: 'Close above (+) or below (−) the level', yLabel: '', legend: ['Close is above it', 'Close is below it'],
+          unit: '%', digits: 1, xLabel: 'Close above (+) or below (−) the level', yLabel: 'Level', legend: ['Close is above it', 'Close is below it'],
           items: levels.map(([label, v]) => ({ label: `${label} ${unitOf(a)}${num(Math.round(v), 0)}`, value: Number(((snap.last / v - 1) * 100).toFixed(1)), note: a.price(v) })),
         },
         caption: `How far the close is from each average, each edge of the band, and its highest and lowest close ${yearSpan(a)}.${known.length < 3 ? ` Its ${shortHistory(snap)}, too few for the ${averages.filter((x) => x[1] == null).map((x) => x[0].replace(' average', '')).join(' and ')} average.` : ''}`,
@@ -373,7 +374,19 @@ function taCard(a: Ask): CardPayload {
 
 // ─── /liquidity and /delivtrend ─────────────────────────────────────────────
 
+/** Trading figures belong to shares, so an index has none. */
+const notForIndex = (a: Ask, about: string, what: string): CardPayload => answer(a, {
+  about,
+  headline: `An index has no ${what} of its own`,
+  sub: `${a.name} closed at ${a.price(a.snap.last)} on ${a.on}. It is a number worked out from share prices and has no shares of its own. Type a stock, such as /${a.id} SBIN`,
+  tone: 'warn',
+  blocks: [],
+  summary: `${a.name} is an index, so it has no ${what} of its own. It works for a stock, such as /${a.id} SBIN.`,
+  next: [`/${a.id} SBIN`, 'chart', 'returns', 'ta'],
+});
+
 function liquidityCard(a: Ask): CardPayload {
+  if (a.isIndex) return notForIndex(a, 'How much is traded', 'traded value');
   const { dates, valCr, vol } = a.s;
   const busy = busyDay(a)!;
   const start = a.cut.start;
@@ -399,7 +412,7 @@ function liquidityCard(a: Ask): CardPayload {
         data: {
           x: 'date', unit: 'num', xLabel: 'Date', yLabel: 'Value traded (₹ crore)',
           series: [{ name: 'Value traded', color: 'blue', points: w.at.map((i) => [dates[i], r2(valCr[i])]) }],
-          marker: { value: r2(usual), label: `Usual day ${crore(usual)}` },
+          marker: { value: r2(usual), label: 'Usual' },
         },
         caption: `${w.at.length < dates.length - start ? 'Value traded every few sessions' : 'Value traded each session'} from ${niceDate(a.cut.from)}. The dashed line is the middle value: half the days were busier, half quieter.`,
       },
@@ -434,6 +447,7 @@ function delivBins(values: number[]) {
 }
 
 function deliveryTrendCard(a: Ask): CardPayload {
+  if (a.isIndex) return notForIndex(a, 'Share of trades taken for delivery', 'delivery figure');
   const all = delivered(a).map((u) => u.delivPct);
   const own = a.snap.deliveryPct;
   const mid = all.length ? median(all) : null;
@@ -489,8 +503,8 @@ export function deliveryMarketCard(ctx: Ask['ctx']): CardPayload | null {
           caption: `All ${all.length.toLocaleString('en-IN')} NSE stocks with ₹1 crore or more traded.`,
         },
         {
-          type: 'table', title: 'Highest delivery among the 40 most traded', headers: ['Stock', 'Traded', 'Day', 'Delivery'],
-          rows: big.map((u) => ({ cells: [u.sym, crore(u.valCr), pct(u.chg), level(u.delivPct)], tones: ['', '', toneOf(u.chg), 'blue'], action: `/delivtrend ${u.sym}` })),
+          type: 'table', title: 'Highest delivery among the 40 most traded', headers: ['Stock', 'Traded', 'Delivery'],
+          rows: big.map((u) => ({ cells: [u.sym, crore(u.valCr), level(u.delivPct)], tones: ['', '', 'blue'], action: `/delivtrend ${u.sym}` })),
         },
       ],
     },
@@ -508,5 +522,5 @@ export const PRICE_COMMANDS: Record<string, StockCommand> = {
   chart: { what: 'its price as a line', needs: 2, dated: true, card: chartCard },
   ta: { what: 'its price against its averages', card: taCard },
   liquidity: { what: 'how much of it is traded', needs: 60, card: liquidityCard },
-  delivtrend: { what: 'how much of its trading is taken for delivery', needs: 2, card: deliveryTrendCard },
+  delivtrend: { what: 'how much of its trading is taken for delivery', needs: 2, fixed: 'delivery is held for the last session only', card: deliveryTrendCard },
 };

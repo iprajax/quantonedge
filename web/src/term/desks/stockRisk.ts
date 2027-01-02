@@ -77,7 +77,7 @@ function volconeCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Volatility now against its own past',
     headline: `${level(main.now)} a year over ${main.n} sessions: ${volWord(main.rank)}`,
-    sub: `Higher than on ${daysBelow(main.rank)} ${a.span} (usual ${level(main.mid)}). Over ${long.n} sessions it is ${level(long.now)}, higher than on ${daysBelow(long.rank)}`,
+    sub: `Higher than on ${daysBelow(main.rank)} ${a.span} (usual ${level(main.mid)}). Over ${long.n} sessions it is ${level(long.now)}, higher than on ${daysBelow(long.rank)}. To ${a.on}`,
     tone: volTone(main.rank),
     blocks: [
       {
@@ -86,8 +86,8 @@ function volconeCard(a: Ask): CardPayload {
         caption: `For each look-back: the outer band runs from the calmest to the wildest it has been ${a.span}, the inner band is the middle half of days, and the dots are ${a.on}.`,
       },
       {
-        type: 'table', title: 'Now against its own past', headers: ['Last', 'Now', 'Usual', 'Lowest to highest', 'Higher than'],
-        rows: rows.map((r) => ({ cells: [`${r.n} sessions`, level(r.now), level(r.mid), `${level(r.lo)} to ${level(r.hi)}`, `${daysBelow(r.rank)}`], tones: ['', volTone(r.rank), '', '', ''], highlight: r === main })),
+        type: 'table', title: 'Now against its own past', headers: ['Sessions', 'Now', 'Usual', 'Higher than'],
+        rows: rows.map((r) => ({ cells: [String(r.n), level(r.now), level(r.mid), daysBelow(r.rank)], tones: ['', volTone(r.rank), '', ''], highlight: r === main })),
       },
       { type: 'note', text: `In the past year alone its 30-day volatility ran from ${level(year.lo)} to ${level(year.hi)} and is ${level(year.now)} now, ${rankWords(year.rank)}.` },
     ],
@@ -124,6 +124,9 @@ function volregimeCard(a: Ask): CardPayload {
   const value = vol[vol.length - 1]!;
   const rose = storms.filter((s) => s !== now && move(s) > 0).length;
   const past = storms.filter((s) => s !== now).length;
+  // Tall enough that the labels of the two limits, in the lower strip, do not run into each other.
+  const apart = (storm - calm) / (Math.max(...known) - Math.min(...known));
+  const height = Math.round(Math.min(390, Math.max(290, 70 + (13 / apart + 26) / 0.38)));
   return answer(a, {
     about: 'Calm, normal and stormy spells',
     headline: `${SPELLS[now.k]}, for ${plural(now.to - now.from + 1, 'session')} now`,
@@ -131,14 +134,14 @@ function volregimeCard(a: Ask): CardPayload {
     tone: now.k === 2 ? 'warn' : now.k === 0 ? 'up' : '',
     blocks: [
       {
-        type: 'viz', viz: 'regimeband', height: 290,
+        type: 'viz', viz: 'regimeband', height,
         data: {
           t: w.t, v: w.price, name: a.sym, unit: unitOf(a), yLabel: axisOf(a), xLabel: 'Date',
           regimes: [{ label: 'Calm', color: 'blue' }, { label: 'Normal', color: '' }, { label: 'Stormy', color: 'saffron' }],
           bands: spells.filter((s) => dates[s.to] >= first).map((s) => ({ from: dates[s.from] < first ? first : dates[s.from], to: dates[s.to], k: s.k })),
           driver: { name: 'Volatility (% a year)', v: w.pick(vol), unit: '%', lo: r2(calm), hi: r2(storm) },
         },
-        caption: 'Above: the close, shaded blue in calm spells and orange in stormy ones. Below: the volatility that decides it. A quarter of its days count as calm and a quarter as stormy.',
+        caption: 'Above: the close, with its calm and stormy spells shaded as in the key. Below: the volatility that decides it. A quarter of its days count as calm and a quarter as stormy.',
       },
       storms.length > 1 && {
         type: 'viz', viz: 'divbars', height: 60 + Math.min(7, storms.length) * 24,
@@ -186,7 +189,7 @@ function volclustersCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Do big days come in bunches',
     headline: `${yes ? 'Yes' : 'Hardly'}: ${share.toFixed(0)}% of its big days came within a week of another`,
-    sub: `Scattered by chance it would be ${random.toFixed(0)}%. A big day is a move beyond about ±${level(2 * sd)}: ${big.length} of ${plural(r.length, 'session')} ${a.span}`,
+    sub: `Scattered by chance it would be ${random.toFixed(0)}%. A big day is a move beyond about ±${level(2 * sd)}: ${big.length} of ${plural(r.length, 'session')} ${a.span}, to ${a.on}`,
     tone: yes ? 'warn' : '',
     blocks: [
       {
@@ -235,7 +238,7 @@ function tailriskCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Extreme days',
     headline: `${plural(extreme, 'extreme day')}, where a bell curve expects ${say(2 * expect(3))}`,
-    sub: `Moves beyond about ±${level(3 * sd)}, in ${plural(r.length, 'session')} ${a.span}. Worst day ${pct(r[worst])} on ${niceDate(on(worst))}`,
+    sub: `Moves beyond about ±${level(3 * sd)}, in ${plural(r.length, 'session')} ${a.span}, to ${a.on}. Worst day ${pct(r[worst])} on ${niceDate(on(worst))}`,
     tone: fat ? 'warn' : '',
     blocks: [
       {
@@ -282,7 +285,7 @@ function skewCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Shape of its daily returns',
     headline: `Skew ${num(skew)}: ${lean}`,
-    sub: `${plural(beyond, 'day')} beyond about ±${level(3 * sd)}, where a bell curve expects ${expected.toFixed(1)}. ${plural(r.length, 'session')} ${a.span}`,
+    sub: `${plural(beyond, 'day')} beyond about ±${level(3 * sd)}, where a bell curve expects ${expected.toFixed(1)}. ${plural(r.length, 'session')} ${a.span}, to ${a.on}`,
     tone: sure ? (skew < 0 ? 'down' : 'up') : '',
     blocks: [
       {
@@ -390,7 +393,7 @@ function drawdownCard(a: Ask): CardPayload {
   const rough = dd.filter((v) => v <= -10).length / dd.length;
   return answer(a, {
     about: 'Falls from its high',
-    headline: `Deepest fall ${pct(worst.depth)}, ${now === 0 ? 'and at its highest close now' : `and ${size(now)} below its high now`}`,
+    headline: `Deepest fall ${pct(worst.depth)}; ${now === 0 ? `at its highest close on ${a.on}` : `${size(now)} below its high on ${a.on}`}`,
     sub: `From ${a.price(worst.top)} on ${niceDate(worst.from)} to ${a.price(close[worst.low + start])} on ${niceDate(worst.lowest)}. ${worst.end ? `Back at the old high on ${niceDate(worst.end)}` : `Not back at the old high by ${a.on}`}`,
     tone: 'down',
     blocks: [
@@ -436,13 +439,6 @@ function ratios(dates: string[], close: number[], cash: number) {
   return { rate, downside, vol, deepest, ulcer, sortino: per(rate - cash, downside), sharpe: per(rate - cash, vol), calmar: per(rate, Math.abs(deepest)), martin: per(rate - cash, ulcer) };
 }
 
-/** A ratio over less than a year says next to nothing, so a shorter period typed becomes a year, and the card says so. */
-function atLeastAYear(a: Ask): Ask {
-  if (yearsBetween(a.cut.from, a.snap.date) > 0.95) return a;
-  const cut = cutPeriod('1Y', a.s.dates, a.s.close);
-  return { ...a, cut: { ...cut, note: 'This needs at least a year of prices to mean anything, so it covers 1 year.' }, span: 'over the past year' };
-}
-
 /** The same figures for the Nifty 50 between the same days. Null for the Nifty 50 itself. */
 function niftyRatios(a: Ask, cash: number) {
   const s = a.sym === 'Nifty 50' ? null : subjectOf('Nifty 50', a.ctx)?.series;
@@ -454,8 +450,7 @@ function niftyRatios(a: Ask, cash: number) {
 const cashWords = (typed: number | undefined) => (typed == null ? `cash assumed to earn ${CASH_RATE}% a year; type another rate after the stock to change it, such as 7%` : `cash at the ${typed}% a year you typed`);
 
 function sortinoCard(typed: Ask): CardPayload {
-  const { value, a: b } = takeNumber(typed, 'percent');
-  const a = atLeastAYear(b);
+  const { value, a } = takeNumber(typed, 'percent');
   const cash = value ?? CASH_RATE;
   const { dates, close } = a.s;
   const own = ratios(dates.slice(a.cut.start), close.slice(a.cut.start), cash);
@@ -496,8 +491,7 @@ function sortinoCard(typed: Ask): CardPayload {
 }
 
 function ulcerCard(typed: Ask): CardPayload {
-  const { value, a: b } = takeNumber(typed, 'percent');
-  const a = atLeastAYear(b);
+  const { value, a } = takeNumber(typed, 'percent');
   const cash = value ?? CASH_RATE;
   const close = a.s.close.slice(a.cut.start);
   const own = ratios(a.s.dates.slice(a.cut.start), close, cash);
@@ -552,15 +546,15 @@ function kellyCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'The Kelly formula on past days',
     headline: k.kelly > 0 ? `Kelly fraction ${level(k.kelly)}, on past days only` : `Kelly fraction below zero (${pct(k.kelly)}): no edge in past days`,
-    sub: `It rose on ${level(k.p * 100, 0)} of the days it moved ${a.span}; an average rise was ${num(k.b)}× an average fall. This is arithmetic, not a suggestion of how much to invest`,
+    sub: `It rose on ${level(k.p * 100, 0)} of the days it moved ${a.span} to ${a.on}; an average rise was ${num(k.b)}× an average fall. This is arithmetic, not a suggestion of how much to invest`,
     blocks: [
       {
-        type: 'table', title: 'The same formula over other periods', headers: ['Period', 'Days up', 'Rise ÷ fall', 'Kelly fraction'],
+        type: 'table', title: 'The same formula over other periods', headers: ['Period', 'Days up', 'Rise ÷ fall', 'Kelly'],
         rows: spans.map((s) => ({ cells: [s.key, level(s.p * 100, 0), `${num(s.b)}×`, pct(s.kelly)], highlight: s.key === a.cut.label })),
       },
       {
         type: 'viz', viz: 'curve', height: 205,
-        data: { xLabel: 'Share of the money lost on a losing day (%)', yLabel: 'Growth a day (%)', yFmt: 'num', zero: true, series: [{ name: 'Growth, if the past repeated', color: 'blue', points: Array.from({ length: 41 }, (_, i) => (i / 40) * top).map((f) => [r2(f), Number(growth(f / 100).toFixed(4))]) }], markers: k.kelly > 0 ? [{ x: r2(k.kelly), label: `Kelly ${level(k.kelly)}`, color: 'saffron' }] : [] },
+        data: { xLabel: 'Share of the money lost on a losing day (%)', yLabel: 'Growth a day (%)', yFmt: 'num', zero: true, series: [{ name: 'Growth, if the past repeated', color: 'blue', points: Array.from({ length: 41 }, (_, i) => (i / 40) * top).map((f) => [r2(f), Number(growth(f / 100).toFixed(4))]) }], markers: k.kelly > 0 ? [{ x: r2(k.kelly), label: 'Kelly, %', color: 'saffron' }] : [] },
         caption: 'Growth is highest at the Kelly fraction, and staking more than that makes it lower: that is the lesson of the formula.',
       },
       { type: 'note', text: `Why not to rely on it: with other periods the answer runs from ${pct(Math.min(...range))} to ${pct(Math.max(...range))}. The formula is for bets with known, fixed odds, and a share has none.` },
@@ -700,7 +694,7 @@ export function cmvoltMarketCard(ctx: Ask['ctx']): CardPayload {
   const all = marketClearing(ctx).sort((x, y) => x.year - y.year);
   const mid = median(all.map((x) => x.year));
   const day = niceDate(ctx.panel.dates[ctx.panel.dates.length - 1]);
-  const row = (x: (typeof all)[number]) => ({ cells: [x.sym, inr(x.last), `±${level(x.day, 2)}`, level(x.year)], action: `/cmvolt ${x.sym}` });
+  const row = (x: (typeof all)[number]) => ({ cells: [x.sym, `±${level(x.day, 2)}`, level(x.year)], action: `/cmvolt ${x.sym}` });
   const calm = all.slice(0, 6);
   const wild = all.slice(-6).reverse();
   return {
@@ -711,12 +705,12 @@ export function cmvoltMarketCard(ctx: Ask['ctx']): CardPayload {
       sub: `${all.length} leading stocks to ${day}. Calmest ${calm[0].sym} (${level(calm[0].year)}), wildest ${wild[0].sym} (${level(wild[0].year)})`,
       blocks: [
         { type: 'viz', viz: 'screenmap', height: 210, data: { xLabel: 'Volatility (% a year)', yLabel: 'Stocks', unit: '%', restLabel: 'Leading NSE stocks', bins: clearingBins(all), markers: [{ x: r2(mid), label: `Middle ${level(mid)}`, color: 'saffron' }] }, caption: `All ${all.length} with a year of prices. ${CLEARING}` },
-        { type: 'table', title: 'Calmest 6, then wildest 6', headers: ['Stock', 'Close', 'A day', 'A year'], rows: [...calm.map(row), ...wild.map(row)] },
+        { type: 'table', title: 'Calmest 6, then wildest 6', headers: ['Stock', 'A day', 'A year'], rows: [...calm.map(row), ...wild.map(row)] },
       ],
     },
     summary: `By NSE Clearing's formula the middle of ${all.length} leading NSE stocks swings ${level(mid)} a year on ${day}. Calmest: ${calm.slice(0, 3).map((x) => `${x.sym} (${level(x.year)})`).join(', ')}; wildest: ${wild.slice(0, 3).map((x) => `${x.sym} (${level(x.year)})`).join(', ')}. ${CLEARING}`,
     sources: ['NSE daily closing prices'],
-    pills: [`/cmvolt ${calm[0].sym}`, `/cmvolt ${wild[0].sym}`, '/lowvol', '/highvol'],
+    pills: [`/cmvolt ${calm[0].sym}`, `/cmvolt ${wild[0].sym}`, '/lowvol', '/highbeta'],
     _dataDate: ctx.panel.dates[ctx.panel.dates.length - 1],
   };
 }
@@ -763,7 +757,7 @@ function volvsCard(typed: Ask): CardPayload {
         caption: 'Left: only the latest swings. Right: the whole year.',
       },
       {
-        type: 'table', title: 'Side by side (orange: the wilder)', headers: ['', a.sym, second],
+        type: 'table', title: 'Side by side, the wilder one marked', headers: ['', a.sym, second],
         rows: [
           row('20-day volatility', [now[0], now[1]], (v) => level(v)),
           row('1-year volatility', [two[0].snap.volAnn, two[1].snap.volAnn], (v) => level(v)),
@@ -798,7 +792,7 @@ function atrCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Average daily move',
     headline: `${a.price(now)} a day from close to close, not a true ATR`,
-    sub: `Average True Range needs ${NO_RANGES}. On closes alone it moved ${level(nowPct, 2)} a day over the last ${n} sessions, usually ${level(usual, 2)}`,
+    sub: `Average True Range needs ${NO_RANGES}. On closes alone it moved ${level(nowPct, 2)} a day over ${n} sessions to ${a.on}, usually ${level(usual, 2)}`,
     tone: 'warn',
     blocks: [
       {
@@ -807,7 +801,7 @@ function atrCard(a: Ask): CardPayload {
         caption: `Average size of the move from one close to the next over ${n} sessions, up or down. A true ATR also counts the swing within the day, so it is larger than this.`,
       },
       {
-        type: 'table', title: `From the close of ${a.price(a.snap.last)}`, headers: ['Move', 'Down to', 'Up to', 'Days that moved more'],
+        type: 'table', title: `From the close of ${a.price(a.snap.last)}`, headers: ['Move', 'Down to', 'Up to', 'Days over'],
         rows: [1, 2, 3].map((k) => ({ cells: [`${k}× = ${a.price(now * k)}`, a.price(a.snap.last - now * k), a.price(a.snap.last + now * k), level(bigger(k), 0)] })),
       },
     ],
@@ -857,20 +851,20 @@ function rangestatsCard(a: Ask): CardPayload {
 }
 
 export const RISK_COMMANDS: Record<string, StockCommand> = {
-  volatility: { what: 'how widely it swings', needs: 60, sized: true, card: volatilityCard },
-  volcone: { what: 'its swings now against its own past', needs: 150, period: 'MAX', card: volconeCard },
-  volregime: { what: 'its calm and stormy spells', needs: 150, period: 'MAX', card: volregimeCard },
-  volclusters: { what: 'whether its big days come in bunches', needs: 120, period: 'MAX', card: volclustersCard },
-  tailrisk: { what: 'its extreme days', needs: 120, period: 'MAX', card: tailriskCard },
-  skew: { what: 'the shape of its daily returns', needs: 120, period: '3Y', card: skewCard },
-  var: { what: 'how much it loses on a bad day', needs: 60, period: '2Y', card: varCard },
+  volatility: { what: 'how widely it swings', needs: 60, sized: true, least: '3M', card: volatilityCard },
+  volcone: { what: 'its swings now against its own past', needs: 150, period: 'MAX', least: '6M', card: volconeCard },
+  volregime: { what: 'its calm and stormy spells', needs: 150, period: 'MAX', least: '3M', card: volregimeCard },
+  volclusters: { what: 'whether its big days come in bunches', needs: 120, period: 'MAX', least: '6M', card: volclustersCard },
+  tailrisk: { what: 'its extreme days', needs: 120, period: 'MAX', least: '6M', card: tailriskCard },
+  skew: { what: 'the shape of its daily returns', needs: 120, period: '3Y', least: '6M', card: skewCard },
+  var: { what: 'how much it loses on a bad day', needs: 60, period: '2Y', least: '3M', card: varCard },
   drawdown: { what: 'its falls from its high', period: 'MAX', card: drawdownCard },
-  sortino: { what: 'its return for the risk taken', needs: 250, period: '3Y', card: sortinoCard },
-  ulcer: { what: 'the depth and length of its falls', needs: 250, period: '3Y', card: ulcerCard },
-  kelly: { what: 'what the Kelly formula makes of its past days', needs: 60, card: kellyCard },
-  hurst: { what: 'whether its moves carry on or turn back', needs: 250, period: 'MAX', card: hurstCard },
-  cmvolt: { what: "its volatility by NSE Clearing's method", needs: 120, card: cmvoltCard },
-  volvs: { what: 'which of two swings more', needs: 60, card: volvsCard },
-  atr: { what: 'its average daily move', needs: 30, period: '6M', sized: true, card: atrCard },
-  rangestats: { what: 'how far it moves in a day', needs: 60, period: 'MAX', card: rangestatsCard },
+  sortino: { what: 'its return for the risk taken', needs: 250, period: '3Y', least: '1Y', card: sortinoCard },
+  ulcer: { what: 'the depth and length of its falls', needs: 250, period: '3Y', least: '1Y', card: ulcerCard },
+  kelly: { what: 'what the Kelly formula makes of its past days', needs: 60, least: '3M', card: kellyCard },
+  hurst: { what: 'whether its moves carry on or turn back', needs: 250, period: 'MAX', least: '1Y', card: hurstCard },
+  cmvolt: { what: "its volatility by NSE Clearing's method", needs: 120, fixed: 'the method sets its own, with the newest days counting most', card: cmvoltCard },
+  volvs: { what: 'which of two swings more', needs: 60, least: '1M', card: volvsCard },
+  atr: { what: 'its average daily move', needs: 30, period: '6M', sized: true, least: '1M', card: atrCard },
+  rangestats: { what: 'how far it moves in a day', needs: 60, period: 'MAX', least: '1M', card: rangestatsCard },
 };

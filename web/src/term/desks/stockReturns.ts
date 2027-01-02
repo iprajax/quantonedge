@@ -137,7 +137,7 @@ function rocCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Rate of change',
     headline: `${pct(now)} over the last ${name}`,
-    sub: `${now >= 0 ? 'Above' : 'Below'} zero since ${niceDate(since)}. The ${n}-session change was lower than this on ${daysBelow(rank)} ${a.span}`,
+    sub: `${now >= 0 ? 'Above' : 'Below'} zero since ${niceDate(since)}. The ${n}-session change was lower than this on ${daysBelow(rank)} ${a.span}, to ${a.on}`,
     tone: toneOf(now),
     blocks: [
       {
@@ -178,7 +178,7 @@ function strengthCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Strength against the Nifty 50',
     headline: `Relative strength ${pct(now)}: ${word} the Nifty 50 lately`,
-    sub: `${now >= 0 ? 'Above' : 'Below'} zero since ${niceDate(dates[i])}. Over the last 3 months it ${quarter >= 0 ? 'gained' : 'lost'} ${size(quarter)} against the index`,
+    sub: `${now >= 0 ? 'Above' : 'Below'} zero since ${niceDate(dates[i])}. Over the last 3 months to ${a.on} it ${quarter >= 0 ? 'gained' : 'lost'} ${size(quarter)} against the index`,
     tone: Math.abs(now) < 1 ? '' : toneOf(now),
     blocks: [
       {
@@ -292,7 +292,7 @@ function seasonalityCard(a: Ask): CardPayload {
   return answer(b, {
     about: 'Month by year',
     headline: asked ? say(asked) : `Best month so far: ${say(best)}`,
-    sub: `Weakest: ${say(worst)}. Only ${readings} of each month, too few to call a habit`,
+    sub: `Weakest: ${say(worst)}. Only ${readings} of each month, too few to call a habit. To ${a.on}`,
     tone: toneOf(lead.avg),
     blocks: [
       {
@@ -305,10 +305,10 @@ function seasonalityCard(a: Ask): CardPayload {
         caption: `Change in each month (%), green up and red down; the bottom row is the average of finished months.${running ? ` The dotted cell is ${FULL[running.month - 1]} ${running.year} up to ${a.on}.` : ''} ${PRICE_ONLY}`,
       },
       {
-        type: 'table', title: 'Strongest to weakest', headers: ['Month', 'Average', 'Up in', 'Lowest to highest'],
+        type: 'table', title: 'Strongest to weakest', headers: ['Month', 'Average', 'Up in', 'Worst to best'],
         rows: [...stats].filter((m) => m.all.length).sort((x, y) => y.avg - x.avg).map((m): TableRow => {
           const v = m.all.map((x) => x.change);
-          return { cells: [FULL[m.month - 1], pct(m.avg), `${m.up} of ${m.all.length}`, `${pct(Math.min(...v))} to ${pct(Math.max(...v))}`], tones: ['', toneOf(m.avg), '', ''], highlight: m === asked };
+          return { cells: [FULL[m.month - 1], pct(m.avg), `${m.up} of ${m.all.length}`, `${pct(Math.min(...v), 0)} to ${pct(Math.max(...v), 0)}`], tones: ['', toneOf(m.avg), '', ''], highlight: m === asked };
         }),
       },
     ],
@@ -326,7 +326,7 @@ function monthheatCard(a: Ask): CardPayload {
   return answer(b, {
     about: 'Each calendar month',
     headline: now.all.length ? say(now) : `Strongest: ${say(best)}`,
-    sub: `${now.all.length ? `Strongest ${FULL[best.month - 1]} ${pct(best.avg)}, weakest` : 'Weakest'} ${FULL[worst.month - 1]} ${pct(worst.avg)}. Only ${readings} of each month`,
+    sub: `${now.all.length ? `Strongest ${FULL[best.month - 1]} ${pct(best.avg)}, weakest` : 'Weakest'} ${FULL[worst.month - 1]} ${pct(worst.avg)}. Only ${readings} of each month, to ${a.on}`,
     tone: toneOf(now.all.length ? now.avg : best.avg),
     blocks: [
       {
@@ -343,8 +343,8 @@ function monthheatCard(a: Ask): CardPayload {
         caption: `Each calendar year's change${shown.some((y) => !y.whole) ? `; ${shown.filter((y) => !y.whole).map((y) => y.year).join(' and ')} is only part of a year` : ''}. ${PRICE_ONLY}`,
       },
       {
-        type: 'table', title: 'Month by month', headers: ['Month', 'Average', 'Median', 'Up in', 'Each year'],
-        rows: stats.filter((m) => m.all.length).map((m) => ({ cells: [MONTHS[m.month - 1], pct(m.avg), pct(m.mid), `${m.up} of ${m.all.length}`, m.all.map((x) => pct(x.change)).join(', ')], tones: ['', toneOf(m.avg), toneOf(m.mid), '', ''], highlight: m.month === now.month })),
+        type: 'table', title: 'Month by month', headers: ['Month', 'Average', 'Up in', 'Each year'],
+        rows: stats.filter((m) => m.all.length).map((m) => ({ cells: [MONTHS[m.month - 1], pct(m.avg), `${m.up} of ${m.all.length}`, m.all.map((x) => pct(x.change, 0)).join(', ')], tones: ['', toneOf(m.avg), '', ''], highlight: m.month === now.month })),
       },
     ],
     summary: `${a.name}: ${now.all.length ? `${say(now)}. Strongest` : 'strongest'} month ${say(best)}; weakest ${say(worst)}. Only ${readings} of each month, from ${niceDate(a.s.dates[0])}. ${NOT_A_FORECAST}`,
@@ -367,7 +367,8 @@ function yearpathCard(a: Ask): CardPayload {
       summary: `${a.sym} has too few whole calendar years of prices to compare one with another: the history starts on ${niceDate(dates[0])}.`, next: ['returns', 'chart'],
     });
   }
-  const dayOf = (i: number) => Math.round((Date.parse(dates[i]) - Date.parse(`${dates[i].slice(0, 4)}-01-01`)) / 86_400_000) + 1;
+  /** Its place in a 365-day year, with 29 February counted as the 28th, so the same date lines up in every year. */
+  const dayOf = (i: number) => Math.round((Date.parse(`2023${dates[i].slice(4).replace('02-29', '02-28')}`) - Date.parse('2023-01-01')) / 86_400_000) + 1;
   /** Change since the year began, at the last close on or before that day of the year. */
   const standing = (y: (typeof years)[number], day: number) => {
     let at = y.from;
@@ -375,7 +376,7 @@ function yearpathCard(a: Ask): CardPayload {
     return (close[at] / close[y.from] - 1) * 100;
   };
   const upTo = dayOf(shown.to);
-  const weeks = Array.from({ length: 52 }, (_, i) => i * 7 + 7);
+  const weeks = Array.from({ length: 52 }, (_, i) => (i === 51 ? 365 : i * 7 + 7));
   const avg = weeks.map((d) => [d, r2(mean(past.map((y) => standing(y, d))))]);
   const list = (ys: typeof years) => ys.map((y) => y.year).join(' and ');
   const soFar = shown.change;
@@ -385,7 +386,7 @@ function yearpathCard(a: Ask): CardPayload {
   return answer({ ...a, words: typed ? '' : a.words }, {
     about: `${shown.year} against other years`,
     headline: young ? `${shown.year} ended ${soFar >= 0 ? 'up' : 'down'} ${size(soFar)}` : `${shown.year} is ${soFar >= 0 ? 'up' : 'down'} ${size(soFar)} by ${day}`,
-    sub: `${young && !typed ? `${running.year} has had only ${plural(running.to - running.from, 'session')} (${pct(running.change)}), so this is the last whole year. ` : ''}The average of ${list(past)} ${young ? 'was' : `stood at`} ${pct(usual)}${young ? '' : ' by then'}`,
+    sub: `${young && !typed ? `${running.year} has had only ${plural(running.to - running.from, 'session')} (${pct(running.change)} to ${a.on}), so this is the last whole year. ` : ''}The average of ${list(past)} ${young ? 'was' : `stood at`} ${pct(usual)}${young ? '' : ' by then'}`,
     tone: toneOf(soFar),
     blocks: [
       {
@@ -400,6 +401,7 @@ function yearpathCard(a: Ask): CardPayload {
       {
         type: 'viz', viz: 'yearbars', height: 180,
         data: { unit: '%', yLabel: young ? "Year's change (%)" : `Change to ${day} (%)`, xLabel: 'Year', avg: r2(usual), avgLabel: 'Average of the others', items: items.map((y) => ({ label: String(y.year), value: r2(young ? y.change : standing(y, upTo)) })) },
+        caption: young ? `Each whole year's change. ${PRICE_ONLY}` : `What each year had added by ${day}. ${PRICE_ONLY}`,
       },
       {
         type: 'table', title: young ? 'Each year' : `After ${day} in the past`, headers: young ? ['Year', 'First half', 'Second half', 'Whole year'] : ['Year', `By ${day}`, 'Rest of year', 'Whole year'],
@@ -445,7 +447,7 @@ function weekdayCard(a: Ask): CardPayload {
     blocks: [
       {
         type: 'viz', viz: 'divbars', height: 175,
-        data: { unit: '%', digits: 2, yLabel: 'Weekday', xLabel: 'Average change in the day', legend: ['Rose', 'Fell'], items: stats.map((x) => ({ label: x.name.slice(0, 3), value: Number(x.avg.toFixed(3)), note: `up on ${x.up} of ${x.v.length}` })) },
+        data: { unit: '%', digits: 2, yLabel: 'Weekday', xLabel: 'Average change in the day', legend: ['Rose', 'Fell'], items: stats.map((x) => ({ label: x.name.slice(0, 3), value: r2(x.avg) || 0, note: `up on ${x.up} of ${x.v.length}` })) },
         caption: `Average change from the close before, ${a.span}.${weekend.length ? ` ${plural(weekend.length, 'special weekend session')} left out.` : ''}`,
       },
       years.length > 1 && {
@@ -487,7 +489,7 @@ function monthTurnCard(a: Ask): CardPayload {
   return answer(a, {
     about: 'Turn of the month',
     headline: `${pct(avg, 2)} on average around the month's turn`,
-    sub: `The last session of a month and the first three of the next, ${plural(windows.length, 'time')} ${a.span}. Any four sessions averaged ${pct(usual, 2)}. ${verdict}`,
+    sub: `The last session of a month and the first three of the next, ${plural(windows.length, 'time')} ${a.span}. Any four sessions averaged ${pct(usual, 2)}. ${verdict}. To ${a.on}`,
     tone: toneOf(avg),
     blocks: [
       {
@@ -527,8 +529,8 @@ function streaksCard(a: Ask): CardPayload {
   const curve = (up: boolean) => Array.from({ length: longest }, (_, i) => ({ n: i + 1, ...nextDay(up, i + 1) })).filter((x) => x.reached >= 8).map((x) => [x.n, r2((x.went / x.reached) * 100)]);
   return answer(a, {
     about: 'Runs of up and down days',
-    headline: on ? `${on.up ? 'Up' : 'Down'} ${plural(on.days, 'session')} in a row, ${pct(move(on))}` : `Unchanged on ${a.on}, so no run is on`,
-    sub: `${odds?.reached ? `Of ${odds.reached} earlier ${word} runs that got this far, ${odds.went} went on for one more. ` : on ? 'No earlier run got this far. ' : ''}Longest ${a.span}: up ${hi?.days ?? 0}, down ${lo?.days ?? 0}`,
+    headline: on ? `${on.days === 1 ? `${on.up ? 'Up' : 'Down'} on the last session` : `${on.up ? 'Up' : 'Down'} ${on.days} sessions in a row`}, ${pct(move(on))}` : `Unchanged on ${a.on}, so no run is on`,
+    sub: `${odds?.reached ? `Of ${plural(odds.reached, `earlier ${word} run`)} that got this far, ${odds.went} went on for one more. ` : on ? 'No earlier run got this far. ' : ''}Longest ${a.span}: up ${hi?.days ?? 0}, down ${lo?.days ?? 0}. To ${a.on}`,
     tone: on ? (on.up ? 'up' : 'down') : '',
     blocks: [
       {
@@ -546,7 +548,7 @@ function streaksCard(a: Ask): CardPayload {
         rows: [...top(true), ...top(false)].map((r) => ({ cells: [`${r.up ? 'Up' : 'Down'} ${r.days}`, `${niceDate(dates[r.start + 1], false)} – ${niceDate(dates[r.end])}`, pct(move(r))], tones: [r.up ? 'up' : 'down', '', toneOf(move(r))], highlight: r === on })),
       },
     ],
-    summary: `${on ? `${a.name} has closed ${word} ${plural(on.days, 'session')} in a row to ${a.on} (${pct(move(on))}).` : `${a.name} closed unchanged on ${a.on}.`} Its longest runs ${a.span} were ${hi?.days ?? 0} up and ${lo?.days ?? 0} down.${odds?.reached ? ` Of ${odds.reached} earlier ${word} runs this long, ${odds.went} went on for another day.` : ''}`,
+    summary: `${on ? `${a.name} has closed ${word} ${plural(on.days, 'session')} in a row to ${a.on} (${pct(move(on))}).` : `${a.name} closed unchanged on ${a.on}.`} Its longest runs ${a.span} were ${hi?.days ?? 0} up and ${lo?.days ?? 0} down.${odds?.reached ? ` Of ${plural(odds.reached, `earlier ${word} run`)} this long, ${odds.went} went on for another day.` : ''}`,
     next: ['winrate', 'dowstats', 'rsi', 'tailrisk'],
   });
 }
@@ -600,14 +602,14 @@ function winrateCard(a: Ask): CardPayload {
 export const RETURN_COMMANDS: Record<string, StockCommand> = {
   returns: { what: 'its returns over each period', needs: 2, dated: true, card: returnsCard },
   cagrbench: { what: 'its yearly growth against the Nifty 50 and gold', needs: 60, period: '3Y', card: cagrCard },
-  roc: { what: 'how fast its price is changing', needs: 70, period: '2Y', sized: true, card: rocCard },
-  rs: { what: 'its strength against the Nifty 50', needs: 260, card: strengthCard },
-  stockbeta: { what: 'how far it moves when the Nifty 50 does', needs: 61, card: betaCard },
-  seasonality: { what: 'how each month of the year went', needs: 60, period: 'MAX', card: seasonalityCard },
-  monthheat: { what: 'how each calendar month went', needs: 60, period: 'MAX', bare: 'Nifty 50', card: monthheatCard },
-  yearpath: { what: 'one year against the others', needs: 60, period: 'MAX', bare: 'Nifty 50', card: yearpathCard },
-  dowstats: { what: 'how each day of the week went', needs: 60, period: 'MAX', bare: 'Nifty 50', card: weekdayCard },
-  turnofmonth: { what: 'how the turn of each month went', needs: 120, period: 'MAX', bare: 'Nifty 50', card: monthTurnCard },
-  streaks: { what: 'its runs of up and down days', needs: 30, period: 'MAX', bare: 'Nifty 50', card: streaksCard },
-  winrate: { what: 'how often it rose', needs: 30, period: '3Y', card: winrateCard },
+  roc: { what: 'how fast its price is changing', needs: 70, period: '2Y', sized: true, least: '3M', card: rocCard },
+  rs: { what: 'its strength against the Nifty 50', needs: 260, least: '1M', card: strengthCard },
+  stockbeta: { what: 'how far it moves when the Nifty 50 does', needs: 61, least: '3M', card: betaCard },
+  seasonality: { what: 'how each month of the year went', needs: 60, period: 'MAX', fixed: 'it always covers every month held', card: seasonalityCard },
+  monthheat: { what: 'how each calendar month went', needs: 60, period: 'MAX', bare: 'Nifty 50', fixed: 'it always covers every month held', card: monthheatCard },
+  yearpath: { what: 'one year against the others', needs: 60, period: 'MAX', bare: 'Nifty 50', fixed: 'it compares whole calendar years, and a year such as 2025 can be typed', card: yearpathCard },
+  dowstats: { what: 'how each day of the week went', needs: 60, period: 'MAX', bare: 'Nifty 50', least: '3M', card: weekdayCard },
+  turnofmonth: { what: 'how the turn of each month went', needs: 120, period: 'MAX', bare: 'Nifty 50', least: '1Y', card: monthTurnCard },
+  streaks: { what: 'its runs of up and down days', needs: 30, period: 'MAX', bare: 'Nifty 50', least: '1M', card: streaksCard },
+  winrate: { what: 'how often it rose', needs: 30, period: '3Y', least: '1M', card: winrateCard },
 };
