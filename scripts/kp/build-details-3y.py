@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Rebuild the detail files (candles, index days, dividends, board meetings ahead, market days, month-end P/E) for every session in the price history.
+Rebuild the detail files (candles, index days, dividends, board meetings ahead, market days, month-end P/E, the last sessions' ranges) for every session in the price history.
 
     QOE_NSE_FILES=<folder with NSE's daily files> python3 scripts/kp/build-details-3y.py
 
@@ -57,7 +57,7 @@ def main():
         details.put_pe_month(pe, iso, {s: r for s, r in ratios.items() if s in held})
     for name, f in index_files.items():
         written += details.write_if_changed(details.INDEX_DAYS / f"{name}.json", f)
-    for path, data in ((details.PAYOUTS, payouts), (details.MARKET_DAYS, market), (details.PE_MONTHS, pe), (details.MEETINGS, meetings)):
+    for path, data in ((details.PAYOUTS, payouts), (details.MARKET_DAYS, market), (details.PE_MONTHS, pe), (details.MEETINGS, meetings), (details.DAY_RANGES, details.day_ranges(panel, shards))):
         written += details.write_if_changed(path, data)
     print(f"{len(dates)} sessions, {len(held)} stocks, {len(index_files)} indices: {written} files written in {time.time() - began:.0f} s")
 

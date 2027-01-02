@@ -11,6 +11,9 @@ What NSE publishes about each session besides the closing price, in files the we
 - `market_days.json`: by session, how many stocks touched a price band, margin funding in all, and F&O use against the limit.
 - `pe_months.json`: each stock's P/E on the last session of a month.
 - `meetings.json`: board meetings ahead.
+- `day_ranges.json`: for each stock that traded in the newest session, what the stock screens need of the last 61 sessions' opens,
+  highs, lows, trades and delivery, so that a screen does not load every candle; and by session, how much of a stock's trading
+  was taken for delivery across the market. Worked out from the candles above, so it is never stored as the only copy of a figure.
 
 One function reads one session, so the daily job and a rebuild from saved files give the same result. A source that does not
 arrive leaves what is stored, under its own date.
@@ -28,8 +31,8 @@ import stored_prices as store
 DATA = store.DATA_DIR
 CANDLES = DATA / "candles"
 INDEX_DAYS = DATA / "index_days"
-PAYOUTS, FACTS_PATH, MARKET_DAYS, PE_MONTHS, MEETINGS, LIMIT_DAYS, PREOPEN = (
-    DATA / f"{name}.json" for name in ("payouts", "stock_facts", "market_days", "pe_months", "meetings", "limit_days", "preopen"))
+PAYOUTS, FACTS_PATH, MARKET_DAYS, PE_MONTHS, MEETINGS, LIMIT_DAYS, PREOPEN, DAY_RANGES = (
+    DATA / f"{name}.json" for name in ("payouts", "stock_facts", "market_days", "pe_months", "meetings", "limit_days", "preopen", "day_ranges"))
 COLUMNS = ("c", "o", "h", "l", "n", "d")
 PARTS = 4
 
@@ -128,6 +131,65 @@ def join_renamed(files: dict[str, dict], changes: nse.CodeChanges) -> int:
             there[new] = s
             moved += 1
     return moved
+
+
+# ------------------------------------------------------------------------------------------------ what the screens need of the last candles
+RANGE_FIELDS = ("open", "high", "low", "high20", "high55", "narrowest6", "spell3", "spell2", "spell1", "trades", "lot", "lot20", "delivery", "delivery20")
+SPELL = 20  # sessions
+
+
+def last_ranges(days: list[tuple]) -> list:
+    """
+    One stock's row from its last sessions with a trade, oldest first: [(open, high, low, trades, shares, delivery % or None), …].
+    Columns: the last day's open, high and low; the highest high of the 20 and 55 days before it; the narrowest high − low of the
+    6 days before it; highest high over lowest low in % of three spells of 20 days, oldest first, the newest ending on the last day;
+    the last day's trades and shares per trade; shares per trade over the 20 days before it; delivery share on the last day, and
+    of all shares traded in the 20 days before it. None where too few days are held.
+    """
+    before, (o, h, l, trades, shares, delivered) = days[:-1], days[-1]
+    highest = lambda n: round(max(d[1] for d in before[-n:]), 2) if len(before) >= n else None
+    spells = [days[len(days) - k * SPELL:][:SPELL] if len(days) >= k * SPELL else [] for k in (3, 2, 1)]
+    month = before[-SPELL:] if len(before) >= SPELL else []
+    known = [d for d in month if d[5] is not None]
+    return [round(o, 2), round(h, 2), round(l, 2), highest(20), highest(55), round(min(d[1] - d[2] for d in before[-6:]), 2) if len(before) >= 6 else None,
+            *(round((max(d[1] for d in s) / min(d[2] for d in s) - 1) * 100, 2) if s else None for s in spells),
+            trades, round(shares / trades, 1), round(sum(d[4] for d in month) / sum(d[3] for d in month), 1) if month else None,
+            delivered, round(sum(d[5] * d[4] for d in known) / sum(d[4] for d in known), 2) if known else None]
+
+
+def delivery_day(rows: list[tuple[float, float]], least: float = 1e7) -> list:
+    """[(₹ traded, delivery %), …] of one session -> [stocks with ₹1 crore or more traded, their 10th, 25th, 50th, 75th and 90th percentile, share of all the money traded]."""
+    big = sorted(share for value, share in rows if value >= least)
+    at = lambda q: round(big[round(q * (len(big) - 1))], 2)
+    return [len(big), *(at(q) for q in (0.1, 0.25, 0.5, 0.75, 0.9)), round(sum(v * s for v, s in rows) / sum(v for v, _ in rows), 2)] if big else [0, *[None] * 6]
+
+
+def day_ranges(panel: dict, shards: list[dict]) -> dict:
+    """{"dates": […], "fields": […], "stocks": {code: row}, "delivery": {name: [one value a session]}}, from the candle files as saved. Prices are adjusted for splits."""
+    dates = panel["dates"][-(3 * SPELL + 1):]
+    first, at = len(panel["dates"]) - len(dates), {d: i for i, d in enumerate(dates)}
+    prices = {sym: (s["o"], s["c"], s["v"]) for sh in shards for sym, s in sh["stocks"].items()}
+    days: dict[str, list[tuple]] = {}
+    newest, by_day = set(), [[] for _ in dates]
+    for year in sorted({d[:4] for d in dates}):
+        for f in load_year(int(year)).values():
+            for sym, s in f["stocks"].items():
+                begins, closes, volumes = prices.get(sym, (0, [], []))
+                for iso, c, o, h, l, n, d in zip(f["dates"][s["at"]:], *(s[k] for k in COLUMNS)):
+                    i = at.get(iso)
+                    k = -1 if i is None else first + i - begins
+                    if not c or o is None or not n or not 0 <= k < len(closes) or not closes[k]:
+                        continue
+                    by = closes[k] / c
+                    share = None if d is None else d / 100
+                    days.setdefault(sym, []).append(((c + o) * by, (c + h) * by, (c + l) * by, n, volumes[k], share))
+                    if share is not None:
+                        by_day[i].append((closes[k] * volumes[k], share))
+                    if i == len(dates) - 1:
+                        newest.add(sym)
+    spread = [delivery_day(rows) for rows in by_day]
+    return {"dates": dates, "fields": list(RANGE_FIELDS), "stocks": {s: last_ranges(days[s]) for s in sorted(newest)},
+            "delivery": {name: [row[i] for row in spread] for i, name in enumerate(("stocks", "p10", "p25", "p50", "p75", "p90", "money"))}}
 
 
 # ------------------------------------------------------------------------------------------------ indices
@@ -561,6 +623,6 @@ def update(missing: list[str], panel: dict, shards: list[dict], ledger: dict, ch
         write_if_changed(INDEX_DAYS / f"{name}.json", f)
     if preopen and preopen["stocks"] and preopen["at"] > store.read_json(PREOPEN, {}).get("at", ""):
         write_if_changed(PREOPEN, preopen)
-    for path, data in ((MARKET_DAYS, market), (PAYOUTS, payouts), (FACTS_PATH, facts), (LIMIT_DAYS, limits), (PE_MONTHS, pe), (MEETINGS, meetings)):
+    for path, data in ((MARKET_DAYS, market), (PAYOUTS, payouts), (FACTS_PATH, facts), (LIMIT_DAYS, limits), (PE_MONTHS, pe), (MEETINGS, meetings), (DAY_RANGES, day_ranges(panel, shards))):
         write_if_changed(path, data)
     print(f"Session details: {len(todo)} session(s) read, lists dated {facts.get('dates', {})}, no answer from: {', '.join(ask.failed) or 'none'}")
