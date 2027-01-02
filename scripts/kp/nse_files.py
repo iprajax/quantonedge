@@ -177,7 +177,7 @@ CodeChanges = dict[str, tuple[str, str]]
 
 def code_changes(until: str) -> CodeChanges:
     """{old code: (date, new code)} for every change NSE made up to `until`. Empty when the list did not arrive."""
-    raw = fetch_bytes(f"{ARCHIVE}/content/equities/symbolchange.csv", (10, 20, 40))
+    raw = kept(f"codes_{until}.csv", lambda: fetch_bytes(f"{ARCHIVE}/content/equities/symbolchange.csv", (10, 20, 40)) or None) or b""
     found = {r["OLD SYMBOL"]: (day_of(r.get("EFFECTIVE DATE", "")), r["NEW SYMBOL"]) for r in rows_of(text_of(raw)) if r.get("OLD SYMBOL") and r.get("NEW SYMBOL")}
     return {old: (on, new) for old, (on, new) in found.items() if on and on <= until and new != old} if len(found) > 500 else {}
 
