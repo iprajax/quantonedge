@@ -82,7 +82,7 @@
 
   --kp-text: #eef4f2;
   --kp-text-2: #9baaa5;
-  --kp-text-3: #8a9a95;
+  --kp-text-3: #91a19c;
 
   /* Signature Dual Accents: Chartreuse-Lime (#E6FA94) & Ice-Mint (#DDF2EE) */
   --kp-lime: #e6fa94;
@@ -2030,7 +2030,7 @@ button.kp-fresh-pill:hover { filter: brightness(1.12); }
     background: var(--kp-elev); color: var(--kp-text-2); font-size: 12px; cursor: pointer;
   }
   .kp-kbd-hint:hover { background: var(--kp-elev-2); color: var(--kp-text); }
-  .kp-kbd-hint kbd { font-family: var(--kp-font-mono); font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: var(--kp-elev-2); }
+  .kp-kbd-hint kbd { font-family: var(--kp-font-mono); font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: var(--kp-elev-2); color: var(--kp-text); }
 }
 
 /* Stream & Home */

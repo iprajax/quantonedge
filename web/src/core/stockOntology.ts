@@ -62,6 +62,9 @@ const askedName = (raw?: string | null) => (raw || '').trim().replace(/^[@★]+/
 const baseName = (norm: string) =>
   norm.replace(/\b(ipo|gmp|stock|stocks|share|shares|sector|index|news|price|chart|ltd|limited)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** A company's name as people say it: "AVIVA INDUSTRIES LTD." is AVIVA INDUSTRIES. */
+const everydayName = (name: string): string => name.replace(/\b(?:Limited|Ltd|Private|Pvt)\b\.?/gi, '').replace(/\s+/g, ' ').trim();
+
 /**
  * 1:1 port of Android's StockOntology.kt (including alias-hijack protection & auto-healing).
  * Runs 100% in-browser; learns newly queried IPOs/companies into IndexedDB.
@@ -102,7 +105,7 @@ export class StockOntology {
           id: sym,
           type: 'STOCK',
           name: cleanName,
-          shortName: cleanName.replace(/\b(Limited|Ltd\.?|Private|Pvt\.?)\b/gi, '').trim() || sym,
+          shortName: everydayName(cleanName) || sym,
           symbol: sym,
           aliases: Array.from(new Set([normKey(cleanName), ...extra])),
           sector: null,
@@ -137,7 +140,7 @@ export class StockOntology {
       if (e.peers?.some((p) => current(p) !== p)) this.entities.set(e.id, { ...e, peers: e.peers.map(current) });
       if (!e.symbol || current(e.symbol) === e.symbol) continue;
       const { name, sector, sym } = bySymbol.get(current(e.symbol))!;
-      this.list({ ...this.entities.get(e.id)!, name, shortName: name.replace(/\b(Limited|Ltd\.?)\b/gi, '').trim(), aliases: [...e.aliases, normKey(e.name)] }, sym, sector);
+      this.list({ ...this.entities.get(e.id)!, name, shortName: everydayName(name), aliases: [...e.aliases, normKey(e.name)] }, sym, sector);
     }
   }
 
@@ -178,7 +181,7 @@ export class StockOntology {
       if (was) this.list(was, sym, u.sector);
       if (!this.entities.has(sym)) {
         const cleanName = u.name || sym;
-        const shortName = cleanName.replace(/\b(Limited|Ltd\.?|Private|Pvt\.?)\b/gi, '').trim() || sym;
+        const shortName = everydayName(cleanName) || sym;
         const ent: OntologySeed = {
           id: sym,
           type: 'STOCK',
