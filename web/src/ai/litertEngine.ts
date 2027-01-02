@@ -17,6 +17,24 @@ export type ModelPresetId =
   | 'smollm2-360m'
   | 'smollm2-135m';
 
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface LocalReply {
+  text: string;
+  /** Whether there were facts to check the rupee figures against. */
+  checked: boolean;
+  /** Lines taken out because a rupee figure in them is not in those facts. */
+  removedLines: number;
+  cancelled: boolean;
+  fromCache?: boolean;
+}
+
+/** How many of the latest messages a follow-up is sent with: two questions and their answers. */
+const HISTORY_SENT = 4;
+
 export type ModelRuntimeKind = 'litert' | 'transformers';
 export type ModelQualityTier = 'Strong' | 'Okay' | 'Weak';
 
@@ -623,7 +641,10 @@ export class LiteRtWebEngine {
   private tfWorker: Worker | null = null;
   private tfWorkerReady = false;
   private tfActiveStopper: any = null;
-  private tfHistory: { role: 'system' | 'user' | 'assistant'; content: string }[] = [];
+  /** The last questions, each with the facts sent with it, and answers. The system prompt is added when they are sent. */
+  private history: ChatMessage[] = [];
+  /** True when the history has an exchange the LiteRT conversation has not seen (an answer that came from the cache). */
+  private conversationBehind = false;
   private tfDevice: 'webgpu' | 'wasm' = 'webgpu';
 
   private activePreset: ModelPresetId = getSavedDefaultPreset();
@@ -1105,7 +1126,7 @@ export class LiteRtWebEngine {
       }
 
       this.tfDevice = resolvedDevice;
-      this.tfHistory = [];
+      this.history = [];
       markDownloadedLocal(preset.id);
       this.bumpIdleUnloadTimer();
       const loadMs = Math.round(performance.now() - loadStart);
@@ -1160,9 +1181,9 @@ export class LiteRtWebEngine {
     return { blob: res.blob, fromCache: res.fromCache };
   }
 
-  private async ensureConversation(systemPrompt: string): Promise<Conversation> {
+  private async ensureConversation(systemPrompt: string, withHistory: boolean): Promise<Conversation> {
     if (!this.engine) throw new Error('LiteRT-LM WebGPU engine is not loaded');
-    if (this.conversation && this.activeSystemPrompt === systemPrompt) {
+    if (this.conversation && this.activeSystemPrompt === systemPrompt && !this.conversationBehind) {
       return this.conversation;
     }
     if (this.conversation) {
@@ -1170,13 +1191,18 @@ export class LiteRtWebEngine {
       this.conversation = null;
     }
     this.activeSystemPrompt = systemPrompt;
+    this.conversationBehind = false;
     this.conversation = await this.engine.createConversation({
       preface: {
-        messages: [{ role: 'system', content: systemPrompt }],
+        messages: [{ role: 'system', content: systemPrompt }, ...(withHistory ? this.history.slice(-HISTORY_SENT) : [])],
       },
       filterChannelContentFromKvCache: true,
     });
     return this.conversation;
+  }
+
+  private remember(question: string, answer: string): void {
+    this.history = [...this.history, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: answer }].slice(-HISTORY_SENT * 2);
   }
 
   async resetConversation(): Promise<void> {
@@ -1185,7 +1211,7 @@ export class LiteRtWebEngine {
       this.conversation = null;
     }
     this.activeSystemPrompt = '';
-    this.tfHistory = [];
+    this.history = [];
     this.tfWorker?.postMessage({ type: 'reset' });
   }
 
@@ -1212,7 +1238,7 @@ export class LiteRtWebEngine {
    * Streams a personalized reply across all 11 on-edge models with:
    *  - Static system-prompt KV-cache pinning (live timestamps passed in user turn!)
    *  - Compact token-pruned desk context (~35-40% less prefill)
-   *  - Browser-local response cache for repeat educational/identical questions (<5 ms)
+   *  - Browser-local response cache for the same question with the same facts and profile (<5 ms)
    *  - Off-main-thread Web Worker + true InterruptableStoppingCriteria + adaptive thinking (`fast_json` vs `chat`)
    *  - NumberGuard grounding against verified NSE & BSE desk facts after every reply
    */
@@ -1227,34 +1253,36 @@ export class LiteRtWebEngine {
     cacheKeyMeta?: { persona: string; dataDate: string };
     onToken: (fullText: string) => void;
     onProgress?: (progress: InferenceProgress) => void;
-  }): Promise<{ text: string; grounded: boolean; ungroundedNumbers: string[]; cancelled: boolean; fromCache?: boolean }> {
+  }): Promise<LocalReply> {
     this.bumpIdleUnloadTimer();
     const mode: InferenceMode = opts.mode || 'chat';
     const compactCtx = compactDeskContext(opts.deskContext || '');
     const preset = MODEL_PRESETS[this.activePreset];
 
-    // Instant <5ms browser-local cache hit for repeat questions on the same market date & persona
+    const followUp = isFollowUpPrompt(opts.prompt);
+
+    // A question asked before with the same profile, notes and facts is answered at once. A follow-up never is: what "its" or
+    // "that" means depends on the conversation.
     const cacheKey =
-      opts.cacheKeyMeta && mode === 'chat'
+      opts.cacheKeyMeta && mode === 'chat' && !followUp
         ? buildAiCacheKey({
             prompt: opts.prompt,
             preset: this.activePreset,
             persona: opts.cacheKeyMeta.persona,
             dataDate: opts.cacheKeyMeta.dataDate,
             mode,
+            context: [opts.systemPrompt, opts.turnContext, compactCtx].join('\n'),
           })
         : '';
+    /** The question as later questions see it: with its facts, without the notes that were only for this turn. */
+    const asked = [compactCtx, opts.prompt].filter(Boolean).join('\n\n');
     if (cacheKey) {
       const hit = lookupAiCache(cacheKey);
       if (hit) {
         opts.onToken(hit.text);
-        return {
-          text: hit.text,
-          grounded: hit.grounded,
-          ungroundedNumbers: hit.ungroundedNumbers,
-          cancelled: false,
-          fromCache: true,
-        };
+        this.remember(asked, hit.text);
+        this.conversationBehind = true;
+        return { text: hit.text, checked: hit.checked, removedLines: hit.removedLines, cancelled: false, fromCache: true };
       }
     }
 
@@ -1265,24 +1293,32 @@ export class LiteRtWebEngine {
     const userInput = turnParts.join('\n\n');
     const promptTokensEst = Math.max(24, Math.round((opts.systemPrompt.length + userInput.length) / 4));
     const startedAt = performance.now();
-    const keepHistory = Boolean(preset && preset.sizeMB >= 1500) || isFollowUpPrompt(opts.prompt);
+    const keepHistory = Boolean(preset && preset.sizeMB >= 1500) || followUp;
+    // A tool choice and a web summary are not part of the conversation: they neither see it nor are remembered in it.
+    const inChat = mode === 'chat' && !opts.contextLabel;
+    const earlier = inChat && keepHistory ? this.history.slice(-HISTORY_SENT) : [];
+    const messages: ChatMessage[] = [{ role: 'system', content: opts.systemPrompt }, ...earlier, { role: 'user', content: userInput }];
+
+    /** Checks the reply's figures, then remembers it and keeps it for the same question asked again. */
+    const finish = (raw: string, cancelled: boolean): LocalReply => {
+      const checked = Boolean(opts.deskContext);
+      // Facts sent with the earlier questions count too: a follow-up is often about them.
+      const known = [opts.deskContext, ...earlier.filter((m) => m.role === 'user').map((m) => m.content)].join('\n');
+      const guard = checked ? guardNumbers(raw, known, opts.prompt) : { text: raw, droppedCount: 0 };
+      const reply: LocalReply = { text: guard.text, checked, removedLines: guard.droppedCount, cancelled };
+      if (inChat && !cancelled && guard.text) {
+        this.remember(asked, guard.text);
+        if (cacheKey) {
+          storeAiCache({ key: cacheKey, text: guard.text, checked, removedLines: guard.droppedCount, preset: this.activePreset, dataDate: opts.cacheKeyMeta!.dataDate });
+        }
+      }
+      return reply;
+    };
 
     // PATH A: Dedicated Web Worker (all 9 ONNX models — 60 fps UI + InterruptableStoppingCriteria + adaptive thinking!)
     if (this.tfWorkerReady && this.tfWorker) {
       this.stopRequested = false;
       const infOpts = buildInferenceOptions(preset, this.tfDevice, mode);
-      const messages: { role: 'system' | 'user' | 'assistant'; content: string }[] =
-        mode === 'fast_json' || !keepHistory
-          ? [
-              { role: 'system', content: opts.systemPrompt },
-              { role: 'user', content: userInput },
-            ]
-          : (() => {
-              if (!this.tfHistory.length || this.tfHistory[0]?.content !== opts.systemPrompt) {
-                this.tfHistory = [{ role: 'system', content: opts.systemPrompt }];
-              }
-              return [...this.tfHistory.slice(0, 5), { role: 'user' as const, content: userInput }];
-            })();
 
       const workerRes = await this.runWorkerTask<{ rawText: string; cancelled: boolean }>(
         this.tfWorker,
@@ -1308,44 +1344,13 @@ export class LiteRtWebEngine {
         },
       );
 
-      const guard = opts.deskContext ? guardNumbers(workerRes.rawText, opts.deskContext) : { text: workerRes.rawText, droppedCount: 0 };
-      if (mode === 'chat' && !workerRes.cancelled && guard.text) {
-        this.tfHistory = [...messages, { role: 'assistant' as const, content: guard.text }].slice(-8);
-        if (cacheKey && opts.cacheKeyMeta) {
-          storeAiCache({
-            key: cacheKey,
-            text: guard.text,
-            grounded: guard.droppedCount === 0,
-            ungroundedNumbers: guard.droppedCount > 0 ? [`${guard.droppedCount} unverified figure(s) removed`] : [],
-            preset: this.activePreset,
-            dataDate: opts.cacheKeyMeta.dataDate,
-          });
-        }
-      }
-      return {
-        text: guard.text,
-        grounded: guard.droppedCount === 0,
-        ungroundedNumbers: guard.droppedCount > 0 ? [`${guard.droppedCount} unverified figure(s) removed`] : [],
-        cancelled: workerRes.cancelled || this.stopRequested,
-      };
+      return finish(workerRes.rawText, workerRes.cancelled || this.stopRequested);
     }
 
     // PATH B: Main-Thread ONNX Fallback (if Worker unavailable)
     if (this.tfGenerator) {
       this.stopRequested = false;
       const infOpts = buildInferenceOptions(preset, this.tfDevice, mode);
-      const messages: { role: 'system' | 'user' | 'assistant'; content: string }[] =
-        mode === 'fast_json' || !keepHistory
-          ? [
-              { role: 'system', content: opts.systemPrompt },
-              { role: 'user', content: userInput },
-            ]
-          : (() => {
-              if (!this.tfHistory.length || this.tfHistory[0]?.content !== opts.systemPrompt) {
-                this.tfHistory = [{ role: 'system', content: opts.systemPrompt }];
-              }
-              return [...this.tfHistory.slice(0, 5), { role: 'user' as const, content: userInput }];
-            })();
 
       const maxTokens = infOpts.maxTokens;
       const expectedTargetTokens = Math.round(maxTokens * 0.55);
@@ -1428,30 +1433,11 @@ export class LiteRtWebEngine {
       }
 
       const cleaned = preset?.reasoning ? cleanReasoningOutput(rawAcc) : rawAcc.trim();
-      const guard = opts.deskContext ? guardNumbers(cleaned, opts.deskContext) : { text: cleaned, droppedCount: 0 };
-      if (mode === 'chat' && !this.stopRequested && guard.text) {
-        this.tfHistory = [...messages, { role: 'assistant' as const, content: guard.text }].slice(-8);
-        if (cacheKey && opts.cacheKeyMeta) {
-          storeAiCache({
-            key: cacheKey,
-            text: guard.text,
-            grounded: guard.droppedCount === 0,
-            ungroundedNumbers: guard.droppedCount > 0 ? [`${guard.droppedCount} unverified figure(s) removed`] : [],
-            preset: this.activePreset,
-            dataDate: opts.cacheKeyMeta.dataDate,
-          });
-        }
-      }
-      return {
-        text: guard.text,
-        grounded: guard.droppedCount === 0,
-        ungroundedNumbers: guard.droppedCount > 0 ? [`${guard.droppedCount} unverified figure(s) removed`] : [],
-        cancelled: this.stopRequested,
-      };
+      return finish(cleaned, this.stopRequested);
     }
 
     // PATH C: Google LiteRT-LM WebGPU (Gemma 4 E2B & E4B — native GPU KV-cache pinned to static systemPrompt!)
-    const conv = await this.ensureConversation(opts.systemPrompt);
+    const conv = await this.ensureConversation(opts.systemPrompt, inChat);
     this.stopRequested = false;
 
     let checkpoint: Conversation | null = null;
@@ -1537,23 +1523,7 @@ export class LiteRtWebEngine {
       }
     }
 
-    const guard = opts.deskContext ? guardNumbers(acc.trim(), opts.deskContext) : { text: acc.trim(), droppedCount: 0 };
-    if (mode === 'chat' && !cancelled && guard.text && cacheKey && opts.cacheKeyMeta) {
-      storeAiCache({
-        key: cacheKey,
-        text: guard.text,
-        grounded: guard.droppedCount === 0,
-        ungroundedNumbers: guard.droppedCount > 0 ? [`${guard.droppedCount} unverified figure(s) removed`] : [],
-        preset: this.activePreset,
-        dataDate: opts.cacheKeyMeta.dataDate,
-      });
-    }
-    return {
-      text: guard.text,
-      grounded: guard.droppedCount === 0,
-      ungroundedNumbers: guard.droppedCount > 0 ? [`${guard.droppedCount} unverified figure(s) removed`] : [],
-      cancelled,
-    };
+    return finish(acc.trim(), cancelled);
   }
 
   async unload(): Promise<void> {
