@@ -2,6 +2,7 @@ import { ALGO_COUNT } from '../core/algoCount';
 import { MARKET_LABELS } from '../core/marketWording';
 import type { OntologySeed } from '../types';
 import type { StockOntology } from '../core/stockOntology';
+import { shortInr } from './format';
 import type { ConversationContext } from '../state/conversationContext';
 
 /** Commands that compute from a stock's daily closes, so they have nothing to say about one without them. */
@@ -306,6 +307,9 @@ export const PLAIN_NAMES: Record<string, string> = {
   kelly: 'Size of a bet',
 };
 
+/** Calculators whose words are a sum, a rate and years. */
+const SUMS = new Set(['sip', 'stepup', 'swp', 'goal', 'grow', 'fd', 'fire', 'cashpark']);
+
 /** Human-readable pill display label while keeping underlying slash command intact. */
 export function pillLabel(raw: string): string {
   const t = raw.trim();
@@ -433,5 +437,10 @@ export function pillLabel(raw: string): string {
   }
   if (ASK[id]) return ASK[id](arg);
   const nice = PLAIN_NAMES[id] || (Object.hasOwn(MARKET_LABELS, id) ? MARKET_LABELS[id] : id.charAt(0).toUpperCase() + id.slice(1));
+  if (SUMS.has(id)) {
+    // "10000000 0 12% 15y" is ₹1 Cr over 15 years. The rest is on the card.
+    const said = arg.split(/\s+/).flatMap((w) => (/^\d{4,}$/.test(w) ? [shortInr(Number(w))] : /^\d+y$/i.test(w) ? [w.toLowerCase()] : /^[A-Za-z&-]/.test(w) ? [w] : []));
+    return said.length ? `${nice} · ${said.join(', ')}` : nice;
+  }
   return arg ? `${nice} · ${arg}` : nice;
 }
