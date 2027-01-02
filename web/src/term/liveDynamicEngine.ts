@@ -5,7 +5,7 @@ import { describeDataFreshness, formatIstTimestamp, measureDynamicFreshness } fr
 import { stockCountText } from '../core/stockCount';
 import { indexIn, stocksIn } from '../core/stockLookup';
 import { inr } from './format';
-import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, readInputs, shortHistory, shorten, snapOf, subjectOf, withFigures, type Known, type Snap, type Subject } from './kit';
+import { CASH_RATE, coreSnaps, helpTitle, marketBreadth, niceDate, olderPrice, readInputs, shorten, snapOf, subjectOf, withFigures, type Known, type Snap, type Subject } from './kit';
 import { missingDataFor, notOnWebBlock } from './notOnWeb';
 import { priceOnlyCard } from './plainCards';
 import { smaSeries, spanStart } from './quantMath';
@@ -84,8 +84,8 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
   const capm = betaVsIndex(ctx.panel, sym);
   const betaText = capm ? capm.beta.toFixed(2) : '—';
   const costOfEquity = capm ? `${(CASH_RATE + capm.beta * 5.5).toFixed(1)}%` : '—';
-  const age = shortHistory(snap);
-  const move = snap.stale ? `last traded ${niceDate(snap.date)}` : fmtPct(snap.r1d);
+  const older = snap.stale ? olderPrice(snap, ctx) : null;
+  const move = older?.mark ?? fmtPct(snap.r1d);
 
   const blocks: CardBlock[] = [];
   if (gap) blocks.push(gap);
@@ -100,11 +100,11 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
         : `${sym} needs at least 60 sessions alongside the Nifty 50.`,
     });
   }
-  const longRun = snap.cagr3y != null ? `${fmtPct(snap.cagr3y)} a year since ${niceDate(snap.since)}` : `${fmtPct(snap.sinceReturn)} since ${niceDate(snap.since)}`;
+  const longRun = snap.cagr3y != null ? `${fmtPct(snap.cagr3y)} a year over 3 years` : `${fmtPct(snap.sinceReturn)} since ${niceDate(snap.since)}`;
   blocks.push({
     type: 'kpis',
     items: [
-      { label: `Close (${asOf})`, value: price(snap.last), change: snap.r1d, sub: move },
+      { label: `Close (${asOf})`, value: price(snap.last), ...(older ? { sub: move } : { change: snap.r1d ?? undefined }) },
       { label: '1 month / 1 year', value: `${fmtPct(snap.r1m)} / ${fmtPct(snap.r1y)}`, sub: longRun },
       { label: 'RSI (14)', value: fixed(snap.rsi14), sub: `Yearly volatility ${fixed(snap.volAnn, 1, '%')}` },
       isValuation
@@ -122,7 +122,7 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
       title: `Side by side (${asOf})`,
       headers: ['Name', 'Close', '1M %', '1Y %', 'Yearly volatility', 'Deepest 1Y fall'],
       rows: sideBySide.map(({ code, snap: s, price: show }) => ({
-        cells: [code, show(s.last), fmtPct(s.r1m), fmtPct(s.r1y), fixed(s.volAnn, 1, '%'), fixed(s.maxDd, 1, '%')],
+        cells: [code, s.stale ? `${show(s.last)} ${olderPrice(s, ctx).mark}` : show(s.last), fmtPct(s.r1m), fmtPct(s.r1y), fixed(s.volAnn, 1, '%'), fixed(s.maxDd, 1, '%')],
         tones: ['blue', '', upDown(s.r1m), upDown(s.r1y), '', ''],
         action: `/quote ${code}`,
       })),
@@ -132,7 +132,7 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
   const { sma50, sma200 } = snap;
   const trendLabel =
     sma50 == null || sma200 == null
-      ? `too little history for a 200-day average${age ? ` (${age})` : ''}`
+      ? 'too little history for a 200-day average'
       : snap.last > sma50 && sma50 > sma200
         ? 'above its 50 and 200-day averages'
         : snap.last > sma200
@@ -144,7 +144,7 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
     title: gap ? `${sym} price summary (${asOf})` : `${sym}: ${title}`,
     badge: asOf,
     tone: (snap.r1d ?? 0) >= 0 ? 'up' : 'blue',
-    summary: `${snap.name === sym ? sym : `${snap.name} (${sym})`} closed at ${price(snap.last)} (${move}), ${trendLabel}. ${snap.r1y != null ? `1Y return ${fmtPct(snap.r1y)}` : `Since ${niceDate(snap.since)}: ${fmtPct(snap.sinceReturn)}`}, yearly volatility ${fixed(snap.volAnn, 1, '%')}, beta ${betaText}.`,
+    summary: `${snap.name === sym ? sym : `${snap.name} (${sym})`} closed at ${price(snap.last)} (${move}), ${trendLabel}. ${snap.r1y != null ? `1Y return ${fmtPct(snap.r1y)}` : `Since its price history starts, on ${niceDate(snap.since)} (${snap.sessions} sessions): ${fmtPct(snap.sinceReturn)}`}, yearly volatility ${fixed(snap.volAnn, 1, '%')}, beta ${betaText}.${older ? ` ${older.note}` : ''}`,
     items: [
       { label: 'Averages', detail: `20D ${price(snap.sma20)} · 50D ${price(sma50)} · 200D ${price(sma200)}`, tone: sma50 != null && snap.last >= sma50 ? 'up' : 'warn' },
       { label: 'Risk', detail: `Deepest 1Y fall ${fixed(snap.maxDd, 1, '%')}${snap.volRatio != null ? ` · Volume ${snap.volRatio.toFixed(2)}× its 20-day average` : ''}`, tone: 'blue' },
@@ -190,7 +190,7 @@ function buildStockLiveCard(id: string, arg: string, title: string, help: string
       kicker: `${isIndex ? 'Index' : 'Stock'} · /${id} ${sym} · ${asOf}`,
       accent: 'blue',
       headline: `${sym} · ${price(snap.last)} (${move}) — ${gapText || title}`,
-      sub: gap ? `The web version does not carry this data · Prices to ${niceDate(asOf)}` : `${help} · Worked out from NSE closes to ${niceDate(asOf)}`,
+      sub: gap ? `The web version does not carry this data · Prices to ${niceDate(asOf)}` : `${help === title ? '' : `${help} · `}Worked out from NSE closes to ${niceDate(asOf)}`,
       tone: (snap.r1d ?? -1) >= 0 ? 'up' : 'blue',
       blocks,
     },
@@ -731,8 +731,8 @@ function buildToolsLiveCard(
     const sum = calculate(id, arg);
     if (!sum) return { error: 'This needs an amount above zero.', fix: `For example ${ctx.catalog.commands.find((c) => c.id === id)?.usage || `/${id}`}. Amounts such as 50 lakh, 1.5 crore and 10,00,000 all work.` };
     blocks.push(
-      { type: 'kpis', items: [{ label: sum.label, value: sum.value, sub: sum.working }, ...sum.inputs.map(([label, value]) => ({ label, value }))] },
-      { type: 'verdict', title: `${sum.label}: ${sum.value}`, badge: 'Worked out', tone: 'up', summary: `${sum.working}. Assumes the same rate every year; real returns vary.` },
+      { type: 'kpis', items: [{ label: sum.label, value: sum.value }, ...sum.inputs.map(([label, value]) => ({ label, value }))] },
+      { type: 'verdict', title: `${sum.label}: ${sum.value}`, badge: 'Worked out', tone: 'up', summary: `${sum.working}. ${id === 'emi' ? 'Assumes the rate stays the same for the whole loan.' : 'Assumes the same rate every year; real returns vary.'}` },
     );
     return {
       card: {

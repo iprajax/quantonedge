@@ -49,11 +49,23 @@ const WORDING: Record<string, Partial<Pick<CommandMeta, 'usage' | 'help'>>> = {
   redflags: { help: 'Warning signs in the stocks you watch or type: F&O ban, steep falls and high volatility' },
 };
 
-/** Charts the Android app draws of the user's own holdings, in terms of what the same command shows here. */
+/**
+ * Charts that show something else here than in the Android app, which has the user's holdings, company accounts and five years of prices.
+ * By command, or by the chart's own id.
+ */
 const CHART_WORDING: Record<string, Partial<Pick<VisualSpec, 'name' | 'whenToUse' | 'decision' | 'command'>>> = {
   correlation: { name: 'How stocks move together', whenToUse: 'See which large stocks moved together day to day over the past year', decision: 'Which stocks would rise and fall at the same time' },
   move: { name: 'What a rise or fall would do', whenToUse: 'See what a share would be worth after a rise or fall of any percent', decision: 'How much a fall or a rise would matter', command: '/move 15 SBIN' },
   fd: { name: 'Fixed deposit vs other ways to keep money', whenToUse: 'Compare what a fixed deposit pays with the other choices over the same years', decision: 'Whether the risk taken has paid more than a deposit' },
+  deepcompare_duel: { name: 'Two stocks on six measures', whenToUse: 'Put two stocks side by side on growth, steadiness, deepest fall, return for the risk and delivery' },
+  deepcompare_multiline: { name: 'Growth of ₹100 in each stock', whenToUse: 'See how the same money grew in each of two stocks over the price history held, or over the period typed' },
+  ta_overlay: { whenToUse: 'See a year of price against its 20, 50 and 200-day averages' },
+  drawdown_underwater: { whenToUse: 'See how far below its highest close so far a stock has been, day by day, over the price history held' },
+  fscore_verdict: { name: 'Nine checks, counted', whenToUse: 'See how many of nine checks on price trend, risk and delivery the stock passes', decision: 'Whether the trend and the risk look sound' },
+  mood_bars: { name: 'Sector moves behind the mood', whenToUse: "See which NSE sectors rose and fell in the last session", decision: 'Which sectors carried the market' },
+  foban_table: { name: 'Stocks in the F&O ban', whenToUse: 'Read the full list of stocks in the ban period' },
+  expmove_table: { name: 'Straddle and heaviest strikes by expiry', whenToUse: "Read each expiry's straddle cost, put-call ratio and the strikes with the most open contracts" },
+  oiwall_table: { name: 'Heaviest strikes and the biggest changes', whenToUse: "Read the strikes where open contracts changed most today, and the heaviest strikes of each expiry" },
   goal: { name: 'Goal progress and time', whenToUse: 'See how far a starting sum is from a target and the years it needs', decision: 'Whether the goal can be reached at a realistic return' },
 };
 
@@ -78,7 +90,7 @@ export function toWebCatalog(raw: CatalogData, draws: Record<string, string[]> |
     .filter((v) => !NEEDS_HOLDINGS.has(v.cmd))
     .map((v): VisualSpec => {
       const family = v.family === 'PORTFOLIO' ? FAMILY_OF[v.cmd] || 'QUANT_RISK' : v.family;
-      return { ...v, family, familyShort: shortName.get(family) || v.familyShort, command: webExample(v.command), ...CHART_WORDING[v.cmd] };
+      return { ...v, family, familyShort: shortName.get(family) || v.familyShort, command: webExample(v.command), ...(CHART_WORDING[v.id] || CHART_WORDING[v.cmd]) };
     })
     .filter((v) => !draws || draws[v.command]?.includes(v.renderer))
     .map((v, i) => ({ ...v, num: i + 1 }));

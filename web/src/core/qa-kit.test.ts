@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HERO_INSTANT_VISUALS } from '../components/HexVizHero';
 import { deskCard } from '../term/desks';
-import { coreSnaps, helpTitle, isFund, marketBreadth, quoteOf, readInputs, readNumbers, readPeriod, seriesOf, shorten, snapOf } from '../term/kit';
+import { coreSnaps, helpTitle, isFund, marketBreadth, olderPrice, quoteOf, readInputs, readNumbers, readPeriod, seriesOf, shorten, snapOf } from '../term/kit';
 import { spanReturn } from '../term/quantMath';
 import { RECORDED } from '../term/recorded';
 import { runTerminalCommand, type RunContext } from '../term/terminalEngine';
@@ -81,6 +81,12 @@ describe('one set of figures', () => {
     const dates = ['2025-12-30', '2025-12-31', '2026-01-01', '2026-01-02', '2026-06-01', '2027-01-01'];
     expect(spanReturn(dates, [90, 95, 100, 120, 130, 150], '1Y')).toBeCloseTo(50, 9);
     expect(spanReturn(dates.slice(3), [120, 130, 150], '1Y')).toBeNull();
+
+    const snap = snapOf('SBIN', ctx)!;
+    const c = ctx.panel.stocks.SBIN.close;
+    const from = `${Number(snap.date.slice(0, 4)) - 3}${snap.date.slice(4)}`;
+    const base = c[ctx.panel.dates.filter((d) => d <= from).length - 1]!;
+    expect(snap.cagr3y).toBeCloseTo(((snap.last / base) ** (1 / 3) - 1) * 100, 6);
   });
 
   it('leaves out every figure the history is too short for', async () => {
@@ -217,6 +223,12 @@ describe('histories by letter', () => {
     await ensureSymbolHistory('ZZTEST', panel);
     expect(lastOf(panel)).toEqual([dates[38], 138]);
     expect(snapOf('ZZTEST', { panel })).toMatchObject({ stale: true, r1d: null, date: dates[38] });
+
+    // "Last traded" is for a stock that has stopped trading, not for a file that is a day behind.
+    const directory = (vol: number) => parseUniverseData({ asOf: dates[39], rows: [['ZZTEST', 'Test', 'NSE', '', 139, 0.7, vol, 1, 50, '', '']] } as unknown as UniverseData);
+    const words = (vol: number) => olderPrice(snapOf('ZZTEST', { panel, universe: directory(vol) })!, { panel, universe: directory(vol) });
+    expect(words(10).note).toMatch(/history here ends on.*it closed at ₹139/);
+    expect(words(0).mark).toMatch(/^last traded /);
 
     shards['history/Z.json'] = file(40);
     await ensureSymbolHistory('ZZTEST', panel);

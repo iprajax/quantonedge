@@ -69,6 +69,7 @@ import {
   loadHistory,
   marketBreadth,
   niceDate,
+  olderPrice,
   quoteOf,
   readAmounts,
   readInputs,
@@ -98,6 +99,7 @@ import {
   simulateMonteCarlo,
   sma,
   smaSeries,
+  spanStart,
   stdev,
 } from './quantMath';
 
@@ -760,11 +762,22 @@ export async function runTerminalCommand(rawCommand: string, ctx: RunContext): P
   const { arg, problem } = withStockCodes(id, typed, ctx);
 
   await loadNamedStocks(id, arg, ctx);
-  const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || (await dispatchCommand(id, arg, ctx));
+  const rawCard = problem || cannotAnswer(id, arg, ctx) || (await deskCard(id, arg, ctx)) || borrowed(id, arg, await dispatchCommand(id, arg, ctx));
   const hydrated = await withRecordedCharts(id, arg, rawCard, ctx);
   const withSeeAlso = attachSeeAlso(id, arg, hydrated, ctx.catalog);
   const ms = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
   return { id, arg, card: attachProvenance(id, arg, withSeeAlso, ctx, ms) };
+}
+
+/**
+ * Commands that still show the card of another one (/macd the /ta card, /ipocal the card of recent listings) or leave out the index or
+ * period typed. Their charts are not the ones the catalogue describes, so it does not list them. A card in desks/ ends this by itself.
+ */
+const BORROWERS = new Set(['macd', 'why', 'scorecard', 'pivots', 'preopen', 'calendar', 'ipocal', 'iposize', 'ipovintage', 'ipoyear', 'listings', 'smeipo', 'oishift']);
+
+function borrowed(id: string, arg: string, card: CardPayload): CardPayload {
+  const ignoresArg = (id === 'heatmap' || id === 'sectorboard') && arg !== '';
+  return BORROWERS.has(id) || ignoresArg ? { ...card, general: true } : card;
 }
 
 /** The commands no desk can answer: about the user's holdings, or about a company when an index was named. */
@@ -1226,7 +1239,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             {
               type: 'table',
               title: 'All groups (tap one to open it)',
-              headers: ['Group', 'Charts', 'Use it for', 'Total'],
+              headers: ['Group', 'Charts', 'Use it for', 'With tables'],
               rows: families.map((f) => ({
                 cells: [f.short, `${f.d3}`, f.whenSummary, `${f.total}`],
                 tones: ['', 'blue', '', 'up'],
@@ -1294,9 +1307,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
   // ==================== 2. /deepcompare A B (radar, growth of ₹100 and table) ====================
   if (id === 'deepcompare' || id === 'compare') {
-    const typed = stocksIn(arg.replace(/\b(vs\.?|versus|for|long|term|investors?)\b/gi, ' '), ctx).subjects;
-    const symA = typed[0] || 'RELIANCE';
-    const symB = typed[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK');
+    const typed = stocksIn(arg.replace(/\b(vs\.?|versus|for|long|term|investors?)\b/gi, ' '), ctx);
+    const symA = typed.subjects[0] || 'RELIANCE';
+    const symB = typed.subjects[1] || (symA === 'HDFCBANK' ? 'RELIANCE' : 'HDFCBANK');
     const subA = subjectOf(symA, ctx);
     const subB = subjectOf(symB, ctx);
     const enough = (s: Subject | null): s is Subject => s != null && s.snap.sessions >= MIN_SESSIONS;
@@ -1306,8 +1319,11 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
 
     const mapA = new Map(sA.dates.map((d, i) => [d, sA.close[i]]));
     const mapB = new Map(sB.dates.map((d, i) => [d, sB.close[i]]));
-    const common = sA.dates.filter((d) => mapB.has(d));
-    if (common.length < 2) return cardErr(`${symA} and ${symB} have no trading days in common.`);
+    const shared = sA.dates.filter((d) => mapB.has(d));
+    if (shared.length < 2) return cardErr(`${symA} and ${symB} have no trading days in common.`);
+    const period = readPeriod(typed.text, 'MAX');
+    const cut = cutPeriod(period.key, shared, shared.map((d) => mapA.get(d)!));
+    const common = shared.slice(cut.start);
     const step = Math.max(1, Math.floor(common.length / 150));
     const sampled = common.filter((_, i) => i % step === 0 || i === common.length - 1);
     const baseA = mapA.get(sampled[0])!;
@@ -1353,6 +1369,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const tally = judged < 3 ? 'Too little history to call' : aWins > bWins + 1 ? `${symA} leads ${aWins}–${bWins}` : bWins > aWins + 1 ? `${symB} leads ${bWins}–${aWins}` : `Close call · ${aWins}–${bWins}`;
     const overallTone = judged < 3 ? 'warn' : aWins > bWins + 1 ? 'blue' : bWins > aWins + 1 ? 'up' : 'warn';
 
+    const priced = (x: Subject) => `${x.price(x.snap.last)}${x.snap.stale ? ` ${olderPrice(x.snap, ctx).mark}` : ''}`;
     const ratio = (v: number | null) => (v == null ? '—' : v.toFixed(2));
     const row = (label: string, k: 'cagr3y' | 'r1y' | 'r6m' | 'maxDd', i: number, highlight = false) => ({
       cells: [label, pct(a[k]), pct(b[k]), edges[i][0]],
@@ -1373,7 +1390,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       card: {
         kicker: `${symA} vs ${symB}`,
         accent: overallTone === 'up' ? 'green' : overallTone === 'warn' ? 'saffron' : 'blue',
-        headline: `${symA} ${subA.price(a.last)}  vs  ${symB} ${subB.price(b.last)}`,
+        headline: `${symA} ${priced(subA)}  vs  ${symB} ${priced(subB)}`,
         sub: `1 year ${pct(a.r1y)} vs ${pct(b.r1y)} · Volatility ${level(a.volAnn)} vs ${level(b.volAnn)}`,
         tone: overallTone,
         blocks: [
@@ -1384,8 +1401,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             tone: overallTone,
             summary: [
               `Since ${niceDate(common[0])}, ${symA} changed ${pct((a.last / mapA.get(common[0])! - 1) * 100)} and ${symB} ${pct((b.last / mapB.get(common[0])! - 1) * 100)}.`,
+              young.length ? '' : cut.note,
               ...young,
-            ].join(' '),
+            ].filter(Boolean).join(' '),
             items: [
               { label: '3Y a year', detail: `${symA} ${pct(a.cagr3y)} vs ${symB} ${pct(b.cagr3y)}`, tone: 'blue' },
               { label: 'Yearly volatility', detail: `${level(a.volAnn)} vs ${level(b.volAnn)}`, tone: 'warn' },
@@ -1424,7 +1442,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: 'Side by side',
             headers: ['Measure', symA, symB, 'Better'],
             rows: [
-              { cells: ['Last close', subA.price(a.last), subB.price(b.last), ''] },
+              { cells: ['Last close', priced(subA), priced(subB), ''] },
               { cells: ['From 52-week high', pct(a.distHi52), pct(b.distHi52), ...edge(a.distHi52, b.distHi52, true).slice(0, 1)] },
               row('3Y return a year', 'cagr3y', 0, true),
               row('1Y return', 'r1y', 1),
@@ -1753,6 +1771,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const last = snap.last;
     const dayChg = snap.r1d;
     const age = shortHistory(snap);
+    const older = snap.stale ? olderPrice(snap, ctx) : null;
     const stockPills = (...ids: string[]) => ids.filter((p) => !isIndex || !companyOnly(p)).map((p) => `/${p} ${sym}`);
     const own = { symbols: isIndex ? [] : [sym], _dataDate: snap.date, ...(isIndex ? { _index: sym } : {}) };
 
@@ -1879,7 +1898,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           kicker: `${sym} · Trend over short and long periods`,
           accent: tTone === 'up' ? 'green' : tTone === 'down' ? 'red' : 'saffron',
           headline: `${sc} of ${judged.length} trend checks point up`,
-          sub: `${s.name} · Close ${price(last)} (${pct(dayChg)})${age ? ` · ${age}` : ''}`,
+          sub: `${s.name} · Close ${price(last)} (${older?.mark ?? pct(dayChg)})${age ? ` · ${age}` : ''}`,
           tone: tTone,
           blocks: [
             { type: 'verdict', title: 'Price against its averages', badge: `${sc} / ${judged.length}`, tone: tTone, summary: `${sym} is above ${sc} of the ${judged.length} levels that can be worked out.${judged.length < 4 ? ` Its ${age}, too little for the 200-day average.` : ''}` },
@@ -1930,10 +1949,10 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           kicker: `${sym} · 14-Day RSI`,
           accent: curRsi >= 70 ? 'saffron' : curRsi <= 30 ? 'green' : 'blue',
           headline: `RSI ${curRsi.toFixed(1)}`,
-          sub: `${state} · Close ${price(last)} (${pct(dayChg)})`,
+          sub: `${state} · Close ${price(last)} (${older?.mark ?? pct(dayChg)})`,
           blocks: [
             { type: 'viz', viz: 'oscillator', height: 195, data: { yLabel: 'RSI (14)', min: 0, max: 100, hi: 70, lo: 30, points: pts }, caption: `14-day RSI to ${niceDate(snap.date)}, with the 30 (oversold) and 70 (overbought) lines.` },
-            { type: 'stats', items: [{ label: 'RSI (14)', value: curRsi.toFixed(1) }, { label: 'Regime', value: state }, { label: 'Close', value: `${price(last)}` }, { label: '1D Move', value: pct(dayChg) }] },
+            { type: 'stats', items: [{ label: 'RSI (14)', value: curRsi.toFixed(1) }, { label: 'Regime', value: state }, { label: 'Close', value: `${price(last)}` }, { label: older ? 'Date of this close' : '1D Move', value: older ? niceDate(snap.date) : pct(dayChg) }] },
           ],
         },
         summary: `${sym} 14-day RSI is ${curRsi.toFixed(1)} (${state}) at ${price(last)}.`,
@@ -1966,7 +1985,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const trend = avg50 == null || avg200 == null ? 'Too little history' : last >= avg50 && avg50 >= avg200 ? 'Uptrend' : last >= avg200 ? 'Sideways' : 'Weak trend';
     const trendTone = trend === 'Uptrend' ? 'up' : trend === 'Weak trend' ? 'down' : trend === 'Sideways' ? 'warn' : 'blue';
     const notes = [
-      snap.stale ? `Last traded on ${niceDate(snap.date)}, so there is no change for ${niceDate(ctx.panel.asOf)}.` : '',
+      older?.note || '',
       cut.note,
       age && !cut.note ? `Its ${age}.` : '',
     ].filter(Boolean);
@@ -1976,7 +1995,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
       card: {
         kicker: `${sym}${s.name === sym ? '' : ` · ${s.name}`} · ${niceDate(snap.date)}`,
         accent: (cut.change ?? 0) >= 0 ? 'green' : 'red',
-        headline: `${price(last)} (${snap.stale ? `last traded ${niceDate(snap.date)}` : pct(dayChg, isIndex ? 2 : 1)})`,
+        headline: `${price(last)} (${older?.mark ?? pct(dayChg, isIndex ? 2 : 1)})`,
         sub: `${cut.label} ${pct(cut.change)} · Volatility ${level(vol)} · ${place}`,
         tone: toneOf(dayChg),
         blocks: [
@@ -1985,7 +2004,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
             title: `${sym}: price and trend`,
             badge: trend,
             tone: trendTone,
-            summary: `${s.name} closed at ${price(last)}${snap.stale ? '' : ` (${pct(dayChg)} on the day)`}, ${pct(cut.change)} ${cut.label.startsWith('since') ? cut.label : `over ${cut.label}, from ${niceDate(cut.from)}`}.${snap.deliveryPct != null ? ` ${level(snap.deliveryPct)} of the shares traded were taken for delivery (₹${num(snap.turnoverCr, 1)} Cr traded).` : ''}${notes.length ? ` ${notes.join(' ')}` : ''}`,
+            summary: `${s.name} closed at ${price(last)}${older ? '' : ` (${pct(dayChg)} on the day)`}, ${pct(cut.change)} ${cut.label.startsWith('since') ? cut.label : `over ${cut.label}, from ${niceDate(cut.from)}`}.${snap.deliveryPct != null ? ` ${level(snap.deliveryPct)} of the shares traded were taken for delivery (₹${num(snap.turnoverCr, 1)} Cr traded).` : ''}${notes.length ? ` ${notes.join(' ')}` : ''}`,
             items: [
               { label: '50 / 200-day average', detail: `${price(avg50)} / ${price(avg200)}`, tone: trendTone },
               { label: range === '52-week' ? '52-week range' : `Range ${range}`, detail: `${price(lo)} – ${price(hi)}`, tone: 'blue' },
@@ -2031,6 +2050,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
                 : {
                     name: sym,
                     unit: isIndex ? '' : '₹',
+                    yLabel: isIndex ? 'Index level' : 'Price (₹)',
                     t: idxList.map((i) => dl[i]),
                     price: idxList.map((i) => r2(sl[i])),
                     lines: [
@@ -2054,7 +2074,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           },
         ],
       },
-      summary: `${sym}${s.name === sym ? '' : ` (${s.name})`} closed at ${price(last)} (${snap.stale ? `last traded ${niceDate(snap.date)}` : pct(dayChg)}), ${cut.label} ${pct(cut.change)}. 50-day average ${price(avg50)}, 200-day ${price(avg200)}, yearly volatility ${level(vol)}.${notes.length ? ` ${notes.join(' ')}` : ''}`,
+      summary: `${sym}${s.name === sym ? '' : ` (${s.name})`} closed at ${price(last)} (${older?.mark ?? pct(dayChg)}), ${cut.label} ${pct(cut.change)}. 50-day average ${price(avg50)}, 200-day ${price(avg200)}, yearly volatility ${level(vol)}.${notes.length ? ` ${notes.join(' ')}` : ''}`,
       sources: ['NSE History', 'NSE Archives'],
       pills: [...stockPills('fscore', 'dcf', 'fib', 'var', 'returns'), `/deepcompare ${sym} ${isIndex ? 'SBIN' : 'Nifty 50'}`],
       ...own,
@@ -2103,7 +2123,7 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
           xLabel: `Sessions ending ${ctx.panel.asOf}`,
           series,
         },
-        caption: `Rebased to 100 across the last ${baseDates.length} NSE sessions ending ${ctx.panel.asOf}.`,
+        caption: `Each starts at 100 on ${niceDate(baseDates[0])}, to ${niceDate(ctx.panel.asOf)}.`,
       };
     };
 
@@ -2119,7 +2139,8 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
         const values = capTrio.map((n) => indexReturn(ctx.panel, n, label));
         return values.every((v) => v != null) ? [{ label, values: values.map((v) => r2(v as number)) }] : [];
       });
-      const capLine = buildSectorMultiline(['Nifty 50', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'Nifty Bank'], 63);
+      const { dates } = indexHistory(ctx.panel, 'Nifty 50');
+      const capLine = buildSectorMultiline([...capTrio, 'Nifty Bank'], dates.length - (spanStart(dates, '1Y') ?? 0));
       return {
         card: {
           kicker: `NSE Sector & Cap-Size Rotation · ${ctx.panel.asOf}`,
@@ -2973,7 +2994,9 @@ async function dispatchCommand(id: string, arg: string, ctx: RunContext): Promis
     const sym = rawSym ? resolveStock(rawSym, ctx) : 'BSE';
     if (sym) await loadHistory(sym, ctx);
     const held = sym ? seriesOf(ctx.panel, sym) : null;
-    const ltp = held?.close[held.close.length - 1] ?? (sym ? quoteOf(sym, ctx)?.close : undefined);
+    const quote = sym ? quoteOf(sym, ctx) : null;
+    const newer = quote && (!held || (quote.traded && quote.date > held.dates[held.dates.length - 1]));
+    const ltp = newer ? quote.close : held?.close[held.close.length - 1];
     const index = sym ? null : indexIn(rawSym, ctx.panel);
     if (index) {
       const now = ctx.panel.indices[index].close;

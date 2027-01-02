@@ -6,8 +6,8 @@ import type { LiveFeedsData, MarketPanelData } from '../types';
 import { indexHistory } from '../core/indexHistory';
 import { indexIn } from '../core/stockLookup';
 import { coreSymbols, ensureSymbolHistory, type UniverseIndex } from '../core/universeLoader';
-import { num } from './format';
-import { annualizedVol, cagr, correlation, dailyReturns, maxDrawdown, mean, rsi, sma, spanReturn, spanStart, stdev, tradedLength, yearsBetween } from './quantMath';
+import { inr, num, pct } from './format';
+import { annualizedVol, cagr, correlation, dailyReturns, maxDrawdown, mean, rsi, sma, spanReturn, spanStart, stdev, tradedLength } from './quantMath';
 
 /** What the figures are worked out from. Every RunContext is one. */
 export interface DataCtx {
@@ -77,7 +77,7 @@ export interface Snap {
   sym: string;
   name: string;
   isFund: boolean;
-  /** Day of the last trade. `stale` when that is not the panel's latest session. */
+  /** Day of the last close held. `stale` when that is not the panel's latest session: see olderPrice for the words. */
   date: string;
   stale: boolean;
   /** Sessions of history held, the first of them, and the change since it: "since 28 Oct 2026 −3.4%". */
@@ -92,7 +92,7 @@ export interface Snap {
   r3m: number | null;
   r6m: number | null;
   r1y: number | null;
-  /** Total and yearly % since `since`. Null unless the history covers about three years. */
+  /** Total and yearly % over three years. Null unless the history goes back that far. */
   r3y: number | null;
   cagr3y: number | null;
   sma20: number | null;
@@ -148,7 +148,7 @@ function figures(sym: string, s: Series, panel: MarketPanelData, fund: boolean, 
   const r1y = back('1Y');
   const volAnn = volatilityOf(dates, close);
   const maxDd = yearAt == null ? null : maxDrawdown(year);
-  const years = yearsBetween(dates[0], dates[n - 1]);
+  const r3y = back('3Y');
   const sinceReturn = n > 1 ? (last / close[0] - 1) * 100 : null;
   const daily = dailyReturns(year);
   const downside = Math.sqrt(mean(daily.map((r) => Math.min(0, r) ** 2)) * 252) * 100;
@@ -172,8 +172,8 @@ function figures(sym: string, s: Series, panel: MarketPanelData, fund: boolean, 
     r3m: back('3M'),
     r6m: back('6M'),
     r1y,
-    r3y: years >= 2.9 ? sinceReturn : null,
-    cagr3y: years >= 2.9 ? cagr(close[0], last, years) : null,
+    r3y,
+    cagr3y: r3y == null ? null : cagr(100, 100 + r3y, 3),
     sma20: sma(close, 20),
     sma50: sma(close, 50),
     sma150: sma(close, 150),
@@ -194,7 +194,7 @@ function figures(sym: string, s: Series, panel: MarketPanelData, fund: boolean, 
     z20: n >= 20 && spread > 0 ? (last - mean(recent)) / spread : null,
     turnoverCr: s.valCr[n - 1],
     volRatio: usual > 0 ? vol[n - 1] / usual : null,
-    deliveryPct,
+    deliveryPct: stale ? null : deliveryPct,
   };
 }
 
@@ -208,7 +208,11 @@ function deliveryOf(sym: string, ctx: DataCtx): number | null {
 export function snapOf(sym: string, ctx: DataCtx): Snap | null {
   const code = sym.toUpperCase();
   const s = seriesOf(ctx.panel, code);
-  return s && figures(code, s, ctx.panel, isFund(code, ctx), deliveryOf(code, ctx));
+  if (!s) return null;
+  const snap = figures(code, s, ctx.panel, isFund(code, ctx), deliveryOf(code, ctx));
+  // A history file holds close × volume; the directory has the value NSE published.
+  const q = quoteOf(code, ctx);
+  return q?.traded && q.date === snap.date ? { ...snap, turnoverCr: q.turnoverCr } : snap;
 }
 
 const coreCache = new WeakMap<MarketPanelData, { feeds: unknown; universe: unknown; snaps: Snap[] }>();
@@ -268,6 +272,17 @@ export function quoteOf(sym: string, ctx: DataCtx): Quote | null {
     turnoverCr: u.valCr,
     deliveryPct: u.delivPct > 0 ? u.delivPct : null,
   };
+}
+
+/**
+ * For a price older than the market's latest session: `mark` goes beside the price, `note` is a sentence. The directory knows whether
+ * the stock has traded since (its history file is behind) or not (it has stopped trading).
+ */
+export function olderPrice(s: Snap, ctx: DataCtx): { mark: string; note: string } {
+  const day = niceDate(s.date);
+  const q = quoteOf(s.sym, ctx);
+  if (q?.traded && q.date > s.date) return { mark: `on ${day}`, note: `Its price history here ends on ${day}. On ${niceDate(q.date)} it closed at ${inr(q.close)} (${pct(q.chg)}).` };
+  return { mark: `last traded ${day}`, note: `Last traded on ${day}, so there is no change for ${niceDate(ctx.panel.asOf)}.` };
 }
 
 /** Why a figure is missing, in words: "price history starts 28 Oct 2026 (45 sessions)". Empty when it is over a year long. Not "listed": a renamed or

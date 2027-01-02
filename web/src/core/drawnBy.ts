@@ -22,7 +22,7 @@ export async function drawnBy(catalog: CatalogData, ctx: RunContext): Promise<{ 
       // A general card has a table and a line too, but not the ones the catalogue describes: only its recorded charts count.
       drawn = new Set((card.general ? blocks.filter((b) => b.type === 'viz' && b.caption?.startsWith(RECORDED)) : blocks).map(rendererOf));
       cards.set(v.command, drawn);
-      if (card.nothingToday) quiet.add(v.command);
+      if (card.nothingToday && !card.general) quiet.add(v.command);
     }
     if (drawn.has(v.renderer) && !list[v.command]?.includes(v.renderer)) (list[v.command] ||= []).push(v.renderer);
   }

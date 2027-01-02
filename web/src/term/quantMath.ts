@@ -88,11 +88,6 @@ export function spanReturn(dates: string[], closes: number[], span: Span): numbe
   return at == null || !(closes[at] > 0) ? null : (closes[closes.length - 1] / closes[at] - 1) * 100;
 }
 
-/** Calendar years between two ISO dates. */
-export function yearsBetween(from: string, to: string): number {
-  return (Date.parse(to) - Date.parse(from)) / 86400000 / 365.25;
-}
-
 export function smaSeries(closes: number[], n: number): (number | null)[] {
   const out: (number | null)[] = [];
   let sum = 0;
