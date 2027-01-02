@@ -14,6 +14,16 @@ if (!fs.existsSync(srcViz)) {
 fs.rmSync(dstViz, { recursive: true, force: true });
 fs.mkdirSync(dstViz, { recursive: true });
 
+// White numbers vanish on this palette's pale and lime cells, so each number takes the colour that reads on its own cell.
+// On a phone every second mark of a crowded scale is left out, so its labels do not run together.
+const WEB_EDITS = {
+  'r_scatter.js': ['c.r === c.c ? C.dim : "#fff"', 'c.r === c.c ? C.dim : inkOn(colour(c.v))'],
+  'r_corrgrid.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
+  'r_matrix.js': ['.style("fill", "#fff")', '.style("fill", c => inkOn(colour(c.v || 0)))'],
+  'r_dotplot.js': ['ticks = x.ticks(w < 400 ? 4 : 5);', 'ticks = x.ticks(w < 400 ? 4 : 5); while (ticks.length > 3 && x(ticks[1]) - x(ticks[0]) < 36) ticks = ticks.filter(t => Math.round(t / (ticks[1] - ticks[0])) % 2 === 0);'],
+  'r_icicle.js': ['.style("fill", "#fff")', '.style("fill", n => inkOn(colour(n.depth === 1 ? n.change : +n.data.change)))'],
+};
+
 let count = 0;
 for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
   if (!entry.isFile()) continue;
@@ -116,6 +126,11 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
     bg: "#FFFFFF",
     mid: "#C7D3CE",
     onMid: "#141D1A"
+  };
+
+  window.inkOn = function (fill) {
+    var c = d3.rgb(fill);
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 140 ? "#141D1A" : "#FFFFFF";
   };
 
   // Override applyTheme so ALL 119 D3 chart plugins automatically inherit the HyperLend Obsidian-Sage/Ice-Mint/Lime palette
@@ -371,6 +386,9 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
 </script>`;
     html = html.replace('</body>', hyperlendSkin + '\n</body>');
     fs.writeFileSync(dstFile, html, 'utf8');
+  } else if (WEB_EDITS[entry.name]) {
+    const [theirs, ours] = WEB_EDITS[entry.name];
+    fs.writeFileSync(dstFile, fs.readFileSync(srcFile, 'utf8').replaceAll(theirs, ours), 'utf8');
   } else {
     fs.copyFileSync(srcFile, dstFile);
   }
