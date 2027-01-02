@@ -406,7 +406,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     <input
                       value={newRuleContent}
                       onChange={(e) => setNewRuleContent(e.target.value)}
-                      placeholder="e.g. Always check 52W drawdown and F-Score before rating any midcap..."
+                      placeholder="e.g. Always check the fall from the 52-week high and /fscore before rating any midcap..."
                       style={{ flex: 1, padding: '8px 11px', borderRadius: 10, border: '1px solid var(--kp-hairline-strong)', background: 'var(--kp-well)', fontSize: 12.5 }}
                     />
                     <button

@@ -49,7 +49,7 @@ const ALIASES: Record<string, string> = {
   defensive: 'lowvol',
   compounders: 'sharpe',
   magic: 'magicformula',
-  fscore: 'piotroski',
+  fscore: 'trend',
 };
 
 function words(s: string): string[] {

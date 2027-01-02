@@ -371,6 +371,9 @@ for (const entry of fs.readdirSync(srcViz, { withFileTypes: true })) {
 </script>`;
     html = html.replace('</body>', hyperlendSkin + '\n</body>');
     fs.writeFileSync(dstFile, html, 'utf8');
+  } else if (entry.name === 'r_duel.js') {
+    // The label under the lowest spoke sits one pixel past the edge of the chart, so the circle is drawn 10 px smaller.
+    fs.writeFileSync(dstFile, fs.readFileSync(srcFile, 'utf8').replace('(h - topPad) / 2 - 36', '(h - topPad) / 2 - 46'));
   } else {
     fs.copyFileSync(srcFile, dstFile);
   }

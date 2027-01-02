@@ -129,6 +129,7 @@ import {
   type AceReflectionResult,
 } from './core/acePlaybook';
 import { buildContextPills, pillLabel } from './term/contextPills';
+import { isFund } from './term/kit';
 import { trendingTopics } from './term/trending';
 import { toWebCatalog } from './core/webCatalog';
 import { alertCondition, sayHit } from './term/savedCards';
@@ -1030,6 +1031,8 @@ export const App: React.FC = () => {
     [watchlist, setWatchlist, removeWithUndo, showToast, openInspector],
   );
 
+  const fundIn = useCallback((sym?: string | null) => Boolean(sym && panel && isFund(sym, { panel, universe })), [panel, universe]);
+
   const resolveTicker = useCallback((raw: string) => labelStock(raw, { panel, universe, ontology }), [ontology, panel, universe]);
 
   const openTickerWheel = useCallback(
@@ -1262,7 +1265,7 @@ export const App: React.FC = () => {
         sayStopped(`Stopped with ${rest.remainingSteps.length} of the steps still to run.`, conv.resumePills());
       };
       const pillsFor = (o: Omit<Parameters<typeof buildContextPills>[0], 'trending' | 'ontology' | 'context' | 'hasHistory'>) =>
-        buildContextPills({ ...o, trending: trendingRef.current, ontology, context: conv, hasHistory: (sym) => hasHistory(sym, panel, universe) });
+        buildContextPills({ ...o, trending: trendingRef.current, ontology, context: conv, hasHistory: (sym) => hasHistory(sym, panel, universe), isFund: fundIn });
       if (/^\/alert\b/i.test(text)) markAlertsSeen();
 
       // Personalization auto-memory extraction
@@ -3445,6 +3448,7 @@ export const App: React.FC = () => {
           watched={Boolean(wheelEntity.symbol && watchlist.includes(wheelEntity.symbol))}
           anchor={wheelAnchor}
           canAnalyse={!wheelEntity.symbol || hasHistory(wheelEntity.symbol, panel, universe) !== false}
+          fund={fundIn(wheelEntity.symbol)}
           onRun={(cmd) => {
             track('ticker_wheel_action', { command_id: cmd.replace(/^\//, '').split(/\s+/)[0].toLowerCase() });
             handleLaunchTerminal(cmd);

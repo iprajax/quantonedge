@@ -6,6 +6,9 @@ import type { ConversationContext } from '../state/conversationContext';
 /** Commands that compute from a stock's daily closes, so they have nothing to say about one without them. */
 const NEEDS_HISTORY = /^(ta|chart|rsi|macd|drawdown|var|fib|pivots|mtf|why|scorecard|dcf|fscore|deepcompare|compare|pairs|anomal(y|ies)|algo|peers|delivery)$/i;
 
+/** Questions about a company's profits or its sector peers, which a fund has none of. */
+const COMPANY_ONLY = /^(dcf|fscore)$/i;
+
 /**
  * Follow-up suggestions under an answer. People ask questions; they do not think in commands. So the row is a small
  * mix, in this order, and never more than [limit]:
@@ -31,9 +34,11 @@ export function buildContextPills(opts: {
   justAsked?: string;
   /** False when a stock is known to have too few closes for any analysis. */
   hasHistory?: (sym: string) => boolean | null;
+  /** True for an index, gold or cash fund, which has no profits to value. */
+  isFund?: (sym: string) => boolean;
   limit?: number;
 }): string[] {
-  const { cardPills = [], entities, ontology, context, lastCommand = '', trending = [], freshTopic = false, justAsked = '', hasHistory, limit = 5 } = opts;
+  const { cardPills = [], entities, ontology, context, lastCommand = '', trending = [], freshTopic = false, justAsked = '', hasHistory, isFund, limit = 5 } = opts;
   const askKey = (q: string) => q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const seen = new Set<string>(justAsked.trim() ? [justAsked.trim().toLowerCase()] : []);
   const asked = askKey(justAsked);
@@ -50,6 +55,7 @@ export function buildContextPills(opts: {
       // The list after saving an alert and "forget all" after the list of notes are next steps, not repeats.
       if (cmdId.toLowerCase() === lastCmdId && !/^(alert|forget)$/.test(lastCmdId)) return false;
       if (sym && NEEDS_HISTORY.test(cmdId) && hasHistory?.(sym.toUpperCase()) === false) return false;
+      if (sym && COMPANY_ONLY.test(cmdId) && isFund?.(sym.toUpperCase())) return false;
     }
     seen.add(key);
     out.push(clean);
@@ -76,7 +82,7 @@ export function buildContextPills(opts: {
       const peer = primary.peers?.[0] || ontology.peersOf(primary)[0];
       push(`Latest news on ${name}`);
       if (hasHistory?.(sym) === false) pushSome([`/quote ${sym}`, `/move 10 ${sym}`], deeper);
-      pushSome([`/dcf ${sym}`, peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
+      pushSome([`/dcf ${sym}`, isFund?.(sym) ? `/compare ${sym} NIFTY` : peer && peer !== sym ? `/deepcompare ${sym} ${peer}` : '', isFund?.(sym) ? `/drawdown ${sym}` : '', `/fscore ${sym}`, `/ta ${sym}`, `/anomalies ${sym}`, `/var ${sym}`], deeper);
     } else if (primary.type === 'SECTOR') {
       push(`Latest news on the ${primary.name} sector`);
       pushSome([`/sector ${primary.name}`, '/niftyrot', '/sectorboard'], deeper);
@@ -118,7 +124,7 @@ export function pillLabel(raw: string): string {
     deepcompare: (a) => (a ? a.split(/\s+/).join(' vs ') : 'Compare two stocks'),
     compare: (a) => (a ? a.split(/\s+/).join(' vs ') : 'Compare two stocks'),
     dcf: (a) => (a ? `What is ${a} worth?` : 'What is a stock worth?'),
-    fscore: (a) => (a ? `How healthy is ${a}?` : 'Financial health check'),
+    fscore: (a) => (a ? `Nine price checks on ${a}` : 'Nine price checks'),
     ta: (a) => (a ? `${a} chart & trend` : 'Chart & trend'),
     var: (a) => (a ? `How risky is ${a}?` : 'How risky is it?'),
     anomalies: (a) => (a ? `Anything unusual in ${a}?` : 'Unusual moves today'),

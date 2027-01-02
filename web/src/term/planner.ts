@@ -338,9 +338,9 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
       return {
         goal: `Head-to-Head Decision: ${nameOf(a)} (${a}) vs ${nameOf(b)} (${b})`,
         steps: [
-          { title: 'Head-to-head dual radar, 3Y–5Y CAGR, risk & delivery', command: `/deepcompare ${a} ${b}` },
-          { title: 'Statistical pairs ratio & Z-score spread', command: `/pairs ${a} ${b}`, optional: true },
-          { title: `Quality 9-point F-Score · ${a}`, command: `/fscore ${a}`, optional: true },
+          { title: 'Returns, risk and delivery, side by side', command: `/deepcompare ${a} ${b}` },
+          { title: 'Price ratio against its usual range', command: `/pairs ${a} ${b}`, optional: true },
+          { title: `Nine price and delivery checks · ${a}`, command: `/fscore ${a}`, optional: true },
           { title: `Latest market news · ${a}`, command: `/news ${a}`, optional: true },
         ],
         caution: /long|investor|5y|valuation|better|buy/i.test(t) ? NO_CALLS : undefined,
@@ -386,8 +386,8 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
         goal: `Desk Tear-Sheet · ${nameOf(sym)} (${sym})`,
         steps: [
           { title: 'Live price, trend & technical setup', command: `/ta ${sym}` },
-          { title: '9-point Quality F-Score scorecard', command: `/fscore ${sym}` },
-          { title: '2-Stage DCF Valuation Football Field', command: `/dcf ${sym}`, optional: true },
+          { title: 'Nine price and delivery checks', command: `/fscore ${sym}` },
+          { title: 'What its price counts on', command: `/dcf ${sym}`, optional: true },
           { title: 'Latest news & exchange filings', command: `/news ${sym}`, optional: true },
         ],
         caution: NO_CALLS,
@@ -501,7 +501,7 @@ export function planQuery(text: string, ontology: StockOntology, profile?: Perso
         goal: `${name}: the facts, not a call`,
         steps: [
           { title: 'Price, trend and averages', command: `/ta ${sym}` },
-          { title: 'Quality checks, out of 9', command: `/fscore ${sym}` },
+          { title: 'Nine price and delivery checks', command: `/fscore ${sym}` },
           { title: 'How much it moves on a bad day', command: `/var ${sym}`, optional: true },
         ],
         caution: NO_CALLS,
